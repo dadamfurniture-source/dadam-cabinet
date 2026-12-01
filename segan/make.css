@@ -803,11 +803,6 @@
   font-weight: 400;
 }
 
-.mk-qrows {
-  display: flex;
-  flex-direction: column;
-}
-
 .mk-qrow {
   display: flex;
   justify-content: space-between;

@@ -19,7 +19,7 @@ const settle = async (n = 4) => {
   for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0));
 };
 
-function boot({ images, hash = '#t=TOKEN123', imageStatus = 200 } = {}) {
+function boot({ images, hash = '#t=TOKEN123', imageStatus = 200, quote = null } = {}) {
   document.body.innerHTML = BODY;
   window.location.hash = hash;
   const calls = [];
@@ -37,7 +37,7 @@ function boot({ images, hash = '#t=TOKEN123', imageStatus = 200 } = {}) {
             category: 'sink',
             title: null,
             images,
-            quote: null,
+            quote,
             created_at: '2026-11-01T00:00:00Z',
             expires_at: null,
           },
@@ -96,4 +96,23 @@ test('주소가 없는 칸은 그리지 않는다 · 그림을 못 받으면 그
   expect(imgs()[0].hasAttribute('src')).toBe(false);
   expect(URL.createObjectURL).not.toHaveBeenCalled();
   expect(document.getElementById('doc').hidden).toBe(false);
+});
+
+test('예상 견적은 품목 줄 없이 기준 견적의 ±30 % 범위 한 줄 (2026-12-02 대표님)', async () => {
+  boot({
+    images: [],
+    quote: { items: [{ name: '하부장 캐비닛', quantity: '4개', total: 1280000 }], total: 1738000 },
+  });
+  await settle();
+  const box = document.getElementById('quote');
+  expect([...box.querySelectorAll('.sh-quote-row')].map((r) => r.textContent)).toEqual([
+    '예상 견적 범위 (VAT 포함)122만 ~ 226만 원',
+  ]);
+  expect(box.textContent).not.toMatch(/하부장|1,280,000|1,738,000/);
+});
+
+test('견적이 없으면 견적 칸은 비어 있다', async () => {
+  boot({ images: [] });
+  await settle();
+  expect(document.getElementById('quote').innerHTML).toBe('');
 });

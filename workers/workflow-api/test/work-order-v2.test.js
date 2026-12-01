@@ -388,14 +388,15 @@ test('issueDocument(work_order) — render_payload 에 v2 자료가 동결되고
   });
 });
 
-test('issueDocument(customer_confirmation) — v2 자료를 모으지 않는다', async () => {
+test('issueDocument(customer_confirmation) — v2 자료를 모으지 않는다, 그림은 외관 입체도(ISO)만 찾는다 (2026-12-02)', async () => {
   await withFetch(issueRoute(fx.snapshot()), async (calls) => {
     await issueDocument(ENV, { user: { id: 'U1', email: 'x' }, body: { doc_type: 'customer_confirmation', snapshot_id: 'S2' } });
     const post = calls.find((c) => c.method === 'POST' && /\/design_documents$/.test(c.url.split('?')[0]));
     assert.equal(post.body.render_payload.work_order_version, undefined);
     assert.equal(post.body.render_payload.renders, undefined);
     assert.equal(post.body.totals.sheet_count, undefined);
-    assert.ok(!calls.some((c) => /\/design_renders\?/.test(c.url)));
+    const renderReads = calls.filter((c) => /\/design_renders\?/.test(c.url));
+    assert.ok(renderReads.every((c) => /kind=eq\.iso/.test(c.url)), '3D 앞모습 · 속 구조는 찾지 않는다');
   });
 });
 
@@ -774,5 +775,51 @@ test('resolvePrintAssets — 철거 · 납품 지시서의 그림도 서명 주�
     const cc = { doc_type: 'customer_confirmation', render_payload: { layout_renders: [{ path: 'D1/1/layout.svg' }] } };
     assert.equal((await resolvePrintAssets(ENV, cc)).renderUrls.size, 0);
     assert.equal(signedCalls.length, 2);
+  });
+});
+
+// ── 고객 확인서 외관 입체도 (2026-12-02 대표님 「확인서 입체도로」) ──────────
+
+test('확인서 입체도 — 고정한 ISO 만 서명하고, 있으면 외관 도면에 입체도 <img>, 없거나 서명 못 하면 정면도 그대로', async () => {
+  const signedCalls = [];
+  const route = (u, init) => {
+    const body = init.body ? JSON.parse(init.body) : null;
+    if (init.method === 'POST' && /\/storage\/v1\/object\/sign\/renders/.test(u)) {
+      signedCalls.push(body.paths);
+      return json(body.paths.map((p) => ({ path: p, signedURL: `/object/sign/renders/${p}?token=T` })));
+    }
+    return null;
+  };
+  const cc = {
+    ...fx.doc(),
+    doc_type: 'customer_confirmation',
+    render_payload: {
+      quote: null,
+      iso_renders: [{ item_index: 0, item_unique_id: 1757900000123, path: 'D1/1/iso.svg' }],
+      // 고객 문서에는 그리지 않는 그림 — 실려 와도 서명하지 않는다
+      renders: [{ path: 'D1/1/front.png' }],
+      inside_renders: [{ path: 'D1/1/inside.svg' }],
+    },
+  };
+  await withFetch(route, async () => {
+    const { renderUrls } = await resolvePrintAssets(ENV, cc);
+    assert.deepEqual(signedCalls, [['D1/1/iso.svg']]);
+    const html = renderDocument(cc, fx.snapshot(), { toolbar: false, renderUrls });
+    assert.ok(html.includes('<img src="https://'), '입체도 그림');
+    assert.ok(html.includes('iso.svg?token=T'));
+    assert.match(html, /입체도 \(mm\)/);
+    assert.ok(!html.includes('front.png') && !html.includes('inside.svg'), '3D 앞모습 · 속 구조는 싣지 않는다');
+  });
+  // 서명 주소가 없으면(옛 확인서 · 서명 실패) 예전 정면도
+  const plain = renderDocument(cc, fx.snapshot(), { toolbar: false });
+  assert.ok(!plain.includes('iso.svg') && plain.includes('정면도'));
+  // 입체도가 없는 확인서는 서명을 묻지 않는다
+  await withFetch(route, async () => {
+    const none = await resolvePrintAssets(ENV, { ...cc, render_payload: { quote: null } });
+    assert.equal(none.renderUrls.size, 0);
+    assert.equal(signedCalls.length, 1);
+  });
+  await withFetch(() => fail(400, { message: 'Bucket not found' }), async () => {
+    assert.equal((await resolvePrintAssets(ENV, cc)).renderUrls.size, 0);
   });
 });

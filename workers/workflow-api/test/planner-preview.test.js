@@ -175,6 +175,8 @@ test('발행과 미리보기는 같은 칸 — docPayloadOf 가 문서 종류마
     assert.deepEqual(await keys('work_order'), ['check_list', 'cut_plan', 'drawing_version', 'iso_renders', 'label_order', 'labor', 'parts_digest', 'prev_rev', 'renders', 'sheet_layout', 'special_notes', 'swatches', 'work_order_version'].sort());
     assert.deepEqual(await keys('delivery_order'), ['check_list', 'drawing_version', 'iso_renders', 'schedules', 'sheet_layout', 'site_info']);
     assert.deepEqual(await keys('demolition_order'), ['check_list', 'drawing_version', 'schedules', 'sheet_layout', 'site_info']);
+    // 고객 확인서 — 외관 입체도만 고정 (2026-12-02). 3D 앞모습 · 속 구조는 싣지 않는다
+    assert.deepEqual(await keys('customer_confirmation'), ['iso_renders']);
   } finally { f.restore(); }
 });
 

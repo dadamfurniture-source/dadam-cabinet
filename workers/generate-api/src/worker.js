@@ -73,6 +73,7 @@ import {
 import { OWNER_SIGNED_TTL_SEC, signImageUrls, toStorageRef } from './storage-urls.js';
 import { removeCollectionPostsFor } from './collection-post.js';
 import { fusionGate } from './fusion-gate.js';
+import { sharedQuote } from './quote.js';
 import {
   assertHqPicker,
   listHqCollection,
@@ -1012,7 +1013,8 @@ async function getShared(request, env) {
             }
           : {}),
       })),
-      quote: row.quote,
+      // 2026-12-02: 공유받은 사람에게는 품목 줄 없이 합계 · 범위만 (quote.js sharedQuote)
+      quote: sharedQuote(row.quote),
       created_at: row.created_at,
       expires_at: row.share_expires_at,
     },

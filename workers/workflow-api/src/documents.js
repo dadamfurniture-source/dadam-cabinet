@@ -186,6 +186,12 @@ export async function docPayloadOf(env, { docType, snapshot, designId, body = {}
     out.site_info = site ? site.site_info : await getSiteInfo(env, designId);
     out.schedules = site ? site.schedules : await listSchedulesForDoc(env, designId);
   }
+  if (docType === 'customer_confirmation') {
+    // 외관 입체도 (2026-12-02 대표님 「확인서 입체도로」) — 플래너가 보낸 ISO 도면을 발행 때 고정. 없으면 칸 없음 (확인서는 정면도 그대로)
+    //   ISO 만 싣는다 — 3D 앞모습 · 속 구조 정면도는 고객 문서에 넣지 않는다 (내부 구조, 결정 D6)
+    const iso = await take('iso', items, by);
+    if (iso.some((r) => r.path)) out.iso_renders = iso;
+  }
   if (docType === 'installation_order') {
     // 정면 렌더도 발행 때 고정 (2026-11-05 사장님 C · E — 설치 지시서에도 그림). 없으면 빈 목록
     out.renders = await take('front', items, by);
@@ -543,7 +549,18 @@ const PRINT_RENDER_DOCS = Object.freeze(['work_order', 'installation_order', 'de
 
 export async function resolvePrintAssets(env, doc) {
   const rp = doc && doc.render_payload;
-  // 그림을 싣는 문서 — 작업지시서 · 설치 · 철거 · 납품 지시서 (고객 확인서는 싣지 않는다)
+  // 그림을 싣는 문서 — 작업지시서 · 설치 · 철거 · 납품 지시서. 고객 확인서는 외관 입체도(iso_renders)만 (2026-12-02)
+  if (doc && doc.doc_type === 'customer_confirmation') {
+    const iso = rp && Array.isArray(rp.iso_renders) ? rp.iso_renders : [];
+    const isoPaths = iso.map((r) => r && r.path).filter((p) => typeof p === 'string' && p);
+    if (isoPaths.length === 0) return { renderUrls: new Map() };
+    try {
+      return { renderUrls: await createSignedUrls(env, RENDERS_BUCKET, isoPaths, SIGNED_URL_TTL_SEC) };
+    } catch (err) {
+      console.warn('[documents] 확인서 입체도 서명 URL 실패 — 정면도로 엽니다:', err && err.message);
+      return { renderUrls: new Map() };
+    }
+  }
   const listOf = (v) => (doc && PRINT_RENDER_DOCS.includes(doc.doc_type) && rp && Array.isArray(v) ? v : []);
   // 정면 렌더 + 플래너 ISO 도면 · 상판 탑뷰 (2026-11-05) + 배치 평면 · 속 구조 정면도 (2026-11-19 — 철거 · 납품 지시서도 그림을 싣는다)
   const renders = [...listOf(rp && rp.renders), ...listOf(rp && rp.iso_renders), ...listOf(rp && rp.plan_renders), ...listOf(rp && rp.layout_renders), ...listOf(rp && rp.inside_renders)];
