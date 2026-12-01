@@ -1881,35 +1881,39 @@
   }
 
   /**
-   * 예상 견적 범위 — 기준 견적(합계, VAT 포함)의 ±30 %, 만 원 단위 (2026-12-02 대표님
-   * 「상세 품목별로 보여주지 말고 최종 견적만 기준 견적에서 30 % ± 범위견적으로」).
-   * 서버가 준 띠(quote.band)가 있으면 그것, 없으면(예전 연출컷) 합계로 센다. 합계가 없으면 빈 글.
+   * 예상 견적 — 기준 견적(합계, VAT 포함)과 최소(−10 %) · 최대(+50 %), 만 원 단위.
+   * 2026-12-02 대표님 「상세 품목별로 보여주지 말고 최종 견적만」 → 같은 날 「기준 견적 표시 해주고 최소 최대 견적
+   * 보여줘. 최소는 -10% 최대는 +50%」. 늘 합계에서 센다 — 서버(generate-api quote.js QUOTE_MIN_RATE ·
+   * QUOTE_MAX_RATE)와 같은 비율이고, 예전에 저장된 띠(quote.band)는 보지 않는다. 합계가 없으면 null.
    */
-  var QUOTE_SPREAD = 0.3;
-  function quoteRange(q) {
+  var QUOTE_MIN_RATE = 0.9;
+  var QUOTE_MAX_RATE = 1.5;
+  function quoteParts(q) {
     var total = Number(q && q.total) || 0;
-    if (!(total > 0)) return '';
-    var b = q.band && Number(q.band.min) > 0 && Number(q.band.max) > 0 ? q.band : null;
+    if (!(total > 0)) return null;
     var man = function (v) {
-      return Math.round(Number(v) / 10000).toLocaleString('ko-KR') + '만';
+      return Math.round(v / 10000).toLocaleString('ko-KR') + '만 원';
     };
-    return (
-      man(b ? b.min : total * (1 - QUOTE_SPREAD)) +
-      ' ~ ' +
-      man(b ? b.max : total * (1 + QUOTE_SPREAD)) +
-      ' 원'
-    );
+    return { base: man(total), min: man(total * QUOTE_MIN_RATE), max: man(total * QUOTE_MAX_RATE) };
   }
 
-  /** 5 견적서 (예상 견적) — 품목 줄 없이 범위 한 줄 (VAT 포함) */
+  /** 한 줄로 — 「174만 원 (최저 예상 156만 원 ~ 최고 예상 261만 원)」. 합계가 없으면 빈 글 (상담 신청 요약 줄이 쓴다).
+   *  글은 2026-12-02 대표님 「최저 예상, 최고 예상으로 바꿔줘」 */
+  function quoteRange(q) {
+    var p = quoteParts(q);
+    return p ? p.base + ' (최저 예상 ' + p.min + ' ~ 최고 예상 ' + p.max + ')' : '';
+  }
+
+  /** 5 견적서 (예상 견적) — 품목 줄 없이 「기준 견적」 · 「최저 예상」 · 「최고 예상」 세 줄 */
   function renderQuote() {
-    var q = S.quote;
+    var p = quoteParts(S.quote);
     var box = $('mkQuote');
-    var range = quoteRange(q);
-    var show = S.phase === 'done' && !!range;
+    var show = S.phase === 'done' && !!p;
     box.hidden = !show;
     if (!show) return;
-    $('mkQuoteRange').textContent = range;
+    $('mkQuoteBase').textContent = p.base;
+    $('mkQuoteMin').textContent = p.min;
+    $('mkQuoteMax').textContent = p.max;
     $('mkConsult').setAttribute('href', consultHref());
   }
 
@@ -2850,6 +2854,7 @@
     loadWallet: loadWallet,
     loadBalance: loadBalance,
     paymentRequiredError: paymentRequiredError,
+    quoteParts: quoteParts,
     quoteRange: quoteRange,
     loginHref: loginHref,
     /** 페이지 이동 — replace 면 지금 기록 칸을 바꾼다. 시험이 바꿔 끼운다 */
