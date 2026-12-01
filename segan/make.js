@@ -1420,10 +1420,6 @@
   }
 
   // ── ③ 결과 ─────────────────────────────────────────────
-  function won(n) {
-    return Number(n || 0).toLocaleString('ko-KR') + '원';
-  }
-
   function shotLabel(r) {
     return r && r.label ? r.label : '연출컷';
   }
@@ -1884,25 +1880,36 @@
     api.go(LIST_PAGE, true);
   }
 
-  /** 5 견적서 (예상 견적) — ai-design.html 과 같은 줄(품목 · 금액)과 합계 (VAT 포함) */
+  /**
+   * 예상 견적 범위 — 기준 견적(합계, VAT 포함)의 ±30 %, 만 원 단위 (2026-12-02 대표님
+   * 「상세 품목별로 보여주지 말고 최종 견적만 기준 견적에서 30 % ± 범위견적으로」).
+   * 서버가 준 띠(quote.band)가 있으면 그것, 없으면(예전 연출컷) 합계로 센다. 합계가 없으면 빈 글.
+   */
+  var QUOTE_SPREAD = 0.3;
+  function quoteRange(q) {
+    var total = Number(q && q.total) || 0;
+    if (!(total > 0)) return '';
+    var b = q.band && Number(q.band.min) > 0 && Number(q.band.max) > 0 ? q.band : null;
+    var man = function (v) {
+      return Math.round(Number(v) / 10000).toLocaleString('ko-KR') + '만';
+    };
+    return (
+      man(b ? b.min : total * (1 - QUOTE_SPREAD)) +
+      ' ~ ' +
+      man(b ? b.max : total * (1 + QUOTE_SPREAD)) +
+      ' 원'
+    );
+  }
+
+  /** 5 견적서 (예상 견적) — 품목 줄 없이 범위 한 줄 (VAT 포함) */
   function renderQuote() {
     var q = S.quote;
     var box = $('mkQuote');
-    var show = S.phase === 'done' && !!q;
+    var range = quoteRange(q);
+    var show = S.phase === 'done' && !!range;
     box.hidden = !show;
     if (!show) return;
-    $('mkQuoteRows').innerHTML = (q.items || [])
-      .map(function (it) {
-        return (
-          '<div class="mk-qrow"><span>' +
-          esc(it.name || it.label || '') +
-          '</span><span>' +
-          won(it.total != null ? it.total : it.price || it.amount) +
-          '</span></div>'
-        );
-      })
-      .join('');
-    $('mkQuoteTotal').textContent = won(q.total);
+    $('mkQuoteRange').textContent = range;
     $('mkConsult').setAttribute('href', consultHref());
   }
 
@@ -2843,6 +2850,7 @@
     loadWallet: loadWallet,
     loadBalance: loadBalance,
     paymentRequiredError: paymentRequiredError,
+    quoteRange: quoteRange,
     loginHref: loginHref,
     /** 페이지 이동 — replace 면 지금 기록 칸을 바꾼다. 시험이 바꿔 끼운다 */
     go: function (url, replace) {

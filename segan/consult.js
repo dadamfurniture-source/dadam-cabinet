@@ -118,10 +118,6 @@
     return (window.SeganShell && window.SeganShell.BIZ) || {};
   }
 
-  function won(n) {
-    return Number(n || 0).toLocaleString('ko-KR') + '원';
-  }
-
   function labelOf(list, value, key) {
     var k = key || 'value';
     for (var i = 0; i < (list || []).length; i++) if (list[i][k] === value) return list[i].label;
@@ -283,8 +279,9 @@
     ].filter(Boolean);
     $('csSumLine1').textContent = parts.join(' · ');
     var n = (g.images || []).length;
-    $('csSumLine2').textContent =
-      (g.quote ? '예상 견적 ' + won(g.quote.total) + ' · ' : '') + '연출컷 ' + n + '장';
+    // 견적은 한 금액이 아니라 범위로 (make.js quoteRange — 2026-12-02 대표님 「30 % ± 범위견적으로」)
+    var range = g.quote && M.quoteRange ? M.quoteRange(g.quote) : '';
+    $('csSumLine2').textContent = (range ? '예상 견적 ' + range + ' · ' : '') + '연출컷 ' + n + '장';
     var first = (g.images || [])[0];
     $('csThumb').hidden = !first;
     if (first) {

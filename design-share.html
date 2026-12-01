@@ -163,8 +163,15 @@
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
           });
         }
-        function won(n) {
-          return Number(n || 0).toLocaleString() + '원';
+        /** 예상 견적 범위 — 기준 견적(합계, VAT 포함)의 ±30 %, 만 원 단위 (segan/make.js quoteRange 와 같은 셈, 2026-12-02 대표님) */
+        function quoteRange(q) {
+          var total = Number(q && q.total) || 0;
+          if (!(total > 0)) return '';
+          var b = q.band && Number(q.band.min) > 0 && Number(q.band.max) > 0 ? q.band : null;
+          var man = function (v) {
+            return Math.round(Number(v) / 10000).toLocaleString('ko-KR') + '만';
+          };
+          return man(b ? b.min : total * 0.7) + ' ~ ' + man(b ? b.max : total * 1.3) + ' 원';
         }
         /** 붙박이장 내부 보기 칸 아래 한 줄 — 추천 구조면 이름·이유, 그리고 칸 구성 (2026-10-20) */
         function structureNoteHTML(st) {
@@ -254,23 +261,12 @@
           Array.prototype.forEach.call($('shots').querySelectorAll('img[data-shot]'), function (img) {
             loadShot(img, shots[Number(img.getAttribute('data-shot'))].url, token);
           });
-          var q = g.quote;
-          $('quote').innerHTML = q
+          // 품목 줄 없이 범위 한 줄 (2026-12-02 대표님 「최종 견적만 … 30 % ± 범위견적으로」)
+          var range = quoteRange(g.quote);
+          $('quote').innerHTML = range
             ? '<p class="v5-lede-eyebrow" style="margin:0 0 6px">ESTIMATE · 예상 견적</p>' +
-              (q.items || [])
-                .map(function (it) {
-                  return (
-                    '<div class="sh-quote-row"><span>' +
-                    esc(it.name) +
-                    (it.quantity ? ' · ' + esc(it.quantity) : '') +
-                    '</span><span>' +
-                    won(it.total != null ? it.total : it.price) +
-                    '</span></div>'
-                  );
-                })
-                .join('') +
-              '<div class="sh-quote-row sh-quote-row--total"><span>합계 (VAT 포함)</span><span>' +
-              won(q.total) +
+              '<div class="sh-quote-row sh-quote-row--total"><span>예상 견적 범위 (VAT 포함)</span><span>' +
+              esc(range) +
               '</span></div>'
             : '';
           $('loading').hidden = true;

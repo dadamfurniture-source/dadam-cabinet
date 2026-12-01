@@ -1063,3 +1063,17 @@ describe('② 요청 · AI 상담 — /api/chat (app · 줄인 방 사진) → �
     expect(log()[2][1]).toBe('<img src=x onerror=alert(1)>');
   });
 });
+
+describe('예상 견적 범위 — 기준 견적의 ±30 %, 만 원 단위 (2026-12-02 대표님)', () => {
+  test('합계로 센다 · 서버가 준 띠가 있으면 그것 · 합계가 없으면 빈 글', async () => {
+    const { M } = await load();
+    expect(M.quoteRange({ total: 1738000 })).toBe('122만 ~ 226만 원');
+    expect(M.quoteRange({ total: 12000000 })).toBe('840만 ~ 1,560만 원');
+    // 서버 띠(quote.band)가 있으면 그 값 — 품목 줄은 보지 않는다
+    expect(
+      M.quoteRange({ total: 1738000, band: { min: 1216600, max: 2259400 }, items: [{ name: '하부장', total: 1 }] })
+    ).toBe('122만 ~ 226만 원');
+    expect(M.quoteRange({ total: 2000000, band: { min: 0, max: 0 } })).toBe('140만 ~ 260만 원');
+    for (const q of [null, undefined, {}, { total: 0 }, { total: 'x' }]) expect(M.quoteRange(q)).toBe('');
+  });
+});
