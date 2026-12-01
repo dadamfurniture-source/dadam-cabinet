@@ -50,6 +50,17 @@ test('상판 길이는 specs.topSizes 합을 우선하고 없으면 하부 길�
   assert.equal(buildQuoteInput(noTop, 0).analysis.countertop_length_mm, 3000); // 하부 합
 });
 
+test('상판 길이에 하부 멍장 코너 벽 띄움을 더한다 (2026-12-02 대표님 「띄움 폭을 더하기」 — 엔진 bomBlindTopGapOf 와 같다)', () => {
+  const item = (blind) => ({ categoryId: 'sink', specs: {}, modules: [{ pos: 'lower', type: 'storage', w: 2356 }, Object.assign({ pos: 'lower', type: 'storage', w: 1026 }, blind), { pos: 'lower', type: 'storage', w: 722 }] });
+  const len = (blind) => buildQuoteInput(item(blind), 0).analysis.countertop_length_mm;
+  assert.equal(len({ id: 'corner-blind-lower' }), 4104 + 50);                       // 기존 플래너 멍장 — 엔진 기본 50
+  assert.equal(len({ id: 'corner-blind-lower', blindWallGap: 0 }), 4104);           // 띄움 0
+  assert.equal(len({ libId: 'LB-BLIND-1115-L', blindWallGap: 30 }), 4104 + 30);     // 간편 플래너 — 실어 보낸 값
+  assert.equal(len({ id: 'corner-blind-lower', blindKind: 'tall' }), 4104);         // 키큰장 멍장은 상판 없음
+  assert.equal(len({ id: 'corner-blind-upper', pos: 'upper' }), 4104 - 1026);       // 상부 멍장 — 하부 길이에 안 듦
+  assert.equal(len({}), 4104);                                                      // 멍장 없음
+});
+
 test('문자열 치수도 숫자로 처리한다', () => {
   const item = sinkItem();
   item.modules[0].w = '1000';
