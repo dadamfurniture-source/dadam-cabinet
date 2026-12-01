@@ -163,7 +163,7 @@
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
           });
         }
-        /** 예상 견적 범위 — 기준 견적(합계, VAT 포함)의 ±30 %, 만 원 단위 (segan/make.js quoteRange 와 같은 셈, 2026-12-02 대표님) */
+        /** 예상 견적 범위 — 기준 견적(합계, VAT 포함)의 ±30 %, 만 원 단위 (앱 연출컷 결과 화면의 quoteRange 와 같은 셈, 2026-12-02 대표님) */
         function quoteRange(q) {
           var total = Number(q && q.total) || 0;
           if (!(total > 0)) return '';
