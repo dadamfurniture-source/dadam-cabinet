@@ -454,3 +454,44 @@ test('라우트 — POST /planner/designs 는 로그인이 있어야 한다', as
   const res = await worker.fetch(new Request('https://w.example/planner/designs', { method: 'POST', body: '{}' }), ENV, { waitUntil() {} });
   assert.equal(res.status, 401);
 });
+
+/** 합성 JPEG — 머리 FF D8 FF 만 맞춘 바이트 (그림으로 열지 않는다) */
+const JPEG_DATA = `data:image/jpeg;base64,${btoa(String.fromCharCode(0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70))}`;
+
+test('연출 사진 (2026-12-02 「확인서에 연출사진 칸 · 플래너에서 고른 사진만」) — JPEG · PNG 를 kind photo 로, 6장까지, 모양이 틀리면 422', async () => {
+  const f = fakeSupabase();
+  try {
+    const r = await receivePlannerDesign(ENV, { user: { id: OWNER }, body: body({ renders: [
+      { item: 1, kind: 'photo', image: JPEG_DATA, width: 1440, height: 1920 },
+      { item: 1, kind: 'photo', image: `data:image/png;base64,${PNG_1PX}` },
+    ] }) });
+    assert.equal(r.renders_saved, 2);
+    assert.deepEqual(f.renderRows.map((x) => [x.kind, /\.(jpg|png)$/.exec(x.path)[1], x.width, x.camera.snapshot != null]), [['photo', 'jpg', 1440, true], ['photo', 'png', null, true]]);
+  } finally { f.restore(); }
+  const g = fakeSupabase();
+  try {
+    const bad = [
+      { item: 1, kind: 'photo', image: 'data:image/gif;base64,R0lGOD' },
+      { item: 1, kind: 'photo', image: `data:image/jpeg;base64,${PNG_1PX}` },
+      { item: 1, kind: 'photo', image: '' },
+      { item: 1, kind: 'photo', image: 'https://example.com/a.jpg' },
+    ];
+    for (const render of bad) {
+      await assert.rejects(() => receivePlannerDesign(ENV, { user: { id: OWNER }, body: body({ renders: [render] }) }), ValidationError, JSON.stringify(render).slice(0, 60));
+    }
+    await assert.rejects(() => receivePlannerDesign(ENV, { user: { id: OWNER }, body: body({ renders: Array.from({ length: 7 }, () => ({ item: 1, kind: 'photo', image: JPEG_DATA })) }) }), /6장까지/);
+    assert.equal(g.designPosts.length + g.uploads.length, 0, '아무것도 쓰지 않는다');
+  } finally { g.restore(); }
+});
+
+test('연출 사진 — DB 0086 전이면 사진만 빠지고 배치 평면 · 속 구조(0072) · 옛 종류는 들어간다 (판마다 따로 넣는다)', async () => {
+  const reject = (rows) => (rows.some((x) => x.kind === 'photo') ? { code: '23514', message: 'new row for relation "design_renders" violates check constraint "design_renders_kind_check"' } : null);
+  const f = fakeSupabase({ renderReject: reject });
+  try {
+    const r = await receivePlannerDesign(ENV, { user: { id: OWNER }, body: body({ renders: [{ item: 1, png: PNG_1PX }, { item: 1, kind: 'layout', svg: PLAIN_SVG }, { item: 1, kind: 'photo', image: JPEG_DATA }] }) });
+    assert.equal(r.renders_saved, 2);
+    assert.deepEqual(r.renders_dropped, [{ item: 1, kind: 'photo', reason: 'db_pending' }]);
+    assert.deepEqual(f.renderRows.map((x) => x.kind).sort(), ['front', 'layout']);
+    assert.equal(f.renderPosts.length, 3, '옛 종류 · 0072 · 0086 따로');
+  } finally { f.restore(); }
+});

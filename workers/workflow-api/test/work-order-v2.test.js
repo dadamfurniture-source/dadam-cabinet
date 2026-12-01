@@ -396,7 +396,9 @@ test('issueDocument(customer_confirmation) — v2 자료를 모으지 않는다,
     assert.equal(post.body.render_payload.renders, undefined);
     assert.equal(post.body.totals.sheet_count, undefined);
     const renderReads = calls.filter((c) => /\/design_renders\?/.test(c.url));
-    assert.ok(renderReads.every((c) => /kind=eq\.iso/.test(c.url)), '3D 앞모습 · 속 구조는 찾지 않는다');
+    // 외관 입체도(ISO) + 연출 사진(photo — 2026-12-02 「확인서에 연출사진 칸」)만 찾는다
+    //   (연출 사진은 그 판의 가장 최근 보내기 묶음을 가리려고 종류 없이 읽는다 — collectPhotos)
+    assert.ok(renderReads.every((c) => !/kind=eq\./.test(c.url) || /kind=eq\.iso/.test(c.url)), '3D 앞모습 · 속 구조는 찾지 않는다');
   });
 });
 
