@@ -98,7 +98,7 @@ test('주소가 없는 칸은 그리지 않는다 · 그림을 못 받으면 그
   expect(document.getElementById('doc').hidden).toBe(false);
 });
 
-test('예상 견적은 품목 줄 없이 기준 견적의 ±30 % 범위 한 줄 (2026-12-02 대표님)', async () => {
+test('예상 견적은 품목 줄 없이 기준 견적과 최소(−10 %) · 최대(+50 %) (2026-12-02 대표님)', async () => {
   boot({
     images: [],
     quote: { items: [{ name: '하부장 캐비닛', quantity: '4개', total: 1280000 }], total: 1738000 },
@@ -106,7 +106,9 @@ test('예상 견적은 품목 줄 없이 기준 견적의 ±30 % 범위 한 줄 
   await settle();
   const box = document.getElementById('quote');
   expect([...box.querySelectorAll('.sh-quote-row')].map((r) => r.textContent)).toEqual([
-    '예상 견적 범위 (VAT 포함)122만 ~ 226만 원',
+    '기준 견적 (VAT 포함)174만 원',
+    '최소 견적156만 원',
+    '최대 견적261만 원',
   ]);
   expect(box.textContent).not.toMatch(/하부장|1,280,000|1,738,000/);
 });

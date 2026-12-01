@@ -818,9 +818,9 @@
   white-space: nowrap;
 }
 
+/* 기준 견적 줄 — 세 줄(기준 · 최소 · 최대) 가운데 맨 위, 크게 (2026-12-02) */
 .mk-qrow--total {
   padding-top: 2px;
-  border-bottom: 0;
   font-size: 15px;
   font-weight: 400;
 }

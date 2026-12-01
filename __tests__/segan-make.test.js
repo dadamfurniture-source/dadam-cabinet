@@ -1064,16 +1064,19 @@ describe('② 요청 · AI 상담 — /api/chat (app · 줄인 방 사진) → �
   });
 });
 
-describe('예상 견적 범위 — 기준 견적의 ±30 %, 만 원 단위 (2026-12-02 대표님)', () => {
-  test('합계로 센다 · 서버가 준 띠가 있으면 그것 · 합계가 없으면 빈 글', async () => {
+describe('예상 견적 — 기준 견적과 최소(−10 %) · 최대(+50 %), 만 원 단위 (2026-12-02 대표님)', () => {
+  test('늘 합계에서 센다 · 예전에 저장된 띠는 보지 않는다 · 합계가 없으면 없다', async () => {
     const { M } = await load();
-    expect(M.quoteRange({ total: 1738000 })).toBe('122만 ~ 226만 원');
-    expect(M.quoteRange({ total: 12000000 })).toBe('840만 ~ 1,560만 원');
-    // 서버 띠(quote.band)가 있으면 그 값 — 품목 줄은 보지 않는다
+    expect(M.quoteParts({ total: 1738000 })).toEqual({ base: '174만 원', min: '156만 원', max: '261만 원' });
+    expect(M.quoteParts({ total: 12000000 })).toEqual({ base: '1,200만 원', min: '1,080만 원', max: '1,800만 원' });
+    // ±30 % 시절에 저장된 띠(quote.band) · 품목 줄이 있어도 합계에서 지금 비율로 센다
     expect(
-      M.quoteRange({ total: 1738000, band: { min: 1216600, max: 2259400 }, items: [{ name: '하부장', total: 1 }] })
-    ).toBe('122만 ~ 226만 원');
-    expect(M.quoteRange({ total: 2000000, band: { min: 0, max: 0 } })).toBe('140만 ~ 260만 원');
-    for (const q of [null, undefined, {}, { total: 0 }, { total: 'x' }]) expect(M.quoteRange(q)).toBe('');
+      M.quoteParts({ total: 2000000, band: { min: 1400000, max: 2600000 }, items: [{ name: '하부장', total: 1 }] })
+    ).toEqual({ base: '200만 원', min: '180만 원', max: '300만 원' });
+    expect(M.quoteRange({ total: 1738000 })).toBe('174만 원 (최소 156만 원 ~ 최대 261만 원)');
+    for (const q of [null, undefined, {}, { total: 0 }, { total: 'x' }]) {
+      expect(M.quoteParts(q)).toBeNull();
+      expect(M.quoteRange(q)).toBe('');
+    }
   });
 });

@@ -209,7 +209,7 @@ describe('목록에서 연 결과 — 내 연출컷 「하나 열기」에 있�
     const { calls } = await load();
     expect($('mkResInfo').textContent).toMatch(/^붙박이장 연출컷 · \d{4}\.\d{2}\.\d{2}$/);
     expect($('mkShots').querySelectorAll('img')).toHaveLength(4);
-    expect($('mkQuoteRange').textContent).toBe('122만 ~ 226만 원');
+    expect([$('mkQuoteBase').textContent, $('mkQuoteMin').textContent, $('mkQuoteMax').textContent]).toEqual(['174만 원', '156만 원', '261만 원']);
     expect($('mkConsult').getAttribute('href')).toBe(`consult.html?g=${ID}`);
     for (const id of ['mkShareBox', 'mkPostBox', 'mkConsentBox', 'mkManage'])
       expect([id, visible($(id))]).toEqual([id, true]);

@@ -279,7 +279,7 @@
     ].filter(Boolean);
     $('csSumLine1').textContent = parts.join(' · ');
     var n = (g.images || []).length;
-    // 견적은 한 금액이 아니라 범위로 (make.js quoteRange — 2026-12-02 대표님 「30 % ± 범위견적으로」)
+    // 기준 견적과 최소 · 최대 (make.js quoteRange — 2026-12-02 대표님 「기준 견적 표시 해주고 최소 최대 견적」)
     var range = g.quote && M.quoteRange ? M.quoteRange(g.quote) : '';
     $('csSumLine2').textContent = (range ? '예상 견적 ' + range + ' · ' : '') + '연출컷 ' + n + '장';
     var first = (g.images || [])[0];
