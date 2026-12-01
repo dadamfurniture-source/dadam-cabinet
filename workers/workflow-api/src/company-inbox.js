@@ -88,7 +88,7 @@ export const NEWS_LABEL = Object.freeze({
   quote_approved: '고객이 견적을 승인했습니다',
   quote_rejected: '고객이 견적 수정을 요청했습니다',
   order_created: '계약(수주)이 생겼습니다',
-  order_delivered: '배송으로 넘어갔습니다',
+  order_delivered: '설치로 넘어갔습니다',
   order_completed: '설치가 끝났습니다',
   request_recommended: '본사 추천이 도착했습니다',
   request_accepted: '팩토리가 제작 의뢰를 받았습니다',

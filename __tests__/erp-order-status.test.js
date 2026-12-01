@@ -22,7 +22,7 @@ async function settle() {
   for (let i = 0; i < 20; i++) await flush();
 }
 
-const LABEL = { confirmed: '접수', in_production: '생산 중', delivered: '배송', completed: '완료', cancelled: '취소' };
+const LABEL = { confirmed: '접수', in_production: '생산 중', delivered: '설치 중', completed: '완료', cancelled: '취소' };
 /** 워커 규칙과 같은 moves (화면은 받은 것만 그린다) */
 const MOVES = {
   in_production: [
@@ -135,7 +135,7 @@ describe('상태 바꾸기', () => {
     await openOrder(api);
     expect(text('#curStatus')).toBe('생산 중');
     const options = [...$('#selStatus').options].map((o) => [o.value, o.textContent]);
-    expect(options).toEqual([['', '고르기'], ['delivered', '배송'], ['completed', '완료'], ['cancelled', '취소'], ['confirmed', '접수']]);
+    expect(options).toEqual([['', '고르기'], ['delivered', '설치 중'], ['completed', '완료'], ['cancelled', '취소'], ['confirmed', '접수']]);
     expect($('#btnStatus').disabled).toBe(true);
     expect($('#inpStatusReason').hidden).toBe(true);
   });
@@ -177,7 +177,7 @@ describe('상태 바꾸기', () => {
   test('대표가 아니면 [대표 승인 요청] — 보낸 뒤 수주는 그대로, 승인 기다림이 뜬다', async () => {
     const api = fakeApi({ status: 'completed', owner: false });
     await openOrder(api);
-    expect([...$('#selStatus').options].map((o) => o.textContent)).toEqual(['고르기', '배송 — 대표 승인 요청']);
+    expect([...$('#selStatus').options].map((o) => o.textContent)).toEqual(['고르기', '설치 중 — 대표 승인 요청']);
     pick('delivered');
     expect($('#btnStatus').textContent).toBe('대표 승인 요청');
     expect(text('#statusHint')).toMatch(/대표가 승인하면 바뀝니다/);
@@ -189,7 +189,7 @@ describe('상태 바꾸기', () => {
     expect(text('#alert')).toMatch(/대표 승인 요청을 보냈습니다/);
     expect(text('#curStatus')).toBe('완료');
     expect($('#pendingBadge').hidden).toBe(false);
-    expect(text('#statusHint')).toMatch(/대표 승인을 기다리는 요청: 완료 → 배송 \(완료 되돌리기\) · 하자 보수/);
+    expect(text('#statusHint')).toMatch(/대표 승인을 기다리는 요청: 완료 → 설치 중 \(완료 되돌리기\) · 하자 보수/);
     // 목록에도 표시
     expect(text('#orderRows')).toMatch(/완료 승인 기다림/);
   });
@@ -203,7 +203,7 @@ describe('상태 바꾸기', () => {
       expect($('#selStatus').disabled).toBe(true);
       expect($('#btnStatus').disabled).toBe(true);
       expect($('#pendingBadge').hidden).toBe(false);
-      expect(text('#statusHint')).toMatch(/대표 승인을 기다리는 요청: 완료 → 배송 \(완료 되돌리기\) · 하자 — 승인 · 반려 전에는 상태를 바꿀 수 없습니다/);
+      expect(text('#statusHint')).toMatch(/대표 승인을 기다리는 요청: 완료 → 설치 중 \(완료 되돌리기\) · 하자 — 승인 · 반려 전에는 상태를 바꿀 수 없습니다/);
       $('#btnStatus').click();
       await settle();
       expect(patches(api)).toHaveLength(0);
@@ -213,7 +213,7 @@ describe('상태 바꾸기', () => {
   test('대표는 같은 바꾸기를 바로 한다 — 버튼은 [상태 바꾸기]', async () => {
     const api = fakeApi({ status: 'completed', owner: true });
     await openOrder(api);
-    expect([...$('#selStatus').options].map((o) => o.textContent)).toEqual(['고르기', '배송']);
+    expect([...$('#selStatus').options].map((o) => o.textContent)).toEqual(['고르기', '설치 중']);
     pick('delivered');
     expect($('#btnStatus').textContent).toBe('상태 바꾸기');
   });
@@ -258,8 +258,8 @@ describe('상태 기록', () => {
     await openOrder(api);
     const rows = [...document.querySelectorAll('#eventRows tr')].map((tr) => [...tr.children].map((td) => td.textContent.trim()));
     expect(rows).toEqual([
-      ['2026-10-28 10:00', '완료 → 배송 (완료 되돌리기)', '하자 <b>보수</b>', '대표 승인 2026-10-28 12:30'],
-      ['2026-10-27 10:00', '배송 → 완료', '-', '바로 바뀜'],
+      ['2026-10-28 10:00', '완료 → 설치 중 (완료 되돌리기)', '하자 <b>보수</b>', '대표 승인 2026-10-28 12:30'],
+      ['2026-10-27 10:00', '설치 중 → 완료', '-', '바로 바뀜'],
       ['2026-10-20 10:00', '취소 → 접수 (되살리기)', '다시', '반려 2026-10-21 10:00'],
     ]);
     expect(document.querySelector('#eventRows b')).toBeNull();
@@ -282,7 +282,7 @@ describe('대표 승인 기다림', () => {
     await settle();
     expect($('#requestsCard').hidden).toBe(false);
     const rows = [...document.querySelectorAll('#requestRows tr')].map((tr) => [...tr.children].slice(0, 5).map((td) => td.textContent.trim()));
-    expect(rows[0]).toEqual(['SO-1', '김고객', '완료 → 배송 (완료 되돌리기)', '하자', '2026-10-29 09:00']);
+    expect(rows[0]).toEqual(['SO-1', '김고객', '완료 → 설치 중 (완료 되돌리기)', '하자', '2026-10-29 09:00']);
     expect(text('#orderRows')).toMatch(/승인 기다림/);
 
     $('[data-approve="E7"]').click();
@@ -318,7 +318,7 @@ describe('대표 승인 기다림', () => {
   });
 });
 
-test('상태 이름 = 워커 ORDER_STATUS_LABELS (접수 · 생산 중 · 배송 · 완료 · 취소)', () => {
+test('상태 이름 = 워커 ORDER_STATUS_LABELS (접수 · 생산 중 · 설치 중 · 완료 · 취소)', () => {
   const erp = Function(`return ${HTML.match(/var STATUS_LABELS = (\{[\s\S]*?\});/)[1]}`)();
   const worker = Function(`return ${WORKER_EVENTS.match(/ORDER_STATUS_LABELS = Object\.freeze\((\{[\s\S]*?\})\);/)[1]}`)();
   expect(erp).toEqual(worker);
