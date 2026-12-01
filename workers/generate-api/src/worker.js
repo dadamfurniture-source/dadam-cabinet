@@ -72,6 +72,7 @@ import {
 } from './share.js';
 import { OWNER_SIGNED_TTL_SEC, signImageUrls, toStorageRef } from './storage-urls.js';
 import { removeCollectionPostsFor } from './collection-post.js';
+import { fusionGate } from './fusion-gate.js';
 import {
   assertHqPicker,
   listHqCollection,
@@ -300,6 +301,11 @@ export default {
         return json(await copyApplianceImage(request, env), 200, headers);
       }
 
+      // 2026-12-02: 퓨전 관문 — 본사 전용 도구 (fusion-gate.js, DB 0085). 고객용 POST /api/generate 는 퓨전을 받지 않는다
+      if (url.pathname === '/api/admin/fusion-gate' || url.pathname.startsWith('/api/admin/fusion-gate/')) {
+        return json(await fusionGate(request, env, url), 200, headers);
+      }
+
       // 2026-11-20: 본사가 고른 연출컷만 시공사례에 (hq-collection.js, DB 0075)
       const hqc = url.pathname.match(/^\/api\/hq\/collection(?:\/([0-9a-f-]{36}))?$/);
       if (hqc) return json(await hqCollection(request, env, hqc[1], url), 200, headers);
@@ -493,6 +499,8 @@ async function createGeneration(request, env, headers) {
     parent = await selectOne(env, 'generations', { id: `eq.${parent_id}`, select: '*' });
     if (!parent || parent.user_id !== user.id)
       throw new NotFoundError('원본 생성 결과를 찾을 수 없습니다');
+    // 2026-12-02: 관문 연출컷(options.gate)은 다시 생성하지 않는다 — 입력 사진이 관문 사진 세트다 (fusion-gate.js)
+    if (parent.options && parent.options.gate === true) throw badRequest('관문 연출컷은 다시 생성할 수 없습니다', 'gate_row');
   }
   if (!parent && !room_image) throw new ValidationError('room_image is required');
 
@@ -884,6 +892,12 @@ async function deleteGeneration(request, env, id) {
   const { row } = await requireOwner(request, env, id);
   if (ACTIVE_STATUSES.includes(row.status) && !isStale(row)) {
     throw new ConflictError('생성 중인 결과는 삭제할 수 없습니다');
+  }
+  // 2026-12-02: 관문 연출컷은 여기서 지우지 않는다 — 입력 사진이 회차의 사진 세트라 같이 지워지면 안 된다 (회차째 지운다, fusion-gate.js)
+  if (row.options && row.options.gate === true) {
+    const e = new ConflictError('관문 연출컷은 관문 화면에서 회차째 지웁니다');
+    e.code = 'gate_row';
+    throw e;
   }
   const paths = [];
   if (row.inputs && row.inputs.room) paths.push(row.inputs.room.path);
