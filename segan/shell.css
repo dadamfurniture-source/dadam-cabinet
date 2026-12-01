@@ -3508,6 +3508,13 @@ button.sm-num[aria-pressed='true'] {
   line-height: 1.6;
 }
 
+/* 기본 이름 고르기 — 목록 칸 바로 아래 (2026-12-02) */
+.ps-color-col {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
 .ps-colors textarea[aria-invalid='true'] {
   padding: 11px;
   border: 2px solid var(--v5-tan);
