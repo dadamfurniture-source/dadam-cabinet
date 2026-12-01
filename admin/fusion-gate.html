@@ -661,7 +661,8 @@
                 i.verdict && g && g.auto
                   ? '<div class="auto">자동 검수: ' + (g.auto.passed ? '통과' : g.auto.verdict === 'unchecked' ? '확인 못 함' + (g.auto.reason ? ' (' + esc(g.auto.reason) + ')' : '') : '불통과') + ' · 그림 ' + esc(g.auto.draws) + '장' +
                     (g.auto.issues.length ? ' · ' + esc(g.auto.issues.map((x) => x.code + (x.id ? ' ' + x.id : '')).join(', ')) : '') + (g.auto.rules.length ? ' · ' + esc(g.auto.rules.join(', ')) : '') +
-                    (g.auto.cover && g.auto.cover.length ? ' · 가리기로 읽은 창 ' + esc(g.auto.cover.join(', ')) : '') + '</div>' +
+                    (g.auto.cover && g.auto.cover.length ? ' · 가리기로 읽은 창 ' + esc(g.auto.cover.join(', ')) : '') +
+                    (g.auto.warns && g.auto.warns.length ? ' · 알림 ' + esc(g.auto.warns.map((x) => x.code + (x.id ? ' ' + x.id : '')).join(', ')) : '') + '</div>' +
                     (g.auto.guidance ? '<div class="auto">고객 안내: ' + esc(g.auto.guidance.cause) + ' → ' + esc((g.auto.guidance.actions || []).map((x) => x.text).join(' / ')) + '</div>' : '')
                   : '';
               const asked = s.request ? '<div class="asked">고객 요청 글: ' + esc(s.request) + '</div>' : '';

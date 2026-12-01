@@ -226,6 +226,7 @@ test('고객 요청 글 — 사진과 카드에 풀어 쓰고, 가리기로 읽�
   const failed = {
     ...auto(false),
     cover: ['w2'],
+    warns: [{ code: 'cover_missed', id: 'w2' }],
     guidance: { code: 'openings', cause: '결과에서 창문이나 문의 자리 · 크기가 원본과 달라졌습니다.', actions: [{ key: 'step_back', text: '한두 걸음 물러나 찍어 주세요.' }] },
   };
   await boot({ items: [item('i1', 's01', { generation: { ...item('i1', 's01').generation, auto: failed } })] });
@@ -241,7 +242,7 @@ test('고객 요청 글 — 사진과 카드에 풀어 쓰고, 가리기로 읽�
   $('filter').value = 'all';
   $('filter').dispatchEvent(new Event('change'));
   const lines = [...card('i1').querySelectorAll('.auto')].map((el) => el.textContent);
-  expect(lines[0]).toContain('가리기로 읽은 창 w2');
+  expect(lines[0]).toContain('가리기로 읽은 창 w2 · 알림 cover_missed w2');
   expect(lines[1]).toBe('고객 안내: 결과에서 창문이나 문의 자리 · 크기가 원본과 달라졌습니다. → 한두 걸음 물러나 찍어 주세요.');
 });
 

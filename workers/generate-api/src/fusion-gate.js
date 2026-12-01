@@ -478,7 +478,9 @@ async function getRun(env, id) {
             site: (g.wall_analysis && g.wall_analysis.site) || null,
             style: fusion ? { fronts: fusion.style && fusion.style.fronts, category_from: fusion.category_from } : null,
             // 자동 검수 — 화면은 대표님이 판정한 뒤에만 보여 준다
-            auto: base ? { passed: base.passed === true, verdict: base.structure && base.structure.verdict, reason: base.structure && base.structure.reason, issues: (base.structure && base.structure.issues) || [], rules: base.rules || [], draws: base.draws || 1 } : null,
+            auto: base ? { passed: base.passed === true, verdict: base.structure && base.structure.verdict, reason: base.structure && base.structure.reason, issues: (base.structure && base.structure.issues) || [], rules: base.rules || [], draws: base.draws || 1,
+              // 창문 규칙 (2026-12-02): 알림(가려 달라고 한 창이 가려졌나 covered_ok · cover_missed) · 가리기로 읽은 창 · 고객에게 나갔을 안내
+              warns: (base.structure && base.structure.warns) || [], cover: (fusion && fusion.cover) || [], guidance: base.guidance || null } : null,
             images: images.map((im) => ({ slot: im.slot, label: im.label, url: url(im.path), pasted: im.pasted === true })),
             attempts: base && Array.isArray(base.attempts) ? base.attempts.map((a) => ({ n: a.n, verdict: a.verdict, codes: a.codes, url: url(a.path) })) : [],
           }
