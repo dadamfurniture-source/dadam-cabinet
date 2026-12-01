@@ -210,8 +210,7 @@ ${toolbar ? PRINT_TOOLBAR : ''}
   </dl>
 
   ${specSheet(doc, snapshot)}
-  ${exteriorSheet(snapshot, doc, renderUrls)}
-  ${photoSheet(doc, renderUrls)}
+  ${exteriorSheet(snapshot, doc, renderUrls)}${photoSheet(doc, renderUrls)}
   ${quoteSheet(quote)}
 
   <div class="note">

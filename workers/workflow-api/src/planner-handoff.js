@@ -175,7 +175,8 @@ async function saveRenders(env, designId, renders, contentHash) {
       await uploadObject(env, RENDERS_BUCKET, path, r.bytes, r.contentType);
       ready.push({
         r,
-        row: { design_id: designId, item_unique_id: r.item, kind: r.kind, path, width: r.width, height: r.height, camera: { source: PLANNER_SOURCE, snapshot: contentHash || null, ...(r.meta || {}) } },
+        // batch — 한 번 보낸 그림 묶음 (연출 사진은 그 판의 가장 최근 묶음만 확인서에 — work-order-data.js collectPhotos)
+        row: { design_id: designId, item_unique_id: r.item, kind: r.kind, path, width: r.width, height: r.height, camera: { source: PLANNER_SOURCE, snapshot: contentHash || null, batch: stamp, ...(r.meta || {}) } },
       });
     } catch (e) {
       console.warn(`[planner-handoff] ${KIND_NAME[r.kind]}을 올리지 못했습니다 — 없이 발행합니다:`, e && e.message);
