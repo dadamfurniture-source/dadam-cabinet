@@ -57,13 +57,28 @@ function specSheet(doc, snapshot) {
   </table>`;
 }
 
-/** 품목마다 외관 정면도, 벽이 둘 이상인 코너 품목은 아이소메트릭. 그릴 모듈이 없는 품목은 건너뛴다. */
-function exteriorSheet(snapshot) {
+/**
+ * 품목마다 외관 그림 — 플래너가 보낸 입체도(ISO 도면, 발행 때 고정한 iso_renders)가 있으면 그것 (2026-12-02 대표님 「확인서 입체도로」),
+ * 없으면 예전대로 정면도 · 코너 품목은 아이소메트릭. 그릴 것이 없는 품목은 건너뛴다.
+ * renderUrls = 고정한 그림의 서명 주소 (documents.js resolvePrintAssets — 고객 확인서는 입체도만)
+ */
+function exteriorSheet(snapshot, doc, renderUrls) {
   const design = snapshot.design_payload || {};
   const items = Array.isArray(design.items) ? design.items : [];
+  const rp = (doc && doc.render_payload) || {};
+  const isoList = Array.isArray(rp.iso_renders) ? rp.iso_renders : [];
+  const urls = renderUrls instanceof Map ? renderUrls : new Map(Object.entries(renderUrls || {}));
+  const isoUrlOf = (i) => {
+    const r = isoList.find((x) => x && x.item_index === i);
+    return r && r.path ? urls.get(r.path) || null : null;
+  };
   const boxes = items
     .map((item, i) => {
       const label = esc(item.labelName || CATEGORY_NAMES[item.categoryId] || `품목 ${i + 1}`);
+      const iso = isoUrlOf(i);
+      if (iso) {
+        return `<div class="elev-box"><img src="${esc(iso)}" alt="${label} 입체도" style="width:100%;height:auto"><div class="elev-cap">${label} · 입체도 (mm)</div></div>`;
+      }
       const corner = isCornerItem(item);
       const svg = corner ? isoSvg(item) : elevationSvg(item, { warnings: false });
       if (!svg) return '';
@@ -147,7 +162,7 @@ function decisionStamp(doc) {
   return '';
 }
 
-export function renderCustomerConfirmation(doc, snapshot, { toolbar = true } = {}) {
+export function renderCustomerConfirmation(doc, snapshot, { toolbar = true, renderUrls = null } = {}) {
   const quote = doc.render_payload?.quote || snapshot.quote_payload;
   const validUntil = doc.expires_at ? ymd(doc.expires_at) : null;
 
@@ -174,7 +189,7 @@ ${toolbar ? PRINT_TOOLBAR : ''}
   </dl>
 
   ${specSheet(doc, snapshot)}
-  ${exteriorSheet(snapshot)}
+  ${exteriorSheet(snapshot, doc, renderUrls)}
   ${quoteSheet(quote)}
 
   <div class="note">

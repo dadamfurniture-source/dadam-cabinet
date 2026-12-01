@@ -611,7 +611,8 @@ async function handlePublicConfirm(request, env, { ctx } = {}) {
     success: true,
     data: {
       // 문서 본문만. 승인 폼은 confirm.html 이 iframe 바깥에 그린다.
-      html: renderDocument(doc, snapshot, { toolbar: false }),
+      // 확인서 외관 입체도(발행 때 고정한 플래너 ISO)의 서명 주소 — 못 만들면 정면도로 연다 (resolvePrintAssets, 2026-12-02)
+      html: renderDocument(doc, snapshot, { toolbar: false, ...(await resolvePrintAssets(env, doc)) }),
       // 외관 3D (서명 URL 1시간) — confirm.html 이 iframe 바깥에 뷰어로 그린다. 없으면 null
       exterior_glb_url: exteriorGlbUrl,
       doc_no: doc.doc_no,
