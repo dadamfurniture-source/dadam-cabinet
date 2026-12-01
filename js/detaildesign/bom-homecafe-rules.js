@@ -15,10 +15,16 @@
  *   뒷판  MDF 18T  (W−36) × H         1  2면(가로)
  *   선반  MDF 18T  (W−36) × (D−15)    2  1면(전)
  *   도어  MDF 18T  (floor(W/n)−4) × (H+20)   n  4면   (n = 도어 수, 없으면 1)
+ *         하부장 위(상판 위)에 선 홈카페장은 (floor(W/n)−4) × H — 아래 2026-12-02
  *
  * 2026-10-29 사장님 (간편 플래너 키큰장 가운데 단 홈카페 — 「도어 있음도 있고, 없음도 있는 걸로」): **도어 없는 홈카페장** —
  *   부재는 위 몸통 그대로이고 도어만 없다 (fridge.md §6 "오픈형 중간장"). 구조 칸 타입이 'open' 이면 브리지가 BOM 모듈에
  *   homecafeOpen 을 싣고, doorOf(…, { open: true }) 가 null 이다 (자재 도어 행 · 경첩이 같이 없다).
+ *
+ * 2026-12-02 대표님 「홈카페장에 도어가 있고 상판이 있다면, 도어는 상판 위에 맞게 맞춤」: 하부장 위 수납장(상판 위 — 브리지
+ *   mod.stackBox)으로 선 홈카페장은 도어가 몸통 밑으로 내려갈 자리가 없다 → 도어 = 몸통 높이 (DOOR_H_PLUS_ON_TOP 0,
+ *   doorOf(…, { onTop: true })). 하부장 위 다른 수납장의 도어 내림 0(extractors.js BOM_STACK_BOX, 2026-11-21)과 같다.
+ *   상판 없는 자리(바닥에 선 홈카페장 · 냉장고장)는 예전 그대로 H + 20.
  *
  * 순수 함수만 있다. 브라우저는 전역 `DadamHomecafeRules`, Node(Jest)는 module.exports.
  * BOM(extractors.js)과 플래너(mockup-structure)가 같은 이 파일을 읽는다.
@@ -40,6 +46,7 @@
     SHELF_QTY: 2,
     DOOR_W_MINUS: 4,         // 도어 = floor(W / n) − 4
     DOOR_H_PLUS: 20,         // 도어 = H + 20
+    DOOR_H_PLUS_ON_TOP: 0,   // 하부장 위(상판 위) 홈카페장 도어 = H (2026-12-02 대표님 「상판 위에 맞게」)
     DEFAULT_W: 600,          // data-constants.js FRIDGE_RULES.HOMECAFE_W
   });
 
@@ -72,14 +79,16 @@
 
   /**
    * 도어 — 수는 doorCount, 없거나 0 이하면 1 (extractFridge 와 같다).
-   * @param {{open?: boolean}} [opts] open = 도어 없는 홈카페장 (2026-10-29) — null
+   * @param {{open?: boolean, onTop?: boolean}} [opts] open = 도어 없는 홈카페장 (2026-10-29) — null
+   *   onTop = 하부장 위(상판 위)에 선 홈카페장 (2026-12-02) — 도어 높이 = 몸통 H
    */
   function doorOf(o, doorCount, opts) {
     if (opts && opts.open) return null;
     const W = dim(o && o.W), H = dim(o && o.H);
     const n = Math.max(1, Math.round(Number(doorCount) || 0));
     if (!W || !H) return null;
-    return { w: Math.floor(W / n) - R.DOOR_W_MINUS, h: H + R.DOOR_H_PLUS, qty: n };
+    const plus = opts && opts.onTop ? R.DOOR_H_PLUS_ON_TOP : R.DOOR_H_PLUS;
+    return { w: Math.floor(W / n) - R.DOOR_W_MINUS, h: H + plus, qty: n };
   }
 
   return { RULES: HOMECAFE_RULES, isHomecafe, partsOf, doorOf };

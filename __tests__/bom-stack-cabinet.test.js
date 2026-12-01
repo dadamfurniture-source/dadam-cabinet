@@ -53,7 +53,7 @@ const upper2 = (W, extra) =>
 /**
  * 하부 줄: 2도어 600 · 2도어 600 (둘 위에 수납장) · 2도어 600 (상판).
  *   위 수납장 1200 — 몸통 윗면 858 ~ 상몰딩 밑 2240 = 1382 (+ 상몰딩 60 = 플래너 H 1442).
- * @param {object} [o]  handle · glass · outlet (하부장 l2 에) · category (품목 — 비우면 싱크대)
+ * @param {object} [o]  handle · glass · outlet (하부장 l2 에) · category (품목 — 비우면 싱크대) · homecafe (수납장이 홈카페장 2도어)
  */
 function line(o) {
   const opt = o || {};
@@ -99,7 +99,11 @@ function line(o) {
     l2: door2(600, opt.outlet !== undefined ? { outlet: opt.outlet } : {}),
     s1: upper2(
       opt.middle ? 600 : 1200,
-      Object.assign({ moldingH: 60, stackBox: true }, opt.glass ? { glassDoor: 'alu' } : {})
+      Object.assign(
+        { moldingH: 60, stackBox: true },
+        opt.glass ? { glassDoor: 'alu' } : {},
+        opt.homecafe ? { moduleKind: 'homecafe' } : {}
+      )
     ),
   };
   const conv = loadConverter()._convertPlannerModules(
@@ -235,6 +239,34 @@ describe('BOM — 하부장 위 수납장', () => {
       const l0 = spec.items[0].modules.find((m) => m.moduleKey === `0-${key('l0')}`);
       expect(l0.parts.some((p) => p.part === '천판')).toBe(true);
     }
+  });
+});
+
+describe('BOM — 하부장 위(상판 위) 홈카페장 (2026-12-02 대표님 「도어는 상판 위에 맞게 맞춤」)', () => {
+  test('도어 = 몸통 높이 (H + 20 아님) — 자재 도어 행 · 경첩 · 조립 자리', () => {
+    for (const o of [{ homecafe: true }, { homecafe: true, handle: '푸쉬' }]) {
+      const { conv, rowsOf, hardware, spec, key } = line(o);
+      const m = conv.modules.find((x) => x.id === key('s1'));
+      expect([m.moduleKind, m.pos, m.stackBox, m.h]).toEqual(['homecafe', 'upper', true, 1382]);
+      const door = rowsOf('s1').find((r) => r.part === '도어');
+      expect([door.h, door.qty]).toEqual([1382, 2]);
+      const hinge = hardware.find((h) => h.category === '경첩' && h.moduleKey === `0-${key('s1')}`);
+      expect(hinge).toBeTruthy();
+      expect(Math.max(...hinge.boring)).toBeLessThan(1382);
+      const s1 = spec.items[0].modules.find((x) => x.moduleKey === `0-${key('s1')}`);
+      const doors = s1.parts.filter((p) => p.part === '도어');
+      expect(doors).toHaveLength(2);
+      // 윗변 = 몸통 상단, 밑단 = 몸통 바닥 (= 상판 윗면) — 상판에 박히지 않는다
+      for (const d of doors) expect([d.box.min[1] + 0, d.box.max[1]]).toEqual([0, 1382]);
+      expect((spec.items[0].unplaced || []).filter((u) => u.moduleKey === `0-${key('s1')}` && /door/.test(u.reason))).toEqual([]);
+    }
+  });
+
+  test('상판 없는 자리 홈카페장은 예전 그대로 H + 20 (규칙 파일)', () => {
+    const HC = require('../js/detaildesign/bom-homecafe-rules.js');
+    expect(HC.doorOf({ W: 600, H: 800 }, 1).h).toBe(820);
+    expect(HC.doorOf({ W: 600, H: 800 }, 1, { onTop: true }).h).toBe(800);
+    expect(HC.doorOf({ W: 600, H: 800 }, 1, { open: true, onTop: true })).toBeNull();
   });
 });
 
