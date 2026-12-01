@@ -39,18 +39,22 @@ const INSTALL = 200000;
 const DEMOLITION_PER_1000 = 30000;
 
 /**
- * 고객에게 보이는 예상 견적 범위 (2026-12-02 대표님 「상세 품목별로 보여주지 말고 최종 견적만
- * 기준 견적에서 30 % ± 범위견적으로」). 기준 = 합계(VAT 포함). 합계가 없으면 null.
+ * 고객에게 보이는 예상 견적의 최소 · 최대. 기준 = 합계(VAT 포함). 합계가 없으면 null.
+ *   2026-12-02 대표님 「상세 품목별로 보여주지 말고 최종 견적만」 → 같은 날 「기준 견적 표시 해주고 최소 최대 견적 보여줘.
+ *   최소는 -10% 최대는 +50%」. 화면은 기준 견적(합계)과 함께 이 둘을 보인다 — 화면도 같은 비율로 합계에서 센다
+ *   (앱 연출컷 결과 화면의 QUOTE_MIN_RATE · QUOTE_MAX_RATE).
  */
-export const QUOTE_SPREAD = 0.3;
+export const QUOTE_MIN_RATE = 0.9;
+export const QUOTE_MAX_RATE = 1.5;
 export function quoteBand(total) {
   const t = Number(total);
   if (!(t > 0)) return null;
-  return { min: Math.round(t * (1 - QUOTE_SPREAD)), max: Math.round(t * (1 + QUOTE_SPREAD)) };
+  return { min: Math.round(t * QUOTE_MIN_RATE), max: Math.round(t * QUOTE_MAX_RATE) };
 }
 
 /**
- * 공유 링크로 나가는 견적 — 품목 줄 · 소계는 싣지 않고 합계와 범위만 (예전 행은 합계로 띠를 센다).
+ * 공유 링크로 나가는 견적 — 품목 줄 · 소계는 싣지 않고 기준 견적(합계)과 최소 · 최대만. 띠는 저장된 값이 아니라
+ *   늘 합계에서 지금 비율로 센다 (비율을 바꾸기 전에 만든 연출컷도 같은 식으로 보인다).
  * 견적이 없거나 합계가 없으면 null.
  */
 export function sharedQuote(quote) {
