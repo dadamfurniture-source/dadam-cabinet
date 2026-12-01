@@ -87,6 +87,7 @@ export function pickable(row) {
   if (!row || row.status !== 'done') return false;
   const opts = row.options || {};
   if (opts.mode === 'planner') return false;
+  if (opts.gate === true) return false; // 퓨전 관문의 연출컷 (2026-12-02, fusion-gate.js) — 고객 것이 아니다
   if (!CATEGORIES.includes(row.category)) return false;
   return !!baseImage(row);
 }
