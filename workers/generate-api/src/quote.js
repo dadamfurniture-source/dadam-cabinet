@@ -38,6 +38,26 @@ RATES.bedroom = RATES.wardrobe;
 const INSTALL = 200000;
 const DEMOLITION_PER_1000 = 30000;
 
+/**
+ * 고객에게 보이는 예상 견적 범위 (2026-12-02 대표님 「상세 품목별로 보여주지 말고 최종 견적만
+ * 기준 견적에서 30 % ± 범위견적으로」). 기준 = 합계(VAT 포함). 합계가 없으면 null.
+ */
+export const QUOTE_SPREAD = 0.3;
+export function quoteBand(total) {
+  const t = Number(total);
+  if (!(t > 0)) return null;
+  return { min: Math.round(t * (1 - QUOTE_SPREAD)), max: Math.round(t * (1 + QUOTE_SPREAD)) };
+}
+
+/**
+ * 공유 링크로 나가는 견적 — 품목 줄 · 소계는 싣지 않고 합계와 범위만 (예전 행은 합계로 띠를 센다).
+ * 견적이 없거나 합계가 없으면 null.
+ */
+export function sharedQuote(quote) {
+  const band = quote && typeof quote === 'object' ? quoteBand(quote.total) : null;
+  return band ? { total: Number(quote.total), band } : null;
+}
+
 export function buildQuote(category, wallW) {
   const rate = RATES[category] || RATES.storage;
   const mm = Math.max(0, Number(wallW) || 0);
@@ -80,6 +100,8 @@ export function buildQuote(category, wallW) {
     vat,
     total,
     range: { min: Math.round(total * 0.95), max: Math.round(total * 1.3) },
+    // 화면이 고객에게 보이는 범위 — 품목 줄(items)은 기록 · 직원 화면용으로 남긴다
+    band: quoteBand(total),
     grade: 'basic',
   };
 }
