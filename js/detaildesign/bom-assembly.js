@@ -1332,7 +1332,8 @@
         const xs = doorXsOf(W, row);
         if (homecafe) {
           // 홈카페장 도어 (W−4)/n × (H+20) — 2026-10-22 사장님 카드 "아래로 20": 윗변 = 몸통 상단, 밑단이 20 아래
-          const y0 = row.h > H ? H - row.h : null;
+          //   2026-12-02 하부장 위(상판 위) 홈카페장은 도어 = H — 밑단 = 몸통 바닥 (y0 0)
+          const y0 = row.h >= H ? H - row.h : null;
           if (!xs || y0 == null) { skip(row, 'door-layout-unknown'); return; }
           xs.forEach((x0, k) => parts.push(makePart(row, k, { o: [x0, y0, zFront], u: '+x', v: '+y', n: '+z' }, [], 'exterior', { doorIdx: k })));
           return;
