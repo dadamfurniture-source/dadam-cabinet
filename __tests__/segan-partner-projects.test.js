@@ -463,7 +463,7 @@ describe('프로젝트 관리 — 단계로 거른 보기 (segan/me.js 가 setVi
       label: '싱크대',
       step: 'make',
       step_label: '생산',
-      next: { key: 'deliver', label: '배송으로 넘기기', go: 'order:' + ORD, wait: false, since: null, allowed: true },
+      next: { key: 'deliver', label: '설치로 넘기기', go: 'order:' + ORD, wait: false, since: null, allowed: true },
       draft_id: D_SINK,
       design_id: 'design-1',
       order_id: ORD,
@@ -549,7 +549,7 @@ describe('프로젝트 관리 — 단계로 거른 보기 (segan/me.js 가 setVi
     document.body.insertAdjacentHTML('beforeend', '<div id="itemProbe">' + flows.map((x) => x.act).join('') + '</div>');
     const probe = document.getElementById('itemProbe');
     const [deliver, design] = [...probe.children];
-    expect([deliver.getAttribute('data-act'), deliver.getAttribute('data-id'), deliver.textContent]).toEqual(['next-sheet', ORD, '배송으로 넘기기']);
+    expect([deliver.getAttribute('data-act'), deliver.getAttribute('data-id'), deliver.textContent]).toEqual(['next-sheet', ORD, '설치로 넘기기']);
     expect(design.textContent).toBe('설계 이어서');
     // 플래너 주소 — 그 품목의 초안으로 / 프로젝트로 (앱의 플래너 링크가 있을 때만)
     const links = (window.SeganShell && window.SeganShell.ROLE_LINKS) || [];
@@ -767,7 +767,7 @@ describe('프로젝트 관리 — 단계로 거른 보기 (segan/me.js 가 setVi
   test('「보류 · 그만둠」 단추(한 건 화면의 관리 칸) — 서버가 쓸 수 있다고 할 때만(hold_ready), 대표 · 실장 · 담당자에게, 계약금을 받은 프로젝트에는 없다. 보류한 줄은 「보류」 보기에', async () => {
     const items = [
       item(P1, '설계 전', { step: 'consult', next: next('design_start', '설계 시작', 'planner?project=' + P1) }),
-      item(P3, '계약금 받음', { step: 'make', next: next('deliver', '배송으로 넘기기', 'order:' + ORD), deposit_paid: true }),
+      item(P3, '계약금 받음', { step: 'make', next: next('deliver', '설치로 넘기기', 'order:' + ORD), deposit_paid: true }),
       item(P4, '보류한 것', { status: 'on_hold', step: 'quote', next: null, hold_until: '2026-12-05', status_note: '이사 날짜 미정', deposit_paid: true }),
       item(P5, '그만둔 것', { status: 'cancelled', step: 'done', next: null, status_note: '고객 포기' }),
     ];

@@ -172,7 +172,7 @@ function load(options = {}) {
     STATUS: {
       confirmed: '접수',
       in_production: '생산 중',
-      delivered: '배송',
+      delivered: '설치 중',
       completed: '완료',
       cancelled: '취소',
     },
@@ -1293,7 +1293,7 @@ describe('품목 칸 · 단계 칸의 품목 이름', () => {
         step: x.step,
         stepLabel: x.step === 'make' ? '제작' : '설계',
         note: x.step === 'design' ? '' : '',
-        act: '<button type="button" class="mk-btn mk-btn--solid" data-act="next-sheet" data-id="' + (x.order_id || 'none') + '">' + (x.step === 'make' ? '배송으로 넘기기' : '설계 이어서') + '</button>',
+        act: '<button type="button" class="mk-btn mk-btn--solid" data-act="next-sheet" data-id="' + (x.order_id || 'none') + '">' + (x.step === 'make' ? '설치로 넘기기' : '설계 이어서') + '</button>',
         tail: '',
         open: x.draft_id ? 'https://app.example/planner/?draft=' + x.draft_id : '',
         draftId: x.draft_id || '',

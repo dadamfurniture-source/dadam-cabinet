@@ -1,7 +1,9 @@
 /**
  * 수주 상태 바꾸기 규칙 · 기록 (order_events — database/migrations/0013_order_events.sql).
  *
- * 상태: 접수(confirmed) → 생산 중(in_production) → 배송(delivered) → 완료(completed), 그리고 취소(cancelled).
+ * 상태: 접수(confirmed) → 생산 중(in_production) → 설치 중(delivered) → 완료(completed), 그리고 취소(cancelled).
+ *   delivered 의 화면 이름은 「설치 중」이다 (2026-12-02 대표님 「설치기사가 생산품을 실고 간다」 — 공장에서 내보내는 것이 곧 설치로 넘기는 것.
+ *   값 · 날짜 칸(delivered_at — 설치로 넘긴 날)은 그대로).
  * 바꿀 수 있는 짝은 아래 TRANSITIONS 표 하나로 정한다. 표에 없는 짝은 422 와 함께 바꿀 수 있는 상태를 알려 준다.
  *   바로      — 수주를 고칠 수 있는 사람이면 바로 바뀐다. 취소 · 한 단계 뒤로는 사유가 있어야 한다.
  *   대표 승인 — 완료 되돌리기(완료 → 배송) · 되살리기(취소 → 접수). 사유가 있어야 한다.
@@ -33,7 +35,7 @@ import {
 export const ORDER_STATUS_LABELS = Object.freeze({
   confirmed: '접수',
   in_production: '생산 중',
-  delivered: '배송',
+  delivered: '설치 중',
   completed: '완료',
   cancelled: '취소',
 });

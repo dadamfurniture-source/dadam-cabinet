@@ -75,7 +75,7 @@
   var STATUS = {
     confirmed: '접수',
     in_production: '생산 중',
-    delivered: '배송',
+    delivered: '설치 중', // 설치 기사가 싣고 간다 (2026-12-02 대표님 — 예전 「배송」. 워커 ORDER_STATUS_LABELS 와 같다)
     completed: '완료',
     cancelled: '취소',
   };
@@ -166,7 +166,7 @@
     moveRequest: '대표가 승인하면 바뀝니다. 그 전까지 수주는 그대로입니다.',
     moveReason: '사유를 적어야 바꿀 수 있습니다.',
     // 계약금을 받기 전에는 접수에서 앞으로 못 간다 (대표님 2026-11-23 · 서버 409 deposit_required)
-    moveDeposit: '계약금 입금을 적어야 생산 · 배송 · 완료로 넘어갑니다 — 아래 수금에서 계약금 받은 날을 적어 주세요.',
+    moveDeposit: '계약금 입금을 적어야 생산 · 설치 · 완료로 넘어갑니다 — 아래 수금에서 계약금 받은 날을 적어 주세요.',
     movePick: '바꿀 상태를 골라 주세요.',
     moveReasonEmpty: '사유를 적어 주세요.',
     payTitle: '수금 일정',

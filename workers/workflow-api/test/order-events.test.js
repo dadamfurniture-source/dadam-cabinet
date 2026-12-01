@@ -285,13 +285,14 @@ test('규칙 표가 대표 결정 그대로다 — 20 짝 전부', () => {
     const kind = from === 'completed' ? 'revert' : from === 'cancelled' ? 'revive' : 'status';
     assert.equal(rule.kind, kind, `${from} → ${to} 종류`);
   }
-  assert.deepEqual(ORDER_STATUS_LABELS, { confirmed: '접수', in_production: '생산 중', delivered: '배송', completed: '완료', cancelled: '취소' });
+  // delivered = 「설치 중」 (2026-12-02 대표님 — 설치 기사가 싣고 간다. 예전 「배송」)
+  assert.deepEqual(ORDER_STATUS_LABELS, { confirmed: '접수', in_production: '생산 중', delivered: '설치 중', completed: '완료', cancelled: '취소' });
 });
 
 test('못 바꾸는 짝 — 바꿀 수 있는 상태를 우리말로 알려 준다', () => {
   assert.throws(
     () => transitionRule('completed', 'cancelled'),
-    (e) => /완료 → 취소 로는 바꿀 수 없습니다/.test(e.message) && /배송\(대표 승인\)/.test(e.message) && e.details.allowed.join() === 'delivered',
+    (e) => /완료 → 취소 로는 바꿀 수 없습니다/.test(e.message) && /설치 중\(대표 승인\)/.test(e.message) && e.details.allowed.join() === 'delivered',
   );
   assert.throws(
     () => transitionRule('delivered', 'confirmed'),
@@ -741,7 +742,7 @@ test('승인할 때 수주 상태가 요청 때와 다르면 409 stale — 요�
   const stale = await call(db, `/order-events/${req.body.data.id}/decide`, P_OWNER, { method: 'POST', body: { decision: 'approved' } });
   assert.equal(stale.status, 409);
   assert.equal(stale.body.code, 'stale');
-  assert.match(stale.body.message, /지금 배송 상태/);
+  assert.match(stale.body.message, /지금 설치 중 상태/);
   assert.equal(db.events.find((e) => e.id === req.body.data.id).state, 'pending');
   assert.equal(db.order('O1').status, 'delivered');
   assert.ok(!stale.calls.some((c) => c.method === 'PATCH'));
@@ -790,7 +791,7 @@ test('GET /orders/:id/events — 수주를 보는 사람 누구나, 최근 것 �
   assert.equal(d.status, 'completed');
   assert.equal(d.can_decide, false);
   assert.equal(d.pending.id, d.items[0].id);
-  assert.deepEqual(d.moves, [{ to: 'delivered', label: '배송', kind: 'revert', approval: true, reason_required: true, request: true }]);
+  assert.deepEqual(d.moves, [{ to: 'delivered', label: '설치 중', kind: 'revert', approval: true, reason_required: true, request: true }]);
 
   const owner = await call(db, '/orders/O1/events', P_OWNER);
   assert.equal(owner.body.data.can_decide, true);

@@ -144,7 +144,7 @@
     ['as', 'A/S'],
   ];
 
-  /** 프로젝트 → 하위 메뉴 단계: 연출컷 · 설계 = 설계, 수주는 상태로 계약(접수) · 제작(생산 중) · 설치(배송 · 완료) */
+  /** 프로젝트 → 하위 메뉴 단계: 연출컷 · 설계 = 설계, 수주는 상태로 계약(접수) · 제작(생산 중) · 설치(설치 중 · 완료) */
   function menuStage(stage, orderStatus) {
     if (stage === 'installed') return 'install';
     if (stage === 'order') {
