@@ -1,0 +1,150 @@
+{
+  "title": "0085 퓨전 관문 — 회차와 판정은 서버만 쓰고 읽는다(로그인한 사람 · 익명 deny) · 같은 조합은 한 줄 · 판정은 ok · bad, 사유는 bad 일 때만",
+  "ids": [
+    "run_a",
+    "item_a",
+    "item_b"
+  ],
+  "users": [
+    "someone_user"
+  ],
+  "setup": [
+    "INSERT INTO public.fusion_gate_runs (id, round, kind, label, params, created_by) VALUES ({{run_a}}, 1, 'fusion', 'probe', '{\"prompt_version\": 1}'::jsonb, {{someone_user}})",
+    "INSERT INTO public.fusion_gate_items (id, run_id, site_key, ref_key) VALUES ({{item_a}}, {{run_a}}, 's01', 'r01'), ({{item_b}}, {{run_a}}, 's01', 'r02')",
+    "UPDATE public.fusion_gate_items SET verdict = 'bad', reason = 'opening', memo = 'probe', judged_by = {{someone_user}}, judged_at = now() WHERE id = {{item_b}}"
+  ],
+  "roles": {
+    "anon": {
+      "role": "anon"
+    },
+    "someone": {
+      "role": "authenticated",
+      "user": "someone_user"
+    },
+    "service_role": {
+      "role": "service_role"
+    }
+  },
+  "checks": [
+    {
+      "name": "회차 읽기 — 서버만 (만든 사람 본인도 deny)",
+      "sql": "select count(*) from public.fusion_gate_runs where id = {{run_a}}",
+      "expect": {
+        "someone": "deny",
+        "anon": "deny",
+        "service_role": "1"
+      }
+    },
+    {
+      "name": "조합 · 판정 읽기 — 서버만",
+      "sql": "select count(*) from public.fusion_gate_items where run_id = {{run_a}}",
+      "expect": {
+        "someone": "deny",
+        "anon": "deny",
+        "service_role": "2"
+      }
+    },
+    {
+      "name": "판정이 찍혔다 — bad · 사유 · 판정한 사람과 때 (준비 단계에서 판정했다)",
+      "sql": "select count(*) from public.fusion_gate_items where id = {{item_b}} and verdict = 'bad' and reason = 'opening' and judged_by = {{someone_user}} and judged_at is not null",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "1"
+      }
+    },
+    {
+      "name": "회차 만들기 — 로그인한 사람은 못 한다",
+      "sql": "insert into public.fusion_gate_runs (round, kind) values (2, 'fusion')",
+      "roles": [
+        "someone",
+        "anon"
+      ],
+      "expect": {
+        "someone": "deny",
+        "anon": "deny"
+      }
+    },
+    {
+      "name": "회차 종류는 spread · fusion 둘뿐",
+      "sql": "insert into public.fusion_gate_runs (round, kind) values (2, 'party')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "같은 조합은 한 회차에 한 줄",
+      "sql": "insert into public.fusion_gate_items (run_id, site_key, ref_key) values ({{run_a}}, 's01', 'r01')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23505"
+      }
+    },
+    {
+      "name": "같은 사진 조합이라도 갈래(arm)가 다르면 한 줄 더",
+      "sql": "insert into public.fusion_gate_items (run_id, site_key, ref_key, arm) values ({{run_a}}, 's01', 'r01', 'with-ref')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "ok"
+      }
+    },
+    {
+      "name": "판정은 ok · bad 둘뿐",
+      "sql": "insert into public.fusion_gate_items (run_id, site_key, ref_key, verdict, judged_at) values ({{run_a}}, 's02', 'r01', 'maybe', now())",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "사유는 bad 일 때만 — ok 에 사유를 붙이면 거절",
+      "sql": "insert into public.fusion_gate_items (run_id, site_key, ref_key, verdict, reason, judged_at) values ({{run_a}}, 's02', 'r02', 'ok', 'wall', now())",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "판정에는 판정한 때가 같이 있어야 한다",
+      "sql": "insert into public.fusion_gate_items (run_id, site_key, ref_key, verdict) values ({{run_a}}, 's02', 'r03', 'ok')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "없는 회차에는 조합을 못 단다",
+      "sql": "insert into public.fusion_gate_items (run_id, site_key, ref_key) values (gen_random_uuid(), 's01', 'r01')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23503"
+      }
+    },
+    {
+      "name": "사진 열쇠는 소문자 · 숫자 · 붙임표만",
+      "sql": "insert into public.fusion_gate_items (run_id, site_key, ref_key) values ({{run_a}}, 'S 01', 'r01')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    }
+  ]
+}
