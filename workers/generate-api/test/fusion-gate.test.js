@@ -311,7 +311,8 @@ test('조합 띄우기 — 크레딧 · 「한 사람 한 건」 없이 관문 �
     [gens[0].user_id, gens[0].status, gens[0].category, gens[0].credit_ref, gens[0].credit_cost, gens[0].title],
     [HQ, 'queued', 'sink', null, null, '관문 1회차 · s01 × r01']
   );
-  assert.deepEqual(gens[0].options, { mode: 'fusion', gate: true, gate_run: RUN, space: 'kitchen', categories: ['sink', 'island'], variants: false, gate_params: runRow().params });
+  // internal_only — 관문을 돌린 사람의 「내 연출컷」 목록 · 공유에서 빠진다
+  assert.deepEqual(gens[0].options, { mode: 'fusion', gate: true, internal_only: true, gate_run: RUN, space: 'kitchen', categories: ['sink', 'island'], variants: false, gate_params: runRow().params });
   assert.deepEqual(gens[0].inputs, { room: { path: `gate/${RUN}/s01.jpg`, url: '', mime: 'image/jpeg' }, refs: [{ path: `gate/${RUN}/r01.jpg`, url: '', mime: 'image/jpeg', role: 'style' }] });
   const items = seen.inserts.filter((i) => i.table === 'items').map((i) => i.row);
   assert.deepEqual(items.map((i) => [i.run_id, i.site_key, i.ref_key, i.arm, i.generation_id]), [
