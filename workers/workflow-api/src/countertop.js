@@ -15,7 +15,20 @@
  *   발주 마감     설치일 − 4 근무일 (Q11 · 근무일 기준)
  */
 
-import { materialsOf } from './work-order-data.js';
+import { materialsOf, OUTSOURCED_TOP_MATERIALS } from './work-order-data.js';
+
+/**
+ * 석재 상판 발주 길이 — 1의 자리를 올려 10 단위 (2026-12-02 대표님 「가상 테스트 중인데 2400인데 상판 발주는 2398」 →
+ *   「롤백 하고, 1의 자리 숫자를 올림 해서 10단위로 만들어줘」 — 2398 → 2400 · 2401 → 2410 · 2400 그대로).
+ *   간편 플래너가 BOM 상판 줄을 이미 올려 보낸다 (server/bom.js topOrderRowOf). 예전 동결본 · 그림 길이(칸 + 마감)도 여기서 같이 올려
+ *   요청서 길이 · 수량이 10 단위이고, 올림만큼의 차이는 [확인 필요]로 세지 않는다. MDF · PB 상판은 그대로.
+ */
+export const TOP_ORDER_STEP = 10;
+export function topOrderLengthOf(len, material) {
+  const n = Number(len) || 0;
+  if (!OUTSOURCED_TOP_MATERIALS.includes(String(material || '').trim()) || !(n > 0)) return n;
+  return Math.ceil(Math.round(n * 1000) / 1000 / TOP_ORDER_STEP) * TOP_ORDER_STEP;
+}
 import { isCornerItem, isoModel, runLengths } from './templates/isometric.js';
 import { DEFAULT_COUNTERTOP } from './production/standards.js';
 import { fixturePartNames } from './fixture-parts.js';
@@ -124,7 +137,8 @@ export function countertopRequests(snapshot, { countertop = DEFAULT_COUNTERTOP, 
     const ordered = xsKnown ? [...lower].sort((a, b) => num(a._x) - num(b._x)) : lower;
     const thickness = num(row.thickness) || 12;
     const corner = isCornerItem(item);
-    const topLength = Math.round(list.reduce((s2, r) => s2 + (num(r.w) || 0), 0));   // 실제 상판 길이 합 (BOM)
+    // 실제 상판 길이 합 (BOM) — 석재면 10 단위 올림 (topOrderLengthOf — 예전 동결본도)
+    const topLength = topOrderLengthOf(Math.round(list.reduce((s2, r) => s2 + (num(r.w) || 0), 0)), row.material);
 
     // 탑뷰 하부장 배치 — 줄 왼쪽 끝(왼쪽 마감 포함)에서. 마감 폭은 플래너가 준 값(topFinishLeftW · RightW), 없으면 사양 좌 · 우 마감
     const leftFin = num(specs.topFinishLeftW) !== null ? num(specs.topFinishLeftW) : finW(specs.finishLeftType, specs.finishLeftWidth);
@@ -141,10 +155,12 @@ export function countertopRequests(snapshot, { countertop = DEFAULT_COUNTERTOP, 
     const covered = planMods.filter((m) => m.kind !== 'onTop').reduce((s2, m) => s2 + m.w, 0);
     // 오른쪽 마감 — 플래너 값, 없으면 상판 길이 합에서 모듈 · 왼쪽 마감을 뺀 나머지 (예전 사양 · 엔진 상판 폭과 같은 셈)
     const rightFin = num(specs.topFinishRightW) !== null ? num(specs.topFinishRightW) : Math.max(0, topLength - covered - leftFin);
-    const length = corner ? topLength : Math.round(lineEnd + rightFin);   // 전체 치수 — 상판 바깥 끝에서 끝
+    const drawn = Math.round(lineEnd + rightFin);
+    const length = corner ? topLength : topOrderLengthOf(drawn, row.material);   // 전체 치수 — 상판 바깥 끝에서 끝 (석재면 10 단위 올림)
     // 그림 길이(칸 + 마감)와 BOM 상판 길이 합이 어긋나면 요청서에 [확인 필요] — 어느 쪽이 맞는지 지어내지 않는다
     const onTopW = planMods.filter((m) => m.kind === 'onTop').reduce((s2, m) => s2 + m.w, 0);
-    const bomGap = corner || !planMods.length ? 0 : Math.round(length - onTopW - topLength);
+    //   그림 쪽도 같이 올려 견준다 — 올림만큼(9 이하)의 차이는 어긋남이 아니다
+    const bomGap = corner || !planMods.length ? 0 : Math.round(topOrderLengthOf(drawn - onTopW, row.material) - topLength);
 
     // 타공 — 줄 왼쪽 끝에서 모듈 중심. 코너 품목은 펼친 길이 기준
     const sinkModel = modelOf(models, specs.sinkModelId);
