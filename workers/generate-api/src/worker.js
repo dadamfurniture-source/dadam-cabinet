@@ -437,6 +437,19 @@ async function requireOwner(request, env, id) {
   return { user, row };
 }
 
+/**
+ * 회원이 가입 동의 창 · 설정에서 사진 AI 학습 · 품질 검증에 동의했는가 (profiles.photo_learn_agreed_at, DB 0087).
+ * 던지지 않는다 — 칸이 아직 없거나(적용 전) 못 읽으면 동의 없음으로 본다 (생성을 막지 않고, 켜지도 않는다).
+ */
+export async function photoLearnAgreed(env, userId) {
+  try {
+    const p = await selectOne(env, 'profiles', { id: `eq.${userId}`, select: 'photo_learn_agreed_at' });
+    return !!(p && p.photo_learn_agreed_at);
+  } catch {
+    return false;
+  }
+}
+
 async function createGeneration(request, env, headers) {
   if (!env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY not configured');
 
@@ -752,6 +765,11 @@ async function enqueueGeneration(request, env, headers, { user, parent, category
     throw e;
   }
 
+  // 사진 AI 학습 · 품질 검증 (2026-12-02 대표님 「처음 가입할 때 동의에 포함되도록」 — DB 0087 profiles.photo_learn_agreed_at):
+  //   가입 동의 창에서 동의한 회원의 새 연출컷은 「AI 학습 허용」(consent_training)을 켠 채로 만든다. 연출컷마다 끄는 단추는 그대로다.
+  //   다시 생성은 원본에서 끈 것을 다시 켜지 않는다. 동의가 없으면 지금처럼 칸을 비워 둔다 (연출컷에서 따로 켠다).
+  const learn = parent && parent.consent_training === false ? false : await photoLearnAgreed(env, user.id);
+
   let row = null;
   try {
     row = await insertOne(env, 'generations', {
@@ -767,6 +785,7 @@ async function enqueueGeneration(request, env, headers, { user, parent, category
       credit_ref: credit.ref,
       credit_cost: credit.cost || null,
       model: env.GEMINI_IMAGE_MODEL || 'gemini-3-pro-image',
+      ...(learn ? { consent_training: true } : {}),
     });
 
     let inputs = parent ? parent.inputs : null;

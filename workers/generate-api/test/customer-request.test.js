@@ -115,18 +115,30 @@ test('cleanChatReply — 마크다운 기호·따옴표 테두리를 걷고 300�
 });
 
 // ── 워커 경로 ────────────────────────────────────────
-function installRoute({ chatReply = '좋아요. 상판은 어떤 재질이 좋을까요?', authOk = true } = {}) {
-  calls = { patched: [], gemini: [] };
+function installRoute({ chatReply = '좋아요. 상판은 어떤 재질이 좋을까요?', authOk = true, profile } = {}) {
+  calls = { patched: [], gemini: [], inserted: [], profileQueries: [] };
   globalThis.fetch = async (url, init = {}) => {
     const u = String(url);
     if (u.includes('/auth/v1/user')) return authOk ? jsonRes({ id: USER_ID, email: 'a@b.c' }) : jsonRes({ msg: 'bad' }, 401);
     if (u.includes('/rest/v1/rpc/consume_credit')) return jsonRes([{ ref: 'credit-ref-1', balance: 80, cost: 20 }]);
     if (u.includes('/rest/v1/rpc/')) return jsonRes({});
     if (u.includes('/storage/v1/object/')) return jsonRes({ Key: 'ok' });
+    if (u.includes('/rest/v1/profiles') && profile !== undefined) {
+      calls.profileQueries.push(u);
+      // 'missing' = DB 0087 적용 전 — PostgREST 가 모르는 칸이라고 답한다
+      if (profile === 'missing') return jsonRes({ code: '42703', message: 'column profiles.photo_learn_agreed_at does not exist' }, 400);
+      return jsonRes([profile]);
+    }
     if (u.includes('/rest/v1/generations')) {
       const method = init.method || 'GET';
-      if (method === 'POST') return jsonRes([{ id: ROW_ID, ...JSON.parse(init.body) }]);
+      if (method === 'POST') {
+        calls.inserted.push(JSON.parse(init.body));
+        return jsonRes([{ id: ROW_ID, ...JSON.parse(init.body) }]);
+      }
       if (method === 'GET') {
+        if (u.includes('id=eq.parent-off')) {
+          return jsonRes([{ id: 'parent-off', user_id: USER_ID, category: 'sink', options: {}, consent_training: false, inputs: { room: { path: 'p' }, refs: [] } }]);
+        }
         if (u.includes('id=eq.parent-1')) {
           return jsonRes([{ id: 'parent-1', user_id: USER_ID, category: 'sink', options: { customer_request: '원본 요청' }, inputs: { room: { path: 'p' }, refs: [] } }]);
         }
@@ -380,4 +392,35 @@ test('잡: 설치 프롬프트에 손님 요청이 실린다', async () => {
   assert.ok(install, '설치를 불렀다');
   assert.ok(install.includes('CUSTOMER REQUEST (the customer\'s own words, may be in Korean): "도어는 세이지 그린, 상판은 화이트 대리석"'));
   assert.ok(install.indexOf('HANDLES: none.') > install.indexOf('CUSTOMER REQUEST'));
+});
+
+// ── 사진 AI 학습 · 품질 검증 동의 (2026-12-02 대표님 「처음 가입할 때 동의에 포함되도록」 — DB 0087) ──
+test('접수: 가입 때 사진 학습 · 품질 검증에 동의한 회원의 새 연출컷은 consent_training 을 켠 채로 만든다', async () => {
+  const base = { room_image: PNG, image_type: 'image/jpeg', category: 'sink' };
+
+  installRoute({ profile: { photo_learn_agreed_at: '2026-12-02T01:00:00Z' } });
+  assert.equal((await post('/api/generate', base)).status, 202);
+  assert.equal(calls.inserted[0].consent_training, true);
+  assert.ok(calls.profileQueries[0].includes(`id=eq.${USER_ID}`) && calls.profileQueries[0].includes('select=photo_learn_agreed_at'), '본인 줄의 그 칸만 읽는다');
+
+  // 동의가 없으면 지금처럼 칸을 비워 둔다 (연출컷에서 따로 켠다)
+  installRoute({ profile: { photo_learn_agreed_at: null } });
+  assert.equal((await post('/api/generate', base)).status, 202);
+  assert.ok(!('consent_training' in calls.inserted[0]));
+
+  // DB 0087 적용 전(칸이 없다) · 회원 줄을 못 읽음 — 생성을 막지 않고, 켜지도 않는다
+  for (const profile of ['missing', undefined]) {
+    installRoute({ profile });
+    assert.equal((await post('/api/generate', base)).status, 202, String(profile));
+    assert.ok(!('consent_training' in calls.inserted[0]), String(profile));
+  }
+
+  // 다시 생성 — 원본에서 끈 것을 다시 켜지 않는다 (회원 줄도 읽지 않는다)
+  installRoute({ profile: { photo_learn_agreed_at: '2026-12-02T01:00:00Z' } });
+  assert.equal((await post('/api/generate', { parent_id: 'parent-off' })).status, 202);
+  assert.ok(!('consent_training' in calls.inserted[0]));
+  assert.equal(calls.profileQueries.length, 0);
+  // 원본이 꺼져 있지 않으면 동의대로 켠다
+  assert.equal((await post('/api/generate', { parent_id: 'parent-1' })).status, 202);
+  assert.equal(calls.inserted[1].consent_training, true);
 });
