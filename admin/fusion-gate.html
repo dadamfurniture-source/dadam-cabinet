@@ -88,7 +88,7 @@
       .mini { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 12px; color: rgba(45, 42, 38, 0.65); }
       .mini img { width: 54px; height: 40px; object-fit: cover; border: 1px solid rgba(45, 42, 38, 0.2); cursor: pointer; }
       .mini img.cur { outline: 2px solid #0b2545; }
-      .auto { font-size: 12px; color: rgba(45, 42, 38, 0.7); background: #f7f4ef; padding: 5px 8px; }
+      .auto, .asked { font-size: 12px; color: rgba(45, 42, 38, 0.7); background: #f7f4ef; padding: 5px 8px; }
       .keys { font-size: 12px; color: rgba(45, 42, 38, 0.55); }
 
       @media (max-width: 768px) {
@@ -164,6 +164,10 @@
               <button class="btn" id="btnSiteUpload">올리기</button>
               <button class="btn" id="btnConsent">「AI 학습 허용」 연출컷에서 고르기</button>
             </div>
+            <div class="row">
+              <input type="text" id="siteRequest" maxlength="300" placeholder="고객 요청 글 (선택) — 예: 창문을 가려 주세요" style="flex:1; min-width:240px;" />
+            </div>
+            <p class="hint">요청 글을 적고 올리면 그 사진에 글이 붙습니다. 창문은 피해서 그리는 것이 기본이고, 글이 「창문을 가려 달라」는 뜻일 때만 그 창을 가립니다.</p>
             <p class="hint">공간을 고르면 그 공간에 그릴 품목 후보가 정해집니다 (잠정 대응 — 품목 칸에서 고쳐도 됩니다). 참고 사진에 그 품목이 보이면 그것을, 안 보이면 첫 품목을 그립니다.</p>
             <div class="thumbs" id="siteThumbs"></div>
             <div class="thumbs" id="consentList" style="display:none;"></div>
@@ -383,7 +387,7 @@
         for (const id of ['btnSiteUpload', 'btnConsent', 'btnRefPortfolio', 'btnRefUpload', 'btnSpread', 'btnStartAll', 'btnStartVariants']) $(id).disabled = closed;
         const thumb = (ph, extra) =>
           '<div class="thumb">' + (safeUrl(ph.url) ? '<img src="' + esc(safeUrl(ph.url)) + '" alt="" loading="lazy" />' : '') + '<div><b>' + esc(ph.key) + '</b> ' + esc(ph.label || '') + (extra ? '<br />' + esc(extra) : '') + '</div></div>';
-        $('siteThumbs').innerHTML = d.photos.sites.map((s) => thumb(s, (s.space ? (S.meta.spaces[s.space] ? S.meta.spaces[s.space].label : s.space) + ' · ' : '') + s.categories.map((k) => S.meta.categories[k] || k).join(' › ') + (s.source === 'consent' ? ' · 동의 사진' : ''))).join('');
+        $('siteThumbs').innerHTML = d.photos.sites.map((s) => thumb(s, (s.space ? (S.meta.spaces[s.space] ? S.meta.spaces[s.space].label : s.space) + ' · ' : '') + s.categories.map((k) => S.meta.categories[k] || k).join(' › ') + (s.source === 'consent' ? ' · 동의 사진' : '') + (s.request ? ' · 요청: ' + s.request : ''))).join('');
         $('refThumbs').innerHTML = d.photos.refs.map((x) => thumb(x, String(x.source || '').replace('portfolio:', 'AI 연출 '))).join('');
         $('spreadBox').style.display = r.kind === 'spread' ? 'block' : 'none';
         $('startBox').style.display = r.kind === 'fusion' ? 'block' : 'none';
@@ -436,7 +440,7 @@
           say('photoMsg', '올리는 중 ' + (n + 1) + ' / ' + files.length);
           try {
             const base64 = await toJpeg(f);
-            await api('/runs/' + S.run + '/photos', { method: 'POST', body: { role: role, base64: base64, mimeType: 'image/jpeg', label: f.name.replace(/\.[^.]+$/, ''), space: role === 'site' ? $('siteSpace').value : undefined, categories: cats || undefined } });
+            await api('/runs/' + S.run + '/photos', { method: 'POST', body: { role: role, base64: base64, mimeType: 'image/jpeg', label: f.name.replace(/\.[^.]+$/, ''), space: role === 'site' ? $('siteSpace').value : undefined, categories: cats || undefined, request: role === 'site' ? $('siteRequest').value.trim() || undefined : undefined } });
             n += 1;
           } catch (e) {
             say('photoMsg', e.message, true);
@@ -483,7 +487,7 @@
         const cats = pickedCats();
         if (!cats.length) return say('photoMsg', '그릴 품목 후보를 하나 이상 고르세요.', true);
         try {
-          await api('/runs/' + S.run + '/photos', { method: 'POST', body: { role: 'site', generation_id: id, space: $('siteSpace').value, categories: cats, label: '동의 사진' } });
+          await api('/runs/' + S.run + '/photos', { method: 'POST', body: { role: 'site', generation_id: id, space: $('siteSpace').value, categories: cats, label: '동의 사진', request: $('siteRequest').value.trim() || undefined } });
           say('photoMsg', '복사했습니다.');
           await loadDetail();
           await loadRuns();
@@ -656,8 +660,11 @@
               const auto =
                 i.verdict && g && g.auto
                   ? '<div class="auto">자동 검수: ' + (g.auto.passed ? '통과' : g.auto.verdict === 'unchecked' ? '확인 못 함' + (g.auto.reason ? ' (' + esc(g.auto.reason) + ')' : '') : '불통과') + ' · 그림 ' + esc(g.auto.draws) + '장' +
-                    (g.auto.issues.length ? ' · ' + esc(g.auto.issues.map((x) => x.code + (x.id ? ' ' + x.id : '')).join(', ')) : '') + (g.auto.rules.length ? ' · ' + esc(g.auto.rules.join(', ')) : '') + '</div>'
+                    (g.auto.issues.length ? ' · ' + esc(g.auto.issues.map((x) => x.code + (x.id ? ' ' + x.id : '')).join(', ')) : '') + (g.auto.rules.length ? ' · ' + esc(g.auto.rules.join(', ')) : '') +
+                    (g.auto.cover && g.auto.cover.length ? ' · 가리기로 읽은 창 ' + esc(g.auto.cover.join(', ')) : '') + '</div>' +
+                    (g.auto.guidance ? '<div class="auto">고객 안내: ' + esc(g.auto.guidance.cause) + ' → ' + esc((g.auto.guidance.actions || []).map((x) => x.text).join(' / ')) + '</div>' : '')
                   : '';
+              const asked = s.request ? '<div class="asked">고객 요청 글: ' + esc(s.request) + '</div>' : '';
               return (
                 '<div class="card ' + (i.verdict || '') + (S.focus === i.id ? ' focus' : '') + '" data-item="' + esc(i.id) + '" tabindex="0">' +
                 '<div class="card-head"><span>' + esc(i.site_key) + ' × ' + esc(i.ref_key) + (i.arm !== 'main' ? ' · ' + esc(i.arm) : '') + '</span><span>' + (g && g.category ? esc(S.meta.categories[g.category] || g.category) : '') + (g && g.style && g.style.fronts ? ' · ' + esc(g.style.fronts) : '') + '</span></div>' +
@@ -673,7 +680,7 @@
                 '<select data-reason="' + esc(i.id) + '"' + (closed ? ' disabled' : '') + '><option value="">× 사유</option>' + Object.keys(REASONS).map((k) => '<option value="' + k + '"' + (i.reason === k ? ' selected' : '') + '>' + REASONS[k] + '</option>').join('') + '</select>' +
                 '<input type="text" data-memo="' + esc(i.id) + '" value="' + esc(i.memo || '') + '" placeholder="메모" style="flex:1;min-width:90px;"' + (closed ? ' disabled' : '') + ' />' +
                 (i.verdict && !closed ? '<button class="btn" data-verdict="" data-id="' + esc(i.id) + '">지우기</button>' : '') +
-                '</div>' + auto + '</div></div>'
+                '</div>' + asked + auto + '</div></div>'
               );
             })
             .join('') || '<p class="hint">보여 줄 조합이 없습니다.</p>';
