@@ -71,8 +71,8 @@
   var DOOR_FINISHES = ['pet', 'highgloss', 'paint', 'veneer', 'ceramic', 'unknown'];
   var PRICE_TIERS = ['basic', 'mid', 'high', 'unknown'];
   var DONE_TEXT = {
-    partner: '다담 본사가 확인한 뒤 가까운 팩토리를 연결해 드립니다.',
-    hq: '다담 본사가 확인한 뒤 남기신 연락처로 직접 연락드립니다.',
+    partner: '신청 내용을 확인한 뒤 가까운 팩토리를 연결해 드립니다.',
+    hq: '신청 내용을 확인한 뒤 남기신 연락처로 직접 연락드립니다.',
   };
   // 일반 상담 — consultation.html 의 상담 유형 값 · 검사 글 · 저장 실패 글
   var CONSULT_TYPES = ['ai-design', 'detail-design', 'estimate', 'other'];

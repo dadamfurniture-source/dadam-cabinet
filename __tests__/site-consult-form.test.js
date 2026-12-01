@@ -198,7 +198,7 @@ describe('동의', () => {
       '항목: 이름 · 전화 · 이메일 · 지역 · 연락 시간 · 시공 완료 희망 날짜 · 품목 · 요청 사항 · 도어 마감 · 철거 · 가격대 · 상세 설계 요청 · 연출컷 · 예상 견적',
       '목적: 상담 · 견적 · 시공',
       '보유: 상담 목적을 이룰 때까지',
-      '동의하지 않으면 다담 본사가 직접 상담합니다',
+      '동의하지 않으면 업체 연결 없이 직접 상담해 드립니다',
     ]);
     expect($('thirdPartyDetail').textContent).not.toMatch(/공간|치수|예산|스타일/);
   });
@@ -234,7 +234,7 @@ describe('보내기 — consultations insert', () => {
     expect(row).not.toHaveProperty('consult_target');
     expect($('successMessage').classList.contains('show')).toBe(true);
     expect($('successText').textContent).toBe(
-      '다담 본사가 확인한 뒤 남기신 연락처로 직접 연락드립니다.'
+      '신청 내용을 확인한 뒤 남기신 연락처로 직접 연락드립니다.'
     );
   });
 
@@ -255,7 +255,7 @@ describe('보내기 — consultations insert', () => {
     expect(row.third_party_agreed_at).toBe(row.privacy_agreed_at);
     expect(row.consent_version).toBe('v2');
     expect($('successText').textContent).toBe(
-      '다담 본사가 확인한 뒤 가까운 업체를 연결해 드립니다.'
+      '신청 내용을 확인한 뒤 가까운 업체를 연결해 드립니다.'
     );
   });
 
