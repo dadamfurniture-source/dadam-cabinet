@@ -1,0 +1,83 @@
+{
+  "title": "0086 그림 종류 photo — 고객 확인서 「연출 사진」 (design_renders.kind photo) (scripts/rls-probe.mjs --migration database/migrations/0086_design_render_photo.sql --probe database/probes/0086-design-render-photo.json)",
+  "ids": [
+    "company_x",
+    "customer_x",
+    "project_x",
+    "design_x"
+  ],
+  "users": [
+    "x_owner_user"
+  ],
+  "setup": [
+    "INSERT INTO public.companies (id, kind, name, plan, status) VALUES ({{company_x}}, 'partner', 'probe X', 'agent', 'active')",
+    "INSERT INTO public.company_members (company_id, user_id, role, status) VALUES ({{company_x}}, {{x_owner_user}}, 'owner', 'active')",
+    "INSERT INTO public.customers (id, company_id, name) VALUES ({{customer_x}}, {{company_x}}, 'probe')",
+    "INSERT INTO public.projects (id, company_id, customer_id, title) VALUES ({{project_x}}, {{company_x}}, {{customer_x}}, 'probe X')",
+    "INSERT INTO public.designs (id, user_id, name, company_id, project_id) VALUES ({{design_x}}, {{x_owner_user}}, 'probe', {{company_x}}, {{project_x}})"
+  ],
+  "roles": {
+    "anon": {
+      "role": "anon"
+    },
+    "x_owner": {
+      "role": "authenticated",
+      "user": "x_owner_user"
+    },
+    "service_role": {
+      "role": "service_role"
+    }
+  },
+  "checks": [
+    {
+      "name": "그림 종류 — 연출 사진 (photo)",
+      "sql": "insert into public.design_renders (design_id, item_unique_id, kind, path, width, height) values ({{design_x}}, 1, 'photo', 'probe/photo.jpg', 1440, 1920)",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "ok"
+      }
+    },
+    {
+      "name": "그림 종류 — 전에 있던 것은 그대로 (속 구조 정면도)",
+      "sql": "insert into public.design_renders (design_id, item_unique_id, kind, path) values ({{design_x}}, 1, 'inside', 'probe/inside.svg')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "ok"
+      }
+    },
+    {
+      "name": "모르는 그림 종류는 거절",
+      "sql": "insert into public.design_renders (design_id, item_unique_id, kind, path) values ({{design_x}}, 1, 'section', 'probe/section.svg')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "그림 종류 제약 — 일곱 가지가 적혀 있다",
+      "sql": "select (pg_get_constraintdef(oid) like '%front%iso%plan%module%layout%inside%photo%')::text from pg_constraint where conname = 'design_renders_kind_check' and conrelid = 'public.design_renders'::regclass",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "true"
+      }
+    },
+    {
+      "name": "그림 표 RLS — 켜져 있다 (종류를 더해도 그대로)",
+      "sql": "select relrowsecurity::text from pg_class where oid = 'public.design_renders'::regclass",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "true"
+      }
+    }
+  ]
+}
