@@ -139,3 +139,19 @@ node scripts/week-plan.mjs --out weeks/2026-12-07 --week 2026-12-07 --source ins
   `node scripts/carousel.mjs --spec <spec.json> --out <폴더>/out` 으로 굽는다.
 - 같은 주는 늘 같은 편성이다. 주방은 한 주에 한 번, 열두 구조가 차례로 돈다. 한
   주의 네 세트는 첫 장 색이 서로 다르다.
+
+## week-review.mjs — 주간 검토 페이지 (2026-12-02)
+
+한 주 폴더(`week-plan.mjs` 가 낸 것, 날마다 `carousel.mjs` 로 구운 뒤)를 읽어 대표님이 폰으로
+훑어보는 검토 페이지를 만든다. HTML 은 `week-review-html.mjs`.
+
+```bash
+node scripts/week-review.mjs --dir weeks/2026-12-07
+```
+
+- `review.html` — 아티팩트로 게시하는 꼴(문서 태그 없음, 사진은 상대 경로).
+- `review-files.json` — 게시할 때 같이 올릴 사진 목록 `{ "게시 경로": "원본 경로" }`.
+- 굽지 않은 캐러셀 날은 「사진이 아직 없습니다」, 영상 · 업체 카드 · 매거진 카드는 「아직 만드는
+  틀이 없습니다」로 나온다.
+- 캐러셀 바탕 사진은 가구 전체가 보이는 구도 넷만 쓴다(정면 광각 · 모서리에서 비스듬히 · 문틀 너머 ·
+  가구 너머).

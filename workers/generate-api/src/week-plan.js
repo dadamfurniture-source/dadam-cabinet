@@ -90,6 +90,13 @@ export const WEEK_BIZ_TOPICS = [
   { key: 'work-orders', label: '작업지시서 · BOM' },
 ];
 
+/**
+ * 캐러셀 바탕 사진의 구도 — 가구 전체가 보이는 것만.
+ * 「한쪽 끝 반 장면」 · 「두 색이 만나는 곳」은 색만 바꾼 넷을 나란히 봤을 때 무엇이 달라졌는지 읽히지 않는다.
+ */
+const SET_SHOT_KEYS = ['wide-straight', 'three-quarter', 'doorway', 'across-table'];
+const SET_SHOTS = SHOOT_SHOTS.filter((s) => SET_SHOT_KEYS.includes(s.key));
+
 /** 영상이 바탕으로 삼는 그 주의 캐러셀 요일 (월 · 화 · 금 · 일을 주마다 돌린다). */
 const VIDEO_FROM = [0, 1, 4, 6];
 
@@ -133,7 +140,7 @@ function carouselDay(week, day, date) {
     subject,
     layout,
     home: pick(SHOOT_HOMES, n),
-    shot: pick(SHOOT_SHOTS, week + day * 5),
+    shot: pick(SET_SHOTS, week + slot),
     light: pick(SHOOT_LIGHTS, week * 3 + day),
     props: pick(SHOOT_PROPS[subject], n),
     tone: tones[0],

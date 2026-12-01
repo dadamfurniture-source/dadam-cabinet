@@ -123,6 +123,13 @@ test('캐러셀 한 세트 — 서로 다른 색 다섯, 첫 장은 찍고 나�
     assert.match(d.title, /^같은 (주방|붙박이장|드레스룸|냉장고장|홈카페장|수납장), 다른 색$/);
     assert.equal(d.campaign, `${d.layout.key}-tones_${d.date}`);
   }
+  // 바탕 사진은 가구 전체가 보이는 구도만 — 클로즈업 · 반 장면은 쓰지 않는다
+  for (let n = 0; n < 12; n++)
+    for (const d of planWeek(weekAfter(n)).days.filter((x) => x.kind === 'carousel'))
+      assert.ok(
+        ['정면 광각', '모서리에서 비스듬히', '문틀 너머', '가구 너머'].includes(d.conditions.shot),
+        d.conditions.shot
+      );
   // 한 주의 네 세트가 같은 색으로 시작하지 않는다
   assert.equal(new Set(sets.map((d) => d.photos[0].tone)).size, 4);
 });

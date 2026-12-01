@@ -29,7 +29,7 @@ import { callClaudeJson, claudeModel } from './claude.js';
 import { imageModel } from './gemini.js';
 import { prepareGuideCanvas } from './guide.js';
 import { jobStub } from './job.js';
-import { CATEGORIES } from './prompts.js';
+import { CATEGORIES, cleanCustomerRequest } from './prompts.js';
 import { FUSION_PROMPT_VERSION, SITE_STRUCTURE_SCHEMA, buildSiteStructurePrompt, fusionCategories } from './fusion-prompts.js';
 import { STRUCTURE_TOL, parseFingerprint, readSpread } from './fusion-structure.js';
 import { OWNER_SIGNED_TTL_SEC, createSignedUrls } from './storage-urls.js';
@@ -271,6 +271,10 @@ async function addPhoto(env, id, body) {
     if (!categories.length) throw bad('그릴 품목 후보(categories)가 없습니다', 'bad_categories');
     entry.categories = categories;
     entry.space = cleanText(body.space, 24) || null;
+    // 고객 요청 글 (선택, 2026-12-02 창문 규칙) — 「창문을 가려 주세요」 같은 글을 달아 가리는 갈래를 관문에서 돌려 본다.
+    //   실서비스의 요청 글과 같은 다듬기 · 같은 칸(options.customer_request)으로 간다
+    const request = cleanCustomerRequest(body.request);
+    if (request) entry.request = request;
   }
   const up = await uploadObject(env, `gate/${run.id}/${key}.jpg`, image.base64, 'image/jpeg');
   entry.path = up.path;
@@ -382,6 +386,7 @@ async function startPairs(env, user, id, body) {
       gate_run: run.id,
       space: site.space || null,
       categories: site.categories,
+      ...(site.request ? { customer_request: site.request } : {}),
       variants,
       gate_params: run.params || {},
     };
@@ -492,7 +497,7 @@ async function getRun(env, id) {
   return {
     run: { id: run.id, round: run.round, kind: run.kind, label: run.label, params: run.params, result: run.result, created_at: run.created_at, closed_at: run.closed_at },
     photos: {
-      sites: photos.sites.map((p) => ({ key: p.key, label: p.label, space: p.space || null, categories: p.categories || [], source: String(p.source || '').split(':')[0], url: url(p.path) })),
+      sites: photos.sites.map((p) => ({ key: p.key, label: p.label, space: p.space || null, categories: p.categories || [], request: p.request || null, source: String(p.source || '').split(':')[0], url: url(p.path) })),
       refs: photos.refs.map((p) => ({ key: p.key, label: p.label, source: p.source, url: url(p.path) })),
     },
     items: outItems,
