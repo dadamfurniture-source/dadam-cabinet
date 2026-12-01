@@ -350,3 +350,23 @@ test('인쇄 자료 — 설치일 → 마감, 재질별 업체, 고른 모델', 
     assert.ok(calls.some((c) => c.url.includes(`/appliance_models?id=in.(${SINK_M})`)));
   });
 });
+
+test('석재 상판 길이 10 단위 올림 (2026-12-02 대표님 「1의 자리 숫자를 올림 해서 10단위로」) — 예전 동결본 · 플래너가 올려 보낸 줄 모두, 올림 차이는 [확인 필요] 아님', async () => {
+  const { topOrderLengthOf } = await import('../src/countertop.js');
+  assert.deepEqual([2398, 2401, 2400].map((n) => topOrderLengthOf(n, '인조대리석')), [2400, 2410, 2400]);
+  assert.equal(topOrderLengthOf(1197, 'MDF'), 1197, 'MDF · PB 는 그대로');
+  // 칸 2378 + 왼쪽 EP 20 = 그림 2398 — 예전 동결본은 상판 2398, 플래너가 올려 보낸 동결본은 2400
+  const mods = [{ id: 1, pos: 'lower', name: '수납', w: 1189 }, { id: 2, pos: 'lower', name: '수납', w: 1189 }];
+  const snap = (w) => {
+    const s = sinkSnapshot({ specs: { topFinishLeftW: 20, topFinishRightW: 0 }, top: { w } });
+    s.design_payload.items[0].modules = mods;
+    return s;
+  };
+  [2398, 2400].forEach((w) => {
+    const [r] = countertopRequests(snap(w));
+    assert.deepEqual([r.length, r.topLength, r.bomGap], [2400, 2400, 0], `BOM ${w}`);
+  });
+  assert.equal(countertopQty(countertopRequests(snap(2398))).lengthMm, 2400, '발주 수량도 올린 길이');
+  // 진짜 어긋남(올림보다 큰 차이)은 그대로 알린다
+  assert.equal(countertopRequests(snap(2300))[0].bomGap, 100);
+});
