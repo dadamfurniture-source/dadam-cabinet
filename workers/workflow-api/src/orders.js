@@ -140,12 +140,21 @@ export async function createOrderFromDocument(env, { documentId, user }) {
   };
   // 구분은 확인서를 낸 금액 종류(고객용 · 거래처용)를 그대로 옮긴다. 칸이 아직 없으면 빼고 넣는다
   const tier = totals.price_tier === 'partner' ? 'partner' : 'customer';
+  // 주문한 거래처도 확인서 것을 그대로 (2026-12-02 대표님 「어느 거래처인지 이어지게」 — documents.js issueDocument 가 render_payload.partner 에 적는다).
+  //   거래처 칸은 본사 수주에만 (ORDER_HQ_FIELDS) — 거래처 금액은 본사 설계에만 있어 협력업체 확인서에는 없다
+  const rpPartner = doc.render_payload && doc.render_payload.partner;
+  const partnerId = tier === 'partner' && !view.partner && rpPartner && typeof rpPartner.id === 'string' ? rpPartner.id : null;
   let order;
   try {
-    order = await insertOne(env, 'orders', { ...row, price_tier: tier });
+    order = await insertOne(env, 'orders', { ...row, price_tier: tier, ...(partnerId ? { partner_id: partnerId } : {}) });
   } catch (e) {
-    if (!isMissingTierColumn(e)) throw e;
-    order = await insertOne(env, 'orders', row);
+    // 거래처 줄이 그사이 없어졌다(외래 키) — 거래처 없이 넣는다 (수주는 막지 않는다, 거래처는 수주 창에서 다시 고른다)
+    if (partnerId && !isMissingTierColumn(e) && /partner_id/.test(String(e && e.message))) {
+      order = await insertOne(env, 'orders', { ...row, price_tier: tier });
+    } else {
+      if (!isMissingTierColumn(e)) throw e;
+      order = await insertOne(env, 'orders', row);
+    }
   }
   return { order: orderForViewer(order, money, view), reused: false };
 }

@@ -24,6 +24,7 @@ import {
 import { sha256Hex } from './util/hash.js';
 import { getSnapshotWithDesign, latestHash, quoteForViewer } from './snapshots.js';
 import { cleanReason, reasonRequiredError, recordEarlyWorkOrder } from './order-events.js';
+import { assertCounterparty } from './counterparties.js';
 import {
   generateShareToken,
   hashShareToken,
@@ -300,10 +301,16 @@ export async function issueDocument(env, { user, body }) {
     }
     quoteForDoc = { ...baseQuote.partner, method: baseQuote.method, range: null, skipped: baseQuote.skipped || [], tier: 'partner' };
   }
+  // 어느 거래처의 확인서인가 (2026-12-02 대표님 「어느 거래처인지 이어지게」) — 거래처 금액 확인서에만, 설계 업체의 「거래처 · 공급처」 거래처.
+  //   수주를 만들 때 orders.partner_id 로 옮긴다 (orders.js createOrderFromDocument). 고객 금액 확인서에는 싣지 않는다
+  const partner = priceTier === 'partner' && body.partner_id != null && body.partner_id !== ''
+    ? await assertCounterparty(env, body.partner_id, 'partner', design.company_id)
+    : null;
 
   const renderPayload = {
     quote: quoteForDoc,
     price_tier: priceTier,
+    ...(partner ? { partner: { id: partner.id, name: partner.name } } : {}),
     instructions: earlyReason ? withEarlyLine(body.instructions, earlyReason) : typeof body.instructions === 'string' ? body.instructions : '',
     issued_by: user.email || null,
   };
