@@ -6691,7 +6691,7 @@ window.dispatchEvent(new CustomEvent('three-ready'));
           // 멍판 EP — 폭은 가림판과 같은 규칙(멍 − 목대 15: 경첩이 목대에 물린다),
           // 높이는 장 전체(좌대 포함). 단이 셋이라도 면은 하나라 BOM 은 첫 단에서만 낸다.
           m.blind = {
-            zoneW, doorW: found.plan.doorW, adjAreaId: c.adj.id, finish: null, tier: t,
+            zoneW, doorW: found.plan.doorW, adjAreaId: c.adj.id, finish: null, tier: t, wallGap: gap,
             ep: { W: zoneW - MASTER_RULES.CORNER_HINGE_BATTEN_T, H: area.H },
           };
           // W12-67: 목대 15 는 모듈 안쪽 구조재라 도어가 그 위를 덮는다 — 도어 칸에 넣는다
@@ -6707,7 +6707,8 @@ window.dispatchEvent(new CustomEvent('three-ready'));
         }
 
         const finish = blindFinishFor(areaId);
-        m.blind = { zoneW, doorW: found.plan.doorW, adjAreaId: c.adj.id, finish };
+        // wallGap — 코너 벽 띄움 (엔진 상판 폭에 더한다, 2026-12-02 대표님 「띄움 폭을 더하기」 — extractors bomBlindTopGapOf)
+        m.blind = { zoneW, doorW: found.plan.doorW, adjAreaId: c.adj.id, finish, wallGap: gap };
 
         // 정면은 두 칸이다 — 가려진 멍, 열리는 도어.
         // 도어 폭을 카카스 폭으로 기록하면 BOM 이 멍만큼 큰 도어를 발주한다.

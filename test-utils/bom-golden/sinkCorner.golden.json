@@ -1080,7 +1080,7 @@
       "part": "상판",
       "material": "인조대리석",
       "thickness": 12,
-      "w": 2487,
+      "w": 2537,
       "h": 650,
       "qty": 1,
       "edge": "-",
@@ -1148,7 +1148,7 @@
     "인조대리석_12": {
       "material": "인조대리석",
       "thickness": 12,
-      "totalArea": 1616550,
+      "totalArea": 1649050,
       "panelCount": 1
     }
   },

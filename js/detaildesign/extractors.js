@@ -195,6 +195,17 @@
       //   null      키큰장이 아니다
       // 멍장 키큰장(corner-blind, blindKind 'tall')도 단이다 — 폭이 걸레받이에 세 번 더해지는 같은 결함이 있었다.
       // ============================================================
+      /**
+       * 상판이 지나가는 멍장 벽 띄움 (2026-12-02 대표님 「띄움 폭을 더하기」 — corner.md §3.4) — 하부 멍장 몸통은 코너 벽에서 띄움만큼
+       *   떨어져 서지만 상판은 그 틈 위를 지나 벽까지 간다. 그래서 상판 폭(모듈 폭 합)에 띄움을 더한다. 하부 멍장만 (상부 · 키큰장 멍장 아님).
+       *   값 = 브리지가 실은 mod.blindWallGap (플래너가 정한 값, 0 이면 0), 없으면 엔진 기본 CORNER_WALL_GAP (기존 플래너는 늘 기본 띄움).
+       */
+      function bomBlindTopGapOf(mod) {
+        if (!isBlindModule(mod, 'lower') || mod.blindKind === 'tall') return 0;
+        const g = mod.blindWallGap;
+        if (g != null && Number.isFinite(Number(g)) && Number(g) >= 0) return Number(g);
+        return typeof CORNER_WALL_GAP !== 'undefined' ? CORNER_WALL_GAP : 50;
+      }
       function bomTallTierOf(mod) {
         if (!mod) return null;
         if (mod.type !== 'tall' && mod.blindKind !== 'tall') return null;
@@ -807,6 +818,7 @@
           const x0 = xs ? Number(m._x) : NaN;
           if (!cur) { cur = { w: 0, x0, x1: x0 }; runs.push(cur); }
           cur.w += w;
+          cur.w += bomBlindTopGapOf(m);   // 멍장 벽 띄움 — 상판은 벽까지 (2026-12-02)
           cur.x1 = xs ? x0 + w : NaN;
         });
         (Array.isArray(fins) ? fins : []).filter((f) => f && f.area === 'lower' && Number(f.W) > 0).forEach((f) => {
@@ -2766,9 +2778,10 @@
           //   (workers/workflow-api/src/countertop.js)도 이 한 행으로 요청 한 장(평면 · 벽 길이 · 타공)을 만든다. 벽마다 나누지 않는다.
           //   쿡탑장(type cook)은 몸통을 안 내지만 상판은 그 위를 지나가므로 폭에 넣는다 (걸레받이 effectiveW 는 예전대로 뺀다).
           //   2026-11-03 사장님 (하부장 위 수납장 「몸통 위에 바로」): 위에 수납장이 올라간 하부장 칸은 상판이 없다 — 폭에서 뺀다.
+          //   2026-12-02 대표님 「띄움 폭을 더하기」: 하부 멍장의 코너 벽 띄움도 더한다 — 상판은 띄움 위를 지나 벽까지 (bomBlindTopGapOf).
           const topLineW = (item.modules || [])
             .filter((m) => m.pos === 'lower' && !bomTallTierOf(m) && !bomCabinetOnTop(m))
-            .reduce((sum, m) => sum + (parseFloat(m.w) || 0), 0)
+            .reduce((sum, m) => sum + (parseFloat(m.w) || 0) + bomBlindTopGapOf(m), 0)
             || (lowerModules.length ? 0 : effectiveW);
           if (topLineW > 0) {
             const topT = parseFloat(specs.topThickness) || 12;
@@ -3431,7 +3444,7 @@
           //   품목 스펙에 상판 재질(topMaterial)이 있고 두께가 0 보다 클 때만 (예전 스펙엔 재질이 없다 → 예전과 같다).
           //   폭 = 하부 라인(키큰장 단 제외) + 하부 도면 마감재 (싱크와 같다), 깊이 = 몸통 + 앞 자리 (사장님 "380 = 몸통 + 앞 자리").
           //   2026-11-03 사장님: 위에 수납장이 올라간 하부장 칸은 상판이 없다 (bomCabinetOnTop — 싱크와 같다)
-          const topLineW = lineLowerModules.filter((m) => !bomCabinetOnTop(m)).reduce((sum, m) => sum + (parseFloat(m.w) || 0), 0);
+          const topLineW = lineLowerModules.filter((m) => !bomCabinetOnTop(m)).reduce((sum, m) => sum + (parseFloat(m.w) || 0) + bomBlindTopGapOf(m), 0);
           if (specs.topMaterial && topT > 0 && topLineW > 0) {
             const topW = topLineW + (Array.isArray(specs.drawnFinishes) ? specs.drawnFinishes : [])
               .filter((f) => f && f.area === 'lower').reduce((s, f) => s + (Number(f.W) > 0 ? Number(f.W) : 0), 0);

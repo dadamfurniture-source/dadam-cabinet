@@ -22,11 +22,28 @@ function sumWidths(modules) {
   return modules.reduce((s, m) => s + Math.max(0, num(m.w)), 0);
 }
 
-/** specs.topSizes 는 [{w, d}] 배열이다 (data-constants.js:77). */
-function countertopLength(item, lowerTotalW) {
+/** 엔진 기본 멍장 벽 띄움 — js/detaildesign/data-constants.js CORNER_WALL_GAP (corner.md §3.4) */
+const CORNER_WALL_GAP = 50;
+
+/**
+ * 하부 멍장의 코너 벽 띄움 — 상판은 띄움 위를 지나 벽까지 가서 상판 길이에 더한다
+ *   (2026-12-02 대표님 「띄움 폭을 더하기」 — 엔진 extractors.js bomBlindTopGapOf 와 같은 규칙).
+ *   기존 플래너 멍장(id corner-blind-lower, 키큰장 멍장 빼고) = blindWallGap 또는 기본 50,
+ *   간편 플래너 멍장 = 앱으로 보낼 때 실은 blindWallGap (0 이면 0).
+ */
+function blindTopGap(m) {
+  if (!m || m.pos !== 'lower' || m.blindKind === 'tall') return 0;
+  const g = m.blindWallGap;
+  const has = g != null && Number.isFinite(Number(g)) && Number(g) >= 0;
+  if (String(m.id || '').indexOf('corner-blind-lower') === 0) return has ? Number(g) : CORNER_WALL_GAP;
+  return has ? Number(g) : 0;
+}
+
+/** specs.topSizes 는 [{w, d}] 배열이다 (data-constants.js:77). 없으면 하부 모듈 폭 합 + 하부 멍장 벽 띄움 */
+function countertopLength(item, lowerTotalW, lower) {
   const sizes = Array.isArray(item.specs?.topSizes) ? item.specs.topSizes : [];
   const declared = sizes.reduce((s, t) => s + Math.max(0, num(t?.w)), 0);
-  return declared > 0 ? declared : lowerTotalW;
+  return declared > 0 ? declared : lowerTotalW + (lower || []).reduce((s, m) => s + blindTopGap(m), 0);
 }
 
 /** 아이템 1개 → { category, analysis, label } */
@@ -46,7 +63,7 @@ export function buildQuoteInput(item, index) {
       upper_cabinets: upper.map((m) => ({ width_mm: Math.max(0, num(m.w)), type: m.type || 'storage' })),
       lower_cabinets: lower.map((m) => ({ width_mm: Math.max(0, num(m.w)), type: m.type || 'storage' })),
       countertop_length_mm: COUNTERTOP_CATEGORIES.has(category)
-        ? countertopLength(item, lowerTotalW)
+        ? countertopLength(item, lowerTotalW, lower)
         : 0,
       wall_width_mm: num(item.w),
       has_sink: modules.some((m) => m && m.type === 'sink'),
