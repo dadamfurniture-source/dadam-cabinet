@@ -736,7 +736,9 @@ describe('플래너 색 목록 (2026-11-17 — 팩토리마다 자기 목록)', 
     );
     expect([...sec.querySelectorAll('label > span')].map(text)).toEqual([
       '몸통 색 (PB)',
+      '기본 몸통 색',
       '우라 색 (뒷판 MDF 3T)',
+      '기본 우라 색',
     ]);
     expect(area('body').tagName).toBe('TEXTAREA');
     expect(area('body').value).toBe('화이트\n오크');
@@ -745,6 +747,35 @@ describe('플래너 색 목록 (2026-11-17 — 팩토리마다 자기 목록)', 
     // 묶음 일곱은 그대로다 (PC 화면과 같은 칸) — 색 목록은 따로 센다
     expect(groups().length).toBe(7);
     expect(box().querySelectorAll('textarea[data-colors]').length).toBe(2);
+  });
+
+  test('기본 이름 (2026-12-02 사장님 「몸통 · 우라 기본값 = 생산 설정에 기본 표시 칸」) — 목록 아래 고르기, 목록을 고치면 따라가고 고른 것만 보낸다', async () => {
+    const pick = (g) => $(`ps-colors-default-${g}`);
+    const opts = (g) => [...pick(g).options].map((o) => [o.value, o.selected]);
+    const calls = await load({ get: withColors({ body: ['화이트', '오크'], back: ['백색'], defaults: { body: '오크' } }) });
+    expect(pick('body').tagName).toBe('SELECT');
+    expect(pick('body').closest('label').getAttribute('for')).toBe('ps-colors-default-body');
+    expect(opts('body')).toEqual([['', false], ['화이트', false], ['오크', true]]);
+    expect(opts('back')).toEqual([['', true], ['백색', false]]);
+    expect(text(box().querySelector('[data-ps-colors]').querySelectorAll('p.mk-note')[1])).toBe(
+      '기본으로 고른 색은 몸통 · 우라 색이 비어 있는 설계에 저절로 들어갑니다.'
+    );
+    // 목록을 고치면 고르기 칸도 그 목록으로 — 고른 이름이 남아 있으면 그대로, 빠지면 「정하지 않음」
+    type(area('body'), '오크
+그레이');
+    expect(opts('body')).toEqual([['', false], ['오크', true], ['그레이', false]]);
+    type(area('body'), '그레이');
+    expect(opts('body')).toEqual([['', true], ['그레이', false]]);
+    pick('body').value = '그레이';
+    pick('back').value = '백색';
+    await press(saveBtns()[0]);
+    expect(posts(calls)[0].body.colors).toEqual({ body: ['그레이'], back: ['백색'], defaults: { body: '그레이', back: '백색' } });
+    // 기본을 하나도 안 고르면 defaults 칸째 없다 (서버가 지운다)
+    pick('body').value = '';
+    pick('back').value = '';
+    await press(saveBtns()[0]);
+    expect(posts(calls)[1].body.colors).toEqual({ body: ['그레이'], back: ['백색'] });
+    expect(names().namesOfText(' 가 \n\n나\r\n가')).toEqual(['가', '나']);
   });
 
   test('목록이 없거나 모양이 틀리면 빈 칸', async () => {

@@ -74,13 +74,21 @@ export const COLOR_GROUPS = Object.freeze(['body', 'back']);
 export const COLOR_NAMES_MAX = 100;
 export const COLOR_NAME_MAX = 40;
 
-/** 저장된 색 목록 → { body: [이름…], back: [이름…] } (글자가 아닌 것 · 빈 글은 버린다) */
+/**
+ * 저장된 색 목록 → { body: [이름…], back: [이름…], defaults?: { body?, back? } } (글자가 아닌 것 · 빈 글은 버린다).
+ *   defaults = 묶음마다 기본 이름 하나 (2026-12-02 사장님 「몸통 · 우라 기본값 = 생산 설정에 기본 표시 칸」) — 그 묶음 목록에 있는 이름만,
+ *   하나도 없으면 칸째 없다. 플래너가 몸통 · 우라 색이 빈 설계(새 설계 · 열 때)에만 채운다 (planner-prices.js GET /planner/colors).
+ */
 function colorsOf(saved) {
   const out = {};
   for (const g of COLOR_GROUPS) {
     const list = saved && Array.isArray(saved[g]) ? saved[g] : [];
     out[g] = list.filter((v) => typeof v === 'string' && v.trim()).map((v) => v.trim());
   }
+  const d = saved && saved.defaults && typeof saved.defaults === 'object' && !Array.isArray(saved.defaults) ? saved.defaults : null;
+  const defaults = {};
+  if (d) for (const g of COLOR_GROUPS) if (typeof d[g] === 'string' && out[g].includes(d[g].trim())) defaults[g] = d[g].trim();
+  if (Object.keys(defaults).length) out.defaults = defaults;
   return out;
 }
 
@@ -172,7 +180,9 @@ export function sanitizeSettings(body) {
   if (body && body.colors !== undefined) {
     if (typeof body.colors !== 'object' || body.colors === null || Array.isArray(body.colors)) throw new ValidationError('colors 는 객체여야 합니다');
     out.colors = {};
+    const defaults = body.colors.defaults;
     for (const [g, list] of Object.entries(body.colors)) {
+      if (g === 'defaults') continue;   // 기본 이름 — 목록을 다 읽은 뒤 본다
       if (!COLOR_GROUPS.includes(g)) throw new ValidationError(`알 수 없는 설정: colors.${g}`);
       if (!Array.isArray(list) || list.length > COLOR_NAMES_MAX) throw new ValidationError(`colors.${g} 는 ${COLOR_NAMES_MAX}개 이하 이름 목록이어야 합니다`);
       const names = [];
@@ -182,6 +192,19 @@ export function sanitizeSettings(body) {
         if (!names.includes(name)) names.push(name);   // 같은 이름은 한 번만 — 적은 차례 그대로
       }
       out.colors[g] = names;
+    }
+    // 기본 이름 (2026-12-02) — { body?, back? }, 그 묶음 목록에 있는 이름만 (빈 글 · null = 기본 없음). 하나도 없으면 칸째 싣지 않는다
+    if (defaults !== undefined && defaults !== null) {
+      if (typeof defaults !== 'object' || Array.isArray(defaults)) throw new ValidationError('colors.defaults 는 객체여야 합니다');
+      const picked = {};
+      for (const [g, v] of Object.entries(defaults)) {
+        if (!COLOR_GROUPS.includes(g)) throw new ValidationError(`알 수 없는 설정: colors.defaults.${g}`);
+        if (v == null || v === '') continue;
+        const name = typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '';
+        if (!name || !(out.colors[g] || []).includes(name)) throw new ValidationError(`colors.defaults.${g} 는 그 목록에 있는 이름이어야 합니다`);
+        picked[g] = name;
+      }
+      if (Object.keys(picked).length) out.colors.defaults = picked;
     }
   }
   if (body && body.cut !== undefined) {

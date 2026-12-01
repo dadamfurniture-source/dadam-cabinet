@@ -175,7 +175,9 @@ export async function plannerColors(env, { user }) {
   const colors = s.settings.colors;
   const listed = priceColorsOf(listItems);
   const merge = (a, b) => a.concat(b.filter((name) => !a.includes(name)));
-  return { company: { id: company.id, name: company.name }, body: merge(colors.body, listed.body), back: merge(colors.back, listed.back), door: listed.door, updated_at: s.updated_at };
+  // defaults = 생산 설정에서 고른 기본 이름 { body?, back? } (2026-12-02) — 플래너가 몸통 · 우라 색이 빈 설계에만 채운다. 고르지 않았으면 칸째 없다
+  return { company: { id: company.id, name: company.name }, body: merge(colors.body, listed.body), back: merge(colors.back, listed.back), door: listed.door,
+    ...(colors.defaults ? { defaults: colors.defaults } : {}), updated_at: s.updated_at };
 }
 
 /**

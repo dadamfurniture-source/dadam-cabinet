@@ -279,6 +279,31 @@ test('색 목록 — 대표 · 실장이 생산 설정에 적고, 플래너 구�
   });
 });
 
+test('색 기본 이름 (2026-12-02 사장님 「몸통 · 우라 기본값 = 생산 설정에 기본 표시 칸」) — 목록에 있는 이름만, 플래너가 읽는다', async () => {
+  // 검증 — 그 묶음 목록에 있는 이름만, 빈 값 = 기본 없음 (칸째 안 실림), 모르는 묶음 · 모양은 막는다
+  assert.deepEqual(sanitizeSettings({ colors: { body: ['화이트', '오크'], back: ['백색'], defaults: { body: ' 오크 ', back: '' } } }).colors,
+    { body: ['화이트', '오크'], back: ['백색'], defaults: { body: '오크' } });
+  assert.deepEqual(sanitizeSettings({ colors: { body: ['화이트'], defaults: {} } }).colors, { body: ['화이트'] });
+  assert.deepEqual(sanitizeSettings({ colors: { body: ['화이트'], defaults: null } }).colors, { body: ['화이트'] });
+  assert.throws(() => sanitizeSettings({ colors: { body: ['화이트'], defaults: { body: '그레이' } } }), /colors\.defaults\.body 는 그 목록에 있는 이름이어야 합니다/);
+  assert.throws(() => sanitizeSettings({ colors: { body: ['화이트'], defaults: { door: '화이트' } } }), /알 수 없는 설정: colors\.defaults\.door/);
+  assert.throws(() => sanitizeSettings({ colors: { body: ['화이트'], defaults: ['화이트'] } }), ValidationError);
+  // 읽기 — 목록에서 빠진 기본은 버린다 (목록만 고친 옛 화면)
+  assert.deepEqual(mergeSettings({ colors: { body: ['화이트'], back: [], defaults: { body: '화이트', back: '오크' } } }).colors, { body: ['화이트'], back: [], defaults: { body: '화이트' } });
+  assert.deepEqual(mergeSettings({ colors: { body: ['화이트'], defaults: { body: '그레이' } } }).colors, { body: ['화이트'], back: [] });
+  const db = makeDb();
+  await withDb(db, async () => {
+    await writeCompanySettings(ENV, { companyId: P1, user: u(OWNER), body: { colors: { body: ['화이트', '오크'], back: ['백색'], defaults: { body: '오크', back: '백색' } } } });
+    const r = await plannerColors(ENV, { user: u(STAFF) });
+    assert.deepEqual(r.defaults, { body: '오크', back: '백색' });
+    // 색 칸이 없는 화면이 저장해도 기본은 그대로 · 기본을 비우면 칸째 없다
+    await writeCompanySettings(ENV, { companyId: P1, user: u(OWNER), body: { quote: { pbSheet: 31000 } } });
+    assert.deepEqual((await plannerColors(ENV, { user: u(STAFF) })).defaults, { body: '오크', back: '백색' });
+    await writeCompanySettings(ENV, { companyId: P1, user: u(OWNER), body: { colors: { body: ['화이트', '오크'], back: ['백색'] } } });
+    assert.equal('defaults' in (await plannerColors(ENV, { user: u(STAFF) })), false);
+  });
+});
+
 test('색 목록 검증 — 아는 묶음(body · back)만, 이름 1 ~ 40자, 100개까지', () => {
   assert.deepEqual(sanitizeSettings({ colors: { body: ['화이트'] } }), { colors: { body: ['화이트'] } });
   assert.deepEqual(mergeSettings({ colors: { body: ['a', 3, ' '], door: ['x'] } }).colors, { body: ['a'], back: [] });
