@@ -1,0 +1,34 @@
+{
+  "title": "0087 회원 사진 AI 학습 · 품질 검증 동의 칸 — timestamptz 둘 · 비워도 된다 (scripts/rls-probe.mjs --migration database/migrations/0087_profile_photo_learn.sql --probe database/probes/0087-profile-photo-learn.json)",
+  "ids": [],
+  "users": [],
+  "setup": [],
+  "roles": {
+    "service_role": {
+      "role": "service_role"
+    }
+  },
+  "checks": [
+    {
+      "name": "동의 시각 칸 — timestamp with time zone · 비워도 된다",
+      "sql": "select data_type || '/' || is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'profiles' and column_name = 'photo_learn_agreed_at'",
+      "expect": {
+        "service_role": "timestamp with time zone/YES"
+      }
+    },
+    {
+      "name": "철회 시각 칸 — timestamp with time zone · 비워도 된다",
+      "sql": "select data_type || '/' || is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'profiles' and column_name = 'photo_learn_withdrawn_at'",
+      "expect": {
+        "service_role": "timestamp with time zone/YES"
+      }
+    },
+    {
+      "name": "기본값이 없다 — 가입만으로 동의가 되지 않는다",
+      "sql": "select count(*)::text from information_schema.columns where table_schema = 'public' and table_name = 'profiles' and column_name in ('photo_learn_agreed_at', 'photo_learn_withdrawn_at') and column_default is not null",
+      "expect": {
+        "service_role": "0"
+      }
+    }
+  ]
+}
