@@ -14,7 +14,8 @@
  * 회차마다 fusion_gate_runs 에 얼려 둔다. 가구 치수 · 설계 규칙이 아니라 검수의 눈금이다.
  */
 
-export const STRUCTURE_VERSION = 1;
+/** 2 (2026-12-02): 가구에 가려진 창 · 문은 불통과(covered). 고객이 가려 달라고 한 창(cover)만 예외 */
+export const STRUCTURE_VERSION = 2;
 
 /** 창 · 문 종류 */
 export const OPENING_KINDS = ['window', 'door', 'opening'];
@@ -36,8 +37,12 @@ export const MAX_CORNERS = 6;
  */
 export const STRUCTURE_TOL = Object.freeze({ move: 0.03, size: 0.22, wall: 0.035, frame: 0.06 });
 
-/** 불통과로 치는 코드 — 나머지(covered)는 알림만 */
-export const STRUCTURE_FAIL_CODES = Object.freeze(['removed', 'moved', 'resized', 'added_opening', 'wall_moved', 'frame_shift']);
+/**
+ * 불통과로 치는 코드.
+ * covered (2026-12-02 대표님 「창문이 있으면 창문의 외곽선을 기준으로 창문을 무시하지 않고 결과물 생성」) — 가구가 창 · 문을 가렸다.
+ * 고객이 가려 달라고 한 창(지문의 cover)은 가려져도 불통과가 아니다 — 알림 covered_ok, 가려지지 않았으면 알림 cover_missed.
+ */
+export const STRUCTURE_FAIL_CODES = Object.freeze(['removed', 'moved', 'resized', 'added_opening', 'wall_moved', 'frame_shift', 'covered']);
 
 const num = (v) => (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '') ? Number(v) : NaN);
 
@@ -96,11 +101,14 @@ const cleanLabel = (v) =>
  * 원본 사진의 구조 지문. 읽을 수 없으면 null.
  * @param {object|string} input 모델 답 (SITE_STRUCTURE_SCHEMA)
  * @param {{width:number,height:number}} size 모델에 보낸 그림의 픽셀 크기
- * @returns {{v:number, openings:{id,kind,wall,flag,label,quad}[], corners:{id,top,bottom}[], camera:string|null}|null}
+ * @param {{cover?:boolean}} [opts] cover = 고객 요청 글이 있었다 — 그때만 답의 cover(가려 달라고 한 창의 id)를 받는다.
+ *   글이 없는데 모델이 cover 를 냈으면 버린다. 창(window)만 가릴 수 있다 — 방 문 · 통로는 요청이 있어도 가리지 않는다.
+ * @returns {{v:number, openings:{id,kind,wall,flag,label,quad,cover?:true}[], corners:{id,top,bottom}[], camera:string|null}|null}
  */
-export function parseFingerprint(input, size) {
+export function parseFingerprint(input, size, opts = {}) {
   const j = asObject(input);
   if (!j || !size || !(size.width > 0) || !(size.height > 0)) return null;
+  const cover = new Set(opts && opts.cover === true && Array.isArray(j.cover) ? j.cover.map((v) => cleanId(v)).filter(Boolean) : []);
   const seen = new Set();
   const openings = [];
   for (const o of Array.isArray(j.openings) ? j.openings : []) {
@@ -116,6 +124,7 @@ export function parseFingerprint(input, size) {
       flag: OPENING_FLAGS.includes(o.flag) ? o.flag : 'visible',
       label: cleanLabel(o.label),
       quad,
+      ...(o.kind === 'window' && cover.has(id) ? { cover: true } : {}),
     });
   }
   const corners = [];
@@ -199,7 +208,8 @@ const r4 = (v) => Math.round(v * 10000) / 10000;
  *   벽 모서리(찾은 것)로 전체 이동 · 배율을 맞춘다 — 결과 그림이 비율에 맞춰 조금 잘리는 것은 구조 변화가 아니다.
  *   모서리가 모자라면 맞추지 않고 그대로 견준다 (fit.basis 'identity').
  *   원본에서 다 보이던(visible) 창 · 문만 옮겨짐 · 크기를 본다. 잘린(clipped) 것은 사라졌는지만, 가린(occluded) 것은 보지 않는다.
- *   가구에 가렸다는 답(hidden_by_furniture)은 불통과가 아니라 알림(covered) — 가구를 놓을 벽의 창을 가릴지는 대표님 결정 사항.
+ *   가구에 가렸다는 답(hidden_by_furniture)은 불통과(covered) — 2026-12-02 대표님: 창문은 외곽선을 기준으로 피해서 그린다.
+ *   고객이 가려 달라고 한 창(o.cover)은 자리 · 크기를 보지 않는다: 가려졌거나 사라졌으면 알림 covered_ok, 그대로 보이면 알림 cover_missed.
  *   결과에만 있는 창 · 문(extra)은 added_opening. 단 원본의 어느 창 · 문과 겹치면 같은 것을 다시 센 것으로 보고 넘긴다.
  *
  * @param {object|null} orig parseFingerprint 결과
@@ -289,12 +299,17 @@ export function compareStructure(orig, found, tol = {}, ctx = {}) {
     const f = found.openings[o.id];
     if (!f) continue; // 답 없음
     openingsChecked += 1;
+    if (o.cover) {
+      // 고객이 가려 달라고 한 창 — 가려졌으면 된 것이다. 그대로 보이면 요청대로 되지 않았다는 알림만 (불통과로 치지 않는다)
+      warns.push({ code: f.status === 'found' ? 'cover_missed' : 'covered_ok', id: o.id, kind: o.kind, wall: o.wall });
+      continue;
+    }
     if (f.status === 'missing') {
       issues.push({ code: 'removed', id: o.id, kind: o.kind });
       continue;
     }
     if (f.status === 'hidden_by_furniture') {
-      warns.push({ code: 'covered', id: o.id, kind: o.kind, wall: o.wall });
+      issues.push({ code: 'covered', id: o.id, kind: o.kind, wall: o.wall });
       continue;
     }
     if (o.flag !== 'visible') continue; // 잘린 것은 사라졌는지만

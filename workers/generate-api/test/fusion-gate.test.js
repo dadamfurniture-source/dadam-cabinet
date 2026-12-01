@@ -399,7 +399,7 @@ test('회차 한 건 — 통과율 · 그림이 안 나온 건 · 사진별 집�
   assert.deepEqual(g.auto, { passed: true, verdict: 'pass', issues: [], rules: [], draws: 2 });
   assert.deepEqual(g.attempts.map((a) => [a.n, a.verdict, a.codes]), [[1, 'fail', ['moved']], [2, 'pass', []]]);
   assert.ok(g.images[0].url.includes('/object/sign/') && g.attempts[0].url.includes('/object/sign/'));
-  assert.deepEqual(j.photos.sites[0], { key: 's01', label: '주방 1', space: 'kitchen', categories: ['sink', 'island'], source: 'upload', url: `${SB}/storage/v1/object/sign/generations/gate/${RUN}/s01.jpg?token=t` });
+  assert.deepEqual(j.photos.sites[0], { key: 's01', label: '주방 1', space: 'kitchen', categories: ['sink', 'island'], request: null, source: 'upload', url: `${SB}/storage/v1/object/sign/generations/gate/${RUN}/s01.jpg?token=t` });
   assert.ok(!text.includes('"path"'), '버킷 경로 칸 없음');
   assert.ok(!text.includes('user_id') && !text.includes('judged_by'));
 });
@@ -452,4 +452,35 @@ test('cleanGateParams — 모르는 모델은 기본 모델, 범위 밖 온도 �
   assert.equal('temperature' in cleanGateParams({ temperature: 3 }, ENV), false);
   assert.deepEqual(cleanGateParams({ tol: { move: 0, wall: 2, frame: 0.1 } }, ENV).tol, { ...STRUCTURE_TOL, frame: 0.1 });
   assert.equal(cleanGateParams(null, { ...ENV, GUIDE_MODEL: 'claude-haiku-5-5' }).image_model, 'gemini-3-pro-image');
+});
+
+// ─── 창문 규칙 (2026-12-02 대표님) — 현장 사진에 고객 요청 글을 달아 가리는 갈래를 돌려 본다 ───
+
+test('현장 사진의 요청 글 — 실서비스와 같은 다듬기로 사진에 달고, 조합을 띄우면 options.customer_request 로 간다', async () => {
+  let seen = install({ admin: 'admin', run: runRow({ photos: { sites: [], refs: [] } }) });
+  const up = await call(`/runs/${RUN}/photos`, {
+    method: 'POST',
+    body: { role: 'site', base64: B64, mimeType: 'image/jpeg', space: 'dressroom', categories: ['wardrobe'], request: '창문을 가리고\n"벽 전체"로' },
+  });
+  assert.equal(up.status, 200);
+  assert.equal(seen.patches[0].body.photos.sites[0].request, "창문을 가리고 / '벽 전체'로");
+  // 글이 없거나 비면 칸을 달지 않는다
+  seen = install({ admin: 'admin', run: runRow({ photos: { sites: [], refs: [] } }) });
+  await call(`/runs/${RUN}/photos`, { method: 'POST', body: { role: 'site', base64: B64, mimeType: 'image/jpeg', categories: ['wardrobe'], request: '   ' } });
+  assert.ok(!('request' in seen.patches[0].body.photos.sites[0]));
+
+  seen = install({ admin: 'admin', run: runRow({ photos: { sites: [{ ...SITE, request: '창문을 가려 주세요' }, { ...SITE, key: 's02', path: `gate/${RUN}/s02.jpg` }], refs: [REF] } }) });
+  const res = await call(`/runs/${RUN}/start`, {
+    method: 'POST',
+    body: { pairs: [{ site_key: 's01', ref_key: 'r01' }, { site_key: 's02', ref_key: 'r01' }] },
+    env: { GENERATE_JOB: jobs(seen) },
+  });
+  assert.equal(res.status, 200);
+  const gens = seen.inserts.filter((i) => i.table === 'generations').map((i) => i.row);
+  assert.equal(gens[0].options.customer_request, '창문을 가려 주세요');
+  assert.ok(!('customer_request' in gens[1].options));
+  // 회차 한 건 — 사진마다 요청 글을 같이 보인다
+  seen = install({ admin: 'admin', run: runRow({ photos: { sites: [{ ...SITE, request: '창문을 가려 주세요' }], refs: [REF] } }) });
+  const one = await (await call(`/runs/${RUN}`)).json();
+  assert.equal(one.photos.sites[0].request, '창문을 가려 주세요');
 });
