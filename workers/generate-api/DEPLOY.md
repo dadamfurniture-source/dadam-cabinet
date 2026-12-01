@@ -47,6 +47,11 @@ curl https://dadam-generate-api.dadamfurniture.workers.dev/health
 > 결정된 값은 `options.image_provider` 에 늘 남는다. GPT 에는 번호 입면(`elevation_labeled`)을, Gemini(기본이든 대체든)에는 번호 없는 입면을 보낸다.
 > 되돌리기는 `PLANNER_IMAGE_PROVIDER = "gemini"`. 지금 값은 `/health` 의 `planner_image_provider`.
 >
+> 2026-12-02 — 두 값 모두 `"gemini"` 로 바꿨다 (대표님 「그림 = Gemini」). OpenAI 계정 크레딧 소진으로 10-27 부터 GPT 호출이 전부
+> 429(`You have no credits remaining`)로 거절돼 그림 62장을 Gemini 가 대신 그리고 있었다 — 그림은 그대로이고 거절될 호출만 없앴다.
+> `/health` 는 설정값만 보여 준다(실제로 누가 그렸는지는 칸의 `provider`·`fallback_reason`). GPT 로 되돌리려면 OpenAI 크레딧을 채운 뒤 두 값을 `"openai"` 로.
+> 예전 플래너 행을 다시 생성하면 그 행에 기록된 `options.image_provider` 를 잇는다 — `openai` 로 기록된 행은 GPT 를 먼저 부르고 실패하면 Gemini 가 그린다.
+>
 > 2026-10-20 추가 — 플래너 요청 본문의 선택 옵션 `place_guide: false`: 운영 변수 `PLANNER_PLACE_GUIDE` 를 바꿔 배포하지 않고도 그 생성 한 건만
 > 도면 덩어리 안내(IMAGE A 에 칠하기, 잡 1-d)를 끈다 — 반복 시험용. false 일 때만 `options.place_guide` 에 남고(기본은 키 없음), 재생성은 원본 값을 잇는다.
 > 클라이언트 UI 는 보내지 않는다. 칠한 생성은 `ck.place.ref`(칠한 기준 좌표, `docs/02-design/features/position-qc.md` §2.3)를 함께 기록한다.
@@ -58,7 +63,7 @@ curl https://dadam-generate-api.dadamfurniture.workers.dev/health
 | `GEMINI_API_KEY` | 필수 |
 | `SUPABASE_SERVICE_ROLE_KEY` | `generations` 행·버킷 쓰기, 잡 안 환불(`refund_credit_svc`) |
 | `SHARE_TOKEN_PEPPER` | 공유 토큰 해시. 32바이트 이상 랜덤 문자열 |
-| `OPENAI_API_KEY` | 연출컷 이미지 (`IMAGE_PROVIDER = "openai"`). 없으면 Gemini 로 그린다 |
+| `OPENAI_API_KEY` | 연출컷 이미지 — `IMAGE_PROVIDER = "openai"` 일 때만 쓴다 (2026-12-02 부터 기본은 `gemini`). 없으면 Gemini 로 그린다 |
 | `ANTHROPIC_API_KEY` | 연출컷 구성 분석 (`POST /api/generate/:id/layout`, 플래너 가져오기). 없으면 그 라우트만 실패한다 |
 
 ```powershell

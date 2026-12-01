@@ -39,18 +39,19 @@
 ## 기술 스택
 
 - 프론트엔드: 정적 HTML + Vanilla JS (프레임워크 없음)
-- 이미지 생성: Gemini 3.1 Flash Image (직접 API 호출)
+- 이미지 생성: Gemini 3 Pro Image (`workers/generate-api` 워커가 부른다)
 - DB: Supabase (PostgreSQL + Auth + Storage)
 - 배포: GitHub Pages + Cloudflare CDN
 - MCP 서버: TypeScript + Express (포트 3200)
 
 ## 이미지 생성 (연출컷 v2, 2026-09-09)
-- 이미지: `gemini-3-pro-image` 2K, 브리프·품질검사: `gemini-3.8-flash` (`workers/generate-api/wrangler.toml` 의 `GEMINI_IMAGE_MODEL`/`GEMINI_TEXT_MODEL`)
+- 이미지: `gemini-3-pro-image` 2K (`IMAGE_PROVIDER` · `PLANNER_IMAGE_PROVIDER` = `gemini`, 2026-12-02 대표님 — GPT 는 두 값을 `openai` 로), 방 분석·품질검사·상담: `gemini-3.8-flash` (`workers/generate-api/wrangler.toml` 의 `GEMINI_IMAGE_MODEL`/`GEMINI_TEXT_MODEL`)
+- Claude: 사진 위 선 찾기·옆벽·가구 윤곽 = `GUIDE_MODEL`(Haiku 5.5), 붙박이장 추천 구조·도면 대조·구성 읽기 = `ANTHROPIC_MODEL` (`src/claude.js`)
 - 비동기: `POST /api/generate` → 202, 잡은 Durable Object `GenerateJob`(미국 콜로, `src/job.js`) 이 실행. 상태 정본은 `generations` 행
-- 프롬프트는 `src/prompts.js` 한 파일. 품목 차이는 `CATEGORIES[key].spec` 한 문단뿐. 견적은 `src/quote.js`
+- 프롬프트는 `src/prompts.js` 한 파일. 품목 구성은 `CATEGORIES[key].spec` 한 문단이고, 깊이·문 수·내부 보기·검사 항목도 품목마다 다르다. 견적은 `src/quote.js` (고객 화면에는 기준 견적 ±30 % 범위만)
 - 결과는 버킷 `generations`, 이력은 `my-designs.html`(내 연출컷), 공유는 `design-share.html#t=`
-- 워커 시크릿: `GEMINI_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SHARE_TOKEN_PEPPER` (배포 문서 `workers/generate-api/DEPLOY.md`)
-- n8n·Claude: 이미지 생성 경로에서 더 이상 사용하지 않음
+- 워커 시크릿: `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SHARE_TOKEN_PEPPER`, (GPT 로 그릴 때만) `OPENAI_API_KEY` (배포 문서 `workers/generate-api/DEPLOY.md`)
+- n8n: 이미지 생성 경로에서 더 이상 사용하지 않음
 
 ## 배포 주의사항
 - main 푸시 → GitHub Pages 자동 배포 (1-2분 소요)
