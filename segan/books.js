@@ -32,7 +32,7 @@
   var ORDER_STATUS = {
     confirmed: '접수',
     in_production: '생산 중',
-    delivered: '배송',
+    delivered: '설치 중',
     completed: '완료',
     cancelled: '취소',
   }; // erp.html STATUS_LABELS · 워커 order-events.js

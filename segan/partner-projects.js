@@ -709,7 +709,7 @@
     if (act === 'next-visit-done') return doVisit(id, 'PATCH', { status: 'done' }, TEXT.doneVisitDone);
   }
 
-  /** 다음 할 일 — 수주 창 열기 (계약금 입금 적기 · 생산 시작 · 배송 · 완료 · 승인). 못 열면 계약 화면으로 */
+  /** 다음 할 일 — 수주 창 열기 (계약금 입금 적기 · 생산 시작 · 설치로 넘기기 · 설치 완료 · 승인). 못 열면 계약 화면으로 */
   async function nextSheet(id) {
     var O = window.SeganOrders;
     var ok = O && typeof O.open === 'function' ? await O.open(id) : false;

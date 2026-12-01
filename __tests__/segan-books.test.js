@@ -412,12 +412,12 @@ describe('보이는 것', () => {
     expect(box().querySelector('.me-bk-facts dd').textContent).toBe('-');
   });
 
-  test('상태별 수주 — 접수 · 생산 중 · 배송 · 완료 · 취소', async () => {
+  test('상태별 수주 — 접수 · 생산 중 · 설치 중 · 완료 · 취소', async () => {
     await load();
     expect(statuses()).toEqual([
       ['접수', '4'],
       ['생산 중', '2'],
-      ['배송', '1'],
+      ['설치 중', '1'],
       ['완료', '9'],
       ['취소', '0'],
     ]);

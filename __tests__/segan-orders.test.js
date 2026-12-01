@@ -1102,7 +1102,7 @@ describe('상세 — 상태 바꾸기', () => {
     expect(text(box().querySelector('option[value="cancelled"]'))).toBe('취소');
     await pick('in_production');
     expect(box().querySelector('button[type="submit"]').disabled).toBe(true);
-    expect(text(box())).toContain('계약금 입금을 적어야 생산 · 배송 · 완료로 넘어갑니다');
+    expect(text(box())).toContain('계약금 입금을 적어야 생산 · 설치 · 완료로 넘어갑니다');
     expect(box().querySelector('[data-od="deposit-wait"]')).toBeNull();
     await submit(box().querySelector('form'));
     expect(move).not.toHaveBeenCalled();
