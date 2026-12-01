@@ -22,6 +22,7 @@
       "edgeLen": 1140,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w1",
       "itemLabel": "붙박이장"
     },
@@ -47,6 +48,7 @@
       "edgeLen": 870,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w1",
       "itemLabel": "붙박이장"
     },
@@ -72,6 +74,7 @@
       "edgeLen": 870,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w1",
       "itemLabel": "붙박이장"
     },
@@ -97,6 +100,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w1",
       "itemLabel": "붙박이장"
     },
@@ -122,6 +126,7 @@
       "edgeLen": 1140,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w1",
       "itemLabel": "붙박이장"
     },
@@ -147,6 +152,7 @@
       "edgeLen": 870,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w1",
       "itemLabel": "붙박이장"
     },
@@ -172,6 +178,7 @@
       "edgeLen": 870,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w1",
       "itemLabel": "붙박이장"
     },
@@ -197,6 +204,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w1",
       "itemLabel": "붙박이장"
     },
@@ -222,6 +230,7 @@
       "edgeLen": 870,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w1",
       "itemLabel": "붙박이장"
     },
@@ -247,6 +256,7 @@
       "edgeLen": 5532,
       "edgeT": 1,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w1",
       "itemLabel": "붙박이장"
     },
@@ -272,6 +282,7 @@
       "edgeLen": 1580,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w2",
       "itemLabel": "붙박이장"
     },
@@ -297,6 +308,7 @@
       "edgeLen": 870,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w2",
       "itemLabel": "붙박이장"
     },
@@ -322,6 +334,7 @@
       "edgeLen": 870,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w2",
       "itemLabel": "붙박이장"
     },
@@ -347,6 +360,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w2",
       "itemLabel": "붙박이장"
     },
@@ -372,6 +386,7 @@
       "edgeLen": 870,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w2",
       "itemLabel": "붙박이장"
     },
@@ -397,6 +412,7 @@
       "edgeLen": 700,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w2",
       "itemLabel": "붙박이장"
     },
@@ -422,6 +438,7 @@
       "edgeLen": 870,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w2",
       "itemLabel": "붙박이장"
     },
@@ -447,6 +464,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w2",
       "itemLabel": "붙박이장"
     },
@@ -472,6 +490,7 @@
       "edgeLen": 1740,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w2",
       "itemLabel": "붙박이장"
     },
@@ -497,6 +516,7 @@
       "edgeLen": 828,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w2",
       "itemLabel": "붙박이장"
     },
@@ -522,6 +542,7 @@
       "edgeLen": 490,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w2",
       "itemLabel": "붙박이장"
     },
@@ -547,6 +568,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w2",
       "itemLabel": "붙박이장"
     },
@@ -572,6 +594,7 @@
       "edgeLen": 980,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w2",
       "itemLabel": "붙박이장"
     },
@@ -597,6 +620,7 @@
       "edgeLen": 4052,
       "edgeT": 1,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w2",
       "itemLabel": "붙박이장"
     },
@@ -622,6 +646,7 @@
       "edgeLen": 2472,
       "edgeT": 1,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w2",
       "itemLabel": "붙박이장"
     },
@@ -647,6 +672,7 @@
       "edgeLen": 1140,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w3",
       "itemLabel": "붙박이장"
     },
@@ -672,6 +698,7 @@
       "edgeLen": 870,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w3",
       "itemLabel": "붙박이장"
     },
@@ -697,6 +724,7 @@
       "edgeLen": 870,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w3",
       "itemLabel": "붙박이장"
     },
@@ -722,6 +750,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w3",
       "itemLabel": "붙박이장"
     },
@@ -747,6 +776,7 @@
       "edgeLen": 870,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w3",
       "itemLabel": "붙박이장"
     },
@@ -772,6 +802,7 @@
       "edgeLen": 1140,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w3",
       "itemLabel": "붙박이장"
     },
@@ -797,6 +828,7 @@
       "edgeLen": 870,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w3",
       "itemLabel": "붙박이장"
     },
@@ -822,6 +854,7 @@
       "edgeLen": 870,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w3",
       "itemLabel": "붙박이장"
     },
@@ -847,6 +880,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w3",
       "itemLabel": "붙박이장"
     },
@@ -872,6 +906,7 @@
       "edgeLen": 870,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w3",
       "itemLabel": "붙박이장"
     },
@@ -897,6 +932,7 @@
       "edgeLen": 708,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w3",
       "itemLabel": "붙박이장"
     },
@@ -922,6 +958,7 @@
       "edgeLen": 440,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w3",
       "itemLabel": "붙박이장"
     },
@@ -947,6 +984,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w3",
       "itemLabel": "붙박이장"
     },
@@ -972,6 +1010,7 @@
       "edgeLen": 870,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w3",
       "itemLabel": "붙박이장"
     },
@@ -997,6 +1036,7 @@
       "edgeLen": 500,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w3",
       "itemLabel": "붙박이장"
     },
@@ -1022,6 +1062,7 @@
       "edgeLen": 750,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w3",
       "itemLabel": "붙박이장"
     },
@@ -1047,6 +1088,7 @@
       "edgeLen": 1500,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w3",
       "itemLabel": "붙박이장"
     },
@@ -1072,6 +1114,7 @@
       "edgeLen": 700,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w3",
       "itemLabel": "붙박이장"
     },
@@ -1097,6 +1140,7 @@
       "edgeLen": 2084,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w3",
       "itemLabel": "붙박이장"
     },
@@ -1122,6 +1166,7 @@
       "edgeLen": 880,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w3",
       "itemLabel": "붙박이장"
     },
@@ -1147,6 +1192,7 @@
       "edgeLen": 5532,
       "edgeT": 1,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w3",
       "itemLabel": "붙박이장"
     },
@@ -1172,6 +1218,7 @@
       "edgeLen": 4880,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-ep",
       "itemLabel": "붙박이장"
     },
@@ -1197,6 +1244,7 @@
       "edgeLen": 4880,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-ep",
       "itemLabel": "붙박이장"
     },
@@ -1222,6 +1270,7 @@
       "edgeLen": 4880,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-ep",
       "itemLabel": "붙박이장"
     },
@@ -1247,6 +1296,7 @@
       "edgeLen": 4880,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-ep",
       "itemLabel": "붙박이장"
     },
@@ -1272,6 +1322,7 @@
       "edgeLen": 1800,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w2",
       "itemLabel": "붙박이장"
     },
@@ -1297,6 +1348,7 @@
       "edgeLen": 1800,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w2",
       "itemLabel": "붙박이장"
     },
@@ -1322,6 +1374,7 @@
       "edgeLen": 1800,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w2",
       "itemLabel": "붙박이장"
     },
@@ -1347,6 +1400,7 @@
       "edgeLen": 1800,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w2",
       "itemLabel": "붙박이장"
     },
@@ -1372,6 +1426,7 @@
       "edgeLen": 900,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w1",
       "itemLabel": "붙박이장"
     },
@@ -1397,6 +1452,7 @@
       "edgeLen": 520,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w1",
       "itemLabel": "붙박이장"
     },
@@ -1422,6 +1478,7 @@
       "edgeLen": 520,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w1",
       "itemLabel": "붙박이장"
     },
@@ -1447,6 +1504,7 @@
       "edgeLen": 900,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w2",
       "itemLabel": "붙박이장"
     },
@@ -1472,6 +1530,7 @@
       "edgeLen": 520,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w2",
       "itemLabel": "붙박이장"
     },
@@ -1497,6 +1556,7 @@
       "edgeLen": 520,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w2",
       "itemLabel": "붙박이장"
     },
@@ -1522,6 +1582,7 @@
       "edgeLen": 900,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w3",
       "itemLabel": "붙박이장"
     },
@@ -1547,6 +1608,7 @@
       "edgeLen": 520,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w3",
       "itemLabel": "붙박이장"
     },
@@ -1572,6 +1634,7 @@
       "edgeLen": 520,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-w3",
       "itemLabel": "붙박이장"
     }

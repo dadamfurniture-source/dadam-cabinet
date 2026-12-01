@@ -22,6 +22,7 @@
       "edgeLen": 720,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u1",
       "itemLabel": "싱크대"
     },
@@ -47,6 +48,7 @@
       "edgeLen": 864,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u1",
       "itemLabel": "싱크대"
     },
@@ -72,6 +74,7 @@
       "edgeLen": 864,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u1",
       "itemLabel": "싱크대"
     },
@@ -97,6 +100,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u1",
       "itemLabel": "싱크대"
     },
@@ -122,6 +126,7 @@
       "edgeLen": 1728,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u1",
       "itemLabel": "싱크대"
     },
@@ -147,6 +152,7 @@
       "edgeLen": 1368,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u1",
       "itemLabel": "싱크대"
     },
@@ -172,6 +178,7 @@
       "edgeLen": 864,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u1",
       "itemLabel": "싱크대"
     },
@@ -197,6 +204,7 @@
       "edgeLen": 2362,
       "edgeT": 1,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u1",
       "itemLabel": "싱크대"
     },
@@ -222,6 +230,7 @@
       "edgeLen": 720,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u2",
       "itemLabel": "싱크대"
     },
@@ -247,6 +256,7 @@
       "edgeLen": 564,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u2",
       "itemLabel": "싱크대"
     },
@@ -272,6 +282,7 @@
       "edgeLen": 564,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u2",
       "itemLabel": "싱크대"
     },
@@ -297,6 +308,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u2",
       "itemLabel": "싱크대"
     },
@@ -322,6 +334,7 @@
       "edgeLen": 1128,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u2",
       "itemLabel": "싱크대"
     },
@@ -347,6 +360,7 @@
       "edgeLen": 564,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u2",
       "itemLabel": "싱크대"
     },
@@ -372,6 +386,7 @@
       "edgeLen": 2662,
       "edgeT": 1,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u2",
       "itemLabel": "싱크대"
     },
@@ -397,6 +412,7 @@
       "edgeLen": 720,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u4",
       "itemLabel": "싱크대"
     },
@@ -422,6 +438,7 @@
       "edgeLen": 1164,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u4",
       "itemLabel": "싱크대"
     },
@@ -447,6 +464,7 @@
       "edgeLen": 1164,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u4",
       "itemLabel": "싱크대"
     },
@@ -472,6 +490,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u4",
       "itemLabel": "싱크대"
     },
@@ -497,6 +516,7 @@
       "edgeLen": 2328,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u4",
       "itemLabel": "싱크대"
     },
@@ -522,6 +542,7 @@
       "edgeLen": 1368,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u4",
       "itemLabel": "싱크대"
     },
@@ -547,6 +568,7 @@
       "edgeLen": 1164,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u4",
       "itemLabel": "싱크대"
     },
@@ -572,6 +594,7 @@
       "edgeLen": 2662,
       "edgeT": 1,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u4",
       "itemLabel": "싱크대"
     },
@@ -597,6 +620,7 @@
       "edgeLen": 708,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l1",
       "itemLabel": "싱크대"
     },
@@ -622,6 +646,7 @@
       "edgeLen": 964,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l1",
       "itemLabel": "싱크대"
     },
@@ -647,6 +672,7 @@
       "edgeLen": 1928,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l1",
       "itemLabel": "싱크대"
     },
@@ -672,6 +698,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l1",
       "itemLabel": "싱크대"
     },
@@ -697,6 +724,7 @@
       "edgeLen": 1204,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l1",
       "itemLabel": "싱크대"
     },
@@ -722,6 +750,7 @@
       "edgeLen": 2348,
       "edgeT": 1,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l1",
       "itemLabel": "싱크대"
     },
@@ -747,6 +776,7 @@
       "edgeLen": 276,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l2",
       "itemLabel": "싱크대"
     },
@@ -772,6 +802,7 @@
       "edgeLen": 764,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l2",
       "itemLabel": "싱크대"
     },
@@ -797,6 +828,7 @@
       "edgeLen": 1528,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l2",
       "itemLabel": "싱크대"
     },
@@ -822,6 +854,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l2",
       "itemLabel": "싱크대"
     },
@@ -847,6 +880,7 @@
       "edgeLen": 340,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l2",
       "itemLabel": "싱크대"
     },
@@ -872,6 +906,7 @@
       "edgeLen": 432,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l2",
       "itemLabel": "싱크대"
     },
@@ -897,6 +932,7 @@
       "edgeLen": 764,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l2",
       "itemLabel": "싱크대"
     },
@@ -922,6 +958,7 @@
       "edgeLen": 1528,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l2",
       "itemLabel": "싱크대"
     },
@@ -947,6 +984,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l2",
       "itemLabel": "싱크대"
     },
@@ -972,6 +1010,7 @@
       "edgeLen": 2080,
       "edgeT": 1,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l2",
       "itemLabel": "싱크대"
     },
@@ -997,6 +1036,7 @@
       "edgeLen": 1992,
       "edgeT": 1,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l2",
       "itemLabel": "싱크대"
     },
@@ -1022,6 +1062,7 @@
       "edgeLen": 716,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l2",
       "itemLabel": "싱크대"
     },
@@ -1047,6 +1088,7 @@
       "edgeLen": 490,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l2",
       "itemLabel": "싱크대"
     },
@@ -1072,6 +1114,7 @@
       "edgeLen": 716,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l2",
       "itemLabel": "싱크대"
     },
@@ -1097,6 +1140,7 @@
       "edgeLen": 490,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l2",
       "itemLabel": "싱크대"
     },
@@ -1122,6 +1166,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l2",
       "itemLabel": "싱크대"
     },
@@ -1147,6 +1192,7 @@
       "edgeLen": 980,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l2",
       "itemLabel": "싱크대"
     },
@@ -1172,6 +1218,7 @@
       "edgeLen": 1600,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l2",
       "itemLabel": "싱크대"
     },
@@ -1197,6 +1244,7 @@
       "edgeLen": 1600,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l2",
       "itemLabel": "싱크대"
     },
@@ -1222,6 +1270,7 @@
       "edgeLen": 708,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l3",
       "itemLabel": "싱크대"
     },
@@ -1247,6 +1296,7 @@
       "edgeLen": 864,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l3",
       "itemLabel": "싱크대"
     },
@@ -1272,6 +1322,7 @@
       "edgeLen": 1728,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l3",
       "itemLabel": "싱크대"
     },
@@ -1297,6 +1348,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l3",
       "itemLabel": "싱크대"
     },
@@ -1322,6 +1374,7 @@
       "edgeLen": 1204,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l3",
       "itemLabel": "싱크대"
     },
@@ -1347,6 +1400,7 @@
       "edgeLen": 864,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l3",
       "itemLabel": "싱크대"
     },
@@ -1372,6 +1426,7 @@
       "edgeLen": 2248,
       "edgeT": 1,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l3",
       "itemLabel": "싱크대"
     },
@@ -1397,6 +1452,7 @@
       "edgeLen": 708,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l4",
       "itemLabel": "싱크대"
     },
@@ -1422,6 +1478,7 @@
       "edgeLen": 550,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l4",
       "itemLabel": "싱크대"
     },
@@ -1447,6 +1504,7 @@
       "edgeLen": 728,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l4",
       "itemLabel": "싱크대"
     },
@@ -1472,6 +1530,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l4",
       "itemLabel": "싱크대"
     },
@@ -1497,6 +1556,7 @@
       "edgeLen": 2148,
       "edgeT": 1,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l4",
       "itemLabel": "싱크대"
     },
@@ -1522,6 +1582,7 @@
       "edgeLen": 708,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l5",
       "itemLabel": "싱크대"
     },
@@ -1547,6 +1608,7 @@
       "edgeLen": 550,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l5",
       "itemLabel": "싱크대"
     },
@@ -1572,6 +1634,7 @@
       "edgeLen": 728,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l5",
       "itemLabel": "싱크대"
     },
@@ -1597,6 +1660,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l5",
       "itemLabel": "싱크대"
     },
@@ -1622,6 +1686,7 @@
       "edgeLen": 4600,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-ep",
       "itemLabel": "싱크대"
     },
@@ -1647,6 +1712,7 @@
       "edgeLen": 2520,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-ep",
       "itemLabel": "싱크대"
     },
@@ -1672,6 +1738,7 @@
       "edgeLen": 3600,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-ep",
       "itemLabel": "싱크대"
     },
@@ -1697,6 +1764,7 @@
       "edgeLen": 3400,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-ep",
       "itemLabel": "싱크대"
     },
@@ -1722,6 +1790,7 @@
       "edgeLen": 3600,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-ep",
       "itemLabel": "싱크대"
     },
@@ -1747,6 +1816,7 @@
       "edgeLen": 3400,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-ep",
       "itemLabel": "싱크대"
     },
@@ -1772,6 +1842,7 @@
       "edgeLen": 3600,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-ep",
       "itemLabel": "싱크대"
     },
@@ -1797,6 +1868,7 @@
       "edgeLen": 3400,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-ep",
       "itemLabel": "싱크대"
     },
@@ -1822,6 +1894,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-ep",
       "itemLabel": "싱크대"
     },
@@ -1847,6 +1920,7 @@
       "edgeLen": 1476,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-ep",
       "itemLabel": "싱크대"
     }

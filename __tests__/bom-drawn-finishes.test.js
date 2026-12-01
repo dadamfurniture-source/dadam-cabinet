@@ -51,6 +51,15 @@ describe('도면 마감재 → BOM 행 (D9 가 · C)', () => {
     expect(new Set(finishRows(r.materials).map((m) => m.partId)).size).toBe(2);
   });
 
+  test('상 · 하 구분 (2026-12-02 사장님 「휠라, EP, 쫄 등도 상부, 하부로 구분해야 함」) — 상부장 줄 = upper, 하부장 · 키큰장 줄 = lower, 색 코드는 붙이지 않는다', () => {
+    const r = run([
+      fin('filler', 'left', { H: 678, D: 650, baseY: 150 }),
+      fin('molding', 'left', { area: 'upper', H: 720, D: 290, baseY: 1590 }),
+      fin('ep', 'right', { area: 'tall', H: 2250, D: 650, baseY: 0 }),
+    ]);
+    expect(finishRows(r.materials).map((m) => [m.part, m.zone, m.finishCode])).toEqual([['휠라(좌)', 'lower', ''], ['몰딩(좌)', 'upper', ''], ['EP(우)', 'lower', '']]);
+  });
+
   test('스펙 휠라 60 × (품목 H − 다리발) 은 더 이상 나오지 않는다', () => {
     const r = run([fin('filler', 'left', { H: 678, D: 650, baseY: 150 })]);
     expect(r.materials.some((m) => m.h === 2310 - 150 && /휠라|몰딩\(|EP\(/.test(m.part))).toBe(false);
