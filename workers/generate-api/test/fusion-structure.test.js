@@ -7,7 +7,7 @@
  *   3) compareStructure:
  *      같으면 pass · 창이 옮겨지면 moved · 커지면 resized · 사라지면 removed · 새로 생기면 added_opening
  *      결과 그림이 통째로 조금 잘린 것(벽 모서리로 맞춰짐)은 pass, 크게 벗어나면 frame_shift
- *      가구에 가린 것은 불통과가 아니라 알림(covered) · 원본에서 가려 있던 것은 보지 않는다
+ *      가구에 가린 것은 불통과(covered, 2026-12-02 대표님 창문 규칙) — 고객이 가려 달라고 한 창만 예외 · 원본에서 가려 있던 것은 보지 않는다
  *      모델 답이 없으면 pass 가 아니라 unchecked
  *   4) readSpread: 같은 사진을 두 번 읽은 흔들림 (관문 0회차)
  */
@@ -65,7 +65,7 @@ const codes = (r) => r.issues.map((i) => i.code);
 
 test('parseFingerprint: 픽셀 좌표를 그림 비율로 바꾸고 종류 · 벽 · 보임을 그대로 둔다', () => {
   const f = fp();
-  assert.equal(f.v, 1);
+  assert.equal(f.v, 2);
   assert.deepEqual(f.openings.map((o) => [o.id, o.kind, o.wall, o.flag]), [
     ['w1', 'window', 'right', 'visible'],
     ['d1', 'door', 'left', 'visible'],
@@ -241,10 +241,11 @@ test('벽 모서리 하나만 옮겨지면 wall_moved, 모서리가 사라졌다
   assert.deepEqual(codes(gone), ['wall_moved']);
 });
 
-test('가구에 가린 것은 불통과가 아니라 알림(covered), 원본에서 가려 있던 것 · 잘린 것의 크기는 보지 않는다', () => {
+test('가구에 가린 창 · 문은 불통과(covered), 원본에서 가려 있던 것 · 잘린 것의 크기는 보지 않는다', () => {
   const covered = check({ openings: [{ id: 'w1', status: 'hidden_by_furniture', quad: [] }, answer().openings[1]] });
-  assert.equal(covered.verdict, 'pass');
-  assert.deepEqual(covered.warns, [{ code: 'covered', id: 'w1', kind: 'window', wall: 'right' }]);
+  assert.equal(covered.verdict, 'fail');
+  assert.deepEqual(covered.issues, [{ code: 'covered', id: 'w1', kind: 'window', wall: 'right' }]);
+  assert.ok(STRUCTURE_FAIL_CODES.includes('covered'));
 
   const site = JSON.parse(JSON.stringify(SITE));
   site.openings[0].flag = 'occluded'; // 원본에서 가려 있던 창 — 사라져도 판정하지 않는다
@@ -319,4 +320,38 @@ test('readSpread: 같은 사진을 두 번 읽은 흔들림 — id 가 달라도
 
 test('describeOpening: 지시문에 넣을 한 줄 — 이름 · 종류 · 벽 · 자리(%)', () => {
   assert.equal(describeOpening(fp().openings[0]), 'w1: window on the right wall (tall sliding window), about 62–78 % across and 20–55 % down the frame');
+});
+
+// ─── 창문 규칙 (2026-12-02 대표님) ───
+
+test('가려 달라고 한 창(cover)은 요청 글이 있을 때만, 창만 받는다', () => {
+  const site = { ...JSON.parse(JSON.stringify(SITE)), cover: ['w1', 'd1', 'zz', 7] };
+  // 요청 글이 없었으면 모델이 cover 를 내도 버린다
+  assert.ok(parseFingerprint(site, SIZE).openings.every((o) => !o.cover));
+  const fp = parseFingerprint(site, SIZE, { cover: true });
+  assert.deepEqual(
+    fp.openings.map((o) => [o.id, o.cover === true]),
+    [
+      ['w1', true],
+      ['d1', false], // 방 문은 요청이 있어도 가리지 않는다
+    ]
+  );
+});
+
+test('가려 달라고 한 창은 가려져도 통과 — 알림 covered_ok, 그대로 보이면 알림 cover_missed', () => {
+  const site = { ...JSON.parse(JSON.stringify(SITE)), cover: ['w1'] };
+  const fp = parseFingerprint(site, SIZE, { cover: true });
+  const run = (w1) => compareStructure(fp, parseStructureCheck(answer({ openings: [w1, answer().openings[1]] }), SIZE));
+  for (const status of ['hidden_by_furniture', 'missing']) {
+    const r = run({ id: 'w1', status, quad: [] });
+    assert.equal(r.verdict, 'pass', status);
+    assert.deepEqual(r.warns, [{ code: 'covered_ok', id: 'w1', kind: 'window', wall: 'right' }]);
+  }
+  // 가려지지 않았어도 불통과는 아니다 (자리 · 크기도 보지 않는다) — 알림만
+  const seen = run({ id: 'w1', status: 'found', quad: rect(100, 100, 200, 200) });
+  assert.equal(seen.verdict, 'pass');
+  assert.deepEqual(seen.warns.map((w) => w.code), ['cover_missed']);
+  // 다른 창 · 문은 그대로 지켜야 한다
+  const door = compareStructure(fp, parseStructureCheck(answer({ openings: [{ id: 'w1', status: 'hidden_by_furniture', quad: [] }, { id: 'd1', status: 'hidden_by_furniture', quad: [] }] }), SIZE));
+  assert.deepEqual(door.issues.map((i) => [i.code, i.id]), [['covered', 'd1']]);
 });
