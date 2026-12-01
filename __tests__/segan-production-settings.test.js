@@ -761,8 +761,7 @@ describe('플래너 색 목록 (2026-11-17 — 팩토리마다 자기 목록)', 
       '기본으로 고른 색은 몸통 · 우라 색이 비어 있는 설계에 저절로 들어갑니다.'
     );
     // 목록을 고치면 고르기 칸도 그 목록으로 — 고른 이름이 남아 있으면 그대로, 빠지면 「정하지 않음」
-    type(area('body'), '오크
-그레이');
+    type(area('body'), '오크' + String.fromCharCode(10) + '그레이');
     expect(opts('body')).toEqual([['', false], ['오크', true], ['그레이', false]]);
     type(area('body'), '그레이');
     expect(opts('body')).toEqual([['', true], ['그레이', false]]);
