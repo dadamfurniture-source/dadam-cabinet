@@ -19,6 +19,7 @@
     { href: 'users.html', label: '회원 관리' },
     { href: 'gallery.html', label: '시공사례 관리' },
     { href: 'reference-images.html', label: '참고 이미지' },
+    { href: 'fusion-gate.html', label: '퓨전 관문' },
     { href: 'dataset.html', label: '학습 데이터셋' },
     { href: 'expert-requests.html', label: '팩토리 신청' },
     { href: 'partner-eval.html', label: '팩토리 평가' },
