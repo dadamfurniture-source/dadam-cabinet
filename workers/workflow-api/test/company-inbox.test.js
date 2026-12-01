@@ -349,7 +349,7 @@ test('소식 — 일지가 있으면 「누가」가 붙고, 보류 · 생산 �
   const who = (n) => (n.who ? n.who.kind + ':' + n.who.name : null);
   const pick = (kind) => news.filter((n) => n.kind === kind).map((n) => [n.label, n.project && n.project.title, who(n)]);
   // 배송 — 줄은 하나 그대로, 누가가 붙었다
-  assert.deepEqual(pick('order_delivered'), [['배송으로 넘어갔습니다', '예시 주방', 'member:나직원']]);
+  assert.deepEqual(pick('order_delivered'), [['설치로 넘어갔습니다', '예시 주방', 'member:나직원']]);
   // 일지에만 있는 일
   assert.deepEqual(pick('project_held'), [['프로젝트를 보류했습니다', '예시 붙박이장', 'member:가대표']]);
   assert.deepEqual(pick('order_started'), [['생산을 시작했습니다', '예시 주방', 'member:가대표']]);

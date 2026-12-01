@@ -76,7 +76,7 @@ export const NEXT_LABEL = Object.freeze({
   factory: '팩토리 답 기다림',
   factory_design: '받은 설계 열기',
   make: '생산 화면 열기',
-  deliver: '배송으로 넘기기',
+  deliver: '설치로 넘기기', // 생산이 끝나 설치 기사가 싣고 간다 (2026-12-02 대표님 — 예전 「배송으로 넘기기」)
   complete: '설치 완료 처리',
   balance: '잔금 입금 적기',
   hold_due: '보류 — 다시 볼 날입니다',

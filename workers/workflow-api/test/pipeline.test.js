@@ -212,10 +212,12 @@ test('영업 사원(Manager 업체) — 계약금 뒤 제작 의뢰 → 본사 �
   assert.deepEqual(brief(f(req('recommended'), { factory: true })), ['produce', `order:${O}`, false, true]);
 });
 
-test('생산 · 설치 · 끝 — 배송으로 넘기기 → 설치 완료 처리 → (팩토리) 열린 A/S', () => {
+test('생산 · 설치 · 끝 — 설치로 넘기기 → 설치 완료 처리 → (팩토리) 열린 A/S', () => {
   const f = (status, extra = {}) =>
     base({ designs: 1, stage: 'order', ...extra, order: order(status, extra.order) });
   assert.deepEqual(brief(f('in_production'), staff), ['deliver', `order:${O}`, false, true]);
+  // 설치 기사가 싣고 간다 — 「배송」이 아니라 「설치로 넘기기」 (2026-12-02 대표님)
+  assert.equal(next(f('in_production')).label, '설치로 넘기기');
   const delivered = f('delivered', { order: { delivered_at: '2026-11-20T09:00:00Z' } });
   assert.deepEqual(brief(delivered, staff), ['complete', `order:${O}`, false, true]);
   assert.equal(next(delivered).since, '2026-11-20T09:00:00Z');
