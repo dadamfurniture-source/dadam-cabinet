@@ -546,7 +546,7 @@ test('시스템 글 — 가격은 정한 넷만, 주소는 정한 화면만, 지
     '6. 상담을 신청한다',
   ])
     assert.ok(sys.includes(step), step);
-  assert.match(sys, /다담 본사가 받아 가까운 팩토리로 배분한다/);
+  assert.match(sys, /신청 내용을 확인해 가까운 팩토리로 연결한다/);
   // 등급마다 더해지는 서비스 (누적)
   assert.match(sys, /위 등급은 아래 등급의 서비스를 모두 포함/);
   assert.match(
