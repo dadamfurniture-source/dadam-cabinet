@@ -377,6 +377,8 @@ async function startPairs(env, user, id, body) {
     const options = {
       mode: 'fusion',
       gate: true,
+      // 내부 확인용 — 관문을 돌린 사람의 「내 연출컷」 목록에 나오지 않고 공유 링크도 만들 수 없다 (share.js isInternalOnly · 목록의 internal_only 거르기)
+      internal_only: true,
       gate_run: run.id,
       space: site.space || null,
       categories: site.categories,
