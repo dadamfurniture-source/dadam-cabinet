@@ -1,0 +1,161 @@
+/**
+ * 2026-12-02: SNS 주간 편성 (src/week-plan.js).
+ *
+ * 고정하는 것:
+ *   1) 하루에 하나, 일곱 날 — 월 주방 · 화 붙박이장/드레스룸 · 수 영상 · 목 업체 · 금 냉장고장/홈카페장 · 토 매거진 · 일 수납장/작은방
+ *   2) 주방은 한 주에 한 번뿐이다 (대표님 「주방 말고, 다른 품목도 날마다 다르게」)
+ *   3) 같은 주는 늘 같은 편성, 다음 주는 다른 구조 — 열두 구조가 모두 나온다
+ *   4) 캐러셀 한 세트 = 서로 다른 색 조합 다섯, 첫 장은 새로 찍고 나머지는 색만 바꾼다. 손잡이 문장이 들어 있다
+ *   5) 영상은 그 주에 캐러셀이 있는 날을 가리킨다. 영상 · 업체 · 매거진은 아직 자리만(ready false)
+ *   6) 굽기 spec 은 carousel.mjs 가 읽는 꼴이다
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { SHOOT_HANDLES_LINE, SHOOT_SUBJECTS, shootTone } from '../src/shoot-prompts.js';
+import {
+  planWeek,
+  mondayOf,
+  nextMonday,
+  carouselSpec,
+  WEEK_DOW,
+  SET_PHOTOS,
+  WEEK_MAGAZINE,
+  WEEK_BIZ_TOPICS,
+} from '../src/week-plan.js';
+
+const kinds = (p) => p.days.map((d) => d.kind);
+const weekAfter = (n) =>
+  new Date(Date.UTC(2026, 11, 7) + n * 7 * 86_400_000).toISOString().slice(0, 10);
+
+test('한 주 = 일곱 날, 요일마다 정해진 꼴', () => {
+  const p = planWeek('2026-12-07');
+  assert.equal(p.week, '2026-12-07');
+  assert.deepEqual(
+    p.days.map((d) => d.dow),
+    WEEK_DOW
+  );
+  assert.deepEqual(kinds(p), [
+    'carousel',
+    'carousel',
+    'video',
+    'biz',
+    'carousel',
+    'magazine',
+    'carousel',
+  ]);
+  assert.deepEqual(
+    p.days.map((d) => d.date),
+    [
+      '2026-12-07',
+      '2026-12-08',
+      '2026-12-09',
+      '2026-12-10',
+      '2026-12-11',
+      '2026-12-12',
+      '2026-12-13',
+    ]
+  );
+  assert.equal(p.days[3].lane, 'business');
+  assert.ok(p.days.filter((d) => d.kind !== 'biz').every((d) => d.lane === 'customer'));
+});
+
+test('주 가운데 아무 날짜를 줘도 그 주 월요일로 맞춘다', () => {
+  assert.deepEqual(planWeek('2026-12-10'), planWeek('2026-12-07'));
+  assert.equal(new Date(mondayOf('2026-12-13')).toISOString().slice(0, 10), '2026-12-07');
+  assert.throws(() => planWeek('12/07'), /YYYY-MM-DD/);
+  assert.throws(() => planWeek('2026-02-30'), /없는 날짜/);
+});
+
+test('다음 월요일 — 금요일 밤(한국 시간)에 돌면 사흘 뒤, 월요일에 돌면 한 주 뒤', () => {
+  // 2026-12-04 금 23:00 KST = 14:00 UTC
+  assert.equal(nextMonday(Date.UTC(2026, 11, 4, 14)), '2026-12-07');
+  // 2026-12-07 월 01:00 KST = 12-06 16:00 UTC
+  assert.equal(nextMonday(Date.UTC(2026, 11, 6, 16)), '2026-12-14');
+});
+
+test('주방은 한 주에 한 번 — 월요일뿐', () => {
+  for (let n = 0; n < 12; n++) {
+    const p = planWeek(weekAfter(n));
+    const kitchens = p.days.filter((d) => d.subject === 'kitchen');
+    assert.equal(kitchens.length, 1);
+    assert.equal(kitchens[0].dow, '월');
+    assert.equal(p.days[1].subject, 'wardrobe');
+    assert.equal(p.days[4].subject, 'storage');
+  }
+});
+
+test('같은 주는 같은 편성, 열두 구조가 모두 돈다', () => {
+  assert.deepEqual(planWeek('2026-12-07'), planWeek('2026-12-07'));
+  assert.notDeepEqual(planWeek('2026-12-07').days[0].layout, planWeek('2026-12-14').days[0].layout);
+  const seen = new Set();
+  for (let n = 0; n < 30; n++)
+    planWeek(weekAfter(n))
+      .days.filter((d) => d.kind === 'carousel')
+      .forEach((d) => seen.add(`${d.subject}/${d.layout.key}`));
+  const all = Object.entries(SHOOT_SUBJECTS).flatMap(([k, s]) =>
+    s.layouts.map((l) => `${k}/${l.key}`)
+  );
+  assert.equal(all.length, 12);
+  assert.deepEqual([...seen].sort(), all.sort());
+});
+
+test('캐러셀 한 세트 — 서로 다른 색 다섯, 첫 장은 찍고 나머지는 색만 바꾼다', () => {
+  const sets = planWeek('2026-12-07').days.filter((d) => d.kind === 'carousel');
+  assert.equal(sets.length, 4);
+  for (const d of sets) {
+    assert.equal(d.ready, true);
+    assert.equal(d.photos.length, SET_PHOTOS);
+    assert.equal(new Set(d.photos.map((p) => p.tone)).size, SET_PHOTOS);
+    assert.deepEqual(
+      d.photos.map((p) => p.file),
+      ['01.jpg', '02.jpg', '03.jpg', '04.jpg', '05.jpg']
+    );
+    assert.deepEqual(
+      d.photos.map((p) => p.mode),
+      ['shoot', 'recolour', 'recolour', 'recolour', 'recolour']
+    );
+    for (const p of d.photos) {
+      assert.ok(shootTone(p.tone), `예림 색 이름이어야 한다: ${p.tone}`);
+      assert.ok(p.prompt.includes(SHOOT_HANDLES_LINE));
+    }
+    assert.match(d.photos[0].prompt, /^An interior photograph of built-in furniture/);
+    assert.match(d.photos[1].prompt, /^Recolour only the built-in furniture/);
+    assert.match(d.title, /^같은 (주방|붙박이장|드레스룸|냉장고장|홈카페장|수납장), 다른 색$/);
+    assert.equal(d.campaign, `${d.layout.key}-tones_${d.date}`);
+  }
+  // 한 주의 네 세트가 같은 색으로 시작하지 않는다
+  assert.equal(new Set(sets.map((d) => d.photos[0].tone)).size, 4);
+});
+
+test('영상 · 업체 · 매거진은 자리만 — 영상은 그 주 캐러셀 날을 가리킨다', () => {
+  for (let n = 0; n < 8; n++) {
+    const p = planWeek(weekAfter(n));
+    const [video, biz, mag] = [p.days[2], p.days[3], p.days[5]];
+    assert.equal(video.ready, false);
+    assert.ok(p.days.some((d) => d.kind === 'carousel' && d.date === video.from));
+    assert.equal(biz.ready, false);
+    assert.ok(WEEK_BIZ_TOPICS.includes(biz.topic));
+    assert.equal(mag.ready, false);
+    assert.ok(WEEK_MAGAZINE.includes(mag.article));
+  }
+  // 매거진 여섯 편 · 업체 주제 넷이 차례로 돈다
+  const mags = new Set(
+    Array.from({ length: 6 }, (_, n) => planWeek(weekAfter(n)).days[5].article.slug)
+  );
+  assert.equal(mags.size, 6);
+  const topics = new Set(
+    Array.from({ length: 4 }, (_, n) => planWeek(weekAfter(n)).days[3].topic.key)
+  );
+  assert.equal(topics.size, 4);
+});
+
+test('굽기 spec — carousel.mjs 가 읽는 꼴', () => {
+  const day = planWeek('2026-12-07').days[1];
+  const spec = carouselSpec(day, { source: 'threads' });
+  assert.deepEqual(Object.keys(spec), ['title', 'subject', 'campaign', 'source', 'slides']);
+  assert.equal(spec.subject, 'wardrobe');
+  assert.equal(spec.source, 'threads');
+  assert.deepEqual(spec.slides[0], { file: '01.jpg', tone: day.photos[0].tone });
+  assert.equal('source' in carouselSpec(day), false);
+  assert.throws(() => carouselSpec(planWeek('2026-12-07').days[2]), /캐러셀 날이 아닙니다/);
+});
