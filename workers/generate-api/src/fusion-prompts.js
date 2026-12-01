@@ -342,6 +342,21 @@ export function parseRuleIssues(input) {
 // ─── 2 · 3안 — 통과한 1안에서 색만 ───
 
 /**
+ * 1안에서 새 가구의 바깥 윤곽을 받는 질의 — 2 · 3안은 이 윤곽 안만 색을 바꾸고 밖은 1안 그대로 둔다 (구조가 흔들리지 않게).
+ * 답 모양 · 읽기는 furniture-mask.js (FURNITURE_MASK_SCHEMA · parseFurnitureMask) 그대로.
+ * @param {string} category CATEGORIES 의 key
+ * @param {{width:number,height:number}} size 보내는 그림의 픽셀 크기
+ */
+export function buildFusionMaskPrompt(category, size) {
+  const key = resolveCategory(category);
+  return `This render shows newly installed built-in furniture in a room: ${REF_CATEGORY_HINTS[key]}. Return JSON only, no prose.
+The image is ${size.width} x ${size.height} pixels. Every point is [x, y] in those pixels, with [0, 0] at the top-left corner.
+{"blocks":[{"name":string,"outline":[[x,y],...]}]}
+Each block is one run or piece of that built-in furniture. outline = 4 to 8 corner points, in order around it, tracing the outer silhouette of that block exactly: every door and drawer front, the visible end panels, fillers, the plinth and any countertop or desk-top edge. Give separate blocks for parts that do not touch (for example wall cabinets and base cabinets, or a tall unit and a floating unit).
+Do not include walls, windows, doors of the room, the floor, the ceiling, lights, mirrors, beds or free-standing objects.`;
+}
+
+/**
  * 2 · 3안의 색 (2026-12-02 대표님 「1안 구조 검수 통과 뒤 색만 바꾼 2 · 3안」). 지금 추천안의 여덟 색에서
  * 1안과 가장 가까운 색(참고 분석의 nearest_finish)을 빼고 시드로 n개 — 같은 입력이면 같은 색.
  * @returns {{key:string, label:string, finish:{body:string, accent:string}, prompt:string}[]}

@@ -22,6 +22,7 @@ import {
   REF_CATEGORY_HINTS,
   SITE_STRUCTURE_SCHEMA,
   STRUCTURE_CHECK_SCHEMA,
+  buildFusionMaskPrompt,
   buildFusionPrompt,
   buildRefStylePrompt,
   buildSiteStructurePrompt,
@@ -219,4 +220,12 @@ test('2 · 3안: 지금 추천안 지시문 그대로, 1안과 가까운 색은 
   }
   assert.deepEqual(fusionVariants(2, 3000 + 7919, 'matte-white').map((x) => x.key), v.map((x) => x.key));
   assert.equal(fusionVariants(2, 1, null).length, 2);
+});
+
+test('가구 윤곽 질의 — 품목 설명과 그림 크기, 방의 창 · 문은 넣지 말라고 한다', () => {
+  const q = buildFusionMaskPrompt('vanity', { width: 1024, height: 768 });
+  assert.ok(q.includes('a dressing table — a counter with drawers and a large mirror'));
+  assert.ok(q.includes('The image is 1024 x 768 pixels.'));
+  assert.ok(q.includes('{"blocks":[{"name":string,"outline":[[x,y],...]}]}'));
+  assert.ok(q.includes('Do not include walls, windows, doors of the room'));
 });

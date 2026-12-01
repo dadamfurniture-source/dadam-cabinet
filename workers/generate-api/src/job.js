@@ -82,6 +82,7 @@ import { loadFridgeModelPhoto } from './appliance-image.js';
 import { positionSkipped, startPositionCheck } from './position.js';
 import { fillSkipped, startFillCheck } from './fill-check.js';
 import { collectionPostPlan, postToCollection } from './collection-post.js';
+import { runFusionPipeline } from './fusion.js';
 
 const MAX_ATTEMPTS = 2;
 /** 역판독(Claude 비전) 이미지 한도 — Anthropic 5MB, base64 는 4/3 배 (worker.js MAX_IMAGE_B64 와 같은 값) */
@@ -119,7 +120,11 @@ export class GenerateJob {
     if (!job || !job.id) return new Response('bad job', { status: 400 });
     await this.state.storage.put('job', job);
     await this.state.storage.put('ckpt', { step: 'analyzing', attempt: 0, images: {} });
-    await this.state.storage.setAlarm(Date.now() + 50);
+    // 2026-12-02 퓨전 관문: 100조합을 한꺼번에 띄우지 않게 시작 시각(startAt)을 줄 수 있다 — 한 시간 안의 앞날만 받는다.
+    //   startedAt(마감 10분의 기준)도 그 시각이어야 기다린 시간이 마감에서 빠지지 않는다 (관문 라우트가 같게 넣는다).
+    const startAt = Number(job.startAt);
+    const now = Date.now();
+    await this.state.storage.setAlarm(startAt > now && startAt < now + 60 * 60_000 ? startAt : now + 50);
     return new Response(JSON.stringify({ ok: true }), {
       status: 202,
       headers: { 'Content-Type': 'application/json' },
@@ -162,8 +167,10 @@ export class GenerateJob {
         deadlineTimer = setTimeout(() => reject(new Error(`pipeline deadline (${Math.round(remaining / 1000)}s) at ${ck.step}`)), Math.max(1_000, remaining));
       });
       try {
+        // 2026-12-02: 퓨전(options.mode 'fusion', fusion.js)은 파이프라인이 따로다 — 체크포인트 · 재시도 · 마감 · 환불은 같다
+        const run = job.options && job.options.mode === 'fusion' ? runFusionPipeline : runPipeline;
         await Promise.race([
-          runPipeline(this.env, job, ck, (patch) => this.state.storage.put('ckpt', { ...ck, ...patch })),
+          run(this.env, job, ck, (patch) => this.state.storage.put('ckpt', { ...ck, ...patch })),
           deadline,
         ]);
       } finally {
@@ -175,6 +182,12 @@ export class GenerateJob {
       console.error(`[Job ${job.id}] attempt ${ck.attempt} failed at ${ck.step}:`, e.message);
       ck.lastError = e.message.slice(0, 200);
       await this.state.storage.put('ckpt', ck);
+      // 다시 돌려도 같은 끝 (fusion.js FusionRejected — 방 구조를 지킨 그림을 못 만듦 · 참고 사진을 못 읽음): 재시도 없이 닫는다.
+      //   사유(e.message)는 고객에게 보일 한글이다
+      if (e && e.terminal === true) {
+        await this.fail(job, ck, ck.lastError);
+        return;
+      }
       if (ck.attempt >= MAX_ATTEMPTS) {
         await this.fail(job, ck, ck.lastError);
       } else {
