@@ -751,20 +751,21 @@ describe('플래너 색 목록 (2026-11-17 — 팩토리마다 자기 목록)', 
 
   test('기본 이름 (2026-12-02 사장님 「몸통 · 우라 기본값 = 생산 설정에 기본 표시 칸」) — 목록 아래 고르기, 목록을 고치면 따라가고 고른 것만 보낸다', async () => {
     const pick = (g) => $(`ps-colors-default-${g}`);
-    const opts = (g) => [...pick(g).options].map((o) => [o.value, o.selected]);
+    // 고를 것(값) · 지금 고른 값 — jsdom 은 innerHTML 로 넣은 option 의 selected 를 믿을 수 없어 select.value 로 본다
+    const opts = (g) => [[...pick(g).options].map((o) => o.value), pick(g).value];
     const calls = await load({ get: withColors({ body: ['화이트', '오크'], back: ['백색'], defaults: { body: '오크' } }) });
     expect(pick('body').tagName).toBe('SELECT');
     expect(pick('body').closest('label').getAttribute('for')).toBe('ps-colors-default-body');
-    expect(opts('body')).toEqual([['', false], ['화이트', false], ['오크', true]]);
-    expect(opts('back')).toEqual([['', true], ['백색', false]]);
+    expect(opts('body')).toEqual([['', '화이트', '오크'], '오크']);
+    expect(opts('back')).toEqual([['', '백색'], '']);
     expect(text(box().querySelector('[data-ps-colors]').querySelectorAll('p.mk-note')[1])).toBe(
       '기본으로 고른 색은 몸통 · 우라 색이 비어 있는 설계에 저절로 들어갑니다.'
     );
     // 목록을 고치면 고르기 칸도 그 목록으로 — 고른 이름이 남아 있으면 그대로, 빠지면 「정하지 않음」
     type(area('body'), '오크' + String.fromCharCode(10) + '그레이');
-    expect(opts('body')).toEqual([['', false], ['오크', true], ['그레이', false]]);
+    expect(opts('body')).toEqual([['', '오크', '그레이'], '오크']);
     type(area('body'), '그레이');
-    expect(opts('body')).toEqual([['', true], ['그레이', false]]);
+    expect(opts('body')).toEqual([['', '그레이'], '']);
     pick('body').value = '그레이';
     pick('back').value = '백색';
     await press(saveBtns()[0]);
