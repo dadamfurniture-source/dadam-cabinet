@@ -374,7 +374,7 @@ describe('신청서', () => {
       '항목: 이름 · 전화 · 이메일 · 지역 · 연락 시간 · 시공 완료 희망 날짜 · 품목 · 요청 사항 · 도어 마감 · 철거 · 가격대 · 상세 설계 요청 · 연출컷 · 현장 사진 · 예상 견적',
       '목적: 상담 · 견적 · 시공',
       '보유: 상담 목적을 이룰 때까지',
-      '동의하지 않으면 다담 본사가 직접 상담합니다',
+      '동의하지 않으면 업체 연결 없이 직접 상담해 드립니다',
     ]);
     // 수집 · 이용 목적에는 업체 연결을 넣지 않는다 (따로 묻는다)
     const privacy = $('csFields').querySelector('.cs-agree-detail').textContent;
@@ -515,7 +515,7 @@ describe('보내기 — consultations insert (consultation.html 과 같은 길)'
     expect(view()).toEqual(['done']);
     expect($('csDoneTitle').textContent).toBe('상담 신청이 접수되었습니다');
     expect($('csDoneText').textContent).toBe(
-      '다담 본사가 확인한 뒤 남기신 연락처로 직접 연락드립니다.'
+      '신청 내용을 확인한 뒤 남기신 연락처로 직접 연락드립니다.'
     );
     expect($('csDoneTel').querySelector('a').getAttribute('href')).toBe('tel:01077386822');
     expect($('csDoneBack').getAttribute('href')).toBe(`make.html?g=${ID}#result`);
@@ -543,7 +543,7 @@ describe('보내기 — consultations insert (consultation.html 과 같은 길)'
     expect(row.consent_version).toBe('v3');
     expect(read('workers/workflow-api/src/distribution/company.js')).toContain("ROOM_CONSENT_VERSIONS = Object.freeze(['v3'])");
     expect($('csDoneText').textContent).toBe(
-      '다담 본사가 확인한 뒤 가까운 팩토리를 연결해 드립니다.'
+      '신청 내용을 확인한 뒤 가까운 팩토리를 연결해 드립니다.'
     );
     // 특정 업체를 약속하지 않는다
     expect($('csDoneText').textContent).not.toMatch(/협력업체|공장|팩토리 이름/);
