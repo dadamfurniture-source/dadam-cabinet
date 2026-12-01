@@ -1,0 +1,794 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>퓨전 관문 - 다담가구</title>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700&display=swap" rel="stylesheet" />
+    <script src="../js/config.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45"></script>
+    <script src="../js/admin-access.js?v=2026120205"></script>
+    <!--
+      2026-12-02 대표님 승인 「세간AI 공간 연출컷 계획」 1단계 — 퓨전 품질 검증(관문).
+      고객 화면 없이 현장 사진 × 참고 사진을 실서비스와 같은 서버에서 돌리고, 원본과 결과를 같은 자리에서 번갈아 보며
+      ○ · × 를 남긴다. 통과 = 100건 가운데 90건 이상.
+      서버: 연출컷 워커의 /api/admin/fusion-gate/… (본사 대표 · 실장 · 사이트 관리자만, DB 0085).
+      자동 검수의 판정은 대표님이 누르신 뒤에만 보인다 — 먼저 보면 판단이 끌려간다.
+    -->
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      body { font-family: 'Noto Sans KR', sans-serif; background: #f6f3ee; min-height: 100vh; color: #2d2a26; }
+
+      .sidebar { position: fixed; left: 0; top: 0; width: 250px; height: 100vh; background: #2d2a26; color: rgba(246, 243, 238, 0.92); padding: 20px 0; z-index: 1000; overflow-y: auto; }
+      .sidebar-logo { padding: 0 20px 20px; border-bottom: 1px solid rgba(255,255,255,0.1); margin-bottom: 20px; }
+      .sidebar-logo h1 { font-size: 1.3rem; font-weight: 700; }
+      .sidebar-logo span { font-size: 0.8rem; color: rgba(246, 243, 238, 0.42); }
+      .nav-menu { list-style: none; }
+      .nav-menu li a { display: flex; align-items: center; gap: 12px; padding: 12px 20px; color: rgba(246, 243, 238, 0.6); text-decoration: none; transition: all 0.3s; }
+      .nav-menu li a:hover, .nav-menu li a.active { background: rgba(255,255,255,0.1); color: rgba(246, 243, 238, 0.92); }
+      .nav-menu li a.active { border-left: 3px solid #8a7457; }
+      .sidebar-footer { position: absolute; bottom: 20px; left: 0; right: 0; padding: 0 20px; }
+      .sidebar-footer a { display: block; padding: 10px; text-align: center; background: rgba(255,255,255,0.1); color: rgba(246, 243, 238, 0.6); text-decoration: none; font-size: 13px; }
+
+      .main-content { margin-left: 250px; padding: 20px 30px 80px; }
+      .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; padding-bottom: 16px; border-bottom: 1px solid rgba(45, 42, 38, 0.18); }
+      .header h2 { font-size: 1.5rem; }
+      .header p { font-size: 13px; color: rgba(45, 42, 38, 0.55); margin-top: 4px; max-width: 70ch; }
+      .access-denied { display: none; text-align: center; padding: 60px 20px; }
+      .access-denied h2 { color: #93301f; margin-bottom: 10px; }
+
+      section.box { background: #fff; border: 1px solid rgba(45, 42, 38, 0.12); padding: 16px 18px; margin-bottom: 16px; }
+      section.box > h3 { font-size: 15px; margin-bottom: 10px; }
+      .hint { font-size: 12.5px; color: rgba(45, 42, 38, 0.6); line-height: 1.6; }
+      .msg { font-size: 13px; margin-top: 8px; min-height: 18px; color: #0b2545; white-space: pre-line; }
+      .msg.err { color: #93301f; }
+      .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+      .row label { font-size: 13px; }
+      input[type='text'], input[type='number'], select { padding: 7px 9px; border: 1px solid rgba(45, 42, 38, 0.22); font-size: 13.5px; font-family: inherit; background: #fff; }
+      input[type='number'] { width: 84px; }
+      .btn { padding: 7px 14px; border: 1px solid rgba(45, 42, 38, 0.22); background: #fff; color: #2d2a26; cursor: pointer; font-size: 13.5px; font-family: inherit; }
+      .btn:hover { background: #f1ece4; }
+      .btn:disabled { opacity: 0.45; cursor: default; }
+      .btn-primary { background: #0b2545; color: #fff; border-color: #0b2545; }
+      .btn-primary:hover { background: #13315c; }
+      .btn-danger { color: #93301f; border-color: #93301f; }
+      .btn.on { background: #0b2545; color: #fff; border-color: #0b2545; }
+      .btn.on-bad { background: #93301f; color: #fff; border-color: #93301f; }
+
+      table { border-collapse: collapse; width: 100%; font-size: 13px; }
+      th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid rgba(45, 42, 38, 0.1); vertical-align: top; }
+      th { font-weight: 500; color: rgba(45, 42, 38, 0.6); background: #f7f4ef; white-space: nowrap; }
+      td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+      tr.sel td { background: #f1ece4; }
+      .scroll { overflow-x: auto; }
+
+      .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; margin-top: 8px; }
+      .thumb { border: 1px solid rgba(45, 42, 38, 0.15); background: #fff; font-size: 11.5px; }
+      .thumb img { width: 100%; height: 90px; object-fit: cover; display: block; background: #f1ece4; }
+      .thumb div { padding: 4px 6px; color: rgba(45, 42, 38, 0.7); word-break: break-all; }
+      .thumb button { width: 100%; }
+
+      .score { display: flex; gap: 22px; flex-wrap: wrap; align-items: baseline; }
+      .score b { font-size: 26px; font-variant-numeric: tabular-nums; }
+      .score .pass { color: #1d6b3c; }
+      .score .fail { color: #93301f; }
+
+      .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 14px; }
+      .card { background: #fff; border: 1px solid rgba(45, 42, 38, 0.15); display: flex; flex-direction: column; }
+      .card.ok { border-color: #1d6b3c; }
+      .card.bad { border-color: #93301f; }
+      .card.focus { outline: 3px solid #8a7457; }
+      .card-head { display: flex; justify-content: space-between; gap: 8px; padding: 8px 10px; font-size: 12.5px; color: rgba(45, 42, 38, 0.7); border-bottom: 1px solid rgba(45, 42, 38, 0.1); }
+      .view { position: relative; background: #1f1d1a; cursor: pointer; }
+      .view img { width: 100%; display: block; }
+      .view .tag { position: absolute; left: 8px; top: 8px; background: rgba(31, 29, 26, 0.78); color: #fff; font-size: 12px; padding: 2px 8px; }
+      .view .wait { color: rgba(246, 243, 238, 0.7); font-size: 13px; padding: 60px 10px; text-align: center; }
+      .card-foot { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 6px; }
+      .mini { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 12px; color: rgba(45, 42, 38, 0.65); }
+      .mini img { width: 54px; height: 40px; object-fit: cover; border: 1px solid rgba(45, 42, 38, 0.2); cursor: pointer; }
+      .mini img.cur { outline: 2px solid #0b2545; }
+      .auto { font-size: 12px; color: rgba(45, 42, 38, 0.7); background: #f7f4ef; padding: 5px 8px; }
+      .keys { font-size: 12px; color: rgba(45, 42, 38, 0.55); }
+
+      @media (max-width: 768px) {
+        .sidebar { display: none; }
+        .main-content { margin-left: 0; padding: 16px; }
+        .cards { grid-template-columns: 1fr; }
+      }
+    </style>
+  </head>
+  <body>
+    <nav class="sidebar">
+      <div class="sidebar-logo"><h1>다담가구</h1><span>관리자 패널</span></div>
+      <ul class="nav-menu" id="adminNav"></ul>
+      <script src="../js/admin-shell.js?v=2026120205"></script>
+      <div class="sidebar-footer"><a href="../index.html">← 메인 사이트로</a></div>
+    </nav>
+
+    <main class="main-content">
+      <div class="access-denied" id="accessDenied">
+        <h2>접근 권한이 없습니다</h2>
+        <p>본사 대표 · 실장 · 관리자만 여는 페이지입니다.</p>
+        <a href="../index.html">메인 페이지로 돌아가기</a>
+      </div>
+
+      <div id="pageContent" style="display:none;">
+        <div class="header">
+          <div>
+            <h2>퓨전 관문</h2>
+            <p>현장 사진 × 참고 사진을 돌려 방 구조가 그대로인지 확인합니다. 통과 기준은 대표님 판정 ○ 가 100건 가운데 90건 이상입니다. 여기서 만든 연출컷은 크레딧을 쓰지 않고 고객 화면에 나오지 않습니다.</p>
+          </div>
+          <div id="adminInfo" style="font-size:13px;color:rgba(45, 42, 38, 0.55);"></div>
+        </div>
+
+        <section class="box">
+          <h3>회차</h3>
+          <div class="scroll"><table id="runTable"><thead><tr><th>회차</th><th>종류</th><th>메모</th><th>사진</th><th>조합</th><th>○</th><th>×</th><th>만든 때</th><th></th></tr></thead><tbody></tbody></table></div>
+          <div class="row" style="margin-top:12px;">
+            <label>새 회차 <input type="number" id="newRound" min="0" max="999" value="0" /></label>
+            <select id="newKind"><option value="spread">0회차 · 구조 읽기 흔들림 (그림 없음)</option><option value="fusion">그림 회차</option></select>
+            <input type="text" id="newLabel" placeholder="메모 (무엇을 바꿨나)" style="min-width:220px;" />
+            <select id="newModel" title="구조를 읽고 검수하는 모델"></select>
+            <label>온도 <input type="number" id="newTemp" min="0" max="1" step="0.05" placeholder="0.2" /></label>
+            <label>창 · 문 이동 허용 <input type="number" id="newMove" min="0.005" max="0.5" step="0.005" placeholder="0.03" /></label>
+            <select id="newFrom"><option value="">사진 세트: 새로</option></select>
+            <button class="btn btn-primary" id="btnNewRun">회차 만들기</button>
+          </div>
+          <p class="hint">회차마다 지시문 판 · 모델 · 허용 오차를 같이 적어 둡니다. 앞 회차의 사진 세트를 이어 쓰면 같은 사진으로 견줄 수 있습니다.</p>
+          <div class="msg" id="runMsg" role="status"></div>
+        </section>
+
+        <div id="runDetail" style="display:none;">
+          <section class="box">
+            <h3 id="detailTitle">회차</h3>
+            <p class="hint" id="detailParams"></p>
+            <div class="row">
+              <button class="btn" id="btnRefresh">다시 읽기</button>
+              <button class="btn" id="btnClose">회차 끝내기</button>
+              <button class="btn btn-danger" id="btnDelete">끝낸 회차 지우기</button>
+              <span id="confirmBox" style="display:none;font-size:13px;">정말 지울까요? 이 회차의 연출컷 · 그림 · 복사해 둔 사진이 사라집니다. <button class="btn btn-danger" id="btnDeleteYes">지우기</button> <button class="btn" id="btnDeleteNo">그만두기</button></span>
+            </div>
+            <div class="msg" id="detailMsg" role="status"></div>
+          </section>
+
+          <section class="box" id="photoBox">
+            <h3>사진 세트</h3>
+            <div class="row">
+              <strong style="font-size:13.5px;">현장 사진</strong>
+              <select id="siteSpace"></select>
+              <span id="siteCats" class="hint"></span>
+            </div>
+            <div class="row">
+              <input type="file" id="siteFiles" accept="image/jpeg,image/png,image/webp" multiple />
+              <button class="btn" id="btnSiteUpload">올리기</button>
+              <button class="btn" id="btnConsent">「AI 학습 허용」 연출컷에서 고르기</button>
+            </div>
+            <p class="hint">공간을 고르면 그 공간에 그릴 품목 후보가 정해집니다 (잠정 대응 — 품목 칸에서 고쳐도 됩니다). 참고 사진에 그 품목이 보이면 그것을, 안 보이면 첫 품목을 그립니다.</p>
+            <div class="thumbs" id="siteThumbs"></div>
+            <div class="thumbs" id="consentList" style="display:none;"></div>
+            <div class="row" style="margin-top:14px;">
+              <strong style="font-size:13.5px;">참고 사진</strong>
+              <select id="refPortfolio"></select>
+              <button class="btn" id="btnRefPortfolio">AI 연출 사진 더하기</button>
+              <input type="file" id="refFiles" accept="image/jpeg,image/png,image/webp" multiple />
+              <button class="btn" id="btnRefUpload">올리기</button>
+            </div>
+            <div class="thumbs" id="refThumbs"></div>
+            <div class="msg" id="photoMsg" role="status"></div>
+          </section>
+
+          <section class="box" id="spreadBox" style="display:none;">
+            <h3>0회차 · 구조 읽기의 흔들림</h3>
+            <p class="hint">같은 현장 사진의 창 · 문 · 벽 모서리를 모델마다 두 번씩 읽어, 두 답이 얼마나 다른지 잽니다. 이 흔들림이 「창이 옮겨진 것」보다 작아야 자동 검수가 성립합니다. 값은 그림 크기에 대한 비율입니다 (0.01 = 1 %).</p>
+            <div class="row"><button class="btn btn-primary" id="btnSpread">흔들림 재기</button></div>
+            <div class="scroll"><table id="spreadTable"><thead></thead><tbody></tbody></table></div>
+            <div class="msg" id="spreadMsg" role="status"></div>
+          </section>
+
+          <section class="box" id="startBox" style="display:none;">
+            <h3>조합 띄우기</h3>
+            <div class="row">
+              <button class="btn btn-primary" id="btnStartAll">남은 조합 모두 띄우기 (1안만)</button>
+              <label>사이 간격(초) <input type="number" id="spacing" min="5" max="120" value="20" /></label>
+              <button class="btn" id="btnStartVariants">색 바꿈 표본 띄우기</button>
+              <label>표본 수 <input type="number" id="variantN" min="1" max="30" value="10" /></label>
+            </div>
+            <p class="hint">현장 사진 × 참고 사진 전부를 열 개씩 나눠 접수하고, 간격을 두고 차례로 시작합니다. 한 조합에 1 ~ 3분쯤 걸립니다. 색 바꿈 표본은 통과한 1안에서 색만 바꾼 2 · 3안까지 그려 구조가 흔들리는지 봅니다.</p>
+            <div class="msg" id="startMsg" role="status"></div>
+          </section>
+
+          <section class="box" id="scoreBox" style="display:none;">
+            <h3>통과율</h3>
+            <div class="score" id="score"></div>
+            <div class="scroll" style="margin-top:10px;"><table id="siteTable"><thead><tr><th>현장 사진</th><th>조합</th><th>○</th><th>×</th><th>안 봄</th></tr></thead><tbody></tbody></table></div>
+            <div class="scroll" style="margin-top:10px;"><table id="agreeTable"><thead><tr><th>자동 검수</th><th>대표님 ○</th><th>대표님 ×</th></tr></thead><tbody></tbody></table></div>
+            <p class="hint">아래 표는 판정을 마친 조합만 셉니다. 자동 검수가 통과시킨 것 가운데 대표님 × 가 많으면 허용 오차를 줄이고, 불통과시킨 것 가운데 ○ 가 많으면 늘립니다.</p>
+          </section>
+
+          <section id="judgeBox" style="display:none;">
+            <div class="row">
+              <strong>판정</strong>
+              <select id="filter"><option value="todo">안 본 것</option><option value="all">전부</option><option value="ok">○</option><option value="bad">×</option></select>
+              <span class="keys">그림을 누르면 원본 ↔ 결과가 바뀝니다. 고른 카드에서 스페이스 = 바꾸기, O = ○, X = ×, 화살표 = 다음 · 앞.</span>
+            </div>
+            <div class="cards" id="cards"></div>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <script>
+      'use strict';
+      let sb = null;
+      let API = '';
+      const S = { runs: [], meta: null, run: null, detail: null, show: {}, focus: null, busy: false, timer: null };
+      const REASONS = { opening: '창 · 문', wall: '벽 · 천장', camera: '찍은 각도', finish: '마감', furniture: '가구만 문제', other: '그 밖' };
+      const PORTFOLIO = [];
+      for (let i = 1; i <= 15; i++) PORTFOLIO.push('luxe-' + String(i).padStart(2, '0'));
+      for (let i = 1; i <= 21; i++) PORTFOLIO.push('mix-' + String(i).padStart(2, '0'));
+
+      const $ = (id) => document.getElementById(id);
+      function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      }
+      /** 화면에 넣는 그림 주소는 https 만 */
+      function safeUrl(u) {
+        return /^https:\/\//.test(String(u || '')) ? String(u) : '';
+      }
+      function say(id, text, isErr) {
+        const el = $(id);
+        el.textContent = text || '';
+        el.className = 'msg' + (isErr ? ' err' : '');
+      }
+      const day = (iso) => (iso ? String(iso).slice(0, 16).replace('T', ' ') : '');
+      const pct = (v) => (v == null ? '-' : (Number(v) * 100).toFixed(1) + ' %');
+
+      async function api(path, opts) {
+        const o = opts || {};
+        const { data } = await sb.auth.getSession();
+        const token = data && data.session ? data.session.access_token : '';
+        const res = await fetch(API + '/api/admin/fusion-gate' + path, {
+          method: o.method || 'GET',
+          headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+          body: o.body ? JSON.stringify(o.body) : undefined,
+        });
+        let j = null;
+        try {
+          j = await res.json();
+        } catch (e) {
+          j = null;
+        }
+        if (!res.ok || !j || !j.success) {
+          const code = j && j.code;
+          const text =
+            code === 'db_pending' ? '관문 표(DB 0085)가 아직 적용되지 않았습니다.' : code === 'not_hq' ? '본사 대표 · 실장 · 관리자만 쓸 수 있습니다.' : (j && j.error) || '요청이 실패했습니다 (' + res.status + ')';
+          throw new Error(text);
+        }
+        return j;
+      }
+
+      // ── 권한 ─────────────────────────────────────────
+      async function initAdmin() {
+        const cfg = window.DADAM_CONFIG || {};
+        if (!window.supabase || !cfg.supabase) return showAccessDenied();
+        sb = window.supabase.createClient(cfg.supabase.url, cfg.supabase.anonKey);
+        const { data } = await sb.auth.getSession();
+        if (!data || !data.session) return showAccessDenied();
+        const isAdmin = window.AdminAccess ? await window.AdminAccess.isAdmin(sb) : false;
+        if (!isAdmin) return showAccessDenied();
+        API = String((cfg.generateApi && cfg.generateApi.url) || '').replace(/\/api\/generate\/?$/, '');
+        const me = data.session.user;
+        $('adminInfo').textContent = (me.user_metadata && me.user_metadata.name) || String(me.email || '').split('@')[0];
+        $('pageContent').style.display = 'block';
+        wire();
+        await loadRuns();
+      }
+      function showAccessDenied() {
+        $('accessDenied').style.display = 'block';
+        $('pageContent').style.display = 'none';
+      }
+
+      // ── 회차 목록 ─────────────────────────────────────
+      async function loadRuns() {
+        try {
+          const j = await api('/runs');
+          S.runs = j.runs;
+          S.meta = j;
+          renderRuns();
+          say('runMsg', '');
+        } catch (e) {
+          say('runMsg', e.message, true);
+        }
+      }
+      function renderRuns() {
+        const kind = (k) => (k === 'spread' ? '흔들림' : '그림');
+        $('runTable').querySelector('tbody').innerHTML =
+          S.runs
+            .map(
+              (r) =>
+                '<tr class="' + (S.run === r.id ? 'sel' : '') + '"><td class="num">' + esc(r.round) + '</td><td>' + kind(r.kind) + (r.closed_at ? ' · 끝냄' : '') + '</td><td>' + esc(r.label || '') +
+                '</td><td class="num">' + esc(r.sites) + ' × ' + esc(r.refs) + '</td><td class="num">' + esc(r.items) + '</td><td class="num">' + esc(r.ok) + '</td><td class="num">' + esc(r.bad) +
+                '</td><td class="num">' + esc(day(r.created_at)) + '</td><td><button class="btn" data-open="' + esc(r.id) + '">열기</button></td></tr>'
+            )
+            .join('') || '<tr><td colspan="9" class="hint">아직 회차가 없습니다. 0회차부터 만드세요.</td></tr>';
+        $('newFrom').innerHTML = '<option value="">사진 세트: 새로</option>' + S.runs.map((r) => '<option value="' + esc(r.id) + '">사진 세트: ' + esc(r.round) + '회차 것 그대로 (' + esc(r.sites) + ' × ' + esc(r.refs) + ')</option>').join('');
+        if (S.meta) {
+          $('newModel').innerHTML = S.meta.models.map((m) => '<option value="' + esc(m) + '">구조 모델: ' + esc(m) + '</option>').join('');
+          $('siteSpace').innerHTML = Object.keys(S.meta.spaces).map((k) => '<option value="' + esc(k) + '">' + esc(S.meta.spaces[k].label) + '</option>').join('');
+          renderCats();
+        }
+        if (!$('refPortfolio').options.length) $('refPortfolio').innerHTML = PORTFOLIO.map((n) => '<option>' + n + '</option>').join('');
+      }
+      /** 공간을 고르면 품목 후보 칸 — 고칠 수 있다 (차례가 우선순위) */
+      function renderCats() {
+        const sp = S.meta.spaces[$('siteSpace').value];
+        const names = S.meta.categories;
+        $('siteCats').innerHTML =
+          '그릴 품목 후보: ' +
+          Object.keys(names)
+            .map((k) => '<label style="margin-right:8px;"><input type="checkbox" data-cat="' + esc(k) + '"' + (sp && sp.categories.indexOf(k) >= 0 ? ' checked' : '') + ' /> ' + esc(names[k]) + '</label>')
+            .join('');
+      }
+      /** 고른 품목 — 공간의 잠정 차례를 먼저, 더 고른 것은 뒤에 */
+      function pickedCats() {
+        const sp = S.meta.spaces[$('siteSpace').value];
+        const on = [...$('siteCats').querySelectorAll('input[data-cat]')].filter((i) => i.checked).map((i) => i.getAttribute('data-cat'));
+        const first = (sp ? sp.categories : []).filter((k) => on.indexOf(k) >= 0);
+        return first.concat(on.filter((k) => first.indexOf(k) < 0));
+      }
+
+      async function newRun() {
+        const params = { structure_model: $('newModel').value };
+        if ($('newTemp').value !== '') params.temperature = Number($('newTemp').value);
+        if ($('newMove').value !== '') params.tol = { move: Number($('newMove').value) };
+        try {
+          const j = await api('/runs', { method: 'POST', body: { round: Number($('newRound').value), kind: $('newKind').value, label: $('newLabel').value, params: params, from_run: $('newFrom').value || undefined } });
+          await loadRuns();
+          await openRun(j.run.id);
+        } catch (e) {
+          say('runMsg', e.message, true);
+        }
+      }
+
+      // ── 회차 한 건 ─────────────────────────────────────
+      async function openRun(id) {
+        S.run = id;
+        S.show = {};
+        S.focus = null;
+        renderRuns();
+        await loadDetail();
+      }
+      async function loadDetail() {
+        if (!S.run) return;
+        try {
+          S.detail = await api('/runs/' + S.run);
+          renderDetail();
+        } catch (e) {
+          say('detailMsg', e.message, true);
+        }
+      }
+      function renderDetail() {
+        const d = S.detail;
+        const r = d.run;
+        const closed = !!r.closed_at;
+        $('runDetail').style.display = 'block';
+        $('detailTitle').textContent = r.round + '회차 · ' + (r.kind === 'spread' ? '구조 읽기 흔들림' : '그림') + (r.label ? ' · ' + r.label : '') + (closed ? ' · 끝냄' : '');
+        const p = r.params || {};
+        $('detailParams').textContent =
+          '지시문 판 ' + (p.prompt_version || '-') + ' · 그림 ' + (p.image_model || '-') + ' · 구조 모델 ' + (p.structure_model || '-') + ' · 온도 ' + (p.temperature != null ? p.temperature : '기본 0.2') +
+          ' · 허용 오차 이동 ' + pct(p.tol && p.tol.move) + ' / 크기 ' + (p.tol ? p.tol.size : '-') + ' / 벽 ' + pct(p.tol && p.tol.wall) + ' / 틀 ' + pct(p.tol && p.tol.frame);
+        $('btnClose').disabled = closed;
+        $('btnDelete').disabled = !closed;
+        for (const id of ['btnSiteUpload', 'btnConsent', 'btnRefPortfolio', 'btnRefUpload', 'btnSpread', 'btnStartAll', 'btnStartVariants']) $(id).disabled = closed;
+        const thumb = (ph, extra) =>
+          '<div class="thumb">' + (safeUrl(ph.url) ? '<img src="' + esc(safeUrl(ph.url)) + '" alt="" loading="lazy" />' : '') + '<div><b>' + esc(ph.key) + '</b> ' + esc(ph.label || '') + (extra ? '<br />' + esc(extra) : '') + '</div></div>';
+        $('siteThumbs').innerHTML = d.photos.sites.map((s) => thumb(s, (s.space ? (S.meta.spaces[s.space] ? S.meta.spaces[s.space].label : s.space) + ' · ' : '') + s.categories.map((k) => S.meta.categories[k] || k).join(' › ') + (s.source === 'consent' ? ' · 동의 사진' : ''))).join('');
+        $('refThumbs').innerHTML = d.photos.refs.map((x) => thumb(x, String(x.source || '').replace('portfolio:', 'AI 연출 '))).join('');
+        $('spreadBox').style.display = r.kind === 'spread' ? 'block' : 'none';
+        $('startBox').style.display = r.kind === 'fusion' ? 'block' : 'none';
+        $('scoreBox').style.display = r.kind === 'fusion' && d.items.length ? 'block' : 'none';
+        $('judgeBox').style.display = r.kind === 'fusion' && d.items.length ? 'block' : 'none';
+        if (r.kind === 'spread') renderSpread();
+        if (r.kind === 'fusion') {
+          renderScore();
+          renderCards();
+        }
+        // 도는 조합이 있으면 20초마다 다시 읽는다
+        clearTimeout(S.timer);
+        const running = d.items.some((i) => i.generation && ['done', 'failed'].indexOf(i.generation.status) < 0);
+        if (running) S.timer = setTimeout(loadDetail, 20000);
+      }
+
+      // ── 사진 ─────────────────────────────────────────
+      /** 파일 → 긴 변 1600 JPEG base64 (연출컷 화면과 같은 크기) */
+      function toJpeg(file) {
+        return new Promise((resolve, reject) => {
+          const img = new Image();
+          const url = URL.createObjectURL(file);
+          img.onload = () => {
+            const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+            const c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round(img.naturalWidth * k));
+            c.height = Math.max(1, Math.round(img.naturalHeight * k));
+            const g = c.getContext('2d');
+            g.fillStyle = '#fff';
+            g.fillRect(0, 0, c.width, c.height);
+            g.drawImage(img, 0, 0, c.width, c.height);
+            URL.revokeObjectURL(url);
+            resolve(c.toDataURL('image/jpeg', 0.9).split(',')[1]);
+          };
+          img.onerror = () => {
+            URL.revokeObjectURL(url);
+            reject(new Error('사진을 읽지 못했습니다: ' + file.name));
+          };
+          img.src = url;
+        });
+      }
+      async function uploadFiles(role) {
+        const input = $(role === 'site' ? 'siteFiles' : 'refFiles');
+        const files = [...input.files];
+        if (!files.length) return say('photoMsg', '사진을 고르세요.', true);
+        const cats = role === 'site' ? pickedCats() : null;
+        if (role === 'site' && !cats.length) return say('photoMsg', '그릴 품목 후보를 하나 이상 고르세요.', true);
+        let n = 0;
+        for (const f of files) {
+          say('photoMsg', '올리는 중 ' + (n + 1) + ' / ' + files.length);
+          try {
+            const base64 = await toJpeg(f);
+            await api('/runs/' + S.run + '/photos', { method: 'POST', body: { role: role, base64: base64, mimeType: 'image/jpeg', label: f.name.replace(/\.[^.]+$/, ''), space: role === 'site' ? $('siteSpace').value : undefined, categories: cats || undefined } });
+            n += 1;
+          } catch (e) {
+            say('photoMsg', e.message, true);
+            break;
+          }
+        }
+        input.value = '';
+        if (n === files.length) say('photoMsg', n + '장 올렸습니다.');
+        await loadDetail();
+        await loadRuns();
+      }
+      async function addPortfolio() {
+        try {
+          await api('/runs/' + S.run + '/photos', { method: 'POST', body: { role: 'ref', portfolio: $('refPortfolio').value, label: $('refPortfolio').value } });
+          say('photoMsg', '더했습니다.');
+          await loadDetail();
+          await loadRuns();
+        } catch (e) {
+          say('photoMsg', e.message, true);
+        }
+      }
+      async function showConsented() {
+        const box = $('consentList');
+        if (box.style.display !== 'none') {
+          box.style.display = 'none';
+          return;
+        }
+        try {
+          const j = await api('/consented');
+          box.style.display = 'grid';
+          box.innerHTML =
+            j.items
+              .map(
+                (g) =>
+                  '<div class="thumb">' + (safeUrl(g.url) ? '<img src="' + esc(safeUrl(g.url)) + '" alt="" loading="lazy" />' : '') + '<div>' + esc(S.meta.categories[g.category] || g.category) + ' · ' + esc(day(g.created_at)) + '</div>' +
+                  (g.jpeg ? '<button class="btn" data-consent="' + esc(g.id) + '">이 사진 쓰기</button>' : '<div>JPEG 가 아니라 못 씁니다</div>') + '</div>'
+              )
+              .join('') || '<p class="hint">「AI 학습 허용」을 켠 연출컷이 없습니다.</p>';
+        } catch (e) {
+          say('photoMsg', e.message, true);
+        }
+      }
+      async function addConsented(id) {
+        const cats = pickedCats();
+        if (!cats.length) return say('photoMsg', '그릴 품목 후보를 하나 이상 고르세요.', true);
+        try {
+          await api('/runs/' + S.run + '/photos', { method: 'POST', body: { role: 'site', generation_id: id, space: $('siteSpace').value, categories: cats, label: '동의 사진' } });
+          say('photoMsg', '복사했습니다.');
+          await loadDetail();
+          await loadRuns();
+        } catch (e) {
+          say('photoMsg', e.message, true);
+        }
+      }
+
+      // ── 0회차 ─────────────────────────────────────────
+      async function runSpread() {
+        if (S.busy) return;
+        S.busy = true;
+        const sites = S.detail.photos.sites;
+        const done = (S.detail.run.result && S.detail.run.result.sites) || {};
+        let n = 0;
+        for (const s of sites) {
+          n += 1;
+          if (done[s.key]) continue;
+          say('spreadMsg', '재는 중 ' + n + ' / ' + sites.length + ' (' + s.key + ')');
+          try {
+            await api('/runs/' + S.run + '/spread', { method: 'POST', body: { site_key: s.key } });
+          } catch (e) {
+            say('spreadMsg', s.key + ': ' + e.message, true);
+            break;
+          }
+        }
+        S.busy = false;
+        await loadDetail();
+        if (n === sites.length) say('spreadMsg', '다 쟀습니다.');
+      }
+      function renderSpread() {
+        const res = (S.detail.run.result && S.detail.run.result.sites) || {};
+        const models = S.meta.models;
+        const maxOf = (a) => (a.length ? Math.max.apply(null, a) : null);
+        const all = {};
+        models.forEach((m) => (all[m] = { d: [], c: [], un: 0, n: 0, fail: 0 }));
+        const rows = S.detail.photos.sites
+          .map((s) => {
+            const r = res[s.key];
+            return (
+              '<tr><td>' + esc(s.key) + ' ' + esc(s.label || '') + '</td>' +
+              models
+                .map((m) => {
+                  const x = r && r[m];
+                  if (!x) return '<td colspan="4" class="hint">안 잼</td>';
+                  if (!x.spread) {
+                    all[m].fail += 1;
+                    return '<td colspan="4" class="hint">못 읽음</td>';
+                  }
+                  const d = x.spread.pairs.map((p) => p.d);
+                  all[m].d.push.apply(all[m].d, d);
+                  all[m].c.push.apply(all[m].c, x.spread.cornerD);
+                  all[m].un += x.spread.unmatched;
+                  all[m].n += 1;
+                  return '<td class="num">' + esc(x.reads.map((q) => q.openings + '/' + q.corners).join(' · ')) + '</td><td class="num">' + pct(maxOf(d)) + '</td><td class="num">' + pct(maxOf(x.spread.cornerD)) + '</td><td class="num">' + esc(x.spread.unmatched) + '</td>';
+                })
+                .join('') +
+              '</tr>'
+            );
+          })
+          .join('');
+        $('spreadTable').querySelector('thead').innerHTML =
+          '<tr><th rowspan="2">현장 사진</th>' + models.map((m) => '<th colspan="4">' + esc(m) + '</th>').join('') + '</tr><tr>' + models.map(() => '<th>창 · 문 / 모서리 수</th><th>창 · 문 최대 차</th><th>모서리 최대 차</th><th>한쪽만 읽음</th>').join('') + '</tr>';
+        const sum =
+          '<tr><th>전체</th>' +
+          models
+            .map((m) => {
+              const a = all[m];
+              const sorted = a.d.slice().sort((x, y) => x - y);
+              const p95 = sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] : null;
+              return '<th>' + a.n + '장 (못 읽음 ' + a.fail + ')</th><th>최대 ' + pct(maxOf(a.d)) + ' · 95 % ' + pct(p95) + '</th><th>최대 ' + pct(maxOf(a.c)) + '</th><th>' + a.un + '</th>';
+            })
+            .join('') +
+          '</tr>';
+        $('spreadTable').querySelector('tbody').innerHTML = rows + sum;
+      }
+
+      // ── 조합 띄우기 ─────────────────────────────────────
+      async function startPairs(arm, variants, limit) {
+        if (S.busy) return;
+        const d = S.detail;
+        const have = new Set(d.items.filter((i) => i.generation).map((i) => i.site_key + '|' + i.ref_key + '|' + i.arm));
+        let pairs = [];
+        for (const s of d.photos.sites) for (const r of d.photos.refs) if (!have.has(s.key + '|' + r.key + '|' + arm)) pairs.push({ site_key: s.key, ref_key: r.key, arm: arm });
+        if (limit) {
+          // 표본 — 사진마다 고르게: 조합을 일정한 간격으로 뽑는다 (누를 때마다 같은 조합)
+          const step = Math.max(1, Math.floor(pairs.length / limit));
+          pairs = pairs.filter((_, i) => i % step === 0).slice(0, limit);
+        }
+        if (!pairs.length) return say('startMsg', '띄울 조합이 없습니다.');
+        S.busy = true;
+        const spacing = Math.max(5, Math.min(120, Number($('spacing').value) || 20));
+        let sent = 0;
+        try {
+          for (let b = 0; b * 10 < pairs.length; b++) {
+            const batch = pairs.slice(b * 10, b * 10 + 10);
+            say('startMsg', '접수하는 중 ' + (sent + batch.length) + ' / ' + pairs.length);
+            await api('/runs/' + S.run + '/start', { method: 'POST', body: { pairs: batch, variants: variants, spacing_sec: spacing, delay_sec: Math.min(3000, b * 10 * spacing) } });
+            sent += batch.length;
+          }
+          say('startMsg', sent + '개를 접수했습니다. 마지막 조합은 약 ' + Math.ceil((sent * spacing) / 60) + '분 뒤에 시작합니다. 이 화면은 20초마다 다시 읽습니다.');
+        } catch (e) {
+          say('startMsg', sent + '개 접수 뒤 멈춤: ' + e.message, true);
+        }
+        S.busy = false;
+        await loadDetail();
+        await loadRuns();
+      }
+
+      // ── 통과율 ─────────────────────────────────────────
+      function renderScore() {
+        const d = S.detail;
+        const main = d.items.filter((i) => i.arm === 'main');
+        const total = main.length;
+        const ok = main.filter((i) => i.verdict === 'ok').length;
+        // 그림이 끝내 안 나온 건은 × 로 센다
+        const noResult = main.filter((i) => i.generation && i.generation.status === 'failed' && !i.verdict).length;
+        const bad = main.filter((i) => i.verdict === 'bad').length + noResult;
+        const todo = total - ok - bad;
+        const rate = total ? (ok / total) * 100 : 0;
+        const need = Math.ceil(total * 0.9);
+        $('score').innerHTML =
+          '<span><b class="' + (ok >= need && total > 0 ? 'pass' : 'fail') + '">' + ok + ' / ' + total + '</b> ○ (' + rate.toFixed(0) + ' %)</span><span>× ' + bad + (noResult ? ' (그림 없음 ' + noResult + ' 포함)' : '') + '</span><span>안 봄 ' + todo +
+          '</span><span class="hint">통과하려면 ○ ' + need + '건 이상 · 끝난 조합 ' + d.summary.finished + ' / ' + d.summary.total + '</span>';
+        const per = {};
+        for (const i of main) {
+          const s = (per[i.site_key] = per[i.site_key] || { total: 0, ok: 0, bad: 0 });
+          s.total += 1;
+          if (i.verdict === 'ok') s.ok += 1;
+          else if (i.verdict === 'bad' || (i.generation && i.generation.status === 'failed')) s.bad += 1;
+        }
+        $('siteTable').querySelector('tbody').innerHTML = Object.keys(per)
+          .sort()
+          .map((k) => '<tr><td>' + esc(k) + '</td><td class="num">' + per[k].total + '</td><td class="num">' + per[k].ok + '</td><td class="num">' + per[k].bad + '</td><td class="num">' + (per[k].total - per[k].ok - per[k].bad) + '</td></tr>')
+          .join('');
+        const agree = { pass: [0, 0], fail: [0, 0], unchecked: [0, 0] };
+        for (const i of d.items) {
+          const a = i.generation && i.generation.auto;
+          if (!i.verdict || !a) continue;
+          const key = a.passed ? 'pass' : a.verdict === 'unchecked' ? 'unchecked' : 'fail';
+          agree[key][i.verdict === 'ok' ? 0 : 1] += 1;
+        }
+        $('agreeTable').querySelector('tbody').innerHTML = [['pass', '통과'], ['fail', '불통과 (가장 나은 장을 내보냄)'], ['unchecked', '확인 못 함']]
+          .map((x) => '<tr><td>' + x[1] + '</td><td class="num">' + agree[x[0]][0] + '</td><td class="num">' + agree[x[0]][1] + '</td></tr>')
+          .join('');
+      }
+
+      // ── 판정 카드 ─────────────────────────────────────
+      function visibleItems() {
+        const f = $('filter').value;
+        return S.detail.items.filter((i) => (f === 'all' ? true : f === 'todo' ? !i.verdict : i.verdict === f));
+      }
+      function renderCards() {
+        const d = S.detail;
+        const site = {};
+        const ref = {};
+        d.photos.sites.forEach((s) => (site[s.key] = s));
+        d.photos.refs.forEach((r) => (ref[r.key] = r));
+        const closed = !!d.run.closed_at;
+        $('cards').innerHTML =
+          visibleItems()
+            .map((i) => {
+              const g = i.generation;
+              const s = site[i.site_key] || {};
+              const r = ref[i.ref_key] || {};
+              const shots = g ? g.images.filter((im) => safeUrl(im.url)) : [];
+              const mode = S.show[i.id] || 'result';
+              const cur = mode === 'orig' ? { url: s.url, tag: '원본' } : mode === 'result' ? (shots[0] ? { url: shots[0].url, tag: '결과 · 1안' } : null) : { url: mode, tag: '다른 장' };
+              const waiting = !g ? '아직 안 띄움' : g.status === 'failed' ? '그림이 나오지 않았습니다 — × 로 셉니다' + (g.error ? ' (' + g.error + ')' : '') : shots.length ? '' : (g.step_label || '대기 중') + ' · ' + (g.progress || 0) + ' %';
+              const auto =
+                i.verdict && g && g.auto
+                  ? '<div class="auto">자동 검수: ' + (g.auto.passed ? '통과' : g.auto.verdict === 'unchecked' ? '확인 못 함' + (g.auto.reason ? ' (' + esc(g.auto.reason) + ')' : '') : '불통과') + ' · 그림 ' + esc(g.auto.draws) + '장' +
+                    (g.auto.issues.length ? ' · ' + esc(g.auto.issues.map((x) => x.code + (x.id ? ' ' + x.id : '')).join(', ')) : '') + (g.auto.rules.length ? ' · ' + esc(g.auto.rules.join(', ')) : '') + '</div>'
+                  : '';
+              return (
+                '<div class="card ' + (i.verdict || '') + (S.focus === i.id ? ' focus' : '') + '" data-item="' + esc(i.id) + '" tabindex="0">' +
+                '<div class="card-head"><span>' + esc(i.site_key) + ' × ' + esc(i.ref_key) + (i.arm !== 'main' ? ' · ' + esc(i.arm) : '') + '</span><span>' + (g && g.category ? esc(S.meta.categories[g.category] || g.category) : '') + (g && g.style && g.style.fronts ? ' · ' + esc(g.style.fronts) : '') + '</span></div>' +
+                '<div class="view" data-toggle="' + esc(i.id) + '">' + (cur && safeUrl(cur.url) && !waiting ? '<img src="' + esc(safeUrl(cur.url)) + '" alt="" loading="lazy" /><span class="tag">' + esc(cur.tag) + '</span>' : mode === 'orig' && safeUrl(s.url) ? '<img src="' + esc(safeUrl(s.url)) + '" alt="" loading="lazy" /><span class="tag">원본</span>' : '<div class="wait">' + esc(waiting || '그림 없음') + '</div>') + '</div>' +
+                '<div class="card-foot"><div class="mini">' +
+                (safeUrl(s.url) ? '<img src="' + esc(safeUrl(s.url)) + '" alt="원본" title="원본" data-show="' + esc(i.id) + '" data-mode="orig" class="' + (mode === 'orig' ? 'cur' : '') + '" />' : '') +
+                shots.map((im, n) => '<img src="' + esc(safeUrl(im.url)) + '" alt="" title="' + esc(im.label || im.slot) + '" data-show="' + esc(i.id) + '" data-mode="' + (n === 0 ? 'result' : esc(safeUrl(im.url))) + '" class="' + ((n === 0 && mode === 'result') || mode === im.url ? 'cur' : '') + '" />').join('') +
+                (g ? g.attempts.filter((a) => a.verdict !== 'pass' && safeUrl(a.url)).map((a) => '<img src="' + esc(safeUrl(a.url)) + '" alt="" title="버린 ' + esc(a.n) + '번째 그림" data-show="' + esc(i.id) + '" data-mode="' + esc(safeUrl(a.url)) + '" class="' + (mode === a.url ? 'cur' : '') + '" />').join('') : '') +
+                (safeUrl(r.url) ? '<span>참고</span><img src="' + esc(safeUrl(r.url)) + '" alt="참고 사진" title="참고 사진" data-show="' + esc(i.id) + '" data-mode="' + esc(safeUrl(r.url)) + '" />' : '') +
+                '</div><div class="row" style="margin:0;">' +
+                '<button class="btn ' + (i.verdict === 'ok' ? 'on' : '') + '" data-verdict="ok" data-id="' + esc(i.id) + '"' + (closed ? ' disabled' : '') + '>○ 그대로</button>' +
+                '<button class="btn ' + (i.verdict === 'bad' ? 'on-bad' : '') + '" data-verdict="bad" data-id="' + esc(i.id) + '"' + (closed ? ' disabled' : '') + '>× 틀어짐</button>' +
+                '<select data-reason="' + esc(i.id) + '"' + (closed ? ' disabled' : '') + '><option value="">× 사유</option>' + Object.keys(REASONS).map((k) => '<option value="' + k + '"' + (i.reason === k ? ' selected' : '') + '>' + REASONS[k] + '</option>').join('') + '</select>' +
+                '<input type="text" data-memo="' + esc(i.id) + '" value="' + esc(i.memo || '') + '" placeholder="메모" style="flex:1;min-width:90px;"' + (closed ? ' disabled' : '') + ' />' +
+                (i.verdict && !closed ? '<button class="btn" data-verdict="" data-id="' + esc(i.id) + '">지우기</button>' : '') +
+                '</div>' + auto + '</div></div>'
+              );
+            })
+            .join('') || '<p class="hint">보여 줄 조합이 없습니다.</p>';
+      }
+      async function setVerdict(id, verdict) {
+        const item = S.detail.items.find((i) => i.id === id);
+        if (!item) return;
+        const reasonEl = document.querySelector('[data-reason="' + id + '"]');
+        const memoEl = document.querySelector('[data-memo="' + id + '"]');
+        const body = { verdict: verdict || null, reason: verdict === 'bad' && reasonEl && reasonEl.value ? reasonEl.value : undefined, memo: memoEl ? memoEl.value : '' };
+        try {
+          const j = await api('/items/' + id, { method: 'POST', body: body });
+          item.verdict = j.item.verdict;
+          item.reason = j.item.reason;
+          item.memo = j.item.memo;
+          renderScore();
+          renderCards();
+        } catch (e) {
+          say('detailMsg', e.message, true);
+        }
+      }
+      function toggle(id) {
+        S.show[id] = (S.show[id] || 'result') === 'orig' ? 'result' : 'orig';
+        S.focus = id;
+        renderCards();
+      }
+
+      // ── 잇기 ─────────────────────────────────────────
+      function wire() {
+        $('btnNewRun').addEventListener('click', newRun);
+        $('siteSpace').addEventListener('change', renderCats);
+        $('runTable').addEventListener('click', (e) => {
+          const b = e.target.closest('[data-open]');
+          if (b) openRun(b.getAttribute('data-open'));
+        });
+        $('btnRefresh').addEventListener('click', loadDetail);
+        $('btnClose').addEventListener('click', async () => {
+          try {
+            await api('/runs/' + S.run + '/close', { method: 'POST', body: {} });
+            await loadDetail();
+            await loadRuns();
+          } catch (e) {
+            say('detailMsg', e.message, true);
+          }
+        });
+        $('btnDelete').addEventListener('click', () => ($('confirmBox').style.display = 'inline'));
+        $('btnDeleteNo').addEventListener('click', () => ($('confirmBox').style.display = 'none'));
+        $('btnDeleteYes').addEventListener('click', async () => {
+          try {
+            await api('/runs/' + S.run, { method: 'DELETE' });
+            S.run = null;
+            S.detail = null;
+            $('runDetail').style.display = 'none';
+            $('confirmBox').style.display = 'none';
+            await loadRuns();
+            say('runMsg', '회차를 지웠습니다.');
+          } catch (e) {
+            say('detailMsg', e.message, true);
+          }
+        });
+        $('btnSiteUpload').addEventListener('click', () => uploadFiles('site'));
+        $('btnRefUpload').addEventListener('click', () => uploadFiles('ref'));
+        $('btnRefPortfolio').addEventListener('click', addPortfolio);
+        $('btnConsent').addEventListener('click', showConsented);
+        $('consentList').addEventListener('click', (e) => {
+          const b = e.target.closest('[data-consent]');
+          if (b) addConsented(b.getAttribute('data-consent'));
+        });
+        $('btnSpread').addEventListener('click', runSpread);
+        $('btnStartAll').addEventListener('click', () => startPairs('main', false, 0));
+        $('btnStartVariants').addEventListener('click', () => startPairs('variants', true, Math.max(1, Math.min(30, Number($('variantN').value) || 10))));
+        $('filter').addEventListener('change', renderCards);
+        $('cards').addEventListener('click', (e) => {
+          const v = e.target.closest('[data-verdict]');
+          if (v) return setVerdict(v.getAttribute('data-id'), v.getAttribute('data-verdict'));
+          const m = e.target.closest('[data-show]');
+          if (m) {
+            S.show[m.getAttribute('data-show')] = m.getAttribute('data-mode');
+            S.focus = m.getAttribute('data-show');
+            return renderCards();
+          }
+          const t = e.target.closest('[data-toggle]');
+          if (t) return toggle(t.getAttribute('data-toggle'));
+          const c = e.target.closest('[data-item]');
+          if (c && !e.target.closest('input, select, button')) {
+            S.focus = c.getAttribute('data-item');
+            renderCards();
+          }
+        });
+        document.addEventListener('keydown', (e) => {
+          if (!S.detail || !S.focus || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+          const list = visibleItems();
+          const at = list.findIndex((i) => i.id === S.focus);
+          if (e.key === ' ') {
+            e.preventDefault();
+            toggle(S.focus);
+          } else if (e.key === 'o' || e.key === 'O') setVerdict(S.focus, 'ok');
+          else if (e.key === 'x' || e.key === 'X') setVerdict(S.focus, 'bad');
+          else if ((e.key === 'ArrowRight' || e.key === 'ArrowDown') && at >= 0 && at < list.length - 1) {
+            e.preventDefault();
+            S.focus = list[at + 1].id;
+            renderCards();
+            const el = document.querySelector('[data-item="' + S.focus + '"]');
+            if (el) el.scrollIntoView({ block: 'nearest' });
+          } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowUp') && at > 0) {
+            e.preventDefault();
+            S.focus = list[at - 1].id;
+            renderCards();
+            const el = document.querySelector('[data-item="' + S.focus + '"]');
+            if (el) el.scrollIntoView({ block: 'nearest' });
+          }
+        });
+      }
+
+      initAdmin();
+    </script>
+  </body>
+</html>
