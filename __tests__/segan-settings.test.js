@@ -68,6 +68,7 @@ async function load(options = {}) {
       },
       rpc: async () => ({ data: false, error: null }),
       from: (table) => {
+        if (opts.from) return opts.from(table, calls);
         const q = { table };
         const chain = {
           select: () => chain,
@@ -434,5 +435,113 @@ describe('회원탈퇴 — mypage.html submitWithdraw', () => {
       '로그인이 만료되었습니다. 다시 로그인해 주세요.'
     );
     expect(calls.fetch.some((f) => f.url === ACCOUNT + '/delete')).toBe(false);
+  });
+});
+
+// ─── 사진 AI 학습 · 품질 검증 (2026-12-02 대표님 「처음 가입할 때 동의에 포함되도록」 · DB 0087) ───
+describe('사진 AI 학습 · 품질 검증', () => {
+  /** 표를 흉내 낸다 — profiles 한 줄을 읽고 고치고, generations 고치기를 적어 둔다 */
+  function db({ profile = {}, noColumn = false, genError = null } = {}) {
+    const state = { profile: { ...profile }, log: [] };
+    const from = (table) => {
+      const q = { table, eq: [] };
+      const done = () => {
+        state.log.push(q);
+        if (table === 'generations') return { data: null, error: genError };
+        if (q.update) Object.assign(state.profile, q.update);
+        return { data: [{ id: 'user-1' }], error: null };
+      };
+      const chain = {
+        select: (cols) => {
+          q.select = cols;
+          return chain;
+        },
+        update: (row) => {
+          q.update = row;
+          return chain;
+        },
+        eq: (c, v) => {
+          q.eq.push([c, v]);
+          return chain;
+        },
+        maybeSingle: async () =>
+          noColumn && /photo_learn/.test(q.select || '')
+            ? { data: null, error: { code: '42703', message: 'no column' } }
+            : { data: { ...state.profile }, error: null },
+        // update(...).eq(...).select('id') 와 update(...).eq(...).eq(...) 둘 다 기다릴 수 있게
+        then: (res, rej) => Promise.resolve(done()).then(res, rej),
+      };
+      return chain;
+    };
+    return { from, state };
+  }
+  const settle = async () => {
+    for (let i = 0; i < 6; i++) await tick();
+  };
+
+  test('구역 — 가입 동의 창의 [선택] 칸과 같은 말, 사람이 본다는 것을 알린다', async () => {
+    const d = db();
+    await load({ from: d.from });
+    await settle();
+    expect($('stPhotoLearnBox').hidden).toBe(false);
+    expect($('stPhotoLearnTitle').textContent).toBe('사진 AI 학습 · 품질 검증');
+    expect($('stPhotoLearnBox').textContent).toContain('올린 사진과 만든 연출컷을 AI 학습 · 품질 검증에 쓰는 데 동의합니다 (선택)');
+    expect($('stPhotoLearnBox').textContent).toContain('본사 담당자가 사진과 결과를 직접 확인합니다');
+    expect($('stPhotoLearn').checked).toBe(false);
+    expect($('stPhotoLearnState').textContent).toBe('동의하지 않았습니다.');
+    expect(read('segan/consent.js')).toContain('올린 사진과 만든 연출컷을 AI 학습 · 품질 검증에 쓰는 데 동의합니다');
+  });
+
+  test('DB 0087 적용 전(칸이 없다) — 구역을 감춘 채로 두고 다른 설정은 그대로', async () => {
+    const d = db({ noColumn: true, profile: { marketing_agreed_at: '2026-11-23T00:00:00Z' } });
+    await load({ from: d.from });
+    await settle();
+    expect($('stPhotoLearnBox').hidden).toBe(true);
+    expect($('stMarketing').checked).toBe(true);
+  });
+
+  test('켜기 — 동의 시각만 남긴다 (지난 연출컷은 건드리지 않는다)', async () => {
+    const d = db();
+    await load({ from: d.from });
+    await settle();
+    $('stPhotoLearn').checked = true;
+    $('stPhotoLearn').dispatchEvent(new window.Event('change', { bubbles: true }));
+    await settle();
+    const ups = d.state.log.filter((q) => q.update);
+    expect(ups.map((q) => q.table)).toEqual(['profiles']);
+    expect(Object.keys(ups[0].update)).toEqual(['photo_learn_agreed_at']);
+    expect(ups[0].eq).toEqual([['id', 'user-1']]);
+    expect($('stPhotoLearnState').textContent).toContain('새로 만드는 연출컷부터');
+  });
+
+  test('끄기 — 철회 시각을 남기고, 지금까지 켜 둔 내 연출컷의 학습 허용도 끈다', async () => {
+    const d = db({ profile: { photo_learn_agreed_at: '2026-12-02T01:00:00Z' } });
+    await load({ from: d.from });
+    await settle();
+    expect($('stPhotoLearn').checked).toBe(true);
+    $('stPhotoLearn').checked = false;
+    $('stPhotoLearn').dispatchEvent(new window.Event('change', { bubbles: true }));
+    await settle();
+    const ups = d.state.log.filter((q) => q.update);
+    expect(ups.map((q) => q.table)).toEqual(['profiles', 'generations']);
+    expect(ups[0].update.photo_learn_agreed_at).toBeNull();
+    expect(ups[0].update.photo_learn_withdrawn_at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(ups[1].update).toEqual({ consent_training: false });
+    expect(ups[1].eq).toEqual([
+      ['user_id', 'user-1'],
+      ['consent_training', true],
+    ]);
+    expect($('stPhotoLearnState').textContent).toContain('지금까지 만든 연출컷의 학습 허용도 함께 껐습니다');
+  });
+
+  test('끄기 — 지난 연출컷을 끄지 못하면 그 사실을 알린다 (동의는 꺼진 채로)', async () => {
+    const d = db({ profile: { photo_learn_agreed_at: '2026-12-02T01:00:00Z' }, genError: { message: 'x' } });
+    await load({ from: d.from });
+    await settle();
+    $('stPhotoLearn').checked = false;
+    $('stPhotoLearn').dispatchEvent(new window.Event('change', { bubbles: true }));
+    await settle();
+    expect($('stPhotoLearn').checked).toBe(false);
+    expect($('stPhotoLearnState').textContent).toBe('동의는 껐지만 지난 연출컷의 학습 허용을 끄지 못했습니다. 내 연출컷에서 꺼 주세요.');
   });
 });

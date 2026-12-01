@@ -538,7 +538,7 @@
             (r.consent_training === true ? 'true' : 'false') +
             '" title="' +
             (r.consent_training === true
-              ? '이 연출컷과 함께 올린 사진이 다담 AI 학습에 쓰입니다. 누르면 끕니다.'
+              ? '이 연출컷과 함께 올린 사진이 다담 AI 학습 · 품질 검증에 쓰입니다. 누르면 끕니다.'
               : '학습에 쓰이지 않습니다. 누르면 켭니다.') +
             '">' +
             (r.consent_training === true ? 'AI 학습 허용' : 'AI 학습 안 함') +
@@ -621,7 +621,7 @@
           btn.setAttribute('aria-pressed', on ? 'true' : 'false');
           btn.textContent = on ? 'AI 학습 허용' : 'AI 학습 안 함';
           btn.title = on
-            ? '이 연출컷과 함께 올린 사진이 다담 AI 학습에 쓰입니다. 누르면 끕니다.'
+            ? '이 연출컷과 함께 올린 사진이 다담 AI 학습 · 품질 검증에 쓰입니다. 누르면 끕니다.'
             : '학습에 쓰이지 않습니다. 누르면 켭니다.';
         }
 
