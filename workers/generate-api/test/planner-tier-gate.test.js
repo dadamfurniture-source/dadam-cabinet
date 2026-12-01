@@ -44,10 +44,16 @@ function jsonRes(body, status = 200) {
  * role: admin_roles.role (null 이면 행 없음). adminFail: admin_roles 조회가 500.
  */
 function install({ tier = 'standard', profilesFail = false, role = null, adminFail = false, parent = null } = {}) {
-  calls = { rpc: [], inserted: null, jobStart: null, uploads: 0, profiles: 0, admin: 0 };
+  calls = { rpc: [], inserted: null, jobStart: null, uploads: 0, profiles: 0, admin: 0, learn: 0 };
   globalThis.fetch = async (url, init = {}) => {
     const u = String(url);
     if (u.includes('/auth/v1/user')) return jsonRes({ id: USER_ID, email: 'a@b.c' });
+    // 사진 학습 동의 읽기(photo_learn_agreed_at, 2026-12-02 DB 0087)는 등급 문과 다른 조회다 — 따로 센다
+    if (u.includes('/rest/v1/profiles') && u.includes('select=photo_learn_agreed_at')) {
+      calls.learn++;
+      assert.ok(u.includes(`id=eq.${USER_ID}`), 'profiles 는 본인 행만');
+      return jsonRes([]);
+    }
     if (u.includes('/rest/v1/profiles')) {
       calls.profiles++;
       assert.ok(u.includes(`id=eq.${USER_ID}`), 'profiles 는 본인 행만');
