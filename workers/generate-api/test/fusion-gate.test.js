@@ -396,7 +396,7 @@ test('회차 한 건 — 통과율 · 그림이 안 나온 건 · 사진별 집�
   const j = JSON.parse(text);
   assert.deepEqual(j.summary, { total: 2, finished: 2, no_result: 1, judged: 1, ok: 1, bad: 0, per_site: { s01: { total: 1, ok: 1, bad: 0 }, s02: { total: 1, ok: 0, bad: 0 } } });
   const g = j.items[0].generation;
-  assert.deepEqual(g.auto, { passed: true, verdict: 'pass', issues: [], rules: [], draws: 2 });
+  assert.deepEqual(g.auto, { passed: true, verdict: 'pass', issues: [], rules: [], draws: 2, warns: [], cover: [], guidance: null });
   assert.deepEqual(g.attempts.map((a) => [a.n, a.verdict, a.codes]), [[1, 'fail', ['moved']], [2, 'pass', []]]);
   assert.ok(g.images[0].url.includes('/object/sign/') && g.attempts[0].url.includes('/object/sign/'));
   assert.deepEqual(j.photos.sites[0], { key: 's01', label: '주방 1', space: 'kitchen', categories: ['sink', 'island'], request: null, source: 'upload', url: `${SB}/storage/v1/object/sign/generations/gate/${RUN}/s01.jpg?token=t` });
@@ -483,4 +483,24 @@ test('현장 사진의 요청 글 — 실서비스와 같은 다듬기로 사진
   seen = install({ admin: 'admin', run: runRow({ photos: { sites: [{ ...SITE, request: '창문을 가려 주세요' }], refs: [REF] } }) });
   const one = await (await call(`/runs/${RUN}`)).json();
   assert.equal(one.photos.sites[0].request, '창문을 가려 주세요');
+});
+
+test('회차 한 건 — 자동 검수에 알림 · 가리기로 읽은 창 · 고객 안내를 같이 싣는다', async () => {
+  const guidance = { v: 1, code: 'openings', cause: '결과에서 창문이나 문의 자리 · 크기가 원본과 달라졌습니다.', actions: [{ key: 'step_back', text: '물러나서' }], message: 'm' };
+  const base = {
+    slot: 'base',
+    path: `${HQ}/g1/a1.jpg`,
+    passed: false,
+    draws: 3,
+    guidance,
+    structure: { verdict: 'fail', issues: [{ code: 'moved', id: 'w1' }], warns: [{ code: 'covered_ok', id: 'w2', kind: 'window', wall: 'target' }] },
+  };
+  install({
+    admin: 'admin',
+    items: [{ id: 'i1', run_id: RUN, site_key: 's01', ref_key: 'r01', arm: 'main', generation_id: 'g1', verdict: null }],
+    gens: [{ id: 'g1', status: 'done', images: [base], wall_analysis: { fusion: { cover: ['w2'], style: { fronts: 'white' } } } }],
+  });
+  const one = await (await call(`/runs/${RUN}`)).json();
+  const auto = one.items[0].generation.auto;
+  assert.deepEqual([auto.cover, auto.warns.map((w) => w.code), auto.guidance.code], [['w2'], ['covered_ok'], 'openings']);
 });

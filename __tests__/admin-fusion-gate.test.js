@@ -53,12 +53,14 @@ const item = (id, site, extra = {}) => ({
   },
   ...extra,
 });
+/** s01 현장 사진에 덧붙일 칸 (요청 글 시험) */
+let S01 = {};
 const detail = (items) => ({
   success: true,
   run: { id: RUN, round: 1, kind: 'fusion', label: '첫 회차', params: { prompt_version: 1, tol: { move: 0.03, size: 0.22, wall: 0.035, frame: 0.06 } }, result: null, closed_at: null },
   photos: {
     sites: [
-      { key: 's01', label: '주방 1', space: 'kitchen', categories: ['sink'], source: 'upload', url: img('s01.jpg') },
+      { key: 's01', label: '주방 1', space: 'kitchen', categories: ['sink'], source: 'upload', url: img('s01.jpg'), ...S01 },
       { key: 's02', label: '주방 2', space: 'kitchen', categories: ['sink'], source: 'consent', url: 'javascript:alert(1)' },
     ],
     refs: [{ key: 'r01', label: 'luxe-01', source: 'portfolio:luxe-01', url: img('r01.jpg') }],
@@ -106,6 +108,7 @@ const card = (id) => document.querySelector(`[data-item="${id}"]`);
 
 afterEach(() => {
   jest.useRealTimers();
+  S01 = {};
 });
 
 test('관리자가 아니면 화면을 열지 않고 서버도 부르지 않는다', async () => {
@@ -214,4 +217,38 @@ test('화면 약속 — 관리자 판정은 AdminAccess, 색 바꿈 표본은 �
   expect(SCRIPT).toContain("startPairs('main', false, 0)");
   // 판정 전에는 자동 검수를 그리지 않는다
   expect(SCRIPT).toContain('i.verdict && g && g.auto');
+});
+
+// ─── 창문 규칙 (2026-12-02 대표님) — 고객 요청 글 ───
+
+test('고객 요청 글 — 사진과 카드에 풀어 쓰고, 가리기로 읽은 창 · 고객 안내는 판정한 뒤에만 보인다', async () => {
+  S01 = { request: '창문을 <b>가려</b> 주세요' };
+  const failed = {
+    ...auto(false),
+    cover: ['w2'],
+    warns: [{ code: 'cover_missed', id: 'w2' }],
+    guidance: { code: 'openings', cause: '결과에서 창문이나 문의 자리 · 크기가 원본과 달라졌습니다.', actions: [{ key: 'step_back', text: '한두 걸음 물러나 찍어 주세요.' }] },
+  };
+  await boot({ items: [item('i1', 's01', { generation: { ...item('i1', 's01').generation, auto: failed } })] });
+  await open();
+  // 사진 목록 · 카드에 요청 글 — 글 그대로 (태그로 읽지 않는다)
+  expect($('siteThumbs').textContent).toContain('요청: 창문을 <b>가려</b> 주세요');
+  expect(card('i1').querySelector('.asked').textContent).toBe('고객 요청 글: 창문을 <b>가려</b> 주세요');
+  expect(card('i1').querySelector('.asked b')).toBeNull();
+  // 판정 전에는 자동 검수 쪽 글이 없다
+  expect(card('i1').querySelector('.auto')).toBeNull();
+  card('i1').querySelector('[data-verdict="bad"]').click();
+  await tick();
+  $('filter').value = 'all';
+  $('filter').dispatchEvent(new Event('change'));
+  const lines = [...card('i1').querySelectorAll('.auto')].map((el) => el.textContent);
+  expect(lines[0]).toContain('가리기로 읽은 창 w2 · 알림 cover_missed w2');
+  expect(lines[1]).toBe('고객 안내: 결과에서 창문이나 문의 자리 · 크기가 원본과 달라졌습니다. → 한두 걸음 물러나 찍어 주세요.');
+});
+
+test('요청 글 칸 — 적으면 동의 사진을 고를 때 같이 보내고, 비우면 보내지 않는다', () => {
+  expect(BODY).toContain('id="siteRequest"');
+  expect(BODY).toContain('창문은 피해서 그리는 것이 기본이고');
+  expect(SCRIPT).toContain("request: role === 'site' ? $('siteRequest').value.trim() || undefined : undefined");
+  expect(SCRIPT).toContain("label: '동의 사진', request: $('siteRequest').value.trim() || undefined");
 });
