@@ -90,8 +90,10 @@ export async function getManagementSummary(env, { user, month }) {
     }, hq)),
     // 상담은 건수와 '누가' 만 — 이름 · 연락처는 읽지 않는다
     selectMany(env, 'consultations', { select: 'created_at,user_id', company_id: HQ, created_at: `gte.${since}`, limit: '5000' }).catch(() => null),
-    // 연출컷도 상태 · 사람 · 시각만 — 이미지 · 입력은 읽지 않는다
-    selectMany(env, 'generations', { select: 'id,user_id,status,created_at', company_id: HQ, created_at: `gte.${since}`, limit: '5000' }).catch(() => null),
+    // 연출컷도 상태 · 사람 · 시각만 — 이미지 · 입력은 읽지 않는다.
+    //   퓨전 관문 행(options.gate, generate-api fusion-gate.js — 본사 계정이 품질 검증으로 한 회차에 100건씩 만든다)은 뺀다:
+    //   고객이 만든 것이 아니라, 섞이면 연출컷 수 · 실패율이 부풀고 상담 전환율이 떨어져 보인다 (2026-12-02)
+    selectMany(env, 'generations', { select: 'id,user_id,status,created_at', company_id: HQ, 'options->>gate': 'is.null', created_at: `gte.${since}`, limit: '5000' }).catch(() => null),
     // 연출컷에서 시작한 설계 — 연출컷보다 늦게 생기므로 같은 기간으로 충분하다
     selectMany(env, 'designs', { select: 'id,generation_id', company_id: HQ, generation_id: 'not.is.null', created_at: `gte.${since}`, limit: '5000' }).catch(() => []),
     businessSettings(env),
