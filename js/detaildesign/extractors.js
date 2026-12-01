@@ -1688,6 +1688,10 @@
             edgeLen: bomEdgeLenOf(edges, W, H),
             edgeT: bomEdgeThicknessOf(slot),
             edgeCode: (BOM_EDGE_CODE_SLOTS.indexOf(slot) >= 0 && finishCode) ? finishCode : null,
+            // 상 · 하 묶음 (2026-12-02 사장님 「휠라, EP, 쫄 등도 상부, 하부로 구분해야 함」) — 그 행이 선 자리의 도어 색 묶음
+            //   (planner-finish 규칙 — bomFinishSectionGroup: 상부장 · 후드 = 'upper', 나머지(하부 · 키큰 · 냉장고장 · 붙박이장) = 'lower',
+            //   품목 단위 행은 그 줄 — 도면 마감재는 area). 문맥에 자리가 없으면 null. 색 코드는 아니다 — 플래너가 상부장 · 하부장 도어 색을 고를 때 쓴다.
+            zone: ctx.section ? bomFinishSectionGroup(ctx.section) : null,
             // B4 (2026-10-13): 모듈 키 = partId 의 `${itemIdx}-${moduleId}` 부분. partId 는 쪼개 읽지 않으므로 따로 싣는다 —
             //   철물 행(경첩·레일)의 moduleKey 와 같으면 같은 모듈이다 (작업지시서 키팅·도어재 발주서의 경첩 컵 위치).
             moduleKey: `${ctx.itemIdx}-${ctx.moduleId}`,
