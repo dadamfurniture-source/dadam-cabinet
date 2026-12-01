@@ -157,3 +157,27 @@ test('만약에 판: 거래처 매출도 같은 구분으로 나눈다', () => {
   assert.equal(b.revenuePartner, 1000000);
   assert.equal(b.revenueCustomer, 1000000);
 });
+
+test('수주 만들기: 거래처 금액 확인서에 적힌 거래처를 수주의 거래처로 옮긴다 · 고객 금액이면 옮기지 않는다 (2026-12-02 대표님 「어느 거래처인지 이어지게」)', async () => {
+  const CP = 'cccccccc-0000-4000-8000-000000000001';
+  const withPartner = (tier) => ({ ...DOC(tier), render_payload: { price_tier: tier, partner: { id: CP, name: '합성 인테리어' } } });
+  await withFetch(createRoute(withPartner('partner')), async (calls) => {
+    const { order } = await createOrderFromDocument(ENV, { documentId: 'DOC1', user: { id: 'U1' } });
+    assert.equal(order.price_tier, 'partner');
+    assert.equal(calls.find((c) => c.method === 'POST').body.partner_id, CP);
+  });
+  await withFetch(createRoute(withPartner('customer')), async (calls) => {
+    await createOrderFromDocument(ENV, { documentId: 'DOC1', user: { id: 'U1' } });
+    assert.equal(calls.find((c) => c.method === 'POST').body.partner_id, undefined);
+  });
+  // 거래처 줄이 그사이 없어졌다(외래 키) — 거래처 없이 수주는 만든다
+  const fkRoute = (u, method, body) => {
+    if (method === 'POST' && u.endsWith('/orders') && body.partner_id) return fail(409, { code: '23503', message: 'insert or update on table "orders" violates foreign key constraint "orders_partner_id_fkey"' });
+    return createRoute(withPartner('partner'))(u, method, body);
+  };
+  await withFetch(fkRoute, async (calls) => {
+    const { order } = await createOrderFromDocument(ENV, { documentId: 'DOC1', user: { id: 'U1' } });
+    assert.equal(order.price_tier, 'partner');
+    assert.deepEqual(calls.filter((c) => c.method === 'POST').map((c) => c.body.partner_id), [CP, undefined]);
+  });
+});
