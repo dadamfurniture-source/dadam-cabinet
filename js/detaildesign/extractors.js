@@ -795,16 +795,6 @@
        *   있으면 [{ w }] — 끊긴 칸 사이 이어진 모듈마다 한 장. 하부 도면 마감재는 위치(x)가 있으면 그 장 끝과 1mm 안에 붙은 것만 더하고,
        *   위치가 없으면 왼쪽(edge left) 마감재는 첫 장 · 그 밖은 마지막 장에 더한다.
        */
-      /**
-       * 배치가 준 상판 폭 (2026-12-02 사장님 「상판은 배치크기를 기반으로 산출 되어야 함」) — 간편 플래너가 배치에서 잰 하부 상판 구간의 합
-       *   (조립 여유 · 마감재 폭 포함, 벽 · 키큰장 · 코너에서 끝난다). 있으면 모듈 폭 합 대신 이 값으로 한 장을 낸다 (품목당 한 장 그대로).
-       *   0 이면 이 품목은 상판이 없다 (배치가 상판 구간을 다른 품목 몫으로 셌다). 없으면(옛 도면 · 기존 플래너) 예전처럼 모듈 폭 합.
-       * @returns {number|null}
-       */
-      function bomLayoutTopWOf(specs) {
-        const v = specs && specs.layoutTopW;
-        return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
-      }
       function bomTopRunsOf(mods, fins) {
         if (!(mods || []).some(bomCabinetOnTop)) return null;
         const xs = mods.every((m) => m && m._x != null && Number.isFinite(Number(m._x)));
@@ -2780,8 +2770,7 @@
             .filter((m) => m.pos === 'lower' && !bomTallTierOf(m) && !bomCabinetOnTop(m))
             .reduce((sum, m) => sum + (parseFloat(m.w) || 0), 0)
             || (lowerModules.length ? 0 : effectiveW);
-          const layoutTopW = bomLayoutTopWOf(specs);
-          if (topLineW > 0 && layoutTopW !== 0) {
+          if (topLineW > 0) {
             const topT = parseFloat(specs.topThickness) || 12;
             const topD = parseFloat(item.d) || 650;
             // 2026-10-24 D9: 상판은 하부 배치 공간의 도면 마감재(비움 포함) 위도 지나간다 — 그 공간 폭(W)을 더한다 (3D addTopPanel = 영역 전폭)
@@ -2795,11 +2784,8 @@
             const topOk = topTs.includes(topT);
             const topWarn = topOk ? '' : ` [확인 필요] ${topMat} 상판 두께는 ${topTs.join(' · ')}T — 지정 값 ${topT}`;
             // 2026-11-05 사장님: 하부장 위 수납장이 올라간 칸에서 끊기면 끊긴 자리마다 한 장 (bomTopRunsOf) — 이어진 줄은 위처럼 한 장
-            const topRuns = layoutTopW != null ? null : bomTopRunsOf((item.modules || []).filter((m) => m.pos === 'lower' && !bomTallTierOf(m)), specs.drawnFinishes);
-            if (layoutTopW != null) {
-              this.add(materials, `${prefix}상판`, '상판', topMat, topT, layoutTopW, topD, 1, '-',
-                       '하부 라인 한 장 — 배치 크기(조립 여유 · 마감재 폭 포함, 2026-12-02 사장님) · 깊이 = 도면 · 이음은 상판 업체 판단' + topWarn);
-            } else if (topRuns && topRuns.length > 1) {
+            const topRuns = bomTopRunsOf((item.modules || []).filter((m) => m.pos === 'lower' && !bomTallTierOf(m)), specs.drawnFinishes);
+            if (topRuns && topRuns.length > 1) {
               topRuns.forEach((r, k) => this.add(materials, `${prefix}상판`, '상판', topMat, topT, r.w, topD, 1, '-',
                 `하부 라인 ${k + 1}/${topRuns.length} 장 — 하부장 위 수납장 자리에서 끊김 (2026-11-05 사장님) · 도면 마감재 폭 포함 · 깊이 = 도면 · 이음은 상판 업체 판단` + topWarn));
             } else {
@@ -3446,8 +3432,7 @@
           //   폭 = 하부 라인(키큰장 단 제외) + 하부 도면 마감재 (싱크와 같다), 깊이 = 몸통 + 앞 자리 (사장님 "380 = 몸통 + 앞 자리").
           //   2026-11-03 사장님: 위에 수납장이 올라간 하부장 칸은 상판이 없다 (bomCabinetOnTop — 싱크와 같다)
           const topLineW = lineLowerModules.filter((m) => !bomCabinetOnTop(m)).reduce((sum, m) => sum + (parseFloat(m.w) || 0), 0);
-          const layoutTopW = bomLayoutTopWOf(specs);
-          if (specs.topMaterial && topT > 0 && topLineW > 0 && layoutTopW !== 0) {
+          if (specs.topMaterial && topT > 0 && topLineW > 0) {
             const topW = topLineW + (Array.isArray(specs.drawnFinishes) ? specs.drawnFinishes : [])
               .filter((f) => f && f.area === 'lower').reduce((s, f) => s + (Number(f.W) > 0 ? Number(f.W) : 0), 0);
             const bodyD = Math.max(...lineLowerModules.map((m) => bomSimpleDepthOf(m, 'lower', item, rules)));
@@ -3456,11 +3441,8 @@
             const topOk = !!topTs && topTs.includes(topT);
             const topWarn = topOk ? '' : ` [확인 필요] ${topMat} 상판 두께 목록 ${topTs ? topTs.join(' · ') : '없음'} — 지정 값 ${topT}`;
             // 2026-11-05 사장님: 하부장 위 수납장 칸에서 끊기면 끊긴 자리마다 한 장 (싱크와 같다 — bomTopRunsOf)
-            const topRuns = layoutTopW != null ? null : bomTopRunsOf(lineLowerModules, specs.drawnFinishes);
-            if (layoutTopW != null) {
-              this.add(materials, `${prefix}상판`, '상판', topMat, topT, layoutTopW, bodyD + BOM_SIMPLE_TOP_FRONT, 1, '-',
-                `하부 라인 한 장 — 배치 크기(조립 여유 · 마감재 폭 포함, 2026-12-02 사장님) · 깊이 = 몸통 + 앞 자리 ${BOM_SIMPLE_TOP_FRONT}` + topWarn);
-            } else if (topRuns && topRuns.length > 1) {
+            const topRuns = bomTopRunsOf(lineLowerModules, specs.drawnFinishes);
+            if (topRuns && topRuns.length > 1) {
               topRuns.forEach((r, k) => this.add(materials, `${prefix}상판`, '상판', topMat, topT, r.w, bodyD + BOM_SIMPLE_TOP_FRONT, 1, '-',
                 `하부 라인 ${k + 1}/${topRuns.length} 장 — 하부장 위 수납장 자리에서 끊김 (2026-11-05 사장님) · 도면 마감재 폭 포함 · 깊이 = 몸통 + 앞 자리 ${BOM_SIMPLE_TOP_FRONT}` + topWarn));
             } else {
