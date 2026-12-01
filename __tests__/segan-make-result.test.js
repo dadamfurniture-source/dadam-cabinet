@@ -401,11 +401,11 @@ describe('진행 → 결과', () => {
     expect(
       [...$('mkShots').querySelectorAll('.mk-thumb img')].map((i) => i.getAttribute('src'))
     ).toEqual([img(1).url, img(2).url, img(3).url]);
-    // 견적 — ai-design.html 과 같은 줄 · 합계
+    // 견적 — 품목 줄 없이 기준 견적(1,738,000원)의 ±30 % 범위 한 줄 (2026-12-02 대표님)
     expect(visible($('mkQuote'))).toBe(true);
-    const rows = [...$('mkQuoteRows').querySelectorAll('.mk-qrow')].map((r) => r.textContent);
-    expect(rows).toEqual(['하부장 캐비닛1,280,000원', '시공비300,000원']);
-    expect($('mkQuoteTotal').textContent).toBe('1,738,000원');
+    const rows = [...$('mkQuote').querySelectorAll('.mk-qrow')].map((r) => r.textContent);
+    expect(rows).toEqual(['예상 견적 범위 (VAT 포함)122만 ~ 226만 원']);
+    expect($('mkQuote').textContent).not.toMatch(/하부장|시공비|1,738,000/);
     // 주 버튼은 「상담 신청」 하나 — ④ 단계로 연출컷 id 를 넘긴다
     const solid = [...document.querySelectorAll('[data-step="result"] .mk-btn--solid')].filter(
       visible
