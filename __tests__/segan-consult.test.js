@@ -234,7 +234,7 @@ describe('신청서', () => {
     });
     expect($('csSumLine1').textContent).toBe('싱크대 · 모던 미니멀 · 화이트');
     // 기준 견적(3,128,400원)과 최소(−10 %) · 최대(+50 %) (2026-12-02 대표님)
-    expect($('csSumLine2').textContent).toBe('예상 견적 313만 원 (최소 282만 원 ~ 최대 469만 원) · 연출컷 4장');
+    expect($('csSumLine2').textContent).toBe('예상 견적 313만 원 (최저 예상 282만 원 ~ 최고 예상 469만 원) · 연출컷 4장');
     expect($('csThumb').getAttribute('src')).toBe(GEN.images[0].url);
     expect($('csName').value).toBe('김고객');
     expect($('csPhone').value).toBe('010-2222-3333');

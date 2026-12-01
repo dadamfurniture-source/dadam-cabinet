@@ -107,8 +107,8 @@ test('예상 견적은 품목 줄 없이 기준 견적과 최소(−10 %) · 최
   const box = document.getElementById('quote');
   expect([...box.querySelectorAll('.sh-quote-row')].map((r) => r.textContent)).toEqual([
     '기준 견적 (VAT 포함)174만 원',
-    '최소 견적156만 원',
-    '최대 견적261만 원',
+    '최저 예상156만 원',
+    '최고 예상261만 원',
   ]);
   expect(box.textContent).not.toMatch(/하부장|1,280,000|1,738,000/);
 });

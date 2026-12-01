@@ -1897,13 +1897,14 @@
     return { base: man(total), min: man(total * QUOTE_MIN_RATE), max: man(total * QUOTE_MAX_RATE) };
   }
 
-  /** 한 줄로 — 「174만 원 (최소 156만 원 ~ 최대 261만 원)」. 합계가 없으면 빈 글 (상담 신청 요약 줄이 쓴다) */
+  /** 한 줄로 — 「174만 원 (최저 예상 156만 원 ~ 최고 예상 261만 원)」. 합계가 없으면 빈 글 (상담 신청 요약 줄이 쓴다).
+   *  글은 2026-12-02 대표님 「최저 예상, 최고 예상으로 바꿔줘」 */
   function quoteRange(q) {
     var p = quoteParts(q);
-    return p ? p.base + ' (최소 ' + p.min + ' ~ 최대 ' + p.max + ')' : '';
+    return p ? p.base + ' (최저 예상 ' + p.min + ' ~ 최고 예상 ' + p.max + ')' : '';
   }
 
-  /** 5 견적서 (예상 견적) — 품목 줄 없이 기준 · 최소 · 최대 세 줄 */
+  /** 5 견적서 (예상 견적) — 품목 줄 없이 「기준 견적」 · 「최저 예상」 · 「최고 예상」 세 줄 */
   function renderQuote() {
     var p = quoteParts(S.quote);
     var box = $('mkQuote');

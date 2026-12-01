@@ -1073,7 +1073,7 @@ describe('예상 견적 — 기준 견적과 최소(−10 %) · 최대(+50 %), �
     expect(
       M.quoteParts({ total: 2000000, band: { min: 1400000, max: 2600000 }, items: [{ name: '하부장', total: 1 }] })
     ).toEqual({ base: '200만 원', min: '180만 원', max: '300만 원' });
-    expect(M.quoteRange({ total: 1738000 })).toBe('174만 원 (최소 156만 원 ~ 최대 261만 원)');
+    expect(M.quoteRange({ total: 1738000 })).toBe('174만 원 (최저 예상 156만 원 ~ 최고 예상 261만 원)');
     for (const q of [null, undefined, {}, { total: 0 }, { total: 'x' }]) {
       expect(M.quoteParts(q)).toBeNull();
       expect(M.quoteRange(q)).toBe('');

@@ -404,7 +404,7 @@ describe('진행 → 결과', () => {
     // 견적 — 품목 줄 없이 기준 견적(1,738,000원)과 최소(−10 %) · 최대(+50 %) (2026-12-02 대표님)
     expect(visible($('mkQuote'))).toBe(true);
     const rows = [...$('mkQuote').querySelectorAll('.mk-qrow')].map((r) => r.textContent);
-    expect(rows).toEqual(['기준 견적 (VAT 포함)174만 원', '최소 견적156만 원', '최대 견적261만 원']);
+    expect(rows).toEqual(['기준 견적 (VAT 포함)174만 원', '최저 예상156만 원', '최고 예상261만 원']);
     expect($('mkQuote').textContent).not.toMatch(/하부장|시공비|1,738,000/);
     // 주 버튼은 「상담 신청」 하나 — ④ 단계로 연출컷 id 를 넘긴다
     const solid = [...document.querySelectorAll('[data-step="result"] .mk-btn--solid')].filter(
