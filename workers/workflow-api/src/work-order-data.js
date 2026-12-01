@@ -319,7 +319,33 @@ export function doorRowsForHinge(materials, hingeRow) {
 
 /** 지시서 그림 묶음의 판 — 이 칸(render_payload.drawing_version)이 있는 문서만 새 그림 칸(배치 평면 · 속 구조 정면도 …)과 「그림 없음」 상태 글을 그린다. 옛 문서는 한 글자도 바뀌지 않는다 (2026-11-19) */
 export const DRAWING_VERSION = 1;
-const RENDER_KINDS = ['front', 'iso', 'plan', 'layout', 'inside'];
+const RENDER_KINDS = ['front', 'iso', 'plan', 'layout', 'inside', 'photo'];
+
+/**
+ * 연출 사진 (kind photo — 플래너에서 고른 AI 연출, 2026-12-02 대표님 「확인서에 연출사진 칸을 두고 넣어줘」) — 품목이 아니라 설계에 여러 장.
+ *   그 동결본과 같이 온 것만 (camera.snapshot = contentHash), 보낸 차례대로. 표가 없거나(0086 전이면 줄이 없다) 못 읽으면 빈 목록.
+ * @returns {Promise<{path:string, width:number|null, height:number|null, created_at:string|null}[]>}
+ */
+export async function collectPhotos(env, designId, { contentHash = null } = {}) {
+  if (!designId) return [];
+  let rows;
+  try {
+    rows = await selectMany(env, 'design_renders', {
+      design_id: `eq.${designId}`,
+      kind: 'eq.photo',
+      select: 'path,width,height,camera,created_at',
+      order: 'created_at.asc,path.asc',
+      limit: '60',
+    });
+  } catch (err) {
+    if (!isMissingRelation(err)) throw err;
+    return [];
+  }
+  const cam = (r) => (r && r.camera && typeof r.camera === 'object' && !Array.isArray(r.camera) ? r.camera : {});
+  return (rows || [])
+    .filter((r) => r && r.path && (!contentHash || cam(r).snapshot === contentHash))
+    .map((r) => ({ path: r.path, width: numOrNull(r.width), height: numOrNull(r.height), created_at: r.created_at || null }));
+}
 
 /**
  * 품목별 최신 렌더 (kind front = 정면 PNG · iso = 플래너 ISO 도면 SVG · plan = 플래너 상판 탑뷰 SVG ·

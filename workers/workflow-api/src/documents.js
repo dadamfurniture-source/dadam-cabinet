@@ -40,7 +40,7 @@ import { renderWorkOrder } from './templates/work-order.js';
 import { renderInstallationOrder } from './templates/installation-order.js';
 import { renderSiteOrder } from './templates/site-order.js';
 import { getSiteInfo, listSchedulesForDoc } from './site-info.js';
-import { gatherWorkOrderPayload, workOrderTotals, collectRenders, DRAWING_VERSION, hardwareOf } from './work-order-data.js';
+import { gatherWorkOrderPayload, workOrderTotals, collectRenders, collectPhotos, DRAWING_VERSION, hardwareOf } from './work-order-data.js';
 import { hardwareSuppliersOf, hardwareMatchKey, noMaker } from './hardware-names.js';
 import { frozenCheckList } from './work/check-items.js';
 import { specialNotesOf, withNoteChecks } from './work/special-notes.js';
@@ -191,6 +191,9 @@ export async function docPayloadOf(env, { docType, snapshot, designId, body = {}
     //   ISO 만 싣는다 — 3D 앞모습 · 속 구조 정면도는 고객 문서에 넣지 않는다 (내부 구조, 결정 D6)
     const iso = await take('iso', items, by);
     if (iso.some((r) => r.path)) out.iso_renders = iso;
+    // 연출 사진 (2026-12-02 대표님 「확인서에 연출사진 칸을 두고 넣어줘. 플래너에서 고른 사진만 넣어줘」) — 이 판과 같이 온 것만 고정, 없으면 칸 없음
+    const photos = collect ? (await take('photo', items, by)).filter((r) => r && r.path) : await collectPhotos(env, designId, by);
+    if (photos.length) out.photo_renders = photos.map((r) => ({ path: r.path, width: r.width || null, height: r.height || null }));
   }
   if (docType === 'installation_order') {
     // 정면 렌더도 발행 때 고정 (2026-11-05 사장님 C · E — 설치 지시서에도 그림). 없으면 빈 목록
@@ -551,7 +554,8 @@ export async function resolvePrintAssets(env, doc) {
   const rp = doc && doc.render_payload;
   // 그림을 싣는 문서 — 작업지시서 · 설치 · 철거 · 납품 지시서. 고객 확인서는 외관 입체도(iso_renders)만 (2026-12-02)
   if (doc && doc.doc_type === 'customer_confirmation') {
-    const iso = rp && Array.isArray(rp.iso_renders) ? rp.iso_renders : [];
+    // 외관 입체도 + 연출 사진 (2026-12-02)
+    const iso = rp ? [...(Array.isArray(rp.iso_renders) ? rp.iso_renders : []), ...(Array.isArray(rp.photo_renders) ? rp.photo_renders : [])] : [];
     const isoPaths = iso.map((r) => r && r.path).filter((p) => typeof p === 'string' && p);
     if (isoPaths.length === 0) return { renderUrls: new Map() };
     try {
