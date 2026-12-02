@@ -33,6 +33,11 @@
     marketingNever: '받지 않고 있습니다.',
     marketingLoadFail: '설정을 불러오지 못했습니다.',
     marketingSaveFail: '바꾸지 못했습니다. 잠시 뒤 다시 눌러 주세요.',
+    photoLearnOn: '{d} 동의했습니다. 새로 만드는 연출컷부터 「AI 학습 허용」이 켜진 채로 만들어집니다.',
+    photoLearnOff: '{d} 껐습니다. 지금까지 만든 연출컷의 학습 허용도 함께 껐습니다.',
+    photoLearnNever: '동의하지 않았습니다.',
+    photoLearnSaveFail: '바꾸지 못했습니다. 잠시 뒤 다시 눌러 주세요.',
+    photoLearnPartFail: '동의는 껐지만 지난 연출컷의 학습 허용을 끄지 못했습니다. 내 연출컷에서 꺼 주세요.',
     nameRequired: '이름을 입력해주세요.',
     saved: '프로필이 수정되었습니다.',
     saveFail: '프로필 수정 중 오류가 발생했습니다: ',
@@ -262,6 +267,59 @@
     box.disabled = false;
   }
 
+  // ── 사진 AI 학습 · 품질 검증 (2026-12-02 대표님 · DB 0087) ─────────
+  function renderPhotoLearn(row) {
+    var on = !!(row && row.photo_learn_agreed_at);
+    $('stPhotoLearn').checked = on;
+    var day = on ? dayOf(row.photo_learn_agreed_at) : dayOf(row && row.photo_learn_withdrawn_at);
+    $('stPhotoLearnState').textContent = on
+      ? TEXT.photoLearnOn.replace('{d}', day)
+      : day
+        ? TEXT.photoLearnOff.replace('{d}', day)
+        : TEXT.photoLearnNever;
+  }
+
+  /** 칸을 못 읽으면(DB 적용 전 · 끊김) 구역을 감춘 채로 둔다 — 다른 설정을 막지 않는다 */
+  async function loadPhotoLearn() {
+    try {
+      var q = await S.sb
+        .from('profiles')
+        .select('photo_learn_agreed_at, photo_learn_withdrawn_at')
+        .eq('id', S.user.id)
+        .maybeSingle();
+      if (q.error) throw q.error;
+      S.photoLearn = q.data || {};
+      renderPhotoLearn(S.photoLearn);
+      $('stPhotoLearn').disabled = false;
+      $('stPhotoLearnBox').hidden = false;
+    } catch {
+      /* 감춘 채로 */
+    }
+  }
+
+  async function savePhotoLearn() {
+    var box = $('stPhotoLearn');
+    var on = box.checked;
+    var now = new Date().toISOString();
+    var patch = on ? { photo_learn_agreed_at: now } : { photo_learn_agreed_at: null, photo_learn_withdrawn_at: now };
+    box.disabled = true;
+    try {
+      var r = await S.sb.from('profiles').update(patch).eq('id', S.user.id).select('id');
+      if (r.error || !r.data || !r.data.length) throw new Error('no row');
+      S.photoLearn = Object.assign({}, S.photoLearn, patch);
+      renderPhotoLearn(S.photoLearn);
+      // 끄면 지금까지 켜 둔 연출컷도 끈다 (약관 11조 「철회하면 학습 자료에서 뺍니다」). 켤 때는 지난 연출컷을 건드리지 않는다
+      if (!on) {
+        var g = await S.sb.from('generations').update({ consent_training: false }).eq('user_id', S.user.id).eq('consent_training', true);
+        if (g && g.error) $('stPhotoLearnState').textContent = TEXT.photoLearnPartFail;
+      }
+    } catch {
+      box.checked = !on;
+      $('stPhotoLearnState').textContent = TEXT.photoLearnSaveFail;
+    }
+    box.disabled = false;
+  }
+
   // ── 회원탈퇴 ───────────────────────────────────────────
   function withdrawStatus(msg) {
     $('stWithdrawStatus').textContent = msg || '';
@@ -352,6 +410,7 @@
     });
     $('stWithdrawBtn').addEventListener('click', submitWithdraw);
     if ($('stMarketing')) $('stMarketing').addEventListener('change', saveMarketing);
+    if ($('stPhotoLearn')) $('stPhotoLearn').addEventListener('change', savePhotoLearn);
   }
 
   function start(auth) {
@@ -367,6 +426,7 @@
     S.user = auth.session.user || {};
     renderInfo(S.user);
     bind();
+    if ($('stPhotoLearn')) loadPhotoLearn();
     if ($('stMarketing')) return loadMarketing();
   }
 

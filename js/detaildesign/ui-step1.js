@@ -1670,6 +1670,9 @@
               blindEpOnce: !!(m.blind.ep && (m.blind.tier || 0) === 0),
               blindEpW: m.blind.ep ? Number(m.blind.ep.W) || 0 : 0,
               blindEpH: m.blind.ep ? Number(m.blind.ep.H) || 0 : 0,
+              // 2026-12-02 대표님 「띄움 폭을 더하기」: 멍장 측판 ↔ 코너 벽 띄움 — 상판이 그 위를 지나 벽까지 가서 상판 폭에 더한다
+              //   (extractors bomBlindTopGapOf). 플래너가 준 값(0 이면 0), 없으면 null → 엔진 기본 CORNER_WALL_GAP (기존 플래너는 늘 기본 띄움).
+              blindWallGap: m.blind.wallGap != null && Number.isFinite(Number(m.blind.wallGap)) && Number(m.blind.wallGap) >= 0 ? Number(m.blind.wallGap) : null,
               isDrawer: false,
               drawerCount: 0,
               isOpen: false,

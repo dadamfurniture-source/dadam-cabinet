@@ -209,7 +209,7 @@ describe('목록에서 연 결과 — 내 연출컷 「하나 열기」에 있�
     const { calls } = await load();
     expect($('mkResInfo').textContent).toMatch(/^붙박이장 연출컷 · \d{4}\.\d{2}\.\d{2}$/);
     expect($('mkShots').querySelectorAll('img')).toHaveLength(4);
-    expect($('mkQuoteRange').textContent).toBe('122만 ~ 226만 원');
+    expect([$('mkQuoteBase').textContent, $('mkQuoteMin').textContent, $('mkQuoteMax').textContent]).toEqual(['174만 원', '156만 원', '261만 원']);
     expect($('mkConsult').getAttribute('href')).toBe(`consult.html?g=${ID}`);
     for (const id of ['mkShareBox', 'mkPostBox', 'mkConsentBox', 'mkManage'])
       expect([id, visible($(id))]).toEqual([id, true]);
@@ -468,7 +468,7 @@ describe('AI 학습 동의 — consent_training (my-designs.html 과 같은 칸 
     expect(calls.updates[0].filters).toEqual([['eq', 'id', ID]]);
     expect($('mkConsent').textContent).toBe('AI 학습 허용');
     expect($('mkConsentNote').textContent).toBe(
-      '이 연출컷과 함께 올린 사진이 다담 AI 학습에 쓰입니다. 누르면 끕니다.'
+      '이 연출컷과 함께 올린 사진이 다담 AI 학습 · 품질 검증에 쓰입니다. 누르면 끕니다.'
     );
     expect($('mkBoxMsg').textContent).toBe('학습에 사용하도록 켰습니다');
   });
@@ -485,7 +485,7 @@ describe('AI 학습 동의 — consent_training (my-designs.html 과 같은 칸 
     const site = read('my-designs.html');
     const js = read('segan/make.js');
     for (const s of [
-      '이 연출컷과 함께 올린 사진이 다담 AI 학습에 쓰입니다. 누르면 끕니다.',
+      '이 연출컷과 함께 올린 사진이 다담 AI 학습 · 품질 검증에 쓰입니다. 누르면 끕니다.',
       '학습에 쓰이지 않습니다. 누르면 켭니다.',
       '학습에 사용하도록 켰습니다',
       '학습에서 뺐습니다',

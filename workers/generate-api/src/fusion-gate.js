@@ -29,7 +29,7 @@ import { callClaudeJson, claudeModel } from './claude.js';
 import { imageModel } from './gemini.js';
 import { prepareGuideCanvas } from './guide.js';
 import { jobStub } from './job.js';
-import { CATEGORIES } from './prompts.js';
+import { CATEGORIES, cleanCustomerRequest } from './prompts.js';
 import { FUSION_PROMPT_VERSION, SITE_STRUCTURE_SCHEMA, buildSiteStructurePrompt, fusionCategories } from './fusion-prompts.js';
 import { STRUCTURE_TOL, parseFingerprint, readSpread } from './fusion-structure.js';
 import { OWNER_SIGNED_TTL_SEC, createSignedUrls } from './storage-urls.js';
@@ -271,6 +271,10 @@ async function addPhoto(env, id, body) {
     if (!categories.length) throw bad('그릴 품목 후보(categories)가 없습니다', 'bad_categories');
     entry.categories = categories;
     entry.space = cleanText(body.space, 24) || null;
+    // 고객 요청 글 (선택, 2026-12-02 창문 규칙) — 「창문을 가려 주세요」 같은 글을 달아 가리는 갈래를 관문에서 돌려 본다.
+    //   실서비스의 요청 글과 같은 다듬기 · 같은 칸(options.customer_request)으로 간다
+    const request = cleanCustomerRequest(body.request);
+    if (request) entry.request = request;
   }
   const up = await uploadObject(env, `gate/${run.id}/${key}.jpg`, image.base64, 'image/jpeg');
   entry.path = up.path;
@@ -382,6 +386,7 @@ async function startPairs(env, user, id, body) {
       gate_run: run.id,
       space: site.space || null,
       categories: site.categories,
+      ...(site.request ? { customer_request: site.request } : {}),
       variants,
       gate_params: run.params || {},
     };
@@ -473,7 +478,9 @@ async function getRun(env, id) {
             site: (g.wall_analysis && g.wall_analysis.site) || null,
             style: fusion ? { fronts: fusion.style && fusion.style.fronts, category_from: fusion.category_from } : null,
             // 자동 검수 — 화면은 대표님이 판정한 뒤에만 보여 준다
-            auto: base ? { passed: base.passed === true, verdict: base.structure && base.structure.verdict, reason: base.structure && base.structure.reason, issues: (base.structure && base.structure.issues) || [], rules: base.rules || [], draws: base.draws || 1 } : null,
+            auto: base ? { passed: base.passed === true, verdict: base.structure && base.structure.verdict, reason: base.structure && base.structure.reason, issues: (base.structure && base.structure.issues) || [], rules: base.rules || [], draws: base.draws || 1,
+              // 창문 규칙 (2026-12-02): 알림(가려 달라고 한 창이 가려졌나 covered_ok · cover_missed) · 가리기로 읽은 창 · 고객에게 나갔을 안내
+              warns: (base.structure && base.structure.warns) || [], cover: (fusion && fusion.cover) || [], guidance: base.guidance || null } : null,
             images: images.map((im) => ({ slot: im.slot, label: im.label, url: url(im.path), pasted: im.pasted === true })),
             attempts: base && Array.isArray(base.attempts) ? base.attempts.map((a) => ({ n: a.n, verdict: a.verdict, codes: a.codes, url: url(a.path) })) : [],
           }
@@ -492,7 +499,7 @@ async function getRun(env, id) {
   return {
     run: { id: run.id, round: run.round, kind: run.kind, label: run.label, params: run.params, result: run.result, created_at: run.created_at, closed_at: run.closed_at },
     photos: {
-      sites: photos.sites.map((p) => ({ key: p.key, label: p.label, space: p.space || null, categories: p.categories || [], source: String(p.source || '').split(':')[0], url: url(p.path) })),
+      sites: photos.sites.map((p) => ({ key: p.key, label: p.label, space: p.space || null, categories: p.categories || [], request: p.request || null, source: String(p.source || '').split(':')[0], url: url(p.path) })),
       refs: photos.refs.map((p) => ({ key: p.key, label: p.label, source: p.source, url: url(p.path) })),
     },
     items: outItems,

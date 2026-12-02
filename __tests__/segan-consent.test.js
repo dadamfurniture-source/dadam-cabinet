@@ -21,6 +21,7 @@ function setup({
   agreedAt = null,
   readFail = false,
   updateRows = 1,
+  noLearnColumn = false, // DB 0087 적용 전 — 사진 칸을 모른다
 } = {}) {
   document.body.innerHTML = '';
   sessionStorage.clear();
@@ -46,10 +47,13 @@ function setup({
             eq: (k, v) => {
               q.eq = [k, v];
               return {
-                select: async () => ({
-                  data: Array.from({ length: updateRows }, () => ({ id: ME })),
-                  error: null,
-                }),
+                select: async () =>
+                  noLearnColumn && 'photo_learn_agreed_at' in row
+                    ? { data: null, error: { code: 'PGRST204', message: 'column not found' } }
+                    : {
+                        data: Array.from({ length: updateRows }, () => ({ id: ME })),
+                        error: null,
+                      },
               };
             },
           };
@@ -142,8 +146,15 @@ describe('칸', () => {
     expect(rows).toEqual([
       ['sgcAll', '전체 동의'],
       ['sgcRequired', '[필수] 만 14세 이상이며, 이용약관과 개인정보 처리방침을 확인했습니다'],
+      // 2026-12-02 대표님 「처음 가입할 때 동의에 포함되도록」 — 선택 동의라 필수 칸에 묶지 않고 따로
+      ['sgcPhotoLearn', '[선택] 올린 사진과 만든 연출컷을 AI 학습 · 품질 검증에 쓰는 데 동의합니다'],
       ['sgcMarketing', '[선택] 혜택 · 새 소식을 문자 · 메일로 받겠습니다'],
     ]);
+    // 사람이 본다는 것 · 안 해도 된다는 것 · 끄는 곳을 그 자리에서 알린다
+    const notes = [...document.querySelectorAll('.sgc-note')].map((n) => n.textContent);
+    expect(notes[0]).toContain('본사 담당자가 사진과 결과를 직접 확인합니다');
+    expect(notes[0]).toContain('동의하지 않아도 SEGAN 은 똑같이 씁니다');
+    expect(notes[0]).toContain('언제든 끕니다');
     const links = [...document.querySelectorAll('.sgc-link')].map((a) => [
       a.textContent,
       a.getAttribute('href'),
@@ -164,7 +175,7 @@ describe('칸', () => {
     const ok = document.querySelector('.sgc-agree');
     expect(ok.disabled).toBe(true);
     toggle($('sgcAll'), true);
-    expect([$('sgcRequired').checked, $('sgcMarketing').checked]).toEqual([true, true]);
+    expect([$('sgcRequired').checked, $('sgcPhotoLearn').checked, $('sgcMarketing').checked]).toEqual([true, true, true]);
     expect(ok.disabled).toBe(false);
     toggle($('sgcMarketing'), false);
     expect($('sgcAll').checked).toBe(false);
@@ -188,10 +199,10 @@ describe('남기는 것', () => {
     expect(table).toBe('profiles');
     expect(eq).toEqual(['id', ME]);
     expect(Object.keys(update).sort()).toEqual(
-      ['age_confirmed_at', 'marketing_agreed_at', 'privacy_agreed_at', 'terms_agreed_at'].sort()
+      ['age_confirmed_at', 'marketing_agreed_at', 'photo_learn_agreed_at', 'privacy_agreed_at', 'terms_agreed_at'].sort()
     );
     expect(update.terms_agreed_at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
-    for (const k of ['privacy_agreed_at', 'age_confirmed_at', 'marketing_agreed_at'])
+    for (const k of ['privacy_agreed_at', 'age_confirmed_at', 'marketing_agreed_at', 'photo_learn_agreed_at'])
       expect(update[k]).toBe(update.terms_agreed_at);
     // 동의한 뒤에는 다시 묻지 않는다
     await expect(window.SeganConsent.need()).resolves.toBe(true);
@@ -207,6 +218,36 @@ describe('남기는 것', () => {
     await tick();
     await tick();
     expect(calls.updates[0].update.marketing_agreed_at).toBeNull();
+    expect(calls.updates[0].update.photo_learn_agreed_at).toBeNull();
+  });
+
+  test('사진 학습 · 품질 검증만 따로 켤 수 있다 — 필수 칸에 묶이지 않는다', async () => {
+    const calls = setup();
+    await tick();
+    await tick();
+    toggle($('sgcRequired'), true);
+    toggle($('sgcPhotoLearn'), true);
+    click(document.querySelector('.sgc-agree'));
+    await tick();
+    await tick();
+    const u = calls.updates[0].update;
+    expect(u.photo_learn_agreed_at).toBe(u.terms_agreed_at);
+    expect(u.marketing_agreed_at).toBeNull();
+  });
+
+  test('DB 0087 적용 전(사진 칸이 없다) — 그 칸만 빼고 다시 저장해 동의 창이 막히지 않는다', async () => {
+    const calls = setup({ noLearnColumn: true });
+    await tick();
+    await tick();
+    const wait = window.SeganConsent.need();
+    toggle($('sgcAll'), true);
+    click(document.querySelector('.sgc-agree'));
+    await expect(wait).resolves.toBe(true);
+    expect(calls.updates).toHaveLength(2);
+    expect('photo_learn_agreed_at' in calls.updates[0].update).toBe(true);
+    expect(Object.keys(calls.updates[1].update).sort()).toEqual(
+      ['age_confirmed_at', 'marketing_agreed_at', 'privacy_agreed_at', 'terms_agreed_at'].sort()
+    );
   });
 
   test('저장 실패(줄 없음) — 창은 그대로, 안내 뒤 다시 누를 수 있다', async () => {
@@ -218,6 +259,7 @@ describe('남기는 것', () => {
     await tick();
     await tick();
     expect(calls.closed).toBe(0);
+    expect(calls.updates).toHaveLength(1); // 오류가 아니라 줄이 없는 것은 다시 보내지 않는다
     const err = document.querySelector('.sgc-error');
     expect(err.hidden).toBe(false);
     expect(err.textContent).toBe('저장하지 못했습니다. 잠시 뒤 다시 눌러 주세요.');

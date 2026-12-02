@@ -22,6 +22,7 @@
       "edgeLen": 705,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u1",
       "itemLabel": "창고장"
     },
@@ -47,6 +48,7 @@
       "edgeLen": 1170,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u1",
       "itemLabel": "창고장"
     },
@@ -72,6 +74,7 @@
       "edgeLen": 1170,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u1",
       "itemLabel": "창고장"
     },
@@ -97,6 +100,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u1",
       "itemLabel": "창고장"
     },
@@ -122,6 +126,7 @@
       "edgeLen": 2340,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u1",
       "itemLabel": "창고장"
     },
@@ -147,6 +152,7 @@
       "edgeLen": 1350,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u1",
       "itemLabel": "창고장"
     },
@@ -172,6 +178,7 @@
       "edgeLen": 1170,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u1",
       "itemLabel": "창고장"
     },
@@ -197,6 +204,7 @@
       "edgeLen": 2632,
       "edgeT": 1,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u1",
       "itemLabel": "창고장"
     },
@@ -222,6 +230,7 @@
       "edgeLen": 750,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-planner-x-0",
       "itemLabel": "창고장"
     },
@@ -247,6 +256,7 @@
       "edgeLen": 770,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-planner-x-0",
       "itemLabel": "창고장"
     },
@@ -272,6 +282,7 @@
       "edgeLen": 1540,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-planner-x-0",
       "itemLabel": "창고장"
     },
@@ -297,6 +308,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-planner-x-0",
       "itemLabel": "창고장"
     },
@@ -322,6 +334,7 @@
       "edgeLen": 1300,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-planner-x-0",
       "itemLabel": "창고장"
     },
@@ -347,6 +360,7 @@
       "edgeLen": 770,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-planner-x-0",
       "itemLabel": "창고장"
     },
@@ -372,6 +386,7 @@
       "edgeLen": 2232,
       "edgeT": 1,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-planner-x-0",
       "itemLabel": "창고장"
     },
@@ -397,6 +412,7 @@
       "edgeLen": 1600,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-planner-x-0",
       "itemLabel": "창고장"
     },
@@ -422,6 +438,7 @@
       "edgeLen": 1600,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-planner-x-0",
       "itemLabel": "창고장"
     },
@@ -447,6 +464,7 @@
       "edgeLen": 800,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-planner-x-0",
       "itemLabel": "창고장"
     },
@@ -472,6 +490,7 @@
       "edgeLen": 370,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-planner-x-0",
       "itemLabel": "창고장"
     },
@@ -497,6 +516,7 @@
       "edgeLen": 370,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-planner-x-0",
       "itemLabel": "창고장"
     },
@@ -522,6 +542,7 @@
       "edgeLen": 1600,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-planner-x-0",
       "itemLabel": "창고장"
     },
@@ -547,6 +568,7 @@
       "edgeLen": 780,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-planner-x-1",
       "itemLabel": "창고장"
     },
@@ -572,6 +594,7 @@
       "edgeLen": 770,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-planner-x-1",
       "itemLabel": "창고장"
     },
@@ -597,6 +620,7 @@
       "edgeLen": 770,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-planner-x-1",
       "itemLabel": "창고장"
     },
@@ -622,6 +646,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-planner-x-1",
       "itemLabel": "창고장"
     },
@@ -647,6 +672,7 @@
       "edgeLen": 1500,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-planner-x-1",
       "itemLabel": "창고장"
     },
@@ -672,6 +698,7 @@
       "edgeLen": 770,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-planner-x-1",
       "itemLabel": "창고장"
     },
@@ -697,6 +724,7 @@
       "edgeLen": 2344,
       "edgeT": 1,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-planner-x-1",
       "itemLabel": "창고장"
     },
@@ -722,6 +750,7 @@
       "edgeLen": 600,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-planner-x-2",
       "itemLabel": "창고장"
     },
@@ -747,6 +776,7 @@
       "edgeLen": 770,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-planner-x-2",
       "itemLabel": "창고장"
     },
@@ -772,6 +802,7 @@
       "edgeLen": 770,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-planner-x-2",
       "itemLabel": "창고장"
     },
@@ -797,6 +828,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-planner-x-2",
       "itemLabel": "창고장"
     },
@@ -822,6 +854,7 @@
       "edgeLen": 1140,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-planner-x-2",
       "itemLabel": "창고장"
     },
@@ -847,6 +880,7 @@
       "edgeLen": 1984,
       "edgeT": 1,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-planner-x-2",
       "itemLabel": "창고장"
     },
@@ -872,6 +906,7 @@
       "edgeLen": 1720,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-planner-x-2",
       "itemLabel": "창고장"
     },
@@ -897,6 +932,7 @@
       "edgeLen": 708,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l1",
       "itemLabel": "창고장"
     },
@@ -922,6 +958,7 @@
       "edgeLen": 1170,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l1",
       "itemLabel": "창고장"
     },
@@ -947,6 +984,7 @@
       "edgeLen": 2340,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l1",
       "itemLabel": "창고장"
     },
@@ -972,6 +1010,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l1",
       "itemLabel": "창고장"
     },
@@ -997,6 +1036,7 @@
       "edgeLen": 1216,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l1",
       "itemLabel": "창고장"
     },
@@ -1022,6 +1062,7 @@
       "edgeLen": 1170,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l1",
       "itemLabel": "창고장"
     },
@@ -1047,6 +1088,7 @@
       "edgeLen": 2548,
       "edgeT": 1,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l1",
       "itemLabel": "창고장"
     },
@@ -1072,6 +1114,7 @@
       "edgeLen": 2520,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-ep",
       "itemLabel": "창고장"
     },
@@ -1097,6 +1140,7 @@
       "edgeLen": 2400,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-ep",
       "itemLabel": "창고장"
     },
@@ -1122,6 +1166,7 @@
       "edgeLen": 2400,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-ep",
       "itemLabel": "창고장"
     },
@@ -1147,6 +1192,7 @@
       "edgeLen": 2400,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-ep",
       "itemLabel": "창고장"
     },
@@ -1172,6 +1218,7 @@
       "edgeLen": 1836,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-ep",
       "itemLabel": "창고장"
     },
@@ -1197,6 +1244,7 @@
       "edgeLen": 2616,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-ep",
       "itemLabel": "창고장"
     }

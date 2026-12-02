@@ -83,6 +83,7 @@ import { positionSkipped, startPositionCheck } from './position.js';
 import { fillSkipped, startFillCheck } from './fill-check.js';
 import { collectionPostPlan, postToCollection } from './collection-post.js';
 import { runFusionPipeline } from './fusion.js';
+import { fusionGuidance } from './fusion-guide.js';
 
 const MAX_ATTEMPTS = 2;
 /** 역판독(Claude 비전) 이미지 한도 — Anthropic 5MB, base64 는 4/3 배 (worker.js MAX_IMAGE_B64 와 같은 값) */
@@ -185,7 +186,7 @@ export class GenerateJob {
       // 다시 돌려도 같은 끝 (fusion.js FusionRejected — 방 구조를 지킨 그림을 못 만듦 · 참고 사진을 못 읽음): 재시도 없이 닫는다.
       //   사유(e.message)는 고객에게 보일 한글이다
       if (e && e.terminal === true) {
-        await this.fail(job, ck, ck.lastError);
+        await this.fail(job, ck, ck.lastError, { shown: true });
         return;
       }
       if (ck.attempt >= MAX_ATTEMPTS) {
@@ -196,8 +197,19 @@ export class GenerateJob {
     }
   }
 
-  async fail(job, ck, reason) {
+  /**
+   * @param {string} reason 실패 사유
+   * @param {{shown?:boolean}} [o] shown = 사유가 이미 고객에게 보일 한글이다 (fusion.js FusionRejected)
+   */
+  async fail(job, ck, reason, o = {}) {
     const hasBase = ck.images && ck.images.base;
+    // 퓨전 (2026-12-02 대표님 「원인을 얘기 해주고 사용자가 조치 할 수 있게」): 시간 초과 · 모델 오류로 끝났으면
+    //   영어 오류 글 대신 까닭과 할 일을 보인다. 원래 사유는 로그에 남는다. 관문 행은 원인을 봐야 해서 사유 그대로.
+    const opts = job.options || {};
+    if (opts.mode === 'fusion' && !opts.gate && !hasBase && !o.shown) {
+      console.error(`[Job ${job.id}] fusion failed: ${reason}`);
+      reason = fusionGuidance({ code: 'busy' }).message;
+    }
     let closedDone = false;
     try {
       // 기본안이 있어 done 으로 닫을 때도 내부 확인용 표시는 같은 패치에 싣는다 — 대조 전에 죽었으면 ok 가 아니다

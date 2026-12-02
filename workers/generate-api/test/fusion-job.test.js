@@ -18,8 +18,9 @@ import assert from 'node:assert/strict';
 import jpeg from 'jpeg-js';
 import { GenerateJob } from '../src/job.js';
 import { FINISHES, buildVariantPrompt } from '../src/prompts.js';
-import { FUSION_MESSAGES, FUSION_TEMPERATURE, attemptFixCodes, attemptPassed, bestAttempt, structureModel } from '../src/fusion.js';
+import { FUSION_TEMPERATURE, attemptFixCodes, attemptPassed, bestAttempt, structureModel } from '../src/fusion.js';
 import { FUSION_FIXES } from '../src/fusion-prompts.js';
+import { FUSION_ACTIONS, FUSION_CAUSES } from '../src/fusion-guide.js';
 
 const ROW_ID = '22222222-2222-4222-8222-222222222222';
 const USER_ID = '11111111-1111-4111-8111-111111111111';
@@ -255,7 +256,7 @@ test('구조가 틀어지면 고침 문장을 붙여 다시 그리고, 다시 �
     [2, 'pass', []],
   ]);
   // 다시 그리는 동안 화면 글
-  assert.ok(calls.patched.some((p) => p.step_label === '방 구조에 맞춰 다시 그리는 중'));
+  assert.ok(calls.patched.some((p) => p.step_label === '창문 · 문 자리를 맞춰 다시 그리는 중'), '왜 다시 그리는지 알린다');
   // 통과하기 전의 그림은 결과에 올라가지 않는다
   const firstImages = calls.patched.find((p) => Array.isArray(p.images));
   assert.equal(firstImages.images[0].path, `${USER_ID}/${ROW_ID}/a2.jpg`);
@@ -270,7 +271,7 @@ test('끝내 통과하지 못하면 잡을 다시 돌리지 않고 실패 + 환�
   assert.equal(calls.claude.filter((c) => c.kind === 'check').length, 3);
   const failed = calls.patched.find((p) => p.status === 'failed');
   assert.ok(failed, '실패로 닫는다');
-  assert.equal(failed.error, FUSION_MESSAGES.structure);
+  assert.equal(failed.error, `${FUSION_CAUSES.openings.cause} ${FUSION_ACTIONS.step_back}`);
   assert.equal(failed.step_label, '생성 실패');
   assert.equal(calls.refunds, 1);
   assert.deepEqual(last, { credit_refunded: true });
@@ -278,6 +279,10 @@ test('끝내 통과하지 못하면 잡을 다시 돌리지 않고 실패 + 환�
   // 왜 떨어졌는지는 행에 남는다
   const rec = [...calls.patched].reverse().find((p) => p.wall_analysis && p.wall_analysis.fusion.attempts);
   assert.equal(rec.wall_analysis.fusion.attempts.length, 3);
+  // 까닭과 고객이 할 일도 행에 남는다 (화면이 비서 창으로 보여 준다)
+  const g = rec.wall_analysis.fusion.guidance;
+  assert.deepEqual([g.code, g.cause, g.actions.map((a) => a.key)], ['openings', FUSION_CAUSES.openings.cause, ['step_back']]);
+  assert.equal(rec.wall_analysis.wallW, 3200, '방 분석은 그대로 둔다');
 });
 
 test('관문 행(options.gate)은 가장 나은 장을 판정과 함께 완료로 내보낸다 — 색 바꿈은 그리지 않고 환불도 없다', async () => {
@@ -287,6 +292,7 @@ test('관문 행(options.gate)은 가장 나은 장을 판정과 함께 완료�
   assert.deepEqual(last.images.map((i) => i.slot), ['base']);
   const base = last.images[0];
   assert.deepEqual([base.passed, base.draws, base.structure.verdict, base.structure.issues[0].code], [false, 3, 'fail', 'moved']);
+  assert.equal(base.guidance.code, 'openings', '고객에게 나갔을 안내도 같이 남긴다');
   assert.equal(calls.image.length, 3);
   assert.equal(calls.refunds, 0);
 });
@@ -314,7 +320,7 @@ test('검수가 못 돌면 통과가 아니다 — 검수만 한 번 더, 그래
   await run();
   assert.equal(calls.image.length, 1, '근거 없이 다시 그리지 않는다');
   const failed = calls.patched.find((p) => p.status === 'failed');
-  assert.equal(failed.error, FUSION_MESSAGES.unchecked);
+  assert.equal(failed.error, `${FUSION_CAUSES.check_unavailable.cause} ${FUSION_ACTIONS.retry_later}`);
   assert.equal(calls.refunds, 1);
 });
 
@@ -335,7 +341,8 @@ test('참고 사진의 문 색을 못 읽으면 그림을 그리지 않고 끝�
   await run();
   assert.equal(calls.image.length, 0);
   const failed = calls.patched.find((p) => p.status === 'failed');
-  assert.equal(failed.error, FUSION_MESSAGES.no_reference);
+  assert.equal(failed.error, `${FUSION_CAUSES.no_reference.cause} ${FUSION_ACTIONS.new_reference}`);
+  assert.equal(lastWith('wall_analysis').wall_analysis.fusion.guidance.code, 'no_reference');
   assert.equal(calls.refunds, 1);
 });
 
@@ -343,7 +350,7 @@ test('참고 사진 없이 온 잡도 그림을 그리지 않고 끝낸다', asy
   install();
   await run(OPTIONS, { ...INPUTS, refs: [] });
   assert.equal(calls.image.length, 0);
-  assert.equal(calls.patched.find((p) => p.status === 'failed').error, FUSION_MESSAGES.no_reference);
+  assert.equal(calls.patched.find((p) => p.status === 'failed').error, `${FUSION_CAUSES.no_reference.cause} ${FUSION_ACTIONS.new_reference}`);
 });
 
 // ─── 시작 시각 (관문이 100조합을 어긋나게 띄운다) ───
@@ -375,10 +382,91 @@ test('attemptPassed · attemptFixCodes · bestAttempt', () => {
   assert.equal(attemptPassed(pass), true);
   assert.equal(attemptPassed({ ...pass, rules: ['text'] }), false, '규칙 코드가 있으면 통과가 아니다');
   assert.equal(attemptPassed(unchecked), false);
-  assert.deepEqual(attemptFixCodes(moved), ['moved', 'handles']);
+  assert.deepEqual(attemptFixCodes(moved), ['moved', 'covered', 'handles']);
   // 불통과 코드가 가장 적은 것, 같으면 나중 것 — 확인 못 한 것은 맨 뒤
   assert.equal(bestAttempt([moved, two, unchecked]).n, 3);
   assert.equal(bestAttempt([two, { ...two, n: 5 }]).n, 5);
   assert.equal(bestAttempt([unchecked]).n, 4);
   assert.equal(bestAttempt([]), null);
+});
+
+// ─── 창문 규칙 (2026-12-02 대표님) ───
+
+const HIDDEN = { ...SAME, openings: [{ id: 'w1', status: 'hidden_by_furniture', quad: [] }], note: 'window hidden' };
+
+test('창문을 가린 그림은 불통과 — 가리지 않게 다시 그린다 (요청 글이 없을 때)', async () => {
+  install({ checks: [HIDDEN, SAME] });
+  const last = await run({ ...OPTIONS, variants: false });
+  assert.equal(last.status, 'done');
+  assert.equal(calls.image.length, 2);
+  assert.ok(calls.claude.find((c) => c.kind === 'site').text.includes('cover — the customer left no note'));
+  assert.ok(calls.image[0].prompt.includes('KEEP CLEAR:'));
+  assert.ok(calls.image[1].prompt.includes(`- ${FUSION_FIXES.covered}`));
+  assert.ok(calls.patched.some((p) => p.step_label === '창문을 가리지 않게 다시 그리는 중'));
+  assert.deepEqual(lastWith('wall_analysis').wall_analysis.fusion.cover, []);
+});
+
+test('끝내 창문을 가리면 — 까닭과 할 일: 요청 글에 적거나 다른 벽으로', async () => {
+  install({ checks: [HIDDEN] });
+  await run({ ...OPTIONS, variants: false });
+  const failed = calls.patched.find((p) => p.status === 'failed');
+  assert.equal(failed.error, `${FUSION_CAUSES.covered.cause} ${FUSION_ACTIONS.say_cover}`);
+  const g = [...calls.patched].reverse().find((p) => p.wall_analysis && p.wall_analysis.fusion.guidance).wall_analysis.fusion.guidance;
+  assert.deepEqual(g.actions.map((a) => a.key), ['say_cover', 'other_wall']);
+  assert.equal(calls.refunds, 1);
+});
+
+test('고객이 「창문을 가려 주세요」라고 하면 그 창은 가린 채로 한 번에 통과한다', async () => {
+  install({ site: { ...SITE, cover: ['w1'] }, checks: [HIDDEN] });
+  const last = await run({ ...OPTIONS, variants: false, customer_request: '창문을 가리고 벽 전체로 해주세요' });
+  assert.equal(last.status, 'done');
+  assert.equal(calls.image.length, 1, '다시 그리지 않는다');
+  // 고객 글은 구조를 읽는 질의에만, 자료로 실린다 — 그림 지시문에는 싣지 않는다
+  assert.ok(calls.claude.find((c) => c.kind === 'site').text.includes('<<<NOTE\n창문을 가리고 벽 전체로 해주세요\nNOTE>>>'));
+  const prompt = calls.image[0].prompt;
+  assert.ok(!prompt.includes('창문을 가리고'));
+  assert.ok(prompt.includes('COVER (the customer asked for this'));
+  assert.ok(prompt.includes('- w1: window on the right wall (tall window)'));
+  assert.ok(!prompt.includes('STRUCTURE —'), '가릴 창은 「그대로 둘 것」에 없다');
+  assert.deepEqual(lastWith('wall_analysis').wall_analysis.fusion.cover, ['w1']);
+  const base = last.images[0];
+  assert.equal(base.passed, true);
+  assert.deepEqual(base.structure.warns.map((w) => w.code), ['covered_ok']);
+});
+
+test('요청 글이 없으면 모델이 cover 를 내도 가리지 않는다', async () => {
+  install({ site: { ...SITE, cover: ['w1'] }, checks: [HIDDEN, SAME] });
+  await run({ ...OPTIONS, variants: false });
+  assert.equal(calls.image.length, 2);
+  assert.ok(!calls.image[0].prompt.includes('COVER ('));
+});
+
+test('시간 초과 · 모델 오류로 끝난 퓨전 — 영어 오류 대신 까닭과 할 일 (관문 행은 원인을 그대로)', async () => {
+  // 그림 호출이 두 번 다 죽는다 → 잡 재시도까지 쓰고 실패
+  const dead = async (options) => {
+    install();
+    const inner = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      if (String(url).includes('generativelanguage.googleapis.com') && JSON.parse(init.body).generationConfig.responseModalities.length > 1) {
+        return jsonRes({ error: { message: 'image model refused' } }, 400); // 400 은 기다렸다 다시 부르지 않는다 (시험이 빨리 끝나게)
+      }
+      return inner(url, init);
+    };
+    const job = new GenerateJob(fakeState(), { ...ENV });
+    await job.fetch(
+      new Request('https://generate-job/start', {
+        method: 'POST',
+        body: JSON.stringify({ id: ROW_ID, userId: USER_ID, creditRef: 'credit-1', category: 'wardrobe', options, inputs: INPUTS, startedAt: Date.now() }),
+      })
+    );
+    await job.alarm();
+    await job.alarm();
+    return calls.patched.find((p) => p.status === 'failed');
+  };
+  const failed = await dead(OPTIONS);
+  assert.ok(failed, '실패로 닫는다');
+  assert.equal(failed.error, `${FUSION_CAUSES.busy.cause} ${FUSION_ACTIONS.retry_later}`);
+  assert.equal(calls.refunds, 1);
+  const gate = await dead({ ...OPTIONS, gate: true });
+  assert.ok(gate.error && !/[가-힣]/.test(gate.error), gate.error);
 });

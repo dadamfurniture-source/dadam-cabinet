@@ -6,11 +6,16 @@
    언제:     앱 화면을 열면 이 접속(sessionStorage)에 한 번 뜬다. 닫으면 그대로 둘러볼 수 있고,
             연출컷 만들기 · AI 상담 · 상담 신청 · 시공사례 올리기 · 구독 시작을 하려 할 때 다시 뜬다
             (그 화면이 SeganConsent.need() 를 부른다 — 동의하면 하려던 일을 이어서 한다).
-   칸:       전체 동의 (아래 둘을 같이 켜고 끈다)
+   칸:       전체 동의 (아래 셋을 같이 켜고 끈다)
             [필수] 만 14세 이상이며, 이용약관과 개인정보 처리방침을 확인했습니다  — 셋을 한 칸으로
+            [선택] 올린 사진과 만든 연출컷을 AI 학습 · 품질 검증에 쓰는 데 동의합니다
+                   — 2026-12-02 대표님 「처음 가입할 때 동의에 포함되도록 해줘」. 선택 동의라 필수 칸에 묶지 않고 따로 둔다
+                     (개인정보 보호법 22조 — 선택 항목은 구분해 받고, 동의하지 않아도 서비스를 그대로 쓴다). 전체 동의가 같이 켠다.
+                     동의한 회원의 새 연출컷은 서버가 「AI 학습 허용」을 켠 채로 만든다 (generate-api · DB 0087)
             [선택] 혜택 · 새 소식을 문자 · 메일로 받겠습니다                     — 따로 (정보통신망법 50조)
    남기는 것: profiles.terms_agreed_at · privacy_agreed_at · age_confirmed_at = 지금,
-            marketing_agreed_at = 지금 또는 비움 (끄고 켜기는 마이페이지 설정 — segan/settings.js)
+            photo_learn_agreed_at · marketing_agreed_at = 지금 또는 비움 (끄고 켜기는 마이페이지 설정 — segan/settings.js)
+            DB 0087 적용 전이라 사진 칸이 없으면 그 칸만 빼고 다시 저장한다 (동의 창이 막히면 연출컷을 못 만든다)
    「동의하지 않음」은 두지 않는다 — 「나중에」는 창만 닫는다 (2026-11-23 대표님 ①). 탈퇴는 마이페이지에서.
    동의 기록을 읽지 못하면(네트워크 · 권한 · 회원 줄 없음) 창을 띄우지 않고 막지도 않는다 — #1100 과 같다.
 
@@ -27,6 +32,8 @@
     title: '시작하기 전에 한 번만 확인해 주세요',
     all: '전체 동의',
     required: '[필수] 만 14세 이상이며, 이용약관과 개인정보 처리방침을 확인했습니다',
+    photoLearn: '[선택] 올린 사진과 만든 연출컷을 AI 학습 · 품질 검증에 쓰는 데 동의합니다',
+    photoLearnNote: '품질 검증에서는 본사 담당자가 사진과 결과를 직접 확인합니다. 동의하지 않아도 SEGAN 은 똑같이 씁니다. 연출컷마다, 또는 마이페이지 설정에서 언제든 끕니다.',
     marketing: '[선택] 혜택 · 새 소식을 문자 · 메일로 받겠습니다',
     marketingNote: '안 받아도 SEGAN 은 똑같이 씁니다. 마이페이지 설정에서 언제든 바꿉니다.',
     terms: '이용약관',
@@ -136,6 +143,8 @@
       links.appendChild(link('../terms.html', TEXT.terms));
       links.appendChild(document.createTextNode(' · '));
       links.appendChild(link('../privacy.html', TEXT.privacy));
+      var pl = checkRow('sgcPhotoLearn', TEXT.photoLearn);
+      var plNote = el('p', 'sgc-note', TEXT.photoLearnNote);
       var mk = checkRow('sgcMarketing', TEXT.marketing);
       var note = el('p', 'sgc-note', TEXT.marketingNote);
       var err = el('p', 'sgc-error');
@@ -148,11 +157,11 @@
       later.type = 'button';
       bar.appendChild(ok);
       bar.appendChild(later);
-      [all.row, req.row, links, mk.row, note, err, bar].forEach(function (n) {
+      [all.row, req.row, links, pl.row, plNote, mk.row, note, err, bar].forEach(function (n) {
         body.appendChild(n);
       });
 
-      var kids = [req.box, mk.box];
+      var kids = [req.box, pl.box, mk.box];
       var sync = function () {
         all.box.checked = kids.every(function (k) {
           return k.checked;
@@ -199,8 +208,11 @@
           age_confirmed_at: now,
           marketing_agreed_at: mk.box.checked ? now : null,
         };
+        var withLearn = Object.assign({}, row, { photo_learn_agreed_at: pl.box.checked ? now : null });
         try {
-          var res = await state.sb.from('profiles').update(row).eq('id', state.uid).select('id');
+          var res = await state.sb.from('profiles').update(withLearn).eq('id', state.uid).select('id');
+          // 사진 칸이 아직 없으면(DB 0087 적용 전) 서버가 오류로 답한다 — 그 칸만 빼고 한 번 더
+          if (res.error) res = await state.sb.from('profiles').update(row).eq('id', state.uid).select('id');
           if (res.error || !res.data || !res.data.length) throw new Error('no row');
           state.agreed = true;
           h.close();

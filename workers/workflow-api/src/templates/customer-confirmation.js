@@ -93,6 +93,27 @@ function exteriorSheet(snapshot, doc, renderUrls) {
   <p class="note">동그라미 번호는 모듈 순서입니다. 수정을 요청하실 때 번호로 알려 주세요.</p>`;
 }
 
+/**
+ * 연출 사진 (2026-12-02 대표님 「확인서에 연출사진 칸을 두고 넣어줘. 플래너에서 고른 사진만 넣어줘」) — 발행 때 고정한 photo_renders 를
+ *   두 칸씩. 사진을 못 읽으면(서명 주소 없음) 그 장은 건너뛰고, 한 장도 없으면 칸째 없다. AI 로 만든 그림이라 그 사실을 한 줄로 적는다.
+ */
+function photoSheet(doc, renderUrls) {
+  const rp = (doc && doc.render_payload) || {};
+  const list = Array.isArray(rp.photo_renders) ? rp.photo_renders : [];
+  const urls = renderUrls instanceof Map ? renderUrls : new Map(Object.entries(renderUrls || {}));
+  const imgs = list
+    .map((r, i) => {
+      const url = r && r.path ? urls.get(r.path) : null;
+      return url ? `<figure class="ph-box" style="margin:0;border:0.4pt solid #000;padding:2pt;break-inside:avoid;page-break-inside:avoid"><img src="${esc(url)}" alt="연출 사진 ${i + 1}" style="display:block;width:100%;height:auto;max-height:110mm;object-fit:contain"></figure>` : '';
+    })
+    .filter(Boolean);
+  if (!imgs.length) return '';
+  return `
+  <div class="section-title">연출 사진</div>
+  <div class="ph-grid" style="display:grid;grid-template-columns:repeat(2,1fr);gap:3mm;margin:2pt 0 6pt">${imgs.join('')}</div>
+  <p class="note">AI 로 만든 연출 사진입니다. 실제 시공의 색 · 빛 · 주변은 다를 수 있습니다.</p>`;
+}
+
 function quoteSheet(quote) {
   if (!quote || !Array.isArray(quote.items) || quote.items.length === 0) {
     return '<div class="section-title">견적</div><p class="note">견적 항목이 없습니다.</p>';
@@ -189,7 +210,7 @@ ${toolbar ? PRINT_TOOLBAR : ''}
   </dl>
 
   ${specSheet(doc, snapshot)}
-  ${exteriorSheet(snapshot, doc, renderUrls)}
+  ${exteriorSheet(snapshot, doc, renderUrls)}${photoSheet(doc, renderUrls)}
   ${quoteSheet(quote)}
 
   <div class="note">

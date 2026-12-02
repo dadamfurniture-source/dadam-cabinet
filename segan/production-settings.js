@@ -121,6 +121,8 @@
   // 간편 플래너 색 목록 — 묶음 이름은 서버 settings.colors 와 같다 (workflow-api production/service.js COLOR_GROUPS)
   var COLOR_GROUPS = ['body', 'back'];
   var COLOR_LABELS = { body: '몸통 색 (PB)', back: '우라 색 (뒷판 MDF 3T)' };
+  // 기본 이름 고르기 (2026-12-02 사장님 「몸통 · 우라 기본값 = 생산 설정에 기본 표시 칸」) — 서버 settings.colors.defaults { body?, back? }
+  var COLOR_DEFAULT_LABELS = { body: '기본 몸통 색', back: '기본 우라 색' };
   var COLOR_RE = /colors\.(body|back)/;
   // 재단기 설정 — 칸 이름은 서버 settings.cut 과 같다 (workflow-api production/standards.js DEFAULT_CUT)
   var CUT_KEYS = ['kerf', 'trim'];
@@ -153,6 +155,8 @@
     colorsTitle: '플래너 색 목록',
     colorsHelp:
       '간편 플래너 색상 탭에서 고르는 이름입니다. 한 줄에 하나씩 적어 주세요 (이름 40자 · 100개까지).',
+    colorsDefaultHelp: '기본으로 고른 색은 몸통 · 우라 색이 비어 있는 설계에 저절로 들어갑니다.',
+    colorDefaultNone: '정하지 않음',
     hqSaved: '설정을 저장했습니다. 생산 계획에서 「지금 다시 계산」을 누르면 반영됩니다.',
     partnerSaved: '설정을 저장했습니다.',
   };
@@ -216,6 +220,35 @@
       .join('\n');
   }
 
+  /** 저장된 기본 이름 — 없으면 빈 글 */
+  function colorDefault(group) {
+    var d = obj(obj(J.settings).colors).defaults;
+    var v = d && typeof d === 'object' ? d[group] : '';
+    return typeof v === 'string' ? v : '';
+  }
+  /** 기본 고르기 칸의 고를 것 — 「정하지 않음」 + 그 목록의 이름 (지금 고른 이름이 목록에 없으면 「정하지 않음」) */
+  function colorDefaultOptions(names, now) {
+    var pick = names.indexOf(now) >= 0 ? now : '';
+    return ['<option value=""' + (pick ? '' : ' selected') + '>' + esc(TEXT.colorDefaultNone) + '</option>']
+      .concat(
+        names.map(function (n) {
+          return '<option value="' + esc(n) + '"' + (n === pick ? ' selected' : '') + '>' + esc(n) + '</option>';
+        })
+      )
+      .join('');
+  }
+  /** 색 목록 칸 글 → 이름 목록 (colorsOf 와 같은 다듬기) */
+  function namesOfText(text) {
+    var out = [];
+    String(text == null ? '' : text)
+      .split(/\r?\n/)
+      .forEach(function (line) {
+        var name = line.replace(/\s+/g, ' ').trim();
+        if (name && out.indexOf(name) < 0) out.push(name);
+      });
+    return out;
+  }
+
   /** 재단기 설정 칸에 적을 값 — 숫자가 아니면 빈 글 */
   function cutValue(key) {
     var v = obj(obj(J.settings).cut)[key];
@@ -253,8 +286,11 @@
     return out;
   }
 
-  /** 색 목록 칸들 → { body: [이름…], back: [이름…] } — 빈 줄은 빼고 · 앞뒤 빈칸을 떼고 · 같은 이름은 한 번만 (적은 차례 그대로) */
-  function colorsOf(areas) {
+  /**
+   * 색 목록 칸들 → { body: [이름…], back: [이름…], defaults?: { body?, back? } } — 빈 줄은 빼고 · 앞뒤 빈칸을 떼고 · 같은 이름은 한 번만 (적은 차례 그대로).
+   * picks = 기본 고르기 칸들 (select[data-color-default]) — 그 목록에 있는 이름만 싣는다, 하나도 없으면 defaults 칸째 없다
+   */
+  function colorsOf(areas, picks) {
     var out = { body: [], back: [] };
     Array.prototype.forEach.call(areas || [], function (a) {
       var g = a.getAttribute('data-colors');
@@ -266,6 +302,13 @@
           if (name && out[g].indexOf(name) < 0) out[g].push(name);
         });
     });
+    var defaults = {};
+    Array.prototype.forEach.call(picks || [], function (s) {
+      var g = s.getAttribute('data-color-default');
+      var v = String(s.value == null ? '' : s.value);
+      if (COLOR_GROUPS.indexOf(g) >= 0 && v && out[g].indexOf(v) >= 0) defaults[g] = v;
+    });
+    if (Object.keys(defaults).length) out.defaults = defaults;
     return out;
   }
 
@@ -276,7 +319,7 @@
    * 색 목록(colors)은 두 칸이 다 그려져 있을 때만 싣는다 — 싣지 않으면 서버가 저장된 목록을 그대로 둔다
    * 재단기 설정(cut)은 칸이 그려져 있을 때만 싣는다 (적은 칸만) — 싣지 않으면 서버가 저장된 값을 그대로 둔다
    */
-  function bodyOf(inputs, saved, areas, cutInputs, bandInputs) {
+  function bodyOf(inputs, saved, areas, cutInputs, bandInputs, picks) {
     var body = {
       standards: {},
       crew: {},
@@ -307,7 +350,7 @@
         return seen.indexOf(g) >= 0;
       })
     )
-      body.colors = colorsOf(areas);
+      body.colors = colorsOf(areas, picks);
     var hasCut = Array.prototype.some.call(cutInputs || [], function (i) {
       return CUT_KEYS.indexOf(i.getAttribute('data-cut')) >= 0;
     });
@@ -500,8 +543,9 @@
       '</p><div class="ps-grid">' +
       COLOR_GROUPS.map(function (g) {
         var id = 'ps-colors-' + g;
+        var did = 'ps-colors-default-' + g;
         return (
-          '<label class="mk-input ps-field ps-colors" for="' +
+          '<div class="ps-color-col"><label class="mk-input ps-field ps-colors" for="' +
           id +
           '"><span>' +
           esc(COLOR_LABELS[g]) +
@@ -511,10 +555,23 @@
           g +
           '" autocomplete="off" spellcheck="false">' +
           esc(colorsText(g)) +
-          '</textarea></label>'
+          '</textarea></label>' +
+          '<label class="mk-input ps-field ps-color-default" for="' +
+          did +
+          '"><span>' +
+          esc(COLOR_DEFAULT_LABELS[g]) +
+          '</span><select id="' +
+          did +
+          '" data-color-default="' +
+          g +
+          '">' +
+          colorDefaultOptions(namesOfText(colorsText(g)), colorDefault(g)) +
+          '</select></label></div>'
         );
       }).join('') +
-      '</div></div>'
+      '</div><p class="mk-note">' +
+      esc(TEXT.colorsDefaultHelp) +
+      '</p></div>'
     );
   }
   /** 저장 줄 — 단추와 결과 글 (위는 알림 줄, 아래는 같은 글을 눈으로만) */
@@ -580,6 +637,10 @@
     var box = $('productionSettings');
     return box ? box.querySelectorAll('textarea[data-colors]') : [];
   }
+  function colorPicks() {
+    var box = $('productionSettings');
+    return box ? box.querySelectorAll('select[data-color-default]') : [];
+  }
   function cutInputs() {
     var box = $('productionSettings');
     return box ? box.querySelectorAll('input[data-cut]') : [];
@@ -626,7 +687,7 @@
     unflag();
     say(TEXT.working);
     try {
-      var r = await call('POST', '/production/settings', bodyOf(inputs(), J.saved, colorAreas(), cutInputs(), bandInputs()));
+      var r = await call('POST', '/production/settings', bodyOf(inputs(), J.saved, colorAreas(), cutInputs(), bandInputs(), colorPicks()));
       if (!r.ok) {
         say(flag(errText(r)));
         return;
@@ -650,6 +711,11 @@
   function onInput(e) {
     var el = e.target;
     if (el && el.getAttribute && el.getAttribute('aria-invalid')) unflag(el);
+    // 색 목록을 고치면 그 묶음의 기본 고르기 칸도 그 목록으로 (고른 이름이 남아 있으면 그대로)
+    var g = el && el.getAttribute ? el.getAttribute('data-colors') : null;
+    var box = $('productionSettings');
+    var pick = g && box ? box.querySelector('select[data-color-default="' + g + '"]') : null;
+    if (pick) pick.innerHTML = colorDefaultOptions(namesOfText(el.value), pick.value);
   }
 
   /**
@@ -702,6 +768,7 @@
     canSee: canSee,
     bodyOf: bodyOf,
     colorsOf: colorsOf,
+    namesOfText: namesOfText,
     cutOf: cutOf,
     fieldOf: fieldOf,
     state: J,

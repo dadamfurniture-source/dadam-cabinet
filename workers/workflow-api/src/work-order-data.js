@@ -319,7 +319,39 @@ export function doorRowsForHinge(materials, hingeRow) {
 
 /** 지시서 그림 묶음의 판 — 이 칸(render_payload.drawing_version)이 있는 문서만 새 그림 칸(배치 평면 · 속 구조 정면도 …)과 「그림 없음」 상태 글을 그린다. 옛 문서는 한 글자도 바뀌지 않는다 (2026-11-19) */
 export const DRAWING_VERSION = 1;
-const RENDER_KINDS = ['front', 'iso', 'plan', 'layout', 'inside'];
+const RENDER_KINDS = ['front', 'iso', 'plan', 'layout', 'inside', 'photo'];
+
+/**
+ * 연출 사진 (kind photo — 플래너에서 고른 AI 연출, 2026-12-02 대표님 「확인서에 연출사진 칸을 두고 넣어줘」) — 품목이 아니라 설계에 여러 장.
+ *   그 동결본과 같이 온 그림 가운데 **가장 최근에 보낸 묶음**(camera.batch — 플래너가 한 번 보낸 그림들)의 사진만, 보낸 차례대로 —
+ *   다시 보내도 사진이 겹치지 않고, 사진을 다 빼고 다시 보내면 칸이 빠진다. 묶음 표시가 없는 줄은 만든 때로 묶는다.
+ *   표가 없거나(0086 전이면 사진 줄이 없다) 못 읽으면 빈 목록.
+ * @returns {Promise<{path:string, width:number|null, height:number|null, created_at:string|null}[]>}
+ */
+export async function collectPhotos(env, designId, { contentHash = null } = {}) {
+  if (!designId) return [];
+  let rows;
+  try {
+    rows = await selectMany(env, 'design_renders', {
+      design_id: `eq.${designId}`,
+      select: 'kind,path,width,height,camera,created_at',
+      order: 'created_at.desc',
+      limit: '200',
+    });
+  } catch (err) {
+    if (!isMissingRelation(err)) throw err;
+    return [];
+  }
+  const cam = (r) => (r && r.camera && typeof r.camera === 'object' && !Array.isArray(r.camera) ? r.camera : {});
+  const mine = (rows || []).filter((r) => r && r.path && (!contentHash || cam(r).snapshot === contentHash));
+  if (!mine.length) return [];
+  const batchOf = (r) => (cam(r).batch != null ? `b${cam(r).batch}` : `t${r.created_at || ''}`);
+  const last = batchOf(mine[0]);
+  return mine
+    .filter((r) => r.kind === 'photo' && batchOf(r) === last)
+    .sort((a, b) => String(a.path).localeCompare(String(b.path), 'en', { numeric: true }))
+    .map((r) => ({ path: r.path, width: numOrNull(r.width), height: numOrNull(r.height), created_at: r.created_at || null }));
+}
 
 /**
  * 품목별 최신 렌더 (kind front = 정면 PNG · iso = 플래너 ISO 도면 SVG · plan = 플래너 상판 탑뷰 SVG ·

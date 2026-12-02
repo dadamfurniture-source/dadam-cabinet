@@ -396,7 +396,9 @@ test('issueDocument(customer_confirmation) — v2 자료를 모으지 않는다,
     assert.equal(post.body.render_payload.renders, undefined);
     assert.equal(post.body.totals.sheet_count, undefined);
     const renderReads = calls.filter((c) => /\/design_renders\?/.test(c.url));
-    assert.ok(renderReads.every((c) => /kind=eq\.iso/.test(c.url)), '3D 앞모습 · 속 구조는 찾지 않는다');
+    // 외관 입체도(ISO) + 연출 사진(photo — 2026-12-02 「확인서에 연출사진 칸」)만 찾는다
+    //   (연출 사진은 그 판의 가장 최근 보내기 묶음을 가리려고 종류 없이 읽는다 — collectPhotos)
+    assert.ok(renderReads.every((c) => !/kind=eq\./.test(c.url) || /kind=eq\.iso/.test(c.url)), '3D 앞모습 · 속 구조는 찾지 않는다');
   });
 });
 
@@ -821,5 +823,28 @@ test('확인서 입체도 — 고정한 ISO 만 서명하고, 있으면 외관 �
   });
   await withFetch(() => fail(400, { message: 'Bucket not found' }), async () => {
     assert.equal((await resolvePrintAssets(ENV, cc)).renderUrls.size, 0);
+  });
+});
+
+test('issueDocument(customer_confirmation, 거래처) — 고른 거래처를 확인서에 적는다 (우리 업체 거래처만), 고객 금액이면 적지 않는다 (2026-12-02)', async () => {
+  const CP = 'cccccccc-0000-4000-8000-000000000001';
+  const partner = { items: [{ name: '몸통 제작', quantity: '6장', unit_price: 100000, total: 600000 }], subtotal: 440000, vat: 44000, total: 484000, margin_rate: 0.08 };
+  const snap = { ...fx.snapshot(), quote_payload: { ...fx.snapshot().quote_payload, method: 'sheet', partner } };
+  const cpRoute = (company) => (u, init) => (/\/counterparties\?/.test(u) ? json([{ id: CP, kind: 'partner', name: '합성 인테리어', company_id: company }]) : issueRoute(snap)(u, init));
+  await withFetch(cpRoute(HQ), async (calls) => {
+    await issueDocument(ENV, { user: { id: 'U1', email: 'x' }, body: { doc_type: 'customer_confirmation', snapshot_id: 'S2', price_tier: 'partner', partner_id: CP } });
+    const post = calls.find((c) => c.method === 'POST' && /\/design_documents$/.test(c.url.split('?')[0]));
+    assert.deepEqual(post.body.render_payload.partner, { id: CP, name: '합성 인테리어' });
+  });
+  // 다른 업체의 거래처는 받지 않는다
+  await withFetch(cpRoute('f0000000-0000-4000-8000-0000000000ff'), async () => {
+    await assert.rejects(() => issueDocument(ENV, { user: { id: 'U1', email: 'x' }, body: { doc_type: 'customer_confirmation', snapshot_id: 'S2', price_tier: 'partner', partner_id: CP } }), /거래처를 다시 골라/);
+  });
+  // 고객 금액 확인서에는 거래처를 적지 않는다 (거래처를 읽지도 않는다)
+  await withFetch(cpRoute(HQ), async (calls) => {
+    await issueDocument(ENV, { user: { id: 'U1', email: 'x' }, body: { doc_type: 'customer_confirmation', snapshot_id: 'S2', partner_id: CP } });
+    const post = calls.find((c) => c.method === 'POST' && /\/design_documents$/.test(c.url.split('?')[0]));
+    assert.equal(post.body.render_payload.partner, undefined);
+    assert.ok(!calls.some((c) => /\/counterparties\?/.test(c.url)));
   });
 });

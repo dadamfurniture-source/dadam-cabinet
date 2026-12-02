@@ -19,17 +19,23 @@
  *   - 끝내 통과하지 못하면: 관문 행(options.gate)은 가장 나은 장을 판정과 함께 내보낸다 (대표님이 100건을 다 보셔야 한다).
  *     그 밖은 FusionRejected(terminal) — 잡 재시도 없이 실패 + 환불, 사유는 고객에게 보일 한글.
  *
+ * 2026-12-02 대표님 (같은 날 덧붙임):
+ *   - 창문 규칙 — 창 · 문은 외곽선을 기준으로 피해서 그린다. 가구가 가렸으면 불통과(covered)로 다시 그린다.
+ *     고객 요청 글(options.customer_request)이 「창문을 가려 달라」는 뜻이면 그 창만 가린 채로 그린다 (지문의 cover).
+ *   - 다시 그리게 된 까닭과 고객이 할 일(fusion-guide.js)을 행에 남긴다 — 화면은 비서 창으로 보여 준다.
+ *
  * 고객용 POST /api/generate 는 아직 이 모드를 받지 않는다 — 관문 라우트(fusion-gate.js)만 이 잡을 만든다.
  */
 
 import { aspectRatioOf, callGemini, imageDimensions, imageModel } from './gemini.js';
-import { CATEGORIES, KITCHEN_CATEGORIES, buildAnalysisPrompt, clampWall, parseAnalysis, resolveCategory } from './prompts.js';
+import { CATEGORIES, KITCHEN_CATEGORIES, buildAnalysisPrompt, clampWall, cleanCustomerRequest, parseAnalysis, resolveCategory } from './prompts.js';
 import { buildQuote } from './quote.js';
 import { extOf, fetchObjectBase64, updateById, uploadObject } from './supabase.js';
 import { callClaudeJson, claudeModel } from './claude.js';
 import { FURNITURE_MASK_SCHEMA, buildFurnitureMaskPrompt, parseFurnitureMask } from './furniture-mask.js';
 import { pasteVariantInPolys, prepareGuideCanvas } from './guide.js';
 import { STRUCTURE_FAIL_CODES, compareStructure, parseFingerprint, parseStructureCheck } from './fusion-structure.js';
+import { fusionGuidance, redrawLabel } from './fusion-guide.js';
 import {
   FUSION_PROMPT_VERSION,
   SITE_STRUCTURE_SCHEMA,
@@ -75,12 +81,6 @@ export class FusionRejected extends Error {
     this.code = code;
   }
 }
-
-export const FUSION_MESSAGES = Object.freeze({
-  no_reference: '참고 사진을 읽지 못했습니다. 다른 참고 사진으로 다시 시도해 주세요.',
-  structure: '방 구조를 그대로 지킨 연출컷을 만들지 못했습니다. 사진을 바꿔 다시 시도해 주세요.',
-  unchecked: '방 구조를 확인하지 못해 연출컷을 내보내지 않았습니다. 잠시 뒤 다시 시도해 주세요.',
-});
 
 const sleepless = (p) => p.then((value) => ({ ok: true, value }), (error) => ({ ok: false, error }));
 const short = (e) => String((e && e.message) || e).slice(0, 160);
@@ -193,21 +193,39 @@ export async function runFusionPipeline(env, job, ck, save) {
   const origCanvas = await canvasOf(room);
   const categories = fusionCategories(opts.categories);
   if (!categories.length) categories.push(resolveCategory(job.category));
+  // 고객 요청 글 — 지금은 창문을 가려 달라는 뜻인지만 읽는다 (그 밖의 요청을 그림에 싣는 것은 아직 정하지 않았다)
+  const request = cleanCustomerRequest(opts.customer_request);
+
+  /**
+   * 다시 돌려도 소용없는 끝 — 까닭과 고객이 할 일을 행에 남기고 던진다 (job.js 가 재시도 없이 실패 + 환불로 닫는다).
+   * 시도 기록도 같이 남긴다 (실패한 행에서도 왜 떨어졌는지 볼 수 있게).
+   */
+  const reject = async (code, attempts = null) => {
+    const w = ck.wall || {};
+    const f = w.fusion || { v: FUSION_PROMPT_VERSION };
+    const guidance = fusionGuidance({
+      code,
+      attempts: (attempts || []).map((a) => ({ codes: attemptFixCodes(a) })),
+      fingerprint: f.fingerprint || null,
+    });
+    await updateById(env, 'generations', job.id, { wall_analysis: { ...w, fusion: { ...f, ...(attempts ? { attempts } : {}), guidance } } }).catch(() => {});
+    throw new FusionRejected(guidance.message, code);
+  };
 
   // ═══ 1. 읽기 — 방 크기 · 구조 지문 · 참고 사진 ═══
   if (!ck.wall) {
     await setStep('analyzing');
     const refIn = (inputs.refs || [])[0];
-    if (!refIn || !refIn.path) throw new FusionRejected(FUSION_MESSAGES.no_reference, 'no_reference');
+    if (!refIn || !refIn.path) await reject('no_reference');
     const ref = await fetchObjectBase64(env, refIn.path);
     const refCanvas = await canvasOf(ref);
-    if (!refCanvas) throw new FusionRejected(FUSION_MESSAGES.no_reference, 'no_reference');
+    if (!refCanvas) await reject('no_reference');
 
     const [roomR, fpR, refR] = await Promise.all([
       sleepless(callGemini(env, { prompt: buildAnalysisPrompt(), images: [room], want: 'text' })),
       sleepless(
         origCanvas
-          ? callClaudeJson(env, { prompt: buildSiteStructurePrompt(origCanvas.size), image: origCanvas.image, schema: SITE_STRUCTURE_SCHEMA, ...claudeOpts(model) })
+          ? callClaudeJson(env, { prompt: buildSiteStructurePrompt(origCanvas.size, { request }), image: origCanvas.image, schema: SITE_STRUCTURE_SCHEMA, ...claudeOpts(model) })
           : Promise.reject(new Error('room photo unreadable'))
       ),
       sleepless(
@@ -236,11 +254,12 @@ export async function runFusionPipeline(env, job, ck, save) {
       console.warn(`[Fusion ${job.id}] reference unreadable:`, refR.ok ? 'no fronts' : short(refR.error));
       // 모델 오류면 잡 재시도에 맡기고, 답은 왔는데 읽을 수 없으면 끝낸다
       if (!refR.ok) throw new Error(`reference analysis failed: ${short(refR.error)}`);
-      throw new FusionRejected(FUSION_MESSAGES.no_reference, 'no_reference');
+      await reject('no_reference');
     }
 
     // 구조 지문 — 못 읽으면 검수는 「확인 못 함」으로 간다 (그림은 그린다)
-    const fingerprint = fpR.ok && origCanvas ? parseFingerprint(fpR.value.json, origCanvas.size) : null;
+    //   고객 글이 있을 때만 「가려 달라고 한 창」(cover)을 받는다
+    const fingerprint = fpR.ok && origCanvas ? parseFingerprint(fpR.value.json, origCanvas.size, { cover: !!request }) : null;
     if (!fingerprint) console.warn(`[Fusion ${job.id}] fingerprint missing:`, fpR.ok ? 'unreadable answer' : short(fpR.error));
 
     // 그릴 품목 — 참고 사진에 보이는 다담 품목. 목록 안에 없으면 목록의 첫 품목 (임시 기본값 — 대표님 확정 전)
@@ -253,6 +272,8 @@ export async function runFusionPipeline(env, job, ck, save) {
       category_from: style.category ? 'reference' : 'default',
       style,
       fingerprint,
+      // 고객이 가려 달라고 한 창 — 요청 글이 없으면 늘 빈 목록
+      cover: fingerprint ? fingerprint.openings.filter((o) => o.cover).map((o) => o.id) : [],
       structure_model: model,
       ...(fpR.ok && fpR.value.model ? { fingerprint_by: fpR.value.model } : {}),
       ...(fingerprint ? {} : { fingerprint_error: fpR.ok ? 'unreadable' : short(fpR.error) }),
@@ -261,7 +282,7 @@ export async function runFusionPipeline(env, job, ck, save) {
     await save({ wall });
     await updateById(env, 'generations', job.id, { wall_analysis: wall, category });
     console.log(
-      `[Fusion ${job.id}] read: wall ${wall.wallW}x${wall.wallH}${wall.analysisFailed ? ' (default)' : ''} · ${category} (${wall.fusion.category_from}) · fronts "${style.fronts}" · openings ${fingerprint ? fingerprint.openings.length : '-'} corners ${fingerprint ? fingerprint.corners.length : '-'}`
+      `[Fusion ${job.id}] read: wall ${wall.wallW}x${wall.wallH}${wall.analysisFailed ? ' (default)' : ''} · ${category} (${wall.fusion.category_from}) · fronts "${style.fronts}" · openings ${fingerprint ? fingerprint.openings.length : '-'} corners ${fingerprint ? fingerprint.corners.length : '-'} cover ${wall.fusion.cover.join(',') || '-'}`
     );
   }
   const wall = ck.wall;
@@ -286,7 +307,8 @@ export async function runFusionPipeline(env, job, ck, save) {
       }
       const n = attempts.length + 1;
       const fix = last ? attemptFixCodes(last) : [];
-      await setStep('rendering', n > 1 ? { step_label: '방 구조에 맞춰 다시 그리는 중' } : {});
+      // 다시 그릴 때는 왜 다시 그리는지 진행 글로 알린다 (고객이 할 일은 없다)
+      await setStep('rendering', n > 1 ? { step_label: redrawLabel(fix) } : {});
       const r = await callGemini(env, {
         prompt: buildFusionPrompt(ctx, fix.length ? { fix } : {}),
         images: [room],
@@ -319,13 +341,17 @@ export async function runFusionPipeline(env, job, ck, save) {
     if (!chosen) {
       const best = bestAttempt(attempts);
       const uncheckedOnly = !!best && best.structure.verdict === 'unchecked';
-      if (!gate || !best) {
-        // 시도 기록은 남긴다 (실패한 행에서도 왜 떨어졌는지 볼 수 있게)
-        await updateById(env, 'generations', job.id, { wall_analysis: { ...wall, fusion: { ...F, attempts } } }).catch(() => {});
-        throw new FusionRejected(uncheckedOnly ? FUSION_MESSAGES.unchecked : FUSION_MESSAGES.structure, uncheckedOnly ? 'unchecked' : 'structure');
-      }
+      if (!gate || !best) await reject(uncheckedOnly ? 'unchecked' : 'structure', attempts);
       chosen = best; // 관문 행 — 가장 나은 장을 판정과 함께 내보낸다
     }
+    // 통과하지 못한 장을 내보낼 때(관문 행)도 고객에게 나갔을 까닭 · 할 일을 같이 남긴다 — 안내 글이 맞는지 관문에서 본다
+    const guidance = passed
+      ? null
+      : fusionGuidance({
+          code: chosen.structure.verdict === 'unchecked' ? 'unchecked' : 'structure',
+          attempts: attempts.map((a) => ({ codes: attemptFixCodes(a) })),
+          fingerprint: F.fingerprint,
+        });
     base = chosenImg || (await fetchObjectBase64(env, chosen.path));
     if (!base.mimeType) base.mimeType = chosen.mime || 'image/jpeg';
     ck.images.base = {
@@ -335,6 +361,7 @@ export async function runFusionPipeline(env, job, ck, save) {
       structure: chosen.structure,
       ...(chosen.rules && chosen.rules.length ? { rules: chosen.rules } : {}),
       passed,
+      ...(guidance ? { guidance } : {}),
       draws: attempts.length,
       // 시도마다의 그림 · 판정 — 관문에서 다시 그리기가 얼마나 고치는지 본다
       attempts: attempts.map((a) => ({ n: a.n, path: a.path, url: a.url, verdict: a.structure.verdict, codes: attemptFixCodes(a) })),

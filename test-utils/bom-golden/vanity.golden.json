@@ -22,6 +22,7 @@
       "edgeLen": 705,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u1",
       "itemLabel": "화장대"
     },
@@ -47,6 +48,7 @@
       "edgeLen": 764,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u1",
       "itemLabel": "화장대"
     },
@@ -72,6 +74,7 @@
       "edgeLen": 764,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u1",
       "itemLabel": "화장대"
     },
@@ -97,6 +100,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u1",
       "itemLabel": "화장대"
     },
@@ -122,6 +126,7 @@
       "edgeLen": 1528,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u1",
       "itemLabel": "화장대"
     },
@@ -147,6 +152,7 @@
       "edgeLen": 1338,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u1",
       "itemLabel": "화장대"
     },
@@ -172,6 +178,7 @@
       "edgeLen": 764,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u1",
       "itemLabel": "화장대"
     },
@@ -197,6 +204,7 @@
       "edgeLen": 2232,
       "edgeT": 1,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u1",
       "itemLabel": "화장대"
     },
@@ -222,6 +230,7 @@
       "edgeLen": 705,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u2",
       "itemLabel": "화장대"
     },
@@ -247,6 +256,7 @@
       "edgeLen": 564,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u2",
       "itemLabel": "화장대"
     },
@@ -272,6 +282,7 @@
       "edgeLen": 564,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u2",
       "itemLabel": "화장대"
     },
@@ -297,6 +308,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u2",
       "itemLabel": "화장대"
     },
@@ -322,6 +334,7 @@
       "edgeLen": 1128,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u2",
       "itemLabel": "화장대"
     },
@@ -347,6 +360,7 @@
       "edgeLen": 2632,
       "edgeT": 1,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-u2",
       "itemLabel": "화장대"
     },
@@ -372,6 +386,7 @@
       "edgeLen": 708,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l1",
       "itemLabel": "화장대"
     },
@@ -397,6 +412,7 @@
       "edgeLen": 764,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l1",
       "itemLabel": "화장대"
     },
@@ -422,6 +438,7 @@
       "edgeLen": 1528,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l1",
       "itemLabel": "화장대"
     },
@@ -447,6 +464,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l1",
       "itemLabel": "화장대"
     },
@@ -472,6 +490,7 @@
       "edgeLen": 2020,
       "edgeT": 1,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l1",
       "itemLabel": "화장대"
     },
@@ -497,6 +516,7 @@
       "edgeLen": 2024,
       "edgeT": 1,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l1",
       "itemLabel": "화장대"
     },
@@ -522,6 +542,7 @@
       "edgeLen": 716,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l1",
       "itemLabel": "화장대"
     },
@@ -547,6 +568,7 @@
       "edgeLen": 440,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l1",
       "itemLabel": "화장대"
     },
@@ -572,6 +594,7 @@
       "edgeLen": 716,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l1",
       "itemLabel": "화장대"
     },
@@ -597,6 +620,7 @@
       "edgeLen": 440,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l1",
       "itemLabel": "화장대"
     },
@@ -622,6 +646,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l1",
       "itemLabel": "화장대"
     },
@@ -647,6 +672,7 @@
       "edgeLen": 880,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l1",
       "itemLabel": "화장대"
     },
@@ -672,6 +698,7 @@
       "edgeLen": 708,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l2",
       "itemLabel": "화장대"
     },
@@ -697,6 +724,7 @@
       "edgeLen": 564,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l2",
       "itemLabel": "화장대"
     },
@@ -722,6 +750,7 @@
       "edgeLen": 1128,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l2",
       "itemLabel": "화장대"
     },
@@ -747,6 +776,7 @@
       "edgeLen": 0,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l2",
       "itemLabel": "화장대"
     },
@@ -772,6 +802,7 @@
       "edgeLen": 564,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l2",
       "itemLabel": "화장대"
     },
@@ -797,6 +828,7 @@
       "edgeLen": 2548,
       "edgeT": 1,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-l2",
       "itemLabel": "화장대"
     },
@@ -822,6 +854,7 @@
       "edgeLen": 2920,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "upper",
       "moduleKey": "0-ep",
       "itemLabel": "화장대"
     },
@@ -847,6 +880,7 @@
       "edgeLen": 2800,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-ep",
       "itemLabel": "화장대"
     },
@@ -872,6 +906,7 @@
       "edgeLen": 1536,
       "edgeT": 0.6,
       "edgeCode": null,
+      "zone": "lower",
       "moduleKey": "0-ep",
       "itemLabel": "화장대"
     }

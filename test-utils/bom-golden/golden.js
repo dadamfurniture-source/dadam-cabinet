@@ -104,11 +104,14 @@ const MATERIAL_ROW_KEYS_B0 = ['module', 'part', 'material', 'thickness', 'w', 'h
 const NEW_ROW_KEYS_B1 = ['partId', 'slot', 'edges', 'edgeLen', 'edgeT', 'edgeCode'];
 /** B4 (2026-10-13, 작업지시서 PR 4) 가 더한 자재 행 키 — 모듈 키 `${itemIdx}-${moduleId}`. */
 const NEW_ROW_KEYS_B4 = ['moduleKey'];
+/** 2026-12-02 (사장님 「휠라, EP, 쫄 등도 상부, 하부로 구분」) 가 더한 자재 행 키 — 상 · 하 묶음 'upper' | 'lower' | null. */
+const NEW_ROW_KEYS_ZONE = ['zone'];
 /** 기준 비교에서 깎는 자재 행 키 = 단계마다 더한 키 전부. */
-const STRIPPED_ROW_KEYS = [...NEW_ROW_KEYS_B1, ...NEW_ROW_KEYS_B4];
+const STRIPPED_ROW_KEYS = [...NEW_ROW_KEYS_B1, ...NEW_ROW_KEYS_ZONE, ...NEW_ROW_KEYS_B4];
 const MATERIAL_ROW_KEYS = [
   'module', 'part', 'material', 'thickness', 'w', 'h', 'qty', 'edge', 'note', 'finishCode',
   ...NEW_ROW_KEYS_B1,
+  ...NEW_ROW_KEYS_ZONE,
   ...NEW_ROW_KEYS_B4,
   'itemLabel',
 ];
@@ -186,6 +189,7 @@ module.exports = {
   MATERIAL_ROW_KEYS_B0,
   NEW_ROW_KEYS_B1,
   NEW_ROW_KEYS_B4,
+  NEW_ROW_KEYS_ZONE,
   STRIPPED_ROW_KEYS,
   NEW_HARDWARE_KEYS_B4,
   HARDWARE_ROW_KEYS,

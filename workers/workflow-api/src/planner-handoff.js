@@ -25,6 +25,10 @@
  *     renders [{ item, kind: 'inside', svg, view: { w, h }, boxes: [{ nos: [모듈 번호…], x, y, w, h }] }] — 벽(품목)마다 속 구조 정면도.
  *       boxes 는 그림(viewBox) 안에서 모듈이 놓인 네모 — 조립 지시서가 모듈마다 그 자리를 잘라 보인다. 있는 칸 design_renders.camera 에 적는다.
  *     DB 0072 전이면 이 두 종류만 빠진다 (renders_dropped 에 db_pending — 옛 종류는 그대로 들어간다).
+ *   연출 사진 (2026-12-02 대표님 「확인서에 연출사진 칸을 두고 넣어줘. 플래너에서 고른 사진만 넣어줘」 — DB 0086):
+ *     renders [{ item, kind: 'photo', image: 'data:image/jpeg;base64,…' (또는 PNG), width?, height? }] — 플래너 사진 창에서 고른 AI 연출 사진.
+ *     설계에 PHOTO_MAX 장까지 (item 은 아무 품목). 버킷 renders · design_renders kind photo → 고객 확인서 「연출 사진」 칸 (발행 때 고정).
+ *     DB 0086 전이면 이 종류만 빠진다 (renders_dropped 에 db_pending).
  *   렌더마다 그 동결본의 해시를 같이 적는다 (camera.snapshot) — 발행 때 다른 판의 그림을 싣지 않는다 (work-order-data.js collectRenders).
  *   응답 renders_saved (넣은 수) · renders_dropped [{ item, kind, reason: upload_failed | save_failed | db_pending }] (못 넣은 것 — 동결은 그대로).
  *   조립 명세 (D): bom.assembly 는 createSnapshot 의 validateAssembly 를 그대로 거친다.
@@ -54,11 +58,16 @@ export const RENDER_MAX = 24;
 /** 플래너가 그려 보내는 SVG 종류 */
 const SVG_KINDS = Object.freeze(['iso', 'plan', 'layout', 'inside']);
 /** DB 0072 부터 받는 종류 (design_renders_kind_check) */
-const NEW_KINDS = Object.freeze(['layout', 'inside']);
+const NEW_KINDS = Object.freeze(['layout', 'inside', 'photo']);
+/** 종류마다 그 종류를 받는 DB 판 — 판마다 따로 넣는다 (한 판이 아직이어도 다른 종류가 같이 빠지지 않게) */
+const KIND_SINCE = Object.freeze({ layout: '0072', inside: '0072', photo: '0086' });
+/** 연출 사진 — 설계에 몇 장까지 (고객 확인서 한 칸, 그림 값) */
+export const PHOTO_MAX = 6;
+const JPEG_SIG = [0xff, 0xd8, 0xff];
 /** 속 구조 정면도의 모듈 상자 수 · 한 상자에 든 모듈 번호 수 (단 묶음 · 하부장 위 수납장은 번호가 여럿) */
 export const INSIDE_BOX_MAX = 200;
 const INSIDE_BOX_NOS_MAX = 20;
-const KIND_NAME = Object.freeze({ front: '정면 렌더', iso: 'ISO 도면', plan: '상판 탑뷰', layout: '배치 평면', inside: '속 구조 정면도' });
+const KIND_NAME = Object.freeze({ front: '정면 렌더', iso: 'ISO 도면', plan: '상판 탑뷰', layout: '배치 평면', inside: '속 구조 정면도', photo: '연출 사진' });
 export const RENDER_MAX_BYTES = 4 * 1024 * 1024;
 export const ISO_MAX_BYTES = 2 * 1024 * 1024;
 const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -113,6 +122,7 @@ function insideMetaOf(r, i) {
 export function plannerRendersOf(list) {
   if (list === undefined || list === null) return [];
   if (!Array.isArray(list) || list.length > RENDER_MAX) throw new ValidationError(`renders 는 ${RENDER_MAX}장까지 배열이어야 합니다`);
+  if (list.filter((r) => r && r.kind === 'photo').length > PHOTO_MAX) throw new ValidationError(`연출 사진은 ${PHOTO_MAX}장까지입니다`);
   return list.map((r, i) => {
     const item = Number(r && r.item);
     if (!Number.isInteger(item) || item < 1 || item > 1e9) throw new ValidationError(`renders[${i}].item 은 품목 uniqueId (양의 정수) 여야 합니다`);
@@ -122,7 +132,8 @@ export function plannerRendersOf(list) {
       const out = { item, kind: r.kind, bytes: new TextEncoder().encode(svg), contentType: 'image/svg+xml', ext: 'svg', width: dim(r.width), height: dim(r.height) };
       return r.kind === 'inside' ? { ...out, meta: insideMetaOf(r, i) } : out;
     }
-    if (r.kind !== undefined && r.kind !== null && r.kind !== 'front') throw new ValidationError(`renders[${i}].kind 는 front · iso · plan · layout · inside 중 하나여야 합니다`);
+    if (r.kind === 'photo') return { item, kind: 'photo', ...photoBytesOf(r.image, i), width: dim(r.width), height: dim(r.height) };
+    if (r.kind !== undefined && r.kind !== null && r.kind !== 'front') throw new ValidationError(`renders[${i}].kind 는 front · iso · plan · layout · inside · photo 중 하나여야 합니다`);
     const b64 = String((r && r.png) || '').replace(/^data:image\/png;base64,/, '');
     if (!/^[A-Za-z0-9+/]+=*$/.test(b64)) throw new ValidationError(`renders[${i}].png 는 PNG base64 여야 합니다`);
     const bin = atob(b64);
@@ -132,6 +143,20 @@ export function plannerRendersOf(list) {
     if (!PNG_SIG.every((v, k) => bytes[k] === v)) throw new ValidationError(`renders[${i}].png 가 PNG 가 아닙니다`);
     return { item, kind: 'front', bytes, contentType: 'image/png', ext: 'png', width: dim(r.width), height: dim(r.height) };
   });
+}
+
+/** 연출 사진 data 주소 → bytes (JPEG · PNG 만, 장마다 RENDER_MAX_BYTES 까지) — 틀리면 422 */
+function photoBytesOf(raw, i) {
+  const at = `renders[${i}].image`;
+  const m = /^data:image\/(jpeg|png);base64,([A-Za-z0-9+/]+=*)$/.exec(String(raw || ''));
+  if (!m) throw new ValidationError(`${at} 는 JPEG · PNG data 주소(base64)여야 합니다`);
+  const bin = atob(m[2]);
+  if (bin.length > RENDER_MAX_BYTES) throw new ValidationError(`${at} 가 ${RENDER_MAX_BYTES / 1024 / 1024}MB 를 넘습니다`);
+  const bytes = new Uint8Array(bin.length);
+  for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+  const jpeg = m[1] === 'jpeg';
+  if (!(jpeg ? JPEG_SIG : PNG_SIG).every((v, k) => bytes[k] === v)) throw new ValidationError(`${at} 가 ${jpeg ? 'JPEG' : 'PNG'} 가 아닙니다`);
+  return { bytes, contentType: jpeg ? 'image/jpeg' : 'image/png', ext: jpeg ? 'jpg' : 'png' };
 }
 
 /**
@@ -150,7 +175,8 @@ async function saveRenders(env, designId, renders, contentHash) {
       await uploadObject(env, RENDERS_BUCKET, path, r.bytes, r.contentType);
       ready.push({
         r,
-        row: { design_id: designId, item_unique_id: r.item, kind: r.kind, path, width: r.width, height: r.height, camera: { source: PLANNER_SOURCE, snapshot: contentHash || null, ...(r.meta || {}) } },
+        // batch — 한 번 보낸 그림 묶음 (연출 사진은 그 판의 가장 최근 묶음만 확인서에 — work-order-data.js collectPhotos)
+        row: { design_id: designId, item_unique_id: r.item, kind: r.kind, path, width: r.width, height: r.height, camera: { source: PLANNER_SOURCE, snapshot: contentHash || null, batch: stamp, ...(r.meta || {}) } },
       });
     } catch (e) {
       console.warn(`[planner-handoff] ${KIND_NAME[r.kind]}을 올리지 못했습니다 — 없이 발행합니다:`, e && e.message);
@@ -158,7 +184,9 @@ async function saveRenders(env, designId, renders, contentHash) {
     }
   }
   let saved = 0;
-  for (const group of [ready.filter((x) => !NEW_KINDS.includes(x.r.kind)), ready.filter((x) => NEW_KINDS.includes(x.r.kind))]) {
+  // DB 판마다 한 묶음 — 옛 종류 · 0072 (배치 평면 · 속 구조) · 0086 (연출 사진)
+  const since = (x) => KIND_SINCE[x.r.kind] || '';
+  for (const group of [...new Set(ready.map(since))].map((v) => ready.filter((x) => since(x) === v))) {
     if (!group.length) continue;
     try {
       await insertMany(env, 'design_renders', group.map((x) => x.row));

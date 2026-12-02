@@ -26,6 +26,7 @@
 
 import { countWork, workloadFromCounts } from './production/workload.js';
 import { buildQuoteInputs } from './adapters.js';
+import { topOrderLengthOf } from './countertop.js';
 import { DEFAULT_STANDARDS, DEFAULT_CREW, DEFAULT_COSTS, DEFAULT_QUOTE } from './production/standards.js';
 
 const SHEET_AREA_M2 = 1.22 * 2.44;
@@ -132,10 +133,44 @@ export function installMeters(design) {
 }
 
 /**
+ * BOM 상판 줄의 길이 — 품목마다 (mm). 상판 발주서(countertop.js countertopRequests)와 같은 묶음 · 같은 올림:
+ *   품목 순번 = partId 맨 앞 숫자 (간편 플래너 줄 부재 `line|0-…` 는 앞머리를 뗀다), 길이 = 그 품목 상판 줄 w 합 → 석재면 10 단위 올림.
+ * 2026-12-02 대표님 「고객확인서 상판 길이 견적내용 다르고」 — 견적이 하부장 폭 합만 세어 마감재 폭 · 올림이 빠졌다.
+ * @returns {Map<number, number>} 상판 줄이 없는 품목은 없다 (그 품목은 예전 길이)
+ */
+export function bomTopLengths(bom) {
+  const rows = ((bom && bom.materials) || []).filter((m) => m && (m.slot === 'top' || m.part === '상판'));
+  const by = new Map();
+  for (const row of rows) {
+    const idx = parseInt(String(row.partId || '').replace(/^line\|/, ''), 10);
+    if (!Number.isInteger(idx)) continue;
+    const cur = by.get(idx) || { w: 0, material: row.material };
+    cur.w += num(row.w);
+    by.set(idx, cur);
+  }
+  return new Map([...by].filter(([, v]) => v.w > 0).map(([k, v]) => [k, topOrderLengthOf(Math.round(v.w), v.material)]));
+}
+
+/**
+ * 설비를 골랐나 — 앱으로 보낸 품목 사양에 그 자리의 상품이 있을 때만 (2026-12-02 대표님 「싱크볼, 수전, 선택 되지 않았는데 견적에 들어가 있음」).
+ *   상판 발주에서 고른 모델(sinkModelId · faucetModelId) 또는 설비장에서 고른 상품(fixtureParts 의 그 자리).
+ */
+function pickedFixture(specs, slot) {
+  const s = specs || {};
+  const modelKey = { sink: 'sinkModelId', faucet: 'faucetModelId' }[slot];
+  if (modelKey && s[modelKey]) return true;
+  return Array.isArray(s.fixtureParts) && s.fixtureParts.some((p) => p && p.slot === slot && p.name);
+}
+
+/**
  * 상판·설비·철거 원가 줄 — 설계 품목마다 (adapters.buildQuoteInputs 의 분석을 그대로 쓴다).
  * 철거는 단가표 견적과 같이 상·하부 길이 합으로 견적당 한 줄.
+ * 상판 길이는 BOM 상판 줄이 있으면 그것(상판 발주서와 같은 길이), 없으면 하부장 폭 합(+ 멍장 띄움).
+ * 싱크볼 · 수전 · 후드는 그 설비장이 있고 상품을 골랐을 때만 (생산 설정 단가).
  */
-export function extraCostLines(design, Q) {
+export function extraCostLines(design, Q, bom = null) {
+  const items = (design && Array.isArray(design.items)) ? design.items : [];
+  const topLen = bomTopLengths(bom);
   const lines = [];
   let demolitionMm = 0;
   for (const input of buildQuoteInputs(design)) {
@@ -143,13 +178,12 @@ export function extraCostLines(design, Q) {
     const label = input.label;
     // 도어교체는 몸통을 그대로 두므로 철거할 캐비닛이 없다 (2026-10-20 사장님 카드 「철거 빼기」). 시공 줄은 그대로.
     if (input.category !== 'door') demolitionMm += a.lower_cabinets.reduce((s, c) => s + c.width_mm, 0) + a.upper_cabinets.reduce((s, c) => s + c.width_mm, 0);
-    const ct = num(a.countertop_length_mm) / 1000;
+    const specs = (items[input.index] && items[input.index].specs) || {};
+    const ct = (a.countertop_length_mm > 0 && topLen.has(input.index) ? topLen.get(input.index) : num(a.countertop_length_mm)) / 1000;
     if (ct > 0) lines.push({ name: `${label} 상판 (인조대리석)`, qty: Math.round(ct * 100) / 100, unit: 'm', cost: ct * Q.countertopPerMeter, key: 'countertop' });
-    if (a.has_sink) {
-      lines.push({ name: `${label} 싱크볼`, qty: 1, unit: '개', cost: Q.sinkBowl, key: 'sinkBowl' });
-      lines.push({ name: `${label} 수전`, qty: 1, unit: '개', cost: Q.faucet, key: 'faucet' });
-    }
-    if (a.has_hood) lines.push({ name: `${label} 후드`, qty: 1, unit: '개', cost: Q.hood, key: 'hood' });
+    if (a.has_sink && pickedFixture(specs, 'sink')) lines.push({ name: `${label} 싱크볼`, qty: 1, unit: '개', cost: Q.sinkBowl, key: 'sinkBowl' });
+    if (a.has_sink && pickedFixture(specs, 'faucet')) lines.push({ name: `${label} 수전`, qty: 1, unit: '개', cost: Q.faucet, key: 'faucet' });
+    if (a.has_hood && pickedFixture(specs, 'hood')) lines.push({ name: `${label} 후드`, qty: 1, unit: '개', cost: Q.hood, key: 'hood' });
   }
   const dm = demolitionMm / 1000;
   if (dm > 0 && Q.demolitionPerMeter > 0) lines.push({ name: '기존 철거', qty: Math.round(dm * 100) / 100, unit: 'm', cost: dm * Q.demolitionPerMeter, key: 'demolition' });
@@ -237,7 +271,7 @@ export function calculateSheetQuote({ design, bom, cutPlan, settings = {}, extra
   if (!(c.sheetsPB > 0) && sum(body) > 0) add('몸통 부자재·작업 (일식)', 1, '식', sum(body), 'body');
   // 상판·설비·철거
   const extraCost = {};
-  for (const x of extraCostLines(design, Q)) {
+  for (const x of extraCostLines(design, Q, bom)) {
     if (x.qty > 0 && x.cost > 0) { add(x.name, x.qty, x.unit, x.cost, x.key); extraCost[x.key] = (extraCost[x.key] || 0) + x.cost; }
   }
 
