@@ -360,7 +360,7 @@ test('흐름 — 계약금 전에 의뢰 → 추천 → 고름 → 팩토리 미
   const late = await post(fake, `/factory/production-requests/${id}/decline`, E_OWNER, {});
   assert.deepEqual([late.status, late.json.code], [409, 'not_open']);
   const mineDone = (await call(fake, '/production-requests', M_OWNER)).json.data.items[0];
-  assert.deepEqual([mineDone.status, mineDone.label, mineDone.can_start, mineDone.deposit_paid], ['accepted', '제작 시작', false, null]);
+  assert.deepEqual([mineDone.status, mineDone.label, mineDone.can_start, mineDone.deposit_paid], ['accepted', '팩토리가 받음', false, null]);
 });
 
 test('프로젝트 일지 — 프로젝트에 이어진 의뢰는 미리 받음(system) · 제작 시작(누른 사람)을 적는다', async () => {
