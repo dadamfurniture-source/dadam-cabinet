@@ -40,6 +40,7 @@
     recommending: '본사 검토 중',
     recommended: '추천 도착',
     chosen: '팩토리 답 기다림',
+    held: '제작 대기',
     accepted: '팩토리가 받음',
     declined: '팩토리가 못 받음',
     expired: '팩토리 답 없음',
@@ -47,6 +48,7 @@
   }; // 워커 production-requests/common.js STATUS_LABEL
   var OFFER_LABEL = {
     open: '답 기다림',
+    held: '미리 받음',
     accepted: '받음',
     declined: '못 받음',
     expired: '답 없음',

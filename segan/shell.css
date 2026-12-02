@@ -2778,6 +2778,11 @@ button.sm-num[aria-pressed='true'] {
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
+/* 업체 › 제작 의뢰 단계 (2026-12-02) — 접수 · 본사 검토 · 추천 도착 · 팩토리 답 · 제작 대기 · 제작 시작 */
+.me-steps--6 {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
 /* 업체 › 제작 의뢰 — 의뢰 칸(시트 · 옆 패널 안), 추천 카드 안 단계 · 사실 칸, 제작 의뢰함 「지난 의뢰」 */
 .me-prq-form {
   display: flex;

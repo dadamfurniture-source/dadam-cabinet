@@ -2,8 +2,10 @@
    segan/factory-requests.js — 「내 정보 › 업체 › 제작 의뢰함」 (segan/me.html#factory-requests)
 
    2026-11-08 제작 의뢰: 다담 본사가 추천한 팩토리 가운데 Manager 업체가 고른 곳에 의뢰가 온다.
-   고른 때부터 24시간 안에 받기 · 못 받음 (답이 없으면 1분 cron 이 답 없음으로 돌려보내고 본사가 다시 추천).
-   받으면 이 팩토리에 — 고객(의뢰한 Manager 업체) · 새 프로젝트 · 간편 플래너 설계 사본 (사진은 오지 않는다).
+   고른 때부터 24시간 안에 미리 받기 · 못 받음 (답이 없으면 1분 cron 이 답 없음으로 돌려보내고 본사가 다시 추천).
+   2026-12-02 대표님 「제작에서 먼저 받아 볼수 있고, 계약금을 받고, 영업사원이 제작 시작(계약금 완료) 시동 걸면 제작 의뢰」 (DB 0088):
+   미리 받으면 「제작 대기」 — 미리 보기 설계를 먼저 열어 본다 (기한 없음 · 며칠째인지만 적는다 · 못 받게 되면 못 받음으로 돌려보낸다).
+   의뢰한 업체가 계약금을 받고 제작을 시작하면 이 팩토리에 — 고객(의뢰한 Manager 업체) · 새 프로젝트 · 간편 플래너 설계 사본 (사진은 오지 않는다).
 
    누가 보나  팩토리 풀의 구성원 — 다담 공장 구성원(hq_member) · Expert · Agent 협력업체 구성원
              (워커 distribution/rules.js POOL_PLANS — 추천받을 수 있는 곳). account-api GET /partner/me 로 가린다.
@@ -14,14 +16,16 @@
              다담 공장 구성원이면 이 칸을 그렸을 때 업체 칸(#partner)을 연다.
    서버      workflow-api (본인 토큰 · 응답은 { success, data } · 오류는 { success:false, message, code })
                GET  /factory/production-requests             { ready, can_act, items[] } — 우리에게 온 의뢰(고른 줄만)
-               POST /factory/production-requests/:id/accept  받기 → { request_id, customer_id, project_id, draft_id }
-                                                             (받은 의뢰에 다시 누르면 빠진 설계 사본만 다시 만든다)
-               POST /factory/production-requests/:id/decline { reason? } 못 받음
-   화면      답할 의뢰(답 기다림 · 기한 안)가 먼저 — 답 기한 · 남은 시간, 받기 · 못 받음.
+               POST /factory/production-requests/:id/accept  미리 받기 → { request_id, status: 'held', preview_draft_id }
+                                                             (DB 0088 전에는 받기 → status 'accepted' · project_id · draft_id.
+                                                              다시 누르면 빠진 미리 보기 · 설계 사본만 다시 만든다)
+               POST /factory/production-requests/:id/decline { reason? } 못 받음 (답 기다림 · 제작 대기 — 줄의 can_decline)
+   화면      답할 의뢰(답 기다림 · 기한 안)가 먼저 — 답 기한 · 남은 시간, 미리 받기 · 못 받음.
+             제작 대기 — 미리 받은 의뢰. 「미리 보기 설계 열기」(줄의 preview_draft_id → 플래너) · 못 받음.
              못 받음은 그 자리에서 사유 칸이 열린다 (적지 않아도 된다). 사유는 다담 본사만 본다 — 의뢰한 업체에는 가지 않는다
                (워커 production-requests/manager.js 는 사유를 싣지 않는다).
              지난 의뢰 — 받음(프로젝트 보기) · 못 받음 · 답 없음 · 거둠(의뢰한 업체가 거뒀다). 의뢰 내용(메모 · 설계)은
-               서버가 답 기다림 · 받은 의뢰만 준다.
+               서버가 답 기다림 · 제작 대기 · 받은 의뢰만 준다.
    못 읽으면  처음(403 · 404 · 오류 · 끊김 · ready false — DB 0050 전) → 칸째 감춘다.
    알림      새 제작 의뢰 알림이 me.html#factory-requests 를 연다 (워커 push/messages.js FACTORY_REQUESTS_URL).
              앱이 열린 채 주소의 # 만 바뀌면 목록을 다시 읽고 내려간다.
@@ -41,6 +45,7 @@
   // 우리 팩토리 쪽 답 (워커 common.js offerState) — open 은 우리가 답할 차례
   var STATE_LABEL = {
     open: '새 의뢰',
+    held: '제작 대기',
     accepted: '받음',
     declined: '못 받음',
     expired: '답 없음',
@@ -51,10 +56,23 @@
     lead:
       'Manager 업체가 다담 본사의 추천을 보고 고른 제작 의뢰입니다. 고른 때부터 ' +
       OFFER_TTL_HOURS +
-      '시간 안에 받기 · 못 받음을 눌러 주세요. 받으면 그 업체를 고객으로 한 프로젝트와 플래너 설계 사본이 만들어집니다.',
-    leadStaff: '받기 · 못 받음은 대표 · 실장이 합니다.',
+      '시간 안에 미리 받기 · 못 받음을 눌러 주세요. 미리 받으면 설계를 먼저 열어 볼 수 있고(제작 대기), 의뢰한 업체가 계약금을 받은 뒤 제작을 시작하면 그 업체를 고객으로 한 프로젝트와 플래너 설계 사본이 만들어집니다.',
+    leadStaff: '미리 받기 · 못 받음은 대표 · 실장이 합니다.',
     empty: '아직 온 제작 의뢰가 없습니다.',
     past: '지난 의뢰',
+    heldTitle: '제작 대기 · 계약금 전',
+    heldRow:
+      '미리 받은 의뢰입니다. 의뢰한 업체가 계약금을 받은 뒤 제작을 시작하면 프로젝트와 플래너 설계 사본이 만들어집니다.',
+    heldSince: '제작 대기 ',
+    today: '오늘',
+    days: '일째',
+    previewOpen: '미리 보기 설계 열기',
+    previewMissing: '미리 보기 설계가 아직 없습니다. 「미리 보기 다시 만들기」를 눌러 주세요.',
+    previewAgain: '미리 보기 다시 만들기',
+    held: '미리 받았습니다. 미리 보기 설계를 먼저 열어 볼 수 있습니다. 의뢰한 업체가 계약금 뒤 제작을 시작하면 프로젝트가 만들어집니다.',
+    heldNoPreview:
+      '미리 받았습니다. 미리 보기 설계는 「미리 보기 다시 만들기」로 다시 만들 수 있습니다.',
+    previewed: '미리 보기 설계를 만들었습니다.',
     late: '답할 시간이 지났습니다',
     lateRow: '답할 시간(' + OFFER_TTL_HOURS + '시간)이 지났습니다. 본사가 다시 추천합니다.',
     cancelledRow: '의뢰한 업체가 거둔 의뢰입니다.',
@@ -180,17 +198,41 @@
     return !isFinite(t) || t > (now == null ? Date.now() : now);
   }
 
-  /** 답할 의뢰(기한이 이른 차례) · 지난 의뢰(서버 차례 — 고른 때 최신순) */
+  /** 제작 대기 — 미리 받았고 의뢰한 업체의 제작 시작을 기다린다 (기한 없음) */
+  function isHeld(x) {
+    return !!x && x.state === 'held';
+  }
+
+  /** 답할 의뢰(기한이 이른 차례) · 제작 대기(서버 차례) · 지난 의뢰(서버 차례 — 고른 때 최신순) */
   function splitItems(items, now) {
     var open = [];
+    var held = [];
     var past = [];
     (items || []).forEach(function (x) {
-      (isOpen(x, now) ? open : past).push(x);
+      (isOpen(x, now) ? open : isHeld(x) ? held : past).push(x);
     });
     open.sort(function (a, b) {
       return (Date.parse(a.expires_at) || 0) - (Date.parse(b.expires_at) || 0);
     });
-    return { open: open, past: past };
+    return { open: open, held: held, past: past };
+  }
+
+  /** 미리 받은 지 — 「제작 대기 오늘」 · 「제작 대기 3일째」 (모르면 빈 글자) */
+  function heldSinceText(iso, now) {
+    var t = Date.parse(iso || '');
+    if (isNaN(t)) return '';
+    var n = Math.floor(((now == null ? Date.now() : now) - t) / 86400000);
+    return TEXT.heldSince + (n < 1 ? TEXT.today : n + TEXT.days);
+  }
+
+  /** 플래너에서 그 설계를 여는 주소 — 앱의 플래너 링크 + ?draft=<설계 id> (segan/partner-projects.js plannerUrl 과 같다). 없으면 '' */
+  function plannerDraftUrl(draftId) {
+    var id = String(draftId == null ? '' : draftId);
+    if (!/^[A-Za-z0-9][A-Za-z0-9-]{3,80}$/.test(id)) return '';
+    var links = (window.SeganShell && window.SeganShell.ROLE_LINKS) || [];
+    var base = '';
+    for (var i = 0; i < links.length; i++) if (links[i].key === 'planner') base = links[i].href;
+    return base ? base + '?draft=' + id : '';
   }
 
   /** 못 받음 사유 → 보낼 본문 | { error } (빈 칸이면 사유 없이) */
@@ -250,8 +292,13 @@
     return f.length ? '<dl class="me-facts">' + f.join('') + '</dl>' : '';
   }
 
+  /** 못 받음 사유 칸을 열었나 */
+  function declining(x) {
+    return S.decline === x.id;
+  }
+
   function actsHtml(x) {
-    if (S.decline === x.id) {
+    if (declining(x)) {
       return (
         '<div class="me-cs-decline" data-form="decline" data-id="' +
         esc(x.id) +
@@ -272,8 +319,35 @@
     }
     return (
       '<div class="rd-acts">' +
-      btn('accept', '받기', true, x.id) +
+      btn('accept', '미리 받기', true, x.id) +
       btn('decline-open', '못 받음', false, x.id) +
+      '</div>'
+    );
+  }
+
+  /** 제작 대기 — 미리 보기 설계 열기(없으면 다시 만들기) · 못 받음 (대표 · 실장) */
+  function heldHtml(x, now) {
+    var act = !!(S.data && S.data.act);
+    var url = plannerDraftUrl(x.preview_draft_id);
+    var missing = !!x.design && !x.preview_draft_id;
+    var since = heldSinceText(x.responded_at, now);
+    var head =
+      '<p class="me-pt-msg" data-held>' +
+      esc([since, missing ? TEXT.previewMissing : TEXT.heldRow].filter(Boolean).join(' · ')) +
+      '</p>';
+    if (declining(x) && x.can_decline === true && act) return head + actsHtml(x);
+    return (
+      head +
+      '<div class="rd-acts">' +
+      (url
+        ? '<a class="mk-btn mk-btn--solid" data-preview href="' +
+          esc(url) +
+          '">' +
+          esc(TEXT.previewOpen) +
+          '</a>'
+        : '') +
+      (missing && act ? btn('preview', TEXT.previewAgain, false, x.id) : '') +
+      (x.can_decline === true && act ? btn('decline-open', '못 받음', false, x.id) : '') +
       '</div>'
     );
   }
@@ -302,8 +376,9 @@
     var sub = [x.region || '', kstTime(x.chosen_at) ? '고름 ' + kstTime(x.chosen_at) : '']
       .filter(Boolean)
       .join(' · ');
+    var held = isHeld(x);
     var badge = late ? '시간 지남' : has(STATE_LABEL, x.state) ? STATE_LABEL[x.state] : '';
-    var off = !open && x.state !== 'accepted';
+    var off = !open && !held && x.state !== 'accepted';
     var extra = '';
     if (late) extra = '<p class="me-pt-msg">' + esc(TEXT.lateRow) + '</p>';
     else if (x.state === 'cancelled')
@@ -332,6 +407,7 @@
       extra +
       (S.note && S.note.id === x.id ? noteHtml(S.note) : '') +
       (open && x.can_act === true && S.data.act ? actsHtml(x) : '') +
+      (held ? heldHtml(x, now) : '') +
       '</li>'
     );
   }
@@ -371,6 +447,12 @@
       (S.note && !matched ? noteHtml(S.note) : '') +
       (d.items.length
         ? (parts.open.length ? list(parts.open) : '') +
+          (parts.held.length
+            ? '<p class="me-pt-title me-prq-past" data-held-title>' +
+              esc(TEXT.heldTitle) +
+              '</p>' +
+              list(parts.held)
+            : '') +
           (parts.past.length
             ? '<p class="me-pt-title me-prq-past">' + esc(TEXT.past) + '</p>' + list(parts.past)
             : '')
@@ -460,6 +542,24 @@
     S.busy = false;
     if (r.ok) {
       var d = r.body.data && typeof r.body.data === 'object' ? r.body.data : {};
+      // 미리 받음(제작 대기 — DB 0088) — 프로젝트는 아직 없다, 미리 보기 설계만
+      if (d.status === 'held') {
+        var withPreview = typeof d.preview_draft_id === 'string' && d.preview_draft_id;
+        S.note = {
+          id: id,
+          text: copyOnly
+            ? withPreview
+              ? TEXT.previewed
+              : TEXT.previewMissing
+            : withPreview
+              ? TEXT.held
+              : TEXT.heldNoPreview,
+          error: copyOnly && !withPreview,
+        };
+        S.decline = '';
+        await reload();
+        return;
+      }
       var withCopy = typeof d.draft_id === 'string' && d.draft_id;
       S.note = {
         id: id,
@@ -535,7 +635,7 @@
     var id = el.getAttribute('data-id') || '';
     if (!UUID_RE.test(id)) return;
     if (act === 'accept') return accept(id, false);
-    if (act === 'copy') return accept(id, true);
+    if (act === 'copy' || act === 'preview') return accept(id, true);
     if (act === 'decline-open') {
       S.decline = id;
       S.note = null;
@@ -632,7 +732,10 @@
     canSee: canSee,
     listOf: listOf,
     isOpen: isOpen,
+    isHeld: isHeld,
     splitItems: splitItems,
+    heldSinceText: heldSinceText,
+    plannerDraftUrl: plannerDraftUrl,
     declineBodyOf: declineBodyOf,
     leftText: leftText,
     deadlineText: deadlineText,

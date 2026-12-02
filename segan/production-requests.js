@@ -3,7 +3,10 @@
 
    2026-11-08 제작 의뢰: Manager 등급 업체(인테리어 업체)가 간편 플래너 설계를 다담 본사에 보낸다 →
    본사가 검토해 팩토리를 추천(보통 3곳, 많아야 5곳) → Manager 가 한 곳을 고른다 → 고른 팩토리가 24시간 안에
-   받기 · 못 받음 (못 받음 · 답 없음이면 본사가 다시 추천) → 받으면 팩토리 쪽 프로젝트 · 설계 사본으로 이어진다.
+   미리 받기 · 못 받음 (못 받음 · 답 없음이면 본사가 다시 추천).
+   2026-12-02 대표님 「제작에서 먼저 받아 볼수 있고, 계약금을 받고, 영업사원이 제작 시작(계약금 완료) 시동 걸면 제작 의뢰」:
+   계약금 전에도 의뢰를 낸다. 팩토리가 미리 받으면 「제작 대기」(설계를 먼저 본다 — 기한 없음, 며칠째인지만 적는다),
+   계약금 받은 날을 적은 뒤 대표 · 실장이 「제작 시작(계약금 완료)」을 누르면 팩토리 쪽 프로젝트 · 설계 사본으로 이어진다 (DB 0088).
 
    누가 보나  Manager 등급(company.plan manager) 협력업체 구성원 — account-api GET /partner/me 로 가린다.
              ★ company.plan 의 manager(등급)와 company.role 의 manager(실장)는 다르다 — 둘을 견주지 않는다.
@@ -15,7 +18,8 @@
                POST /production-requests              { draft_id, project_id?, note?, sido?, gugun?, wanted_done_date? } → 201
                GET  /production-requests/:id          의뢰 하나 + hq_note · recommendations[] · offers[]
                POST /production-requests/:id/choose   { company_id } — 추천 팩토리 하나 고르기
-               POST /production-requests/:id/cancel   거두기 (팩토리가 받기 전에는 언제든)
+               POST /production-requests/:id/start    제작 시작 — 제작 대기(held)인 의뢰를 계약금 뒤에 (can_start, 계약금 전이면 409 deposit_required)
+               POST /production-requests/:id/cancel   거두기 (제작을 시작하기 전에는 언제든)
                GET  /planner/drafts                   의뢰할 설계 고르기 (내 업체 간편 플래너 설계)
                GET  /company/projects                 이어 둘 프로젝트 고르기 (진행 중만 — 고르지 않아도 된다)
    화면      목록 — 의뢰 한 줄마다 품목 · 설계 이름 · 현장 지역 · 의뢰일 · 상태. 답 기다림이면 답 기한 · 남은 시간
@@ -28,7 +32,7 @@
                (「가격대 1,200만~1,500만 원 · 제작 기간 약 20일」, 적은 값만 — 서버 price_min · price_max(원) · lead_days(일),
                DB 0055. 서버가 주지 않으면 그 줄이 없다) · 하는 품목 · 본사 소개. 의뢰 품목 · 현장 지역과 다르면
                확인 한 줄만 (막지 않는다).
-               고르기 · 거두기는 가운데 창으로 한 번 더 묻는다 (SeganShell.sheet kind dialog — 막는 확인만).
+               고르기 · 제작 시작 · 거두기는 가운데 창으로 한 번 더 묻는다 (SeganShell.sheet kind dialog — 막는 확인만).
              팩토리가 못 받은 사유는 본사만 본다 — 서버도 싣지 않고 이 화면도 그리지 않는다.
    못 읽으면  처음(403 · 404 · 오류 · 끊김 · ready false — DB 0050 전) → 칸째 감춘다.
    알림      추천 도착 · 팩토리 답 알림이 me.html#production-requests 를 연다 (워커 push/messages.js PRODUCTION_REQUESTS_URL).
@@ -65,6 +69,7 @@
     recommending: '본사 검토 중',
     recommended: '추천 도착',
     chosen: '팩토리 답 기다림',
+    held: '제작 대기',
     accepted: '팩토리가 받음',
     declined: '팩토리가 못 받음',
     expired: '팩토리 답 없음',
@@ -75,8 +80,9 @@
     ['submitted', '접수'],
     ['recommending', '본사 검토'],
     ['recommended', '추천 도착'],
-    ['chosen', '팩토리 답 기다림'],
-    ['accepted', '받음'],
+    ['chosen', '팩토리 답'],
+    ['held', '제작 대기'],
+    ['accepted', '제작 시작'],
   ];
   var STEP_OF = {
     submitted: 0,
@@ -85,11 +91,13 @@
     expired: 1,
     recommended: 2,
     chosen: 3,
-    accepted: 4,
+    held: 4,
+    accepted: 5,
   };
   // 고른 팩토리의 답 (offer.state) — 워커 common.js offerState
   var OFFER_LABEL = {
     open: '답 기다림',
+    held: '미리 받음',
     accepted: '받음',
     declined: '못 받음',
     expired: '답 없음',
@@ -100,14 +108,14 @@
     lead:
       '플래너 설계를 다담 본사에 보내면 본사가 검토해 팩토리를 추천합니다. 그 가운데 한 곳을 고르면 그 팩토리가 ' +
       OFFER_TTL_HOURS +
-      '시간 안에 받기 · 못 받음을 답합니다.',
-    leadStaff: '의뢰 · 고르기 · 거두기는 대표 · 실장이 합니다.',
+      '시간 안에 미리 받기 · 못 받음을 답합니다. 계약금 전에도 의뢰할 수 있고, 계약금을 받은 뒤 「제작 시작(계약금 완료)」을 누르면 제작이 시작됩니다.',
+    leadStaff: '의뢰 · 고르기 · 제작 시작 · 거두기는 대표 · 실장이 합니다.',
     empty: '아직 제작 의뢰가 없습니다.',
     open: '제작 의뢰',
     formTitle: '제작 의뢰',
     formLead: '다담 본사가 의뢰를 검토해 맞는 팩토리를 추천합니다.',
     photoNote:
-      '고른 플래너 설계는 팩토리가 받을 때 사본으로 넘어갑니다. 현장 사진은 보내지 않습니다.',
+      '고른 플래너 설계는 팩토리가 미리 받을 때 미리 보기 사본으로, 제작을 시작할 때 정식 사본으로 넘어갑니다. 현장 사진은 보내지 않습니다.',
     regionNote: '팩토리 주소로 채웠습니다. 현장이 다르면 바꿔 주세요.',
     projectNone: '고르지 않음',
     projectNote: '앱으로 보낸 설계면 그 프로젝트가 저절로 이어집니다.',
@@ -132,7 +140,19 @@
     cancelTitle: '제작 의뢰 거두기',
     cancelAsk: '이 제작 의뢰를 거둘까요? 거둔 뒤 같은 설계로 다시 의뢰할 수 있습니다.',
     cancelAskChosen: ' 답을 기다리던 팩토리의 의뢰도 닫힙니다.',
+    cancelAskHeld: ' 미리 받은 팩토리의 제작 대기도 풀립니다.',
     cancelled: '제작 의뢰를 거뒀습니다.',
+    start: '제작 시작(계약금 완료)',
+    startTitle: '제작 시작',
+    startAsk:
+      '에 제작을 시작할까요? 계약금을 받은 뒤에 눌러 주세요. 시작하면 팩토리에 프로젝트와 설계 사본이 만들어지고, 그 뒤에는 의뢰를 거둘 수 없습니다.',
+    startYes: '제작 시작',
+    started: '제작을 시작했습니다. 설계 사본이 팩토리로 넘어갔습니다.',
+    heldWait: '미리 받음 · 제작 대기',
+    depositPaid: '계약금 완료 — 제작 시작을 눌러 주세요',
+    depositWait: '계약금 전',
+    today: '오늘',
+    days: '일째',
     late: '답할 시간이 지났습니다',
     generic: '처리하지 못했습니다. 잠시 후 다시 시도해 주세요.',
   };
@@ -145,12 +165,16 @@
       '고른 팩토리의 답을 기다립니다. ' +
       OFFER_TTL_HOURS +
       '시간 안에 답이 없으면 본사가 다시 추천합니다.',
-    accepted: '팩토리가 받았습니다. 설계 사본이 팩토리로 넘어갔습니다.',
+    held: '고른 팩토리가 미리 받아 설계를 보고 있습니다. 수주 창 수금에 계약금 받은 날을 적은 뒤 「제작 시작(계약금 완료)」을 눌러 주세요.',
+    accepted: '제작이 시작됐습니다. 설계 사본이 팩토리로 넘어갔습니다.',
     declined: '고른 팩토리가 받지 못했습니다. 본사가 다시 추천합니다.',
     expired:
       '고른 팩토리가 ' + OFFER_TTL_HOURS + '시간 안에 답하지 않았습니다. 본사가 다시 추천합니다.',
     cancelled: '거둔 의뢰입니다.',
   };
+  // 제작 대기인데 계약금 받은 날이 이미 적혔다 (서버 deposit_paid true)
+  var HELD_PAID_NOTE =
+    '고른 팩토리가 미리 받았고 계약금도 들어왔습니다. 「제작 시작(계약금 완료)」을 누르면 제작이 시작됩니다.';
 
   var S = {
     sb: null,
@@ -303,6 +327,36 @@
     return out.join(' · ');
   }
 
+  /** 그 상태가 시작된 지 — 「오늘」 · 「3일째」 (모르면 빈 글자). 제작 대기에는 기한이 없어 며칠째인지만 적는다 */
+  function sinceText(iso, now) {
+    var t = Date.parse(iso || '');
+    if (isNaN(t)) return '';
+    var n = Math.floor(((now == null ? Date.now() : now) - t) / 86400000);
+    return n < 1 ? TEXT.today : n + TEXT.days;
+  }
+
+  /** 제작 대기 한 줄 — 「「팩토리」 미리 받음 · 제작 대기 · 3일째 · 계약금 전」 (계약금을 모르면 그 말은 뺀다) */
+  function heldText(x, now) {
+    var f = x && x.factory && typeof x.factory === 'object' ? x.factory : null;
+    return [
+      (f && f.name ? '「' + f.name + '」 ' : '') + TEXT.heldWait,
+      sinceText(x && x.status_at, now),
+      x && x.deposit_paid === true
+        ? TEXT.depositPaid
+        : x && x.deposit_paid === false
+          ? TEXT.depositWait
+          : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  }
+
+  /** 상태마다 지금 무슨 일인지 한 줄 — 제작 대기는 계약금이 들어왔는지에 따라 */
+  function statusNote(r) {
+    if (!r || !has(STATUS_NOTE, r.status)) return '';
+    return r.status === 'held' && r.deposit_paid === true ? HELD_PAID_NOTE : STATUS_NOTE[r.status];
+  }
+
   /** 단계 막대에서 지금 칸 (거둠 · 모르는 상태는 -1) */
   function stepIndex(status) {
     return has(STEP_OF, status) ? STEP_OF[status] : -1;
@@ -418,7 +472,7 @@
   function stepsHtml(status) {
     var at = stepIndex(status);
     return (
-      '<ol class="me-steps me-steps--5" aria-label="진행 단계">' +
+      '<ol class="me-steps me-steps--6" aria-label="진행 단계">' +
       STEPS.map(function (s, i) {
         return (
           '<li class="me-step' +
@@ -542,13 +596,23 @@
     var recs = arr(r.recommendations).filter(function (f) {
       return f && typeof f === 'object' && UUID_RE.test(String(f.company_id || ''));
     });
-    // 추천 팩토리 — 고를 차례이거나 고른 뒤(답 기다림 · 받음)에 보인다. 본사 차례로 돌아오면 다음 추천을 기다린다
-    var showRecs = recs.length && ['recommended', 'chosen', 'accepted'].indexOf(r.status) >= 0;
+    // 추천 팩토리 — 고를 차례이거나 고른 뒤(답 기다림 · 제작 대기 · 받음)에 보인다. 본사 차례로 돌아오면 다음 추천을 기다린다
+    var showRecs =
+      recs.length && ['recommended', 'chosen', 'held', 'accepted'].indexOf(r.status) >= 0;
     return (
       '<div class="me-prq-detail">' +
       stepsHtml(r.status) +
-      (has(STATUS_NOTE, r.status)
-        ? '<p class="me-pt-msg" data-status-note>' + esc(STATUS_NOTE[r.status]) + '</p>'
+      (statusNote(r)
+        ? '<p class="me-pt-msg" data-status-note>' + esc(statusNote(r)) + '</p>'
+        : '') +
+      (r.can_start === true
+        ? '<div class="rd-acts"><button type="button" class="mk-btn mk-btn--solid" data-act="start" data-id="' +
+          esc(r.id) +
+          '"' +
+          (S.busy ? ' disabled' : '') +
+          '>' +
+          esc(TEXT.start) +
+          '</button></div>'
         : '') +
       factsHtml(r) +
       (r.hq_note
@@ -595,6 +659,8 @@
         (f && f.name
           ? '<p class="me-pt-msg">' + esc('「' + f.name + '」 답 기다림') + '</p>'
           : '') + leftHtml(expiresOf(x), now);
+    } else if (x.status === 'held') {
+      line = '<p class="me-pt-msg" data-held>' + esc(heldText(x, now)) + '</p>';
     } else if (x.status === 'recommended' && Number(x.recommendation_count) > 0) {
       line =
         '<p class="me-pt-msg">' +
@@ -987,12 +1053,44 @@
     );
   }
 
+  /** 제작 시작(계약금 완료) — 계약금은 서버가 본다 (계약금 전이면 409 deposit_required 의 글을 창 안에 적는다) */
+  function askStart(id) {
+    var r = S.detail[id];
+    if (!r || typeof r !== 'object' || r.can_start !== true) return;
+    var name = (r.factory && typeof r.factory === 'object' && r.factory.name) || '팩토리';
+    confirmDialog(
+      TEXT.startTitle,
+      '「' + name + '」' + TEXT.startAsk,
+      TEXT.startYes,
+      async function () {
+        S.busy = true;
+        var res = await call('POST', '/production-requests/' + encodeURIComponent(id) + '/start');
+        S.busy = false;
+        var code = res.body && res.body.code;
+        // 그사이 의뢰가 바뀌었으면(제작 대기 아님 · 잠금에 짐) 창을 닫고 다시 읽는다, 계약금 전 등 다른 실패는 창 안에 적는다
+        if (!res.ok && code !== 'not_held' && code !== 'not_open') return messageOf(res);
+        if (S.dialog) await S.dialog.close();
+        S.dialog = null;
+        S.note = res.ok
+          ? { id: id, text: TEXT.started }
+          : { id: id, text: messageOf(res), error: true };
+        await reload();
+        return '';
+      }
+    );
+  }
+
   function askCancel(id) {
     var r = S.detail[id];
     if (!r || typeof r !== 'object' || r.can_cancel !== true) return;
     confirmDialog(
       TEXT.cancelTitle,
-      TEXT.cancelAsk + (r.status === 'chosen' ? TEXT.cancelAskChosen : ''),
+      TEXT.cancelAsk +
+        (r.status === 'chosen'
+          ? TEXT.cancelAskChosen
+          : r.status === 'held'
+            ? TEXT.cancelAskHeld
+            : ''),
       '거두기',
       async function () {
         S.busy = true;
@@ -1128,6 +1226,7 @@
     if (act === 'new') return openForm();
     if (act === 'pick') return pick(id);
     if (act === 'choose') return askChoose(id, el.getAttribute('data-company') || '');
+    if (act === 'start') return askStart(id);
     if (act === 'cancel') return askCancel(id);
   }
 
@@ -1204,6 +1303,9 @@
     canSee: canSee,
     listOf: listOf,
     stepIndex: stepIndex,
+    sinceText: sinceText,
+    heldText: heldText,
+    statusNote: statusNote,
     busyDrafts: busyDrafts,
     draftLabel: draftLabel,
     hintsOf: hintsOf,
