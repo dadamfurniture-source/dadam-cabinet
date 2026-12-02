@@ -6,11 +6,15 @@
  *        설계는 간편 플래너 설계(draft_id) · 앱 설계(design_id) 중 하나 이상 — 둘 다 이 업체 것만.
  *        앱 설계가 플래너에서 온 것이면 그 플래너 설계를, 플래너 설계에 앱 설계가 있으면 그 앱 설계 · 프로젝트를 같이 잇는다.
  *        같은 설계로 열린 의뢰(받음 · 거둠 전)는 하나뿐 (409 open_request). 본사에 Slack 알림.
+ *        계약금 전에도 낸다 (2026-12-02 대표님 — 계약금은 「제작 시작」 때 본다. DB 0088 전에는 예전대로 계약금 뒤에만).
  *   GET  /production-requests                 내 업체 의뢰 목록 (구성원) → { ready, can_act, can_create, items }
  *                                             items[].expires_at — 팩토리 답 기다림(chosen)이면 답할 기한, 아니면 null
  *   GET  /production-requests/:id             의뢰 하나 + 지금 차례 추천 팩토리(이름 · 지역 · 하는 품목 · 본사 소개 — 점수 없음) + 고른 기록
  *   POST /production-requests/:id/choose      { company_id } 추천 팩토리 하나 고르기 (대표 · 실장) → 그 팩토리 대표 · 실장에게 앱 알림
- *   POST /production-requests/:id/cancel      거두기 (대표 · 실장, 받음 전에는 언제든) → 답 기다리던 팩토리가 있으면 그 대표 · 실장에게 앱 알림
+ *   POST /production-requests/:id/start       제작 시작 (대표 · 실장) — 팩토리가 미리 받은 의뢰(제작 대기 held)를 계약금 뒤에 정식 의뢰로.
+ *                                             계약금 받은 날이 적힌 수주가 없으면 409 deposit_required. 팩토리에 프로젝트 · 정식 설계 사본이 생기고
+ *                                             그 대표 · 실장에게 앱 알림 → { id, status: 'accepted' }
+ *   POST /production-requests/:id/cancel      거두기 (대표 · 실장, 제작 시작 전에는 언제든) → 답 기다리던 · 미리 받은 팩토리가 있으면 그 대표 · 실장에게 앱 알림
  *
  * 의뢰를 내는 것은 plan manager(등급) 업체만 — company_members.role 의 manager 는 직책(실장)이다.
  * 보기 · 고르기 · 거두기는 그 의뢰를 낸 업체의 구성원 (등급이 바뀌어도 낸 의뢰는 그 업체 것).
@@ -47,6 +51,7 @@ import {
   factoryView,
   guard,
   guardRead,
+  holdReady,
   inPool,
   isUuid,
   itemsOfCompanies,
@@ -60,6 +65,7 @@ import {
   recsOf,
   requestBase,
 } from './common.js';
+import { discardPreview, startHeldRequest } from './factory.js';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -152,6 +158,70 @@ async function myRequestOf(env, user, id, { act = false } = {}) {
   return { ...me, req };
 }
 
+/**
+ * 이 의뢰의 계약금을 받았나 — 의뢰에 이어진 설계 · 프로젝트, 지금 그 플래너 설계에 이어진 앱 설계 · 프로젝트의
+ * 취소 아닌 수주 가운데 계약금 줄에 받은 날이 적힌 것이 있나 (의뢰를 낸 뒤에 앱으로 보내고 계약을 만들어도 찾는다).
+ * @returns {Promise<{ paid: boolean, orders: number }>}
+ */
+export async function requestDeposit(env, req) {
+  const companyId = req.company_id;
+  const designIds = new Set([req.design_id].filter(isUuid));
+  const projectIds = new Set([req.project_id].filter(isUuid));
+  if (req.draft_id) {
+    const [linked, draft] = await Promise.all([
+      selectOne(env, 'designs', {
+        company_id: `eq.${companyId}`,
+        source: `eq.${PLANNER_SOURCE}`,
+        source_ref: `eq.${req.draft_id}`,
+        select: 'id,project_id',
+      }),
+      selectOne(env, 'planner_drafts', {
+        company_id: `eq.${companyId}`,
+        id: `eq.${req.draft_id}`,
+        select: 'id,summary',
+      }),
+    ]);
+    if (linked && isUuid(linked.id)) designIds.add(linked.id);
+    if (linked && isUuid(linked.project_id)) projectIds.add(linked.project_id);
+    const pid = draft && draft.summary && typeof draft.summary === 'object' ? draft.summary.projectId : null;
+    if (isUuid(pid)) projectIds.add(pid);
+  }
+  const liveOrders = async (key, ids) =>
+    ids.size
+      ? (await selectMany(env, 'orders', {
+          [key]: ids.size === 1 ? `eq.${[...ids][0]}` : `in.(${[...ids].join(',')})`,
+          company_id: `eq.${companyId}`,
+          status: 'neq.cancelled',
+          select: 'id',
+          limit: '50',
+        })) || []
+      : [];
+  const orderIds = [
+    ...new Set(
+      [...(await liveOrders('design_id', designIds)), ...(await liveOrders('project_id', projectIds))].map(
+        (o) => o.id
+      )
+    ),
+  ];
+  return { paid: await depositPaidIn(env, orderIds), orders: orderIds.length };
+}
+
+/** 제작 대기인 의뢰들의 계약금 — id → true | false (읽지 못하면 null: 화면은 단추를 그대로 두고 서버가 다시 본다) */
+async function depositsOf(env, rows) {
+  const held = (rows || []).filter((r) => r.status === 'held');
+  const out = new Map();
+  await Promise.all(
+    held.map(async (r) => {
+      try {
+        out.set(r.id, (await requestDeposit(env, r)).paid);
+      } catch {
+        out.set(r.id, null);
+      }
+    })
+  );
+  return out;
+}
+
 /** POST /production-requests */
 export async function createRequest(env, { user, body, ctx }) {
   const { company } = await requesterOf(env, user);
@@ -212,8 +282,10 @@ export async function createRequest(env, { user, body, ctx }) {
           });
       } else if (!project || project.status !== 'active') project = null;
     }
-    // 계약금을 받기 전에는 제작 의뢰를 내지 못한다 (대표님 2026-11-23) — 이 설계나 프로젝트의 취소 아닌 수주 가운데
-    // 계약금 줄에 받은 날이 적힌 것이 있어야 한다
+    // 계약금은 「제작 시작」 때 본다 (대표님 2026-12-02 — 팩토리가 먼저 받아 보고, 계약금 뒤 영업 사원이 시동을 건다. startRequest).
+    // DB 0088 전에는 예전대로 — 계약금을 받기 전에는 제작 의뢰를 내지 못한다 (대표님 2026-11-23): 이 설계나 프로젝트의
+    // 취소 아닌 수주 가운데 계약금 줄에 받은 날이 적힌 것이 있어야 한다
+    const gateAtStart = await holdReady(env);
     const liveOrders = async (key, id) =>
       id
         ? (await selectMany(env, 'orders', {
@@ -224,14 +296,17 @@ export async function createRequest(env, { user, body, ctx }) {
             limit: '50',
           })) || []
         : [];
-    const orderIds = [
-      ...new Set(
-        [...(await liveOrders('design_id', design && design.id)), ...(await liveOrders('project_id', project && project.id))].map(
-          (o) => o.id
-        )
-      ),
-    ];
-    if (!(await depositPaidIn(env, orderIds)))
+    const orderIds = gateAtStart
+      ? []
+      : [
+          ...new Set(
+            [
+              ...(await liveOrders('design_id', design && design.id)),
+              ...(await liveOrders('project_id', project && project.id)),
+            ].map((o) => o.id)
+          ),
+        ];
+    if (!gateAtStart && !(await depositPaidIn(env, orderIds)))
       throw depositRequiredError(
         orderIds.length
           ? '계약금 입금을 적어야 제작 의뢰를 낼 수 있습니다 — 수주 창 수금에서 계약금 받은 날을 적어 주세요'
@@ -303,10 +378,13 @@ export async function listMyRequests(env, { user }) {
           rows.map((r) => r.id)
         ),
       ]);
-      const companies = await companiesById(
-        env,
-        rows.map((r) => r.factory_company_id)
-      );
+      const [companies, deposits] = await Promise.all([
+        companiesById(
+          env,
+          rows.map((r) => r.factory_company_id)
+        ),
+        depositsOf(env, rows),
+      ]);
       return {
         ...head,
         items: rows.map((r) => {
@@ -324,6 +402,9 @@ export async function listMyRequests(env, { user }) {
             expires_at: waiting ? expiresAtOf(waiting) : null,
             can_cancel: canAct && canCancel(r),
             can_choose: canAct && r.status === 'recommended',
+            // 제작 대기 — 계약금 받은 날이 적혔나 (true 면 「제작 시작」, false 면 계약금 먼저). 제작 대기가 아니면 null
+            deposit_paid: r.status === 'held' ? (deposits.has(r.id) ? deposits.get(r.id) : null) : null,
+            can_start: canAct && r.status === 'held',
           };
         }),
       };
@@ -341,7 +422,7 @@ export async function getMyRequest(env, { user, params }) {
     const ids = [
       ...new Set([...recs.map((r) => r.company_id), req.factory_company_id].filter(Boolean)),
     ];
-    const [drafts, projects, companies, items] = await Promise.all([
+    const [drafts, projects, companies, items, deposits] = await Promise.all([
       draftsOf(env, [req]),
       projectsById(env, [req.project_id]),
       companiesById(env, ids),
@@ -349,6 +430,7 @@ export async function getMyRequest(env, { user, params }) {
         env,
         now.map((r) => r.company_id)
       ),
+      depositsOf(env, [req]),
     ]);
     const factory = req.factory_company_id ? companies.get(req.factory_company_id) || null : null;
     return {
@@ -357,6 +439,8 @@ export async function getMyRequest(env, { user, params }) {
       factory: factory ? { company_id: factory.id, name: factory.name } : null,
       can_cancel: canAct && canCancel(req),
       can_choose: canAct && req.status === 'recommended',
+      deposit_paid: req.status === 'held' ? (deposits.has(req.id) ? deposits.get(req.id) : null) : null,
+      can_start: canAct && req.status === 'held',
       recommendations: now.map((r) => factoryView(r, req, { companies, items })),
       offers: offerHistory(req, recs, companies),
     };
@@ -459,6 +543,33 @@ export async function chooseFactory(env, { user, params, body, ctx }) {
   });
 }
 
+/**
+ * POST /production-requests/:id/start — 제작 시작 (계약금 완료).
+ * 팩토리가 미리 받은 의뢰(held)만. 계약금 받은 날이 적힌 수주가 없으면 409 deposit_required.
+ */
+export async function startRequest(env, { user, params, ctx }) {
+  return guard(async () => {
+    const { req } = await myRequestOf(env, user, params.id, { act: true });
+    // 두 번 눌러도 같은 답
+    if (req.status === 'accepted') return { id: req.id, status: 'accepted' };
+    if (req.status !== 'held')
+      throw conflict(
+        '팩토리가 미리 받은 의뢰(제작 대기)만 제작을 시작할 수 있습니다',
+        'not_held',
+        { status: req.status }
+      );
+    const deposit = await requestDeposit(env, req);
+    if (!deposit.paid)
+      throw depositRequiredError(
+        deposit.orders
+          ? '계약금 입금을 적어야 제작을 시작할 수 있습니다 — 수주 창 수금에서 계약금 받은 날을 적어 주세요'
+          : '계약금을 받은 수주가 있어야 제작을 시작할 수 있습니다 — 확인서 승인 뒤 계약을 만들고 계약금 받은 날을 적어 주세요'
+      );
+    await startHeldRequest(env, { req, user, ctx });
+    return { id: req.id, status: 'accepted' };
+  });
+}
+
 /** POST /production-requests/:id/cancel */
 export async function cancelMyRequest(env, { user, params, ctx }) {
   return guard(async () => {
@@ -466,7 +577,7 @@ export async function cancelMyRequest(env, { user, params, ctx }) {
     if (req.status === 'cancelled') return { id: req.id, status: 'cancelled' };
     if (!canCancel(req))
       throw conflict(
-        '팩토리가 받은 의뢰는 거둘 수 없습니다 — 팩토리에 연락해 주세요',
+        '제작을 시작한 의뢰는 거둘 수 없습니다 — 팩토리에 연락해 주세요',
         'not_cancellable',
         { status: req.status }
       );
@@ -483,20 +594,27 @@ export async function cancelMyRequest(env, { user, params, ctx }) {
     );
     if (!locked || !locked.length)
       throw conflict('그사이 의뢰가 바뀌었습니다. 다시 불러오세요', 'stale');
-    // 답을 기다리던 팩토리 줄은 거둠으로 닫고, 그 팩토리 대표 · 실장에게 앱 알림 (DB 0053 production_cancelled)
-    if (req.status === 'chosen') {
-      const open = (await recsOf(env, [req.id])).filter((r) => r.chosen && !r.response);
-      for (const r of open)
-        await closeStale(env, r, { ...req, status: 'cancelled', factory_company_id: null });
-      const offer = open.find((r) => r.company_id === req.factory_company_id);
+    // 답을 기다리던 팩토리 줄은 거둠으로 닫고, 그 팩토리 대표 · 실장에게 앱 알림 (DB 0053 production_cancelled).
+    // 미리 받은 팩토리(제작 대기)에게도 알리고, 그 미리 보기 설계 사본을 치운다 (미리 받은 줄의 답은 그대로 — 의뢰 줄이 거둠을 안다)
+    if (req.status === 'chosen' || req.status === 'held') {
+      const held = req.status === 'held';
+      const mine = (await recsOf(env, [req.id])).filter(
+        (r) => r.chosen && r.round === req.round && (held ? r.response === 'accepted' : !r.response)
+      );
+      if (!held)
+        for (const r of mine)
+          await closeStale(env, r, { ...req, status: 'cancelled', factory_company_id: null });
+      else await discardPreview(env, req.factory_company_id, req.id);
+      const offer = mine.find((r) => r.company_id === req.factory_company_id);
       if (offer)
         await later(
           ctx,
           notifyActors(env, {
             companyId: req.factory_company_id,
             kind: 'production_cancelled',
-            params: { item: req.item },
+            params: { item: req.item, held },
             refId: offer.id,
+            ...(held ? { dedupeSuffix: 'held' } : {}),
           })
         );
     }

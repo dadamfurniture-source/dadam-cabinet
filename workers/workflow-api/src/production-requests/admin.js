@@ -59,7 +59,7 @@ import {
 /** 목록 state → 의뢰 status (null 은 모두) */
 export const QUEUE_STATES = Object.freeze({
   todo: HQ_TURN,
-  waiting: Object.freeze(['recommended', 'chosen']),
+  waiting: Object.freeze(['recommended', 'chosen', 'held']), // held = 제작 대기 (팩토리가 미리 받음 — 계약금 뒤 Manager 가 제작 시작, DB 0088)
   done: Object.freeze(['accepted', 'cancelled']),
   all: null,
 });

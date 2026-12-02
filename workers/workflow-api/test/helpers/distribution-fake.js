@@ -88,8 +88,9 @@ export const fakeId = () => {
  *   nowMs    DB now()
  *   before   (method, table, params, body) → Response 면 그 요청을 그 응답으로 끝낸다 (경합 · 실패 흉내)
  *   objects  버킷 객체 { '<bucket>/<path>': { bytes: Uint8Array, type } } — 없는 객체는 Storage 처럼 400
+ *   hold     제작 의뢰 「제작 대기」(DB 0088)가 적용됐나 — false 면 preview_draft_id 칸이 없고 held 상태를 모른다 (0050 그대로)
  */
-export function createFake({ tables = {}, admins = [], nowMs = Date.now(), before = null, objects = {}, buckets = null } = {}) {
+export function createFake({ tables = {}, admins = [], nowMs = Date.now(), before = null, objects = {}, buckets = null, hold = true } = {}) {
   let now = nowMs;
   const db = {
     companies: [],
@@ -249,13 +250,14 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
     return null;
   }
 
-  // ── 0050 지킴이 · 제약 (database/migrations/0050_production_requests.sql 과 같게) ──
+  // ── 0050 · 0088 지킴이 · 제약 (database/migrations/0050_production_requests.sql · 0088_production_hold.sql 과 같게) ──
   const OPEN_DONE = ['accepted', 'cancelled'];
   const MOVES = {
     submitted: ['recommending', 'recommended', 'cancelled'],
     recommending: ['recommended', 'cancelled'],
     recommended: ['chosen', 'cancelled'],
-    chosen: ['accepted', 'declined', 'expired', 'cancelled'],
+    chosen: hold ? ['held', 'accepted', 'declined', 'expired', 'cancelled'] : ['accepted', 'declined', 'expired', 'cancelled'],
+    held: ['accepted', 'declined', 'cancelled'], // 0088 — 제작 대기
     declined: ['recommended', 'cancelled'],
     expired: ['recommended', 'cancelled'],
     accepted: [],
@@ -263,7 +265,10 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
   };
   const same0 = (a, b) => (a ?? null) === (b ?? null);
   function productionRequestRule(row, old) {
-    const factoryStates = ['chosen', 'accepted', 'declined', 'expired'];
+    // 0088 전 — held 상태와 미리 보기 사본 칸이 없다
+    if (!hold && row.status === 'held') return ['23514', 'production_requests_status_check'];
+    if (!hold && row.preview_draft_id !== undefined && row.preview_draft_id !== null) return ['42703', 'preview_draft_id'];
+    const factoryStates = ['chosen', 'held', 'accepted', 'declined', 'expired'];
     if (factoryStates.includes(row.status) !== Boolean(row.factory_company_id)) return ['23514', 'production_requests_factory_check'];
     if ((row.factory_project_id || row.factory_draft_id) && row.status !== 'accepted') return ['23514', 'production_requests_factory_check'];
     if (row.status !== 'cancelled' && ['submitted', 'recommending'].includes(row.status) !== (row.round === 0))
@@ -280,7 +285,7 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
     for (const k of ['id', 'company_id', 'draft_id', 'draft_rev', 'design_id', 'project_id', 'item', 'note', 'sido', 'gugun', 'wanted_done_date', 'created_at'])
       if (!same0(row[k], old[k])) return ['22023', `production_requests: ${k}`];
     if (OPEN_DONE.includes(old.status)) {
-      for (const k of ['status', 'round', 'hq_note', 'factory_company_id', 'factory_project_id'])
+      for (const k of ['status', 'round', 'hq_note', 'factory_company_id', 'factory_project_id', 'preview_draft_id'])
         if (!same0(row[k], old[k])) return ['22023', 'production_requests: 끝난 의뢰'];
       if (!same0(row.factory_draft_id, old.factory_draft_id) && !(old.status === 'accepted' && !old.factory_draft_id))
         return ['22023', 'production_requests: 설계 사본'];
@@ -295,10 +300,14 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
         (!row.factory_company_id && ['recommended', 'cancelled'].includes(row.status));
       if (!ok) return ['22023', 'production_requests: 고른 팩토리'];
     }
-    if (!same0(row.factory_project_id, old.factory_project_id) && !(old.status === 'chosen' && row.status === 'accepted'))
+    const toAccepted = ['chosen', 'held'].includes(old.status) && row.status === 'accepted';
+    if (!same0(row.factory_project_id, old.factory_project_id) && !toAccepted)
       return ['22023', 'production_requests: 프로젝트'];
-    if (!same0(row.factory_draft_id, old.factory_draft_id) && !(old.status === 'chosen' && row.status === 'accepted'))
+    if (!same0(row.factory_draft_id, old.factory_draft_id) && !toAccepted)
       return ['22023', 'production_requests: 설계 사본'];
+    // 0088 — 미리 보기 사본은 제작 대기에서 한 번
+    if (!same0(row.preview_draft_id, old.preview_draft_id) && !(!old.preview_draft_id && row.status === 'held'))
+      return ['22023', 'production_requests: 미리 보기 사본'];
     return null;
   }
   function productionRecRule(row, old) {
@@ -322,7 +331,19 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
     for (const k of ['id', 'request_id', 'company_id', 'round', 'rank', 'note', 'price_min', 'price_max', 'lead_days', 'created_at'])
       if (!same0(row[k], old[k])) return ['22023', `production_recommendations: ${k}`];
     if (old.chosen && !row.chosen) return ['22023', '고른 줄은 그대로'];
-    if (old.response && row.response !== old.response) return ['22023', '답은 한 번'];
+    if (old.response && row.response !== old.response) {
+      // 0088 — 미리 받은 줄(accepted)은 그 의뢰가 제작 대기에서 못 받음으로 돌아간 뒤 declined 로 한 번
+      const req = db.production_requests.find((r) => r.id === row.request_id);
+      const back =
+        hold &&
+        old.response === 'accepted' &&
+        row.response === 'declined' &&
+        req &&
+        req.round === row.round &&
+        req.factory_company_id === row.company_id &&
+        req.status === 'declined';
+      if (!back) return ['22023', '답은 한 번'];
+    }
     return null;
   }
   /** 고친 뒤 DB 지킴이가 찍는 때 */
@@ -342,7 +363,7 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
         row.chosen_at = nowIso();
         row.expires_at = new Date(now + 24 * 3600 * 1000).toISOString();
       }
-      if (row.response && !old.response) row.responded_at = nowIso();
+      if (row.response && row.response !== old.response) row.responded_at = nowIso();
     }
   }
 
@@ -406,6 +427,7 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
         factory_company_id: null,
         factory_project_id: null,
         factory_draft_id: null,
+        ...(hold ? { preview_draft_id: null } : {}),
         created_at: nowIso(),
         updated_at: nowIso(),
         status_at: nowIso(),
@@ -460,6 +482,10 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
     if (!db[table]) throw new Error(`fake: 모르는 표 ${table}`);
     const reply = (rows, status) =>
       prefer.includes('return=minimal') ? new Response(null, { status: 201 }) : json(rows, status);
+
+    // 0088 전 — 없는 칸을 읽으면 PostgREST 처럼 42703 (production-requests/common.js holdReady 가 이것으로 안다)
+    if (!hold && table === 'production_requests' && /(^|,)preview_draft_id(,|$)/.test(params.get('select') || ''))
+      return json({ code: '42703', message: 'column production_requests.preview_draft_id does not exist' }, 400);
 
     if (method === 'GET')
       return json(filterRows(table, params).map((r) => project(r, params.get('select'))));
