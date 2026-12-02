@@ -24,7 +24,7 @@ export const GUIDE_TIERS = Object.freeze([
     key: 'manager',
     name: 'Manager',
     price: 99000,
-    adds: '플래너 · 프로젝트 · 렌더링 · 가구제작 업체 매칭(제작 의뢰는 다담 본사가 받아 팩토리를 추천하고, Manager 가 고른다)',
+    adds: '플래너 · 프로젝트 · 렌더링 · 가구제작 업체 매칭(제작 의뢰는 다담 본사가 받아 팩토리를 추천하고, Manager 가 고른다. 계약금 전에도 의뢰할 수 있다 — 고른 팩토리가 설계를 미리 받아 보고(제작 대기), 계약금 받은 날을 수주 창 수금에 적은 뒤 대표 · 실장이 「제작 시작(계약금 완료)」을 누르면 제작이 시작된다)',
   }),
   Object.freeze({
     key: 'expert',
