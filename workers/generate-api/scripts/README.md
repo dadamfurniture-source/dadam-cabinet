@@ -155,3 +155,27 @@ node scripts/week-review.mjs --dir weeks/2026-12-07
   틀이 없습니다」로 나온다.
 - 캐러셀 바탕 사진은 가구 전체가 보이는 구도 넷만 쓴다(정면 광각 · 모서리에서 비스듬히 · 문틀 너머 ·
   가구 너머).
+
+## week-bake.mjs — 한 주를 통째로 굽기 (2026-12-02)
+
+`plan.json` 을 읽어 날마다 올릴 것을 `<폴더>/out/` 에 만든다. 크롬만 있으면 되고 크레딧을 쓰지 않는다.
+
+```bash
+node scripts/week-bake.mjs --dir weeks/2026-12-07            # 넷 모두
+node scripts/week-bake.mjs --dir weeks/2026-12-07 --only magazine,biz
+```
+
+| 꼴 | 무엇으로 | 파일 |
+| --- | --- | --- |
+| 색 조합 캐러셀 | 폴더의 `01.jpg` ~ `05.jpg` (없으면 건너뛴다) | `carousel.mjs` |
+| 매거진 요약 카드 | 매거진 글 `segan/blog-*.html` — 표지 · 소제목 넷 · 「고객이 확인할 것」 | `cards-html.mjs` |
+| 업체 대상 카드 | 구독 화면의 말 — 머리 · 세 가지 · 등급과 값 · 첫 달 무료 | `cards-html.mjs` |
+| 짧은 영상 | 그 주 캐러셀 하루의 구운 장들을 흐려 넘긴 세로 mp4 (1080 × 1920) | `tone-video.mjs` |
+
+- 굽는 부분은 `chrome-bake.mjs` 한 곳 (`carousel.mjs` 도 이것을 쓴다).
+- 영상은 생성 모델을 쓰지 않는다 — 크롬 안의 캔버스를 녹화한다. 녹화는 실제 시간만큼 걸린다.
+- 업체 카드의 값은 `workers/payments-api/wrangler.toml`, 첫 달 무료 조건 · 도구 이름은
+  `segan/plans.html` 과 같아야 한다 (`test/cards-html.test.js`). 문구는 `BIZ_COPY_APPROVED` 가
+  `true` 가 되기 전에는 검토 페이지에 「문구 확인 전 — 올리지 않습니다」로 나온다.
+- 구운 뒤 `week-review.mjs` 가 `review.html`(조각) · `review-full.html`(완전한 문서) ·
+  `review-files.json` 을 낸다.

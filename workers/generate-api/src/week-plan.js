@@ -8,7 +8,8 @@
  * 구조 · 평형 · 촬영 · 빛 · 자재 · 색 조합은 주마다 한 칸씩 밀려 돈다.
  *
  * 캐러셀 날은 찍을 것(바탕 한 장 + 색만 바꾼 넷)의 프롬프트까지 낸다. 영상 · 업체 카드 · 매거진 카드는
- * 자리(무엇을 다룰지)만 정하고 `ready: false` — 만드는 틀은 다음 단계에서 붙인다.
+ * 무엇을 다룰지와 폴더만 정한다 — 사진을 새로 찍지 않고 scripts/week-bake.mjs 가 굽는다
+ * (영상 = 그 주 캐러셀의 구운 장들, 업체 카드 = 구독 화면의 말, 매거진 카드 = 매거진 글).
  */
 import {
   SHOOT_SUBJECTS,
@@ -155,6 +156,7 @@ function carouselDay(week, day, date) {
     kind: 'carousel',
     lane: 'customer',
     ready: true,
+    folder: `${date}-${layoutKey}`,
     subject,
     layout: { key: layout.key, label: layout.label },
     title: `같은 ${word}, 다른 색`,
@@ -197,32 +199,44 @@ export function planWeek(monday) {
         ...base,
         kind: 'video',
         lane: 'customer',
-        ready: false,
+        ready: true,
+        folder: `${date}-video`,
+        title: '색이 넘어가는 짧은 영상',
         from: dateOf(from),
-        note: '그 날 캐러셀의 사진에서 색이 바뀌는 10초 세로 영상',
+        note: '그 날 캐러셀의 구운 장들을 차례로 흐려 넘기는 세로 영상',
       });
     } else if (d === 3) {
       days.push({
         ...base,
         kind: 'biz',
         lane: 'business',
-        ready: false,
+        ready: true,
         topic: pick(WEEK_BIZ_TOPICS, week),
       });
+      const biz = days[days.length - 1];
+      biz.folder = `${date}-biz-${biz.topic.key}`;
+      biz.title = `업체 대상 — ${biz.topic.label}`;
+      biz.campaign = `biz-${biz.topic.key}_${date}`;
     } else {
       days.push({
         ...base,
         kind: 'magazine',
         lane: 'customer',
-        ready: false,
+        ready: true,
         article: pick(WEEK_MAGAZINE, week),
       });
+      const mag = days[days.length - 1];
+      mag.folder = `${date}-magazine-${mag.article.slug.replace(/^blog-/, '')}`;
+      mag.title = `매거진 — ${mag.article.label}`;
+      mag.campaign = `${mag.article.slug.replace(/^blog-/, 'magazine-')}_${date}`;
     }
   }
-  // 영상이 가리키는 날에 실제로 캐러셀이 있어야 한다
+  // 영상이 가리키는 날에 실제로 캐러셀이 있어야 한다 — 그 날의 폴더 · 꼬리표를 이어 받는다
   const video = days[2];
-  if (!days.some((x) => x.kind === 'carousel' && x.date === video.from))
-    throw new Error('영상의 바탕 날에 캐러셀이 없습니다');
+  const source = days.find((x) => x.kind === 'carousel' && x.date === video.from);
+  if (!source) throw new Error('영상의 바탕 날에 캐러셀이 없습니다');
+  video.fromFolder = source.folder;
+  video.campaign = `${source.layout.key}-video_${video.date}`;
   return { week: iso(start), index: week, days };
 }
 

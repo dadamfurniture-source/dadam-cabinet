@@ -2,7 +2,8 @@
  * 2026-12-02: 주간 검토 페이지 (scripts/week-review-html.mjs).
  *
  * 고정하는 것:
- *   1) 일곱 날이 모두 나온다 — 구운 날은 사진 줄, 굽지 않은 캐러셀은 「사진이 아직 없습니다」, 영상 · 업체 · 매거진은 「아직 만드는 틀이 없습니다」
+ *   1) 일곱 날이 모두 나온다 — 구운 날은 사진 줄(또는 영상), 굽지 않은 캐러셀은 「사진이 아직 없습니다」, 나머지는 「아직 굽지 않았습니다」
+ *   1-1) 영상은 video 로, 문구 확인 전인 업체 카드는 「올리지 않습니다」가 붙는다
  *   2) 사진은 상대 경로, 장마다 색 이름이 든 alt. 마지막 장은 안내 장
  *   3) 「AI 연출」 고지와 「아직 어디에도 올리지 않았습니다」가 있다
  *   4) 게시 글 · 이름의 꺾쇠는 글자로 나온다 (태그가 되지 않는다)
@@ -11,20 +12,43 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { planWeek } from '../src/week-plan.js';
-import { buildReviewHtml, esc } from '../scripts/week-review-html.mjs';
+import { buildReviewHtml, asDocument, esc } from '../scripts/week-review-html.mjs';
 
 const plan = planWeek('2026-12-07');
 const mon = plan.days[0];
 const files = ['01', '02', '03', '04', '05', '06-cta'].map((n) => `2026-12-07-x/${n}.jpg`);
 
-test('일곱 날 — 구운 날 · 굽지 않은 날 · 틀 없는 날', () => {
+test('일곱 날 — 구운 날 · 굽지 않은 날', () => {
   const html = buildReviewHtml(plan, { [mon.date]: { files, caption: '글' } });
   assert.equal(html.match(/<li class="day/g).length, 7);
   assert.equal(html.match(/<ol class="strip">/g).length, 1);
   assert.equal(html.match(/사진이 아직 없습니다/g).length, 3);
-  assert.equal(html.match(/아직 만드는 틀이 없습니다/g).length, 3);
-  assert.match(html, /이번 주는 1개가 준비됐고, 나머지 6개는 아직 자리만 있습니다/);
+  assert.equal(html.match(/아직 굽지 않았습니다/g).length, 3);
+  assert.match(html, /이번 주는 1개가 준비됐습니다\. 나머지 6개는 아직 만들지 않았습니다/);
   for (const d of plan.days) assert.ok(html.includes(d.date));
+});
+
+test('영상 · 매거진 · 업체 — 영상은 video, 문구 확인 전인 카드는 올리지 않는다고 적는다', () => {
+  const [video, biz, mag] = [plan.days[2], plan.days[3], plan.days[5]];
+  const html = buildReviewHtml(plan, {
+    [video.date]: { video: 'v/video.mp4', poster: 'v/poster.jpg', caption: '영상 글' },
+    [biz.date]: { files: ['b/01.jpg', 'b/02.jpg'], hold: '문구 확인 전 — 올리지 않습니다' },
+    [mag.date]: { files: ['m/01.jpg'] },
+  });
+  assert.ok(
+    html.includes(
+      '<video class="clip" controls playsinline preload="metadata" poster="v/poster.jpg" src="v/video.mp4"></video>'
+    )
+  );
+  assert.equal(html.match(/<video /g).length, 1);
+  assert.ok(html.includes('문구 확인 전 — 올리지 않습니다'));
+  assert.ok(html.includes(`alt="${biz.title} 1번째 장"`));
+  assert.ok(html.includes(`alt="${mag.title} 1번째 장"`));
+  assert.match(html, /이번 주는 3개가 준비됐습니다/);
+  const all = {};
+  for (const d of plan.days)
+    all[d.date] = d.kind === 'video' ? { video: 'x.mp4' } : { files: ['a.jpg'] };
+  assert.match(buildReviewHtml(plan, all), /일곱 날이 모두 찼습니다/);
 });
 
 test('사진은 상대 경로, alt 에 색 이름 — 마지막은 안내 장', () => {
@@ -60,4 +84,15 @@ test('아티팩트 꼴 — title, 문서 태그 없음, 밝음 · 어두움', ()
   assert.match(html, /prefers-color-scheme: dark/);
   assert.match(html, /:root\[data-theme="dark"\]/);
   assert.match(html, /padding-left: max\(16px, env\(safe-area-inset-left, 0px\)\)/);
+});
+
+test('완전한 문서 — DOCTYPE 로 시작하고 조각의 머리 · 몸이 제자리에', () => {
+  const frag = buildReviewHtml(plan, { [mon.date]: { files } });
+  const doc = asDocument(frag);
+  assert.ok(doc.startsWith('<!DOCTYPE html>'));
+  assert.ok(doc.indexOf('<title>SEGAN 주간 검토 2026-12-07</title>') < doc.indexOf('</head>'));
+  assert.ok(doc.indexOf('<div class="wrap">') > doc.indexOf('<body>'));
+  assert.equal(doc.match(/<img /g).length, 6);
+  assert.match(doc, /viewport-fit=cover/);
+  assert.throws(() => asDocument('<p>아님</p>'), /조각이 아닙니다/);
 });
