@@ -1,0 +1,276 @@
+{
+  "title": "0088 제작 의뢰 「제작 대기」(held) · 제작 시작 — chosen → held → accepted | declined | cancelled, 팩토리 프로젝트 · 정식 사본은 제작 시작 때만, 미리 보기 사본은 제작 대기에서 한 번, 미리 받은 답은 못 받음으로만 한 번 고친다 (scripts/rls-probe.mjs --migration database/migrations/0088_production_hold.sql --probe database/probes/0088-production-hold.json)",
+  "ids": [
+    "company_m",
+    "company_f",
+    "company_g",
+    "cust_f",
+    "proj_f",
+    "req_a",
+    "req_b",
+    "rec_a1",
+    "rec_a2",
+    "rec_b1"
+  ],
+  "users": [
+    "m_owner_user",
+    "f_owner_user"
+  ],
+  "setup": [
+    "INSERT INTO public.companies (id, kind, name, plan, status) VALUES ({{company_m}}, 'partner', 'probe M', 'manager', 'active'), ({{company_f}}, 'partner', 'probe F', 'expert', 'active'), ({{company_g}}, 'partner', 'probe G', 'agent', 'active')",
+    "INSERT INTO public.company_members (company_id, user_id, role, status) VALUES ({{company_m}}, {{m_owner_user}}, 'owner', 'active'), ({{company_f}}, {{f_owner_user}}, 'owner', 'active')",
+    "INSERT INTO public.planner_drafts (company_id, id, name, item, model, rev, created_by) VALUES ({{company_m}}, 'd-probe-a', 'probe', 'sink', '{\"id\":\"d-probe-a\"}'::jsonb, 1, {{m_owner_user}}), ({{company_m}}, 'd-probe-b', 'probe', 'sink', '{\"id\":\"d-probe-b\"}'::jsonb, 1, {{m_owner_user}}), ({{company_m}}, 'd-probe-c', 'probe', 'sink', '{\"id\":\"d-probe-c\"}'::jsonb, 1, {{m_owner_user}}), ({{company_f}}, 'pr-probe-a', 'probe', 'sink', '{\"id\":\"pr-probe-a\"}'::jsonb, 1, {{f_owner_user}})",
+    "INSERT INTO public.customers (id, company_id, name) VALUES ({{cust_f}}, {{company_f}}, 'probe M')",
+    "INSERT INTO public.projects (id, company_id, customer_id, title) VALUES ({{proj_f}}, {{company_f}}, {{cust_f}}, 'probe')",
+    "INSERT INTO public.production_requests (id, company_id, draft_id, draft_rev, item, created_by) VALUES ({{req_a}}, {{company_m}}, 'd-probe-a', 1, 'sink', {{m_owner_user}}), ({{req_b}}, {{company_m}}, 'd-probe-b', 1, 'sink', {{m_owner_user}})",
+    "INSERT INTO public.production_recommendations (id, request_id, company_id, round, rank) VALUES ({{rec_a1}}, {{req_a}}, {{company_f}}, 1, 1), ({{rec_a2}}, {{req_a}}, {{company_g}}, 1, 2), ({{rec_b1}}, {{req_b}}, {{company_f}}, 1, 1)",
+    "UPDATE public.production_requests SET status = 'recommended', round = 1 WHERE id IN ({{req_a}}, {{req_b}})",
+    "UPDATE public.production_recommendations SET chosen = true WHERE id IN ({{rec_a1}}, {{rec_b1}})",
+    "UPDATE public.production_requests SET status = 'chosen', factory_company_id = {{company_f}} WHERE id IN ({{req_a}}, {{req_b}})",
+    "UPDATE public.production_requests SET status = 'held' WHERE id = {{req_a}}",
+    "UPDATE public.production_recommendations SET response = 'accepted', responded_by = {{f_owner_user}} WHERE id = {{rec_a1}}"
+  ],
+  "roles": {
+    "anon": {
+      "role": "anon"
+    },
+    "m_owner": {
+      "role": "authenticated",
+      "user": "m_owner_user"
+    },
+    "service_role": {
+      "role": "service_role"
+    }
+  },
+  "checks": [
+    {
+      "name": "미리 받은 의뢰 — 제작 대기(held) · 고른 팩토리 있음 · 팩토리 프로젝트 없음 · 미리 받은 답 accepted",
+      "sql": "select r.status || '/' || (r.factory_company_id is not null)::text || '/' || (r.factory_project_id is null)::text || '/' || x.response from public.production_requests r join public.production_recommendations x on x.request_id = r.id where x.id = {{rec_a1}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "held/true/true/accepted"
+      }
+    },
+    {
+      "name": "읽기 — 서버만 (익명 · 의뢰한 업체 대표도 deny)",
+      "sql": "select count(*) from public.production_requests where company_id = {{company_m}} and preview_draft_id is null",
+      "expect": {
+        "anon": "deny",
+        "m_owner": "deny",
+        "service_role": "2"
+      }
+    },
+    {
+      "name": "미리 받기 chosen → held",
+      "sql": "update public.production_requests set status = 'held' where id = {{req_b}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "rows:1"
+      }
+    },
+    {
+      "name": "예전 길 chosen → accepted 는 그대로 된다",
+      "sql": "update public.production_requests set status = 'accepted', factory_project_id = {{proj_f}} where id = {{req_b}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "rows:1"
+      }
+    },
+    {
+      "name": "제작 대기에는 팩토리 프로젝트를 못 잇는다",
+      "sql": "update public.production_requests set factory_project_id = {{proj_f}} where id = {{req_a}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "제작 대기에는 정식 설계 사본을 못 적는다",
+      "sql": "update public.production_requests set factory_draft_id = 'pr-probe-a' where id = {{req_a}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "미리 보기 사본 — 제작 대기에서 한 번 적는다",
+      "sql": "update public.production_requests set preview_draft_id = 'pv-probe-a' where id = {{req_a}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "rows:1"
+      }
+    },
+    {
+      "name": "미리 보기 사본은 바꾸지 못한다",
+      "sql": "update public.production_requests set preview_draft_id = 'pv-probe-a' where id = {{req_a}}; update public.production_requests set preview_draft_id = 'pv-probe-b' where id = {{req_a}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "미리 보기 사본 id 모양 (플래너 설계 id 와 같다)",
+      "sql": "update public.production_requests set preview_draft_id = 'x' where id = {{req_a}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "답 기다림(chosen)에는 미리 보기 사본을 못 적는다",
+      "sql": "update public.production_requests set preview_draft_id = 'pv-probe-b' where id = {{req_b}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "제작 시작 held → accepted + 팩토리 프로젝트, 그 뒤 정식 사본 한 번 (미리 보기 사본은 그대로 남는다)",
+      "sql": "update public.production_requests set preview_draft_id = 'pv-probe-a' where id = {{req_a}}; update public.production_requests set status = 'accepted', factory_project_id = {{proj_f}} where id = {{req_a}}; update public.production_requests set factory_draft_id = 'pr-probe-a' where id = {{req_a}}; select status || '/' || factory_draft_id || '/' || preview_draft_id from public.production_requests where id = {{req_a}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "accepted/pr-probe-a/pv-probe-a"
+      }
+    },
+    {
+      "name": "제작을 시작한 뒤에는 미리 보기 사본을 못 고친다 (끝난 의뢰)",
+      "sql": "update public.production_requests set status = 'accepted', factory_project_id = {{proj_f}} where id = {{req_a}}; update public.production_requests set preview_draft_id = 'pv-probe-a' where id = {{req_a}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "제작 대기에서 거두기 (고른 팩토리를 비운다)",
+      "sql": "update public.production_requests set status = 'cancelled', factory_company_id = NULL where id = {{req_a}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "rows:1"
+      }
+    },
+    {
+      "name": "제작 대기에는 답 기한이 없다 (held → expired 거절)",
+      "sql": "update public.production_requests set status = 'expired' where id = {{req_a}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "되돌리기는 거절 (held → chosen)",
+      "sql": "update public.production_requests set status = 'chosen' where id = {{req_a}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "제작 대기 중에는 미리 받은 답을 못 고친다",
+      "sql": "update public.production_recommendations set response = 'declined' where id = {{rec_a1}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "제작 대기에서 못 받음 — 의뢰 declined 뒤 미리 받은 답을 declined 로 (사유 · 답한 때)",
+      "sql": "update public.production_requests set status = 'declined' where id = {{req_a}}; update public.production_recommendations set response = 'declined', reason = 'probe', responded_by = {{f_owner_user}} where id = {{rec_a1}}; select r.status || '/' || x.response || '/' || x.reason || '/' || (x.responded_at is not null)::text from public.production_requests r join public.production_recommendations x on x.request_id = r.id where x.id = {{rec_a1}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "declined/declined/probe/true"
+      }
+    },
+    {
+      "name": "미리 받은 답은 못 받음으로만 고친다 (답 없음으로는 거절)",
+      "sql": "update public.production_requests set status = 'declined' where id = {{req_a}}; update public.production_recommendations set response = 'expired' where id = {{rec_a1}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "못 받음으로 고친 답은 다시 못 고친다",
+      "sql": "update public.production_requests set status = 'declined' where id = {{req_a}}; update public.production_recommendations set response = 'declined' where id = {{rec_a1}}; update public.production_recommendations set response = 'accepted' where id = {{rec_a1}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "못 받음 뒤 다음 차례로 다시 추천 (고른 팩토리를 비운다)",
+      "sql": "update public.production_requests set status = 'declined' where id = {{req_a}}; update public.production_recommendations set response = 'declined' where id = {{rec_a1}}; insert into public.production_recommendations (request_id, company_id, round, rank) values ({{req_a}}, {{company_g}}, 2, 1); update public.production_requests set status = 'recommended', round = 2, factory_company_id = NULL where id = {{req_a}}; select status || '/' || round || '/' || coalesce(factory_company_id::text, 'none') from public.production_requests where id = {{req_a}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "recommended/2/none"
+      }
+    },
+    {
+      "name": "추천 내용(예상 가격대)은 그대로 — 0055 지킴이가 남아 있다",
+      "sql": "update public.production_recommendations set price_min = 1000 where id = {{rec_a2}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "제작 대기는 고른 팩토리가 있어야 한다 (넣을 때)",
+      "sql": "insert into public.production_requests (company_id, draft_id, draft_rev, status, round) values ({{company_m}}, 'd-probe-c', 1, 'held', 1)",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "모르는 상태는 거절 (넣을 때)",
+      "sql": "insert into public.production_requests (company_id, draft_id, draft_rev, status) values ({{company_m}}, 'd-probe-c', 1, 'probe')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    }
+  ]
+}

@@ -74,6 +74,7 @@ export const NEXT_LABEL = Object.freeze({
   hq: '본사 추천 기다림',
   choose: '팩토리 고르기',
   factory: '팩토리 답 기다림',
+  start: '제작 시작(계약금 완료)', // 팩토리가 미리 받은 의뢰(제작 대기)를 계약금 뒤에 정식 의뢰로 (2026-12-02 대표님, DB 0088)
   factory_design: '받은 설계 열기',
   make: '생산 화면 열기',
   deliver: '설치로 넘기기', // 생산이 끝나 설치 기사가 싣고 간다 (2026-12-02 대표님 — 예전 「배송으로 넘기기」)
@@ -108,8 +109,10 @@ export function stepOf(facts) {
     if (order.status === 'completed') return 'done';
     if (order.status === 'delivered') return 'install';
     if (order.status === 'in_production') return 'make';
-    // 접수 — 영업 사원(Manager 업체)이 제작 의뢰를 냈으면 생산으로 넘어간 것으로 본다
-    return !f.factory && obj(f.request) ? 'make' : 'contract';
+    // 접수 — 영업 사원(Manager 업체)이 제작 의뢰를 냈으면 생산으로 넘어간 것으로 본다.
+    //   계약금 전에 낸 의뢰(2026-12-02 — 팩토리가 미리 받아 본다)는 아직 계약 단계다: 계약금이 들어왔거나 제작이 시작된 뒤에 「생산」
+    const request = !f.factory ? obj(f.request) : null;
+    return request && (f.deposit === 'paid' || request.status === 'accepted') ? 'make' : 'contract';
   }
   if (f.stage === 'installed') return 'done';
   if (f.born) return 'make';
@@ -194,6 +197,9 @@ export function nextStep(facts, viewer, nowMs = Date.now()) {
     if (!request) return make('request', 'p-make', { allowed: manage });
     if (request.status === 'chosen')
       return make('factory', 'p-make', { wait: true, since: str(request.status_at), allowed: false });
+    // 제작 대기 — 팩토리가 미리 받았고 계약금도 들어왔다 (계약금 전이면 위에서 「계약금 입금 적기」가 먼저 나온다)
+    if (request.status === 'held')
+      return make('start', 'p-make', { since: str(request.status_at), allowed: manage });
     if (request.status === 'accepted') return make('produce', go, { since: str(request.status_at) });
     if (REQUEST_HQ_TURN.includes(request.status))
       return make('hq', 'p-make', { wait: true, since: str(request.status_at), allowed: false });

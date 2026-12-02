@@ -244,7 +244,9 @@ function tables() {
 }
 
 const HOUR = 3600 * 1000;
-const fresh = (extra = {}) => createFake({ tables: tables(), admins: [ADMIN], ...extra });
+// 이 파일은 DB 0088(제작 대기) 적용 전의 길을 본다 — 계약금 뒤에 의뢰, 팩토리가 받으면 바로 accepted.
+// 0088 뒤의 길(미리 받기 → 제작 대기 → 제작 시작)은 production-hold.test.js
+const fresh = (extra = {}) => createFake({ tables: tables(), admins: [ADMIN], hold: false, ...extra });
 const call = (fake, path, token, opts) => callWorker(worker, fake, path, token, opts);
 const kindsOf = (fake, kind) => fake.db.notification_outbox.filter((n) => n.kind === kind);
 /** 프로젝트 일지 (2026-11-21 뒤 공정 1차 둘째 묶음) — 그 프로젝트에 적힌 줄 [일, 누구 쪽, 계정, 대상] */
@@ -1243,6 +1245,7 @@ test('받기 — 의뢰 잠금에 지면(그사이 거둠) 만든 고객 · 프�
   fake = createFake({
     tables: tables(),
     admins: [ADMIN],
+    hold: false,
     before: (method, table, params, body) => {
       if (
         method === 'PATCH' &&

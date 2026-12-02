@@ -92,6 +92,7 @@ export const NEWS_LABEL = Object.freeze({
   order_completed: '설치가 끝났습니다',
   request_recommended: '본사 추천이 도착했습니다',
   request_accepted: '팩토리가 제작 의뢰를 받았습니다',
+  request_held: '팩토리가 제작 의뢰를 미리 받았습니다 (제작 대기)',
   request_declined: '팩토리가 제작 의뢰를 못 받았습니다',
   request_expired: '팩토리가 제작 의뢰에 답하지 않았습니다',
   request_received: '제작 의뢰를 받았습니다',
@@ -357,7 +358,7 @@ export async function getCompanyInbox(env, { user, nowMs = Date.now() }) {
     }
   }
   for (const r of requests || []) {
-    if (['recommended', 'accepted', 'declined', 'expired'].includes(r.status))
+    if (['recommended', 'held', 'accepted', 'declined', 'expired'].includes(r.status))
       tell(`request_${r.status}`, r.status_at, 'p-make', r.project_id, r.id);
   }
   for (const r of received || []) tell('request_received', r.status_at, 'p-make', r.factory_project_id, r.id);

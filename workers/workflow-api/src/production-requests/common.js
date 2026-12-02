@@ -9,11 +9,16 @@
  *   submitted     접수 — 본사 차례
  *   recommending  본사 검토 중 — 본사 차례
  *   recommended   추천 도착 — Manager 가 고를 차례 (본사는 고르기 전까지 다시 추천할 수 있다)
- *   chosen        팩토리 답 기다림 — 고른 팩토리가 24시간 안에 받기 · 못 받음
- *   accepted      받음 (끝) — 팩토리 쪽 프로젝트 · 설계 사본과 이어짐
+ *   chosen        팩토리 답 기다림 — 고른 팩토리가 24시간 안에 미리 받기 · 못 받음
+ *   held          제작 대기 — 팩토리가 미리 받아 설계를 본다 (미리 보기 사본). 계약금 뒤 Manager 가 「제작 시작」 (DB 0088)
+ *   accepted      받음 (끝) — 제작 시작. 팩토리 쪽 프로젝트 · 정식 설계 사본과 이어짐
  *   declined      못 받음 — 본사가 다시 추천 (그 팩토리는 이 의뢰 후보에서 빠진다)
  *   expired       24시간 답 없음 — 본사가 다시 추천 (그 팩토리는 이 의뢰 후보에서 빠진다)
  *   cancelled     거둠 (끝) — accepted 전에는 Manager 가 언제든
+ *
+ * 2026-12-02 대표님 「플래너에서 바로 제작 의뢰 … 제작에서 먼저 받아 볼수 있고, 계약금을 받고, 영업사원이 제작 시작(계약금 완료)
+ * 시동 걸면 제작 의뢰 되도록」: 계약금 확인은 의뢰를 낼 때가 아니라 「제작 시작」 때 본다 (manager.js startRequest).
+ * DB 0088 적용 전에는 예전 그대로 — 계약금 뒤에 의뢰를 내고, 팩토리가 받으면 바로 accepted (holdReady).
  *
  * 쓰는 차례 (여러 줄을 한 번에 못 쓰므로 — 상담 배정 distribution/* 와 같은 방식):
  *   의뢰 줄(production_requests)이 잠금이자 정본이다 — 「읽은 상태 · 차례 그대로일 때만」 고친다.
@@ -44,6 +49,7 @@ export const REQUEST_STATUSES = Object.freeze([
   'recommending',
   'recommended',
   'chosen',
+  'held',
   'accepted',
   'declined',
   'expired',
@@ -54,7 +60,8 @@ export const STATUS_LABEL = Object.freeze({
   recommending: '본사 검토 중',
   recommended: '추천 도착',
   chosen: '팩토리 답 기다림',
-  accepted: '팩토리가 받음',
+  held: '제작 대기',
+  accepted: '제작 시작',
   declined: '팩토리가 못 받음',
   expired: '팩토리 답 없음',
   cancelled: '거둠',
@@ -75,6 +82,7 @@ export const CANCELLABLE = Object.freeze([
   'recommending',
   'recommended',
   'chosen',
+  'held',
   'declined',
   'expired',
 ]);
@@ -83,6 +91,9 @@ export const DONE = Object.freeze(['accepted', 'cancelled']);
 export const RESPONSES = Object.freeze(['accepted', 'declined', 'expired', 'cancelled']);
 /** 이 답을 한 팩토리는 같은 의뢰의 후보에서 뺀다 — 상담 배정과 같다 (distribution/rules.js TRIED_STATES) */
 export const TRIED_RESPONSES = TRIED_STATES;
+
+/** 팩토리 쪽 미리 보기 설계 사본 id — 의뢰마다 하나 (DB planner_drafts_id_check 모양. 정식 사본은 factory.js factoryDraftIdOf `pr-`) */
+export const previewDraftIdOf = (requestId) => `pv-${String(requestId).toLowerCase()}`;
 
 /** 의뢰를 낼 수 있는 협력업체 등급 (companies.plan) — Manager 만. Expert · Agent 업체는 팩토리 자신이다 */
 export const REQUEST_PLANS = Object.freeze(['manager']);
@@ -128,6 +139,20 @@ export async function guard(job) {
     return await job();
   } catch (e) {
     if (isMissingRelation(e)) throw dbPending();
+    throw e;
+  }
+}
+
+/**
+ * 「제작 대기」를 쓸 수 있나 — DB 0088 (production_requests.preview_draft_id 칸)이 적용됐나.
+ * 아니면 예전 길 그대로 (계약금 뒤 의뢰 · 팩토리가 받으면 바로 accepted). 다른 오류는 그대로 던진다.
+ */
+export async function holdReady(env) {
+  try {
+    await selectMany(env, 'production_requests', { select: 'id,preview_draft_id', limit: '1' });
+    return true;
+  } catch (e) {
+    if (isMissingRelation(e)) return false;
     throw e;
   }
 }
@@ -290,15 +315,23 @@ export const currentRecs = (req, recs) =>
     .sort((a, b) => a.rank - b.rank);
 
 /**
- * 고른 줄의 상태 — open(답 기다림) · accepted · declined · expired · cancelled.
+ * 고른 줄의 상태 — open(답 기다림) · held(제작 대기) · accepted · declined · expired · cancelled.
  * 의뢰 줄이 정본: 추천 줄의 답이 아직 비었으면 의뢰의 상태 · 차례 · 고른 팩토리로 정한다.
+ * 미리 받은 줄은 답이 accepted 로 적혀 있다 (DB 0088) — 제작 대기인지 · 시작됐는지 · 그 뒤 거뒀는지는 의뢰 줄이 안다.
  */
 export function offerState(rec, req) {
   if (!rec || !rec.chosen) return null;
+  const mine = Boolean(req) && req.round === rec.round && req.factory_company_id === rec.company_id;
+  if (rec.response === 'accepted') {
+    if (!req) return 'accepted';
+    if (mine && (req.status === 'held' || req.status === 'accepted')) return req.status;
+    if (mine && req.status === 'declined') return 'declined';
+    return 'cancelled';
+  }
   if (rec.response) return rec.response;
-  if (req && req.round === rec.round && req.factory_company_id === rec.company_id) {
+  if (mine) {
     if (req.status === 'chosen') return 'open';
-    if (['accepted', 'declined', 'expired'].includes(req.status)) return req.status;
+    if (['held', 'accepted', 'declined', 'expired'].includes(req.status)) return req.status;
   }
   return 'cancelled';
 }
@@ -315,7 +348,8 @@ export async function closeStale(env, rec, req) {
       env,
       'production_recommendations',
       { id: `eq.${rec.id}`, response: 'is.null', select: 'id' },
-      { response: state }
+      // 제작 대기 — 팩토리의 답은 「받음」이다 (추천 줄의 답 목록에 held 는 없다)
+      { response: state === 'held' ? 'accepted' : state }
     );
   } catch (e) {
     console.warn('[production] 추천 줄 닫기 실패:', e && e.statusCode ? e.statusCode : 'error');

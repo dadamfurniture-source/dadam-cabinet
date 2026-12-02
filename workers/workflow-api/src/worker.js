@@ -84,9 +84,9 @@
  *   POST /me/orders/:orderId/as-requests(/photo) · GET /me/as-requests · POST /me/as-requests/:id/cancel ·
  *   GET /company/as-requests · POST /company/as-requests/:id/receive|done · GET /admin/as-requests — 고객 A/S 접수 (src/as-requests.js, DB 0045)
  *   GET  /brief/today — 아침 브리핑 본문 (비서를 쓰는 업체 구성원, src/brief.js)
- *   POST|GET /production-requests · GET /production-requests/:id · POST …/:id/choose|cancel — Manager 업체 제작 의뢰
+ *   POST|GET /production-requests · GET /production-requests/:id · POST …/:id/choose|start|cancel — Manager 업체 제작 의뢰
  *   GET /admin/production-requests · POST …/:id/review|recommend · GET …/:id/suggestions — 본사 추천
- *   GET /factory/production-requests · POST …/:id/accept|decline — 고른 팩토리의 받기 (src/production-requests/, DB 0050)
+ *   GET /factory/production-requests · POST …/:id/accept|decline — 고른 팩토리의 (미리) 받기 (src/production-requests/, DB 0050 · 0088)
  *
  *   GET  /public/confirm                  — 고객 열람 (X-Share-Token)
  *   POST /public/confirm/decision          — 고객 승인/수정요청
@@ -336,7 +336,7 @@ import {
   SAVE_BODY_MAX_BYTES,
 } from './planner-drafts.js';
 import { deleteSeed, listSeeds, panelOf, putSeed, rebuildPanel, runDailyPanelRebuild } from './planner-panel.js';
-import { createRequest, listMyRequests, getMyRequest, chooseFactory, cancelMyRequest } from './production-requests/manager.js';
+import { createRequest, listMyRequests, getMyRequest, chooseFactory, startRequest, cancelMyRequest } from './production-requests/manager.js';
 import { listRequestsAdmin, reviewRequest, suggestionsFor, recommendFactories } from './production-requests/admin.js';
 import { listFactoryRequests, acceptFactoryRequest, declineFactoryRequest, runProductionOfferExpiry } from './production-requests/factory.js';
 import { handlePushKey, handleSavePushSubscription, handleDeletePushSubscription } from './push/routes.js';
@@ -1907,6 +1907,7 @@ const router = createRouter([
   { method: 'GET',  path: '/production-requests',                 auth: 'jwt', handler: workRoute(listMyRequests) },
   { method: 'GET',  path: '/production-requests/:id',             auth: 'jwt', handler: workRoute(getMyRequest) },
   { method: 'POST', path: '/production-requests/:id/choose',      auth: 'jwt', handler: workRoute(chooseFactory) },
+  { method: 'POST', path: '/production-requests/:id/start',       auth: 'jwt', handler: workRoute(startRequest) },
   { method: 'POST', path: '/production-requests/:id/cancel',      auth: 'jwt', handler: workRoute(cancelMyRequest) },
   { method: 'GET',  path: '/admin/production-requests',           auth: 'jwt', handler: workRoute(listRequestsAdmin) },
   { method: 'POST', path: '/admin/production-requests/:id/review', auth: 'jwt', handler: workRoute(reviewRequest) },

@@ -299,7 +299,7 @@ export async function getCompanyProject(env, { user, projectId, nowMs = Date.now
     }
   }
   for (const r of requests || []) {
-    if (['recommended', 'accepted', 'declined', 'expired'].includes(r.status))
+    if (['recommended', 'held', 'accepted', 'declined', 'expired'].includes(r.status))
       tell(`request_${r.status}`, r.status_at, 'p-make', r.id);
   }
   for (const r of received || []) tell('request_received', r.status_at, 'p-make', r.id);

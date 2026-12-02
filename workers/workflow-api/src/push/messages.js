@@ -448,9 +448,18 @@ function productionRecommended({ count } = {}) {
 const productionItem = (item) =>
   typeof item === 'string' && Object.prototype.hasOwnProperty.call(CONSULT_ITEM_LABELS, item) ? CONSULT_ITEM_LABELS[item] : '';
 
-/** 새 제작 의뢰 — Manager 가 고른 팩토리 대표 · 실장에게. { item } (품목 키 — 목록 밖이면 뺀다). 업체 이름 · 메모 · 설계 이름 없음 */
-function productionOffered({ item } = {}) {
+/**
+ * 새 제작 의뢰 — Manager 가 고른 팩토리 대표 · 실장에게. { item } (품목 키 — 목록 밖이면 뺀다). 업체 이름 · 메모 · 설계 이름 없음.
+ * { started: true } 면 제작 시작 — 미리 받은 의뢰(제작 대기)에 계약금이 들어와 영업 사원이 시동을 걸었다 (DB 0088 — 알림 종류는 그대로)
+ */
+function productionOffered({ item, started } = {}) {
   const label = productionItem(item);
+  if (started === true)
+    return {
+      title: '제작 시작',
+      body: `미리 받은 ${label ? `${label} ` : ''}제작 의뢰가 시작됐습니다. 프로젝트에서 받은 설계를 열어 주세요.`,
+      url: FACTORY_REQUESTS_URL,
+    };
   return {
     title: '새 제작 의뢰',
     body: `${label ? `${label} ` : ''}제작 의뢰가 왔습니다. 24시간 안에 받기 · 못 받음을 골라 주세요.`,
@@ -458,18 +467,31 @@ function productionOffered({ item } = {}) {
   };
 }
 
-/** 의뢰 거둠 — 답을 기다리던(chosen) 팩토리 대표 · 실장에게. { item } (품목 키 — 목록 밖이면 뺀다). 업체 이름 · 메모 · 설계 이름 없음 */
-function productionCancelled({ item } = {}) {
+/**
+ * 의뢰 거둠 — 답을 기다리던(chosen) · 미리 받은(held) 팩토리 대표 · 실장에게. { item } (품목 키 — 목록 밖이면 뺀다), { held: true } 면 미리 받은 뒤.
+ * 업체 이름 · 메모 · 설계 이름 없음
+ */
+function productionCancelled({ item, held } = {}) {
   const label = productionItem(item);
   return {
     title: '제작 의뢰 거둠',
-    body: `의뢰한 업체가 ${label ? `${label} ` : ''}제작 의뢰를 거뒀습니다. 받기 · 못 받음을 고르지 않아도 됩니다.`,
+    body:
+      held === true
+        ? `의뢰한 업체가 미리 받은 ${label ? `${label} ` : ''}제작 의뢰를 거뒀습니다. 제작 대기가 풀렸습니다.`
+        : `의뢰한 업체가 ${label ? `${label} ` : ''}제작 의뢰를 거뒀습니다. 받기 · 못 받음을 고르지 않아도 됩니다.`,
     url: FACTORY_REQUESTS_URL,
   };
 }
 
-/** 팩토리 답 — 의뢰한 Manager 업체 대표 · 실장에게. { answer: accepted | declined | expired } */
+/** 팩토리 답 — 의뢰한 Manager 업체 대표 · 실장에게. { answer: held(미리 받음 — 제작 대기) | accepted | declined | expired } */
 function productionAnswered({ answer } = {}) {
+  if (answer === 'held') {
+    return {
+      title: '제작 의뢰 미리 받음',
+      body: '고른 팩토리가 제작 의뢰를 미리 받았습니다. 계약금을 받은 뒤 제작 시작을 눌러 주세요.',
+      url: PRODUCTION_REQUESTS_URL,
+    };
+  }
   if (answer === 'accepted') {
     return { title: '제작 의뢰 받음', body: '고른 팩토리가 제작 의뢰를 받았습니다. 제작 의뢰에서 확인해 주세요.', url: PRODUCTION_REQUESTS_URL };
   }
