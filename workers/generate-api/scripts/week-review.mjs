@@ -3,14 +3,16 @@
  *
  *   node scripts/week-review.mjs --dir <주 폴더>
  *
- * 읽는 것:  <주 폴더>/plan.json, 날마다 <날짜>-<구조>/out/*.jpg · caption.txt (carousel.mjs 가 구운 것)
- * 내는 것:  <주 폴더>/review.html        아티팩트로 게시하는 꼴 (사진은 상대 경로)
+ * 읽는 것:  <주 폴더>/plan.json, 날마다 <폴더>/out/ 의 그림 · 영상 · caption.txt (week-bake.mjs 가 구운 것)
+ * 내는 것:  <주 폴더>/review.html        조각 — 받아서 스스로 문서로 감싸는 게시 도구용 (사진은 상대 경로)
+ *           <주 폴더>/review-full.html   완전한 HTML 문서 — index.html 로 올리는 게시 도구용
  *           <주 폴더>/review-files.json  게시할 때 같이 올릴 파일 목록 { "게시 경로": "원본 경로" }
- * 굽지 않은 날은 「사진이 아직 없습니다」로 나온다.
+ * 굽지 않은 날은 그렇게 적혀 나온다. 업체 카드는 문구 확인 전이면 「올리지 않습니다」가 붙는다.
  */
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { buildReviewHtml } from './week-review-html.mjs';
+import { buildReviewHtml, asDocument } from './week-review-html.mjs';
+import { BIZ_COPY_APPROVED } from './cards-html.mjs';
 
 function args(argv) {
   const a = {};
@@ -30,30 +32,42 @@ async function main() {
   const sets = {};
   const files = {};
   for (const day of plan.days) {
-    if (day.kind !== 'carousel') continue;
-    const folder = day.folder || `${day.date}-${day.layout.key}`;
+    const folder = day.folder || (day.layout ? `${day.date}-${day.layout.key}` : null);
+    if (!folder) continue;
     const out = path.join(a.dir, folder, 'out');
     let names = [];
     try {
-      names = (await readdir(out)).filter((n) => /\.jpe?g$/i.test(n)).sort();
+      names = (await readdir(out)).sort();
     } catch {
       continue; // 아직 굽지 않은 날
     }
-    if (!names.length) continue;
-    const rel = names.map((n) => `${folder}/${n}`);
-    for (const n of names) files[`${folder}/${n}`] = path.join(out, n);
-    let caption = '';
+    const set = {};
+    const put = (n) => {
+      files[`${folder}/${n}`] = path.join(out, n);
+      return `${folder}/${n}`;
+    };
+    const video = names.find((n) => /\.(mp4|webm)$/i.test(n));
+    if (video) {
+      set.video = put(video);
+      if (names.includes('poster.jpg')) set.poster = put('poster.jpg');
+    } else {
+      set.files = names.filter((n) => /\.jpe?g$/i.test(n)).map(put);
+    }
+    if (!set.video && !set.files.length) continue;
     try {
-      caption = (await readFile(path.join(out, 'caption.txt'), 'utf8')).trim();
+      set.caption = (await readFile(path.join(out, 'caption.txt'), 'utf8')).trim();
     } catch {
       /* 글 없이도 페이지는 만든다 */
     }
-    sets[day.date] = { files: rel, caption };
+    if (day.kind === 'biz' && !BIZ_COPY_APPROVED) set.hold = '문구 확인 전 — 올리지 않습니다';
+    sets[day.date] = set;
   }
-  await writeFile(path.join(a.dir, 'review.html'), buildReviewHtml(plan, sets));
+  const html = buildReviewHtml(plan, sets);
+  await writeFile(path.join(a.dir, 'review.html'), html);
+  await writeFile(path.join(a.dir, 'review-full.html'), asDocument(html));
   await writeFile(path.join(a.dir, 'review-files.json'), JSON.stringify(files, null, 2));
   console.log(
-    `검토 페이지 ${path.join(a.dir, 'review.html')} · 준비된 날 ${Object.keys(sets).length} · 사진 ${Object.keys(files).length}장`
+    `검토 페이지 ${path.join(a.dir, 'review.html')} · 준비된 날 ${Object.keys(sets).length} · 파일 ${Object.keys(files).length}개`
   );
 }
 

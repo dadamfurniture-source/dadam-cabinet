@@ -7,7 +7,7 @@
  *   --source  게시 글 링크의 utm_source (carousel.mjs 로 넘어간다)
  *
  * 내는 것:
- *   <폴더>/plan.json                  한 주 일곱 날 (캐러셀 날은 사진마다 프롬프트)
+ *   <폴더>/plan.json                  한 주 일곱 날 (캐러셀 날은 사진마다 프롬프트, 날마다 folder)
  *   <폴더>/<날짜>-<구조>/spec.json     캐러셀 날마다 — 사진(01.jpg ~ 05.jpg)을 이 폴더에 넣고
  *                                     node scripts/carousel.mjs --spec <그 spec.json> --out <그 폴더>/out
  * 사진은 찍지 않는다. 키도 필요 없다.
@@ -35,7 +35,6 @@ async function main() {
   await mkdir(a.out, { recursive: true });
   for (const day of plan.days) {
     if (day.kind !== 'carousel') continue;
-    day.folder = `${day.date}-${day.layout.key}`;
     const dir = path.join(a.out, day.folder);
     await mkdir(dir, { recursive: true });
     const spec = carouselSpec(day, {
@@ -50,11 +49,11 @@ async function main() {
       d.kind === 'carousel'
         ? `${d.title} · ${d.layout.label} · ${d.photos.length}장`
         : d.kind === 'video'
-          ? `짧은 영상 (${d.from} 사진에서)`
+          ? `짧은 영상 (${d.from} 캐러셀에서)`
           : d.kind === 'biz'
             ? `업체 대상 카드 · ${d.topic.label}`
             : `매거진 요약 카드 · ${d.article.label}`;
-    console.log(`  ${d.date} ${d.dow}  ${what}${d.ready ? '' : '  (틀 없음 — 자리만)'}`);
+    console.log(`  ${d.date} ${d.dow}  ${what}`);
   }
 }
 

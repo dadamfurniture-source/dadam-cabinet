@@ -50,7 +50,11 @@ async function fetchImage(url) {
   const res = await fetch(url);
   if (!res.ok) return null;
   const buf = Buffer.from(await res.arrayBuffer());
-  return { base64: buf.toString('base64'), mimeType: res.headers.get('content-type') || (/\.png$/i.test(url) ? 'image/png' : 'image/jpeg'), url };
+  return {
+    base64: buf.toString('base64'),
+    mimeType: res.headers.get('content-type') || (/\.png$/i.test(url) ? 'image/png' : 'image/jpeg'),
+    url,
+  };
 }
 
 function loadSpec(file) {
@@ -62,7 +66,10 @@ function loadSpec(file) {
 
 function table(layout) {
   return layout.units
-    .map((u) => `  ${u.id.padEnd(4)} plan ${u.expected.seen}/${u.expected.doors}d+${u.expected.drawers}dr  read ${u.seen}/${u.doors}d+${u.drawers}dr`)
+    .map(
+      (u) =>
+        `  ${u.id.padEnd(4)} plan ${u.expected.seen}/${u.expected.doors}d+${u.expected.drawers}dr  read ${u.seen}/${u.doors}d+${u.drawers}dr`
+    )
     .join('\n');
 }
 
@@ -72,7 +79,10 @@ async function main() {
     console.log(HELP);
     process.exit(a.help ? 0 : 2);
   }
-  const env = { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY, ANTHROPIC_MODEL: process.env.ANTHROPIC_MODEL };
+  const env = {
+    ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+    ANTHROPIC_MODEL: process.env.ANTHROPIC_MODEL,
+  };
   if (!env.ANTHROPIC_API_KEY) {
     console.error('ANTHROPIC_API_KEY 환경 변수가 없습니다.');
     process.exit(2);
@@ -107,25 +117,46 @@ async function main() {
   const layout = normalizePlannerRead(raw, { ...pctx, model, now: new Date().toISOString() });
   layout.verify = compareLayoutToSpec(layout, spec, category);
   layout.elapsed_ms = Date.now() - t0;
-  const result = { photo: photo.url, elevation: elevation && elevation.url, elevationKind: kind, planner: layout };
+  const result = {
+    photo: photo.url,
+    elevation: elevation && elevation.url,
+    elevationKind: kind,
+    planner: layout,
+  };
 
   if (a.old) {
-    const [w, h] = String(a.wall || '3000x2400').split('x').map(Number);
-    const lctx = { category, wallAnalysis: (row && row.wall_analysis) || { wallW: w, wallH: h }, options: (row && row.options) || {} };
-    const o = await callClaudeJson(env, { prompt: buildLayoutPrompt(lctx), image: photo, schema: LAYOUT_SCHEMA });
+    const [w, h] = String(a.wall || '3000x2400')
+      .split('x')
+      .map(Number);
+    const lctx = {
+      category,
+      wallAnalysis: (row && row.wall_analysis) || { wallW: w, wallH: h },
+      options: (row && row.options) || {},
+    };
+    const o = await callClaudeJson(env, {
+      prompt: buildLayoutPrompt(lctx),
+      image: photo,
+      schema: LAYOUT_SCHEMA,
+    });
     const old = normalizeLayout(o.json, { ...lctx, model: o.model, now: new Date().toISOString() });
     old.verify = compareLayoutToSpec(old, spec, category);
     result.old = old;
   }
 
   const v = layout.verify;
-  console.log(`new  ok=${v.ok} score=${v.score}/${v.max} elevation=${kind || 'none'} shape=${layout.shape} (${layout.elapsed_ms}ms, ${model})`);
-  console.log(`     floor doors ${v.read.floorDoors}+${v.read.floorDrawers}dr / upper doors ${v.read.upperDoors ?? '-'}  (plan ${v.expected.floorDoors}+${v.expected.floorDrawers} / ${v.expected.upperDoors ?? '-'})`);
+  console.log(
+    `new  ok=${v.ok} score=${v.score}/${v.max} elevation=${kind || 'none'} shape=${layout.shape} (${layout.elapsed_ms}ms, ${model})`
+  );
+  console.log(
+    `     floor doors ${v.read.floorDoors}+${v.read.floorDrawers}dr / upper doors ${v.read.upperDoors ?? '-'}  (plan ${v.expected.floorDoors}+${v.expected.floorDrawers} / ${v.expected.upperDoors ?? '-'})`
+  );
   console.log(table(layout));
   v.issues.forEach((s) => console.log(`     - ${s}`));
   if (result.old) {
     const ov = result.old.verify;
-    console.log(`old  ok=${ov.ok} score=${ov.score}/${ov.max} floor doors ${ov.read.floorDoors}+${ov.read.floorDrawers}dr / upper ${ov.read.upperDoors ?? '-'}`);
+    console.log(
+      `old  ok=${ov.ok} score=${ov.score}/${ov.max} floor doors ${ov.read.floorDoors}+${ov.read.floorDrawers}dr / upper ${ov.read.upperDoors ?? '-'}`
+    );
     ov.issues.forEach((s) => console.log(`     - ${s}`));
   }
   if (a.out) writeFileSync(a.out, JSON.stringify(result, null, 2));

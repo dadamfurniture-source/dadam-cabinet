@@ -6,7 +6,7 @@
  *   2) 주방은 한 주에 한 번뿐이다 (대표님 「주방 말고, 다른 품목도 날마다 다르게」)
  *   3) 같은 주는 늘 같은 편성, 다음 주는 다른 구조 — 열두 구조가 모두 나온다
  *   4) 캐러셀 한 세트 = 서로 다른 색 조합 다섯, 첫 장은 새로 찍고 나머지는 색만 바꾼다. 손잡이 문장이 들어 있다
- *   5) 영상은 그 주에 캐러셀이 있는 날을 가리킨다. 영상 · 업체 · 매거진은 아직 자리만(ready false)
+ *   5) 영상은 그 주에 캐러셀이 있는 날을 가리킨다. 일곱 날 모두 폴더 · 제목 · 꼬리표가 있다
  *   6) 굽기 spec 은 carousel.mjs 가 읽는 꼴이다
  */
 import { test } from 'node:test';
@@ -134,16 +134,26 @@ test('캐러셀 한 세트 — 서로 다른 색 다섯, 첫 장은 찍고 나�
   assert.equal(new Set(sets.map((d) => d.photos[0].tone)).size, 4);
 });
 
-test('영상 · 업체 · 매거진은 자리만 — 영상은 그 주 캐러셀 날을 가리킨다', () => {
+test('영상 · 업체 · 매거진 — 폴더 · 제목 · 꼬리표가 있고, 영상은 그 주 캐러셀 날을 가리킨다', () => {
   for (let n = 0; n < 8; n++) {
     const p = planWeek(weekAfter(n));
     const [video, biz, mag] = [p.days[2], p.days[3], p.days[5]];
-    assert.equal(video.ready, false);
-    assert.ok(p.days.some((d) => d.kind === 'carousel' && d.date === video.from));
-    assert.equal(biz.ready, false);
+    const source = p.days.find((d) => d.kind === 'carousel' && d.date === video.from);
+    assert.ok(source);
+    assert.equal(video.fromFolder, source.folder);
+    assert.equal(video.folder, `${video.date}-video`);
+    assert.equal(video.campaign, `${source.layout.key}-video_${video.date}`);
     assert.ok(WEEK_BIZ_TOPICS.includes(biz.topic));
-    assert.equal(mag.ready, false);
+    assert.equal(biz.folder, `${biz.date}-biz-${biz.topic.key}`);
+    assert.equal(biz.campaign, `biz-${biz.topic.key}_${biz.date}`);
     assert.ok(WEEK_MAGAZINE.includes(mag.article));
+    assert.match(mag.folder, new RegExp(`^${mag.date}-magazine-[a-z-]+$`));
+    assert.match(mag.campaign, new RegExp(`^magazine-[a-z-]+_${mag.date}$`));
+    // 일곱 날 모두: 만들 수 있고(ready), 폴더가 서로 다르고, 제목이 있다
+    assert.ok(p.days.every((d) => d.ready === true && d.title && d.folder));
+    assert.equal(new Set(p.days.map((d) => d.folder)).size, 7);
+    for (const d of p.days.filter((x) => x.kind === 'carousel'))
+      assert.equal(d.folder, `${d.date}-${d.layout.key}`);
   }
   // 매거진 여섯 편 · 업체 주제 넷이 차례로 돈다
   const mags = new Set(

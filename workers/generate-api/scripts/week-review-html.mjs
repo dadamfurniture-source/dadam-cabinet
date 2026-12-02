@@ -76,6 +76,7 @@ const STYLE = `
   .meta { font-size: 13px; color: var(--ink-60); padding-right: 16px; }
   .strip { display: flex; gap: 8px; overflow-x: auto; padding: 0 16px 6px 0; scroll-snap-type: x proximity; }
   .strip li { flex: 0 0 auto; width: min(62vw, 230px); scroll-snap-align: start; }
+  .clip { display: block; width: min(62vw, 230px); height: auto; aspect-ratio: 9 / 16; background: var(--well); margin-right: 16px; }
   .strip img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 5; background: var(--well); }
   details { padding-right: 16px; font-size: 13.5px; }
   summary { cursor: pointer; color: var(--ink-60); }
@@ -84,46 +85,69 @@ const STYLE = `
   footer { font-size: 13px; color: var(--ink-45); border-top: 1px solid var(--line-strong); padding-top: 14px; }
 `;
 
+/** 그 날에 무엇을 다루는지 한 줄. */
+function metaOf(day) {
+  if (day.kind === 'carousel') {
+    const c = day.conditions || {};
+    return [day.layout && day.layout.label, c.home, c.shot, c.light, c.surface, c.floor]
+      .filter(Boolean)
+      .map(esc)
+      .join(' · ');
+  }
+  if (day.kind === 'video')
+    return `${esc(day.from)} 캐러셀의 구운 장들을 차례로 흐려 넘기는 세로 영상`;
+  if (day.kind === 'biz')
+    return `주제 — ${esc(day.topic && day.topic.label)} · 구독 화면의 말로 만든 넉 장`;
+  return `${esc(day.article && day.article.label)} 글을 여섯 장으로 줄인 것 — 글로 이끕니다`;
+}
+
+const titleOf = (day) =>
+  day.title ||
+  (day.kind === 'video'
+    ? '색이 넘어가는 짧은 영상'
+    : day.kind === 'biz'
+      ? `업체 대상 — ${day.topic && day.topic.label}`
+      : `매거진 — ${day.article && day.article.label}`);
+
 function dayHtml(day, set) {
   const lane =
     day.lane === 'business'
       ? '<span class="tag biz">업체</span>'
       : '<span class="tag cust">고객</span>';
   const head = `<div class="head"><span class="dow">${esc(day.dow)}</span><span class="date">${esc(day.date)}</span><span class="tag">${esc(KIND[day.kind] || day.kind)}</span>${lane}`;
-  if (day.kind !== 'carousel') {
-    const what =
-      day.kind === 'video'
-        ? `${esc(day.from)} 캐러셀의 사진에서 색이 바뀌는 10초 세로 영상`
-        : day.kind === 'biz'
-          ? `주제 — ${esc(day.topic && day.topic.label)}`
-          : `매거진 — ${esc(day.article && day.article.label)}`;
-    return `<li class="day off">${head}<span class="tag wait">아직 만드는 틀이 없습니다</span></div><p class="meta">${what}</p></li>`;
+  const title = titleOf(day);
+  const meta = metaOf(day);
+  const has = set && ((set.files && set.files.length) || set.video);
+  if (!has) {
+    const why = day.kind === 'carousel' ? '사진이 아직 없습니다' : '아직 굽지 않았습니다';
+    return `<li class="day off">${head}<span class="tag wait">${why}</span></div><h2>${esc(title)}</h2><p class="meta">${meta}</p></li>`;
   }
-  const c = day.conditions || {};
-  const cond = [day.layout && day.layout.label, c.home, c.shot, c.light, c.surface, c.floor]
-    .filter(Boolean)
-    .map(esc)
-    .join(' · ');
-  if (!set || !set.files || !set.files.length)
-    return `<li class="day off">${head}<span class="tag wait">사진이 아직 없습니다</span></div><h2>${esc(day.title)}</h2><p class="meta">${cond}</p></li>`;
-  const slides = set.files
-    .map(
-      (f, i) =>
-        `<li><img src="${esc(f)}" alt="${esc(day.title)} ${i + 1}번째 장${day.photos[i] ? ' — ' + esc(day.photos[i].tone) : ' — 안내 장'}" loading="lazy" width="1080" height="1350"></li>`
-    )
+  // 문구 확인 전인 것(업체 카드)은 올리지 않는다고 그 자리에 적는다
+  const hold = set.hold ? `<span class="tag wait">${esc(set.hold)}</span>` : '';
+  const video = set.video
+    ? `<video class="clip" controls playsinline preload="metadata"${set.poster ? ` poster="${esc(set.poster)}"` : ''} src="${esc(set.video)}"></video>`
+    : '';
+  const slides = (set.files || [])
+    .map((f, i) => {
+      const tone = day.kind === 'carousel' && day.photos && day.photos[i] ? day.photos[i].tone : '';
+      const what = tone ? ` — ${esc(tone)}` : day.kind === 'carousel' ? ' — 안내 장' : '';
+      return `<li><img src="${esc(f)}" alt="${esc(title)} ${i + 1}번째 장${what}" loading="lazy" width="1080" height="1350"></li>`;
+    })
     .join('');
+  const strip = slides ? `<ol class="strip">${slides}</ol>` : '';
   const caption = set.caption
     ? `<details><summary>게시 글 보기</summary><pre>${esc(set.caption)}</pre></details>`
     : '';
-  return `<li class="day">${head}</div><h2>${esc(day.title)}</h2><p class="meta">${cond}</p><ol class="strip">${slides}</ol>${caption}</li>`;
+  return `<li class="day">${head}${hold}</div><h2>${esc(title)}</h2><p class="meta">${meta}</p>${video}${strip}${caption}</li>`;
 }
 
 /**
  * @param {object} plan  planWeek() 결과
- * @param {Record<string, {files:string[], caption?:string}>} sets  날짜 → 구운 장(페이지 기준 상대 경로)과 게시 글
+ * @param {Record<string, {files?:string[], video?:string, poster?:string, caption?:string, hold?:string}>} sets
+ *        날짜 → 구운 장 · 영상(페이지 기준 상대 경로) · 게시 글 · 올리지 않는 까닭(hold)
  */
 export function buildReviewHtml(plan, sets = {}) {
-  const ready = plan.days.filter((d) => d.kind === 'carousel' && sets[d.date]?.files?.length);
+  const ready = plan.days.filter((d) => sets[d.date]?.files?.length || sets[d.date]?.video);
   const last = plan.days[plan.days.length - 1].date;
   return `<title>SEGAN 주간 검토 ${esc(plan.week)}</title>
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -133,11 +157,33 @@ export function buildReviewHtml(plan, sets = {}) {
   <header>
     <p class="eyebrow">SEGAN · 주간 검토</p>
     <h1>${esc(plan.week)} ~ ${esc(last)} 주에 올릴 것</h1>
-    <p class="lede">하루에 하나씩 올립니다. 이번 주는 ${ready.length}개가 준비됐고, 나머지 ${plan.days.length - ready.length}개는 아직 자리만 있습니다.</p>
+    <p class="lede">하루에 하나씩 올립니다. 이번 주는 ${ready.length}개가 준비됐습니다. ${plan.days.length - ready.length ? `나머지 ${plan.days.length - ready.length}개는 아직 만들지 않았습니다.` : '일곱 날이 모두 찼습니다.'}</p>
   </header>
-  <p class="how"><strong>빼실 것만 요일로 말씀해 주세요.</strong> 말씀이 없는 것은 그대로 올릴 것으로 둡니다. 사진을 옆으로 밀면 그 날의 여섯 장이 차례로 보입니다. 아직 어디에도 올리지 않았습니다.</p>
+  <p class="how"><strong>빼실 것만 요일로 말씀해 주세요.</strong> 말씀이 없는 것은 그대로 올릴 것으로 둡니다. 사진을 옆으로 밀면 그 날의 장들이 차례로 보입니다. 아직 어디에도 올리지 않았습니다.</p>
   <ol class="days">${plan.days.map((d) => dayHtml(d, sets[d.date])).join('')}</ol>
-  <footer>사진은 모두 AI 로 연출한 이미지이며 실제 시공 사진이 아닙니다. 색 이름은 화면과 실제 자재가 다를 수 있습니다.</footer>
+  <footer>가구 사진은 모두 AI 로 연출한 이미지이며 실제 시공 사진이 아닙니다. 색 이름은 화면과 실제 자재가 다를 수 있습니다.</footer>
 </div>
+`;
+}
+
+/**
+ * 조각(buildReviewHtml)을 완전한 HTML 문서로 감싼다 — 파일로 게시하는 도구는 <!DOCTYPE html> 로 시작하는 문서만 받는다.
+ * 조각을 받아 스스로 감싸는 도구에는 조각(review.html)을 그대로 준다.
+ */
+export function asDocument(fragment) {
+  const end = fragment.indexOf('</style>');
+  if (end < 0) throw new Error('검토 페이지 조각이 아닙니다');
+  const head = fragment.slice(0, end + '</style>'.length);
+  const body = fragment.slice(end + '</style>'.length);
+  return `<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+${head}
+<style>:root{padding-block:env(safe-area-inset-top,0px) env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}</style>
+</head>
+<body>${body}</body>
+</html>
 `;
 }

@@ -14,17 +14,15 @@
  *     "slides": [ { "file": "사진 경로", "tone": "그레이 · 월넛" }, … ]   // 경로는 spec 파일 기준
  *   }
  *
- * 필요한 것은 크롬(또는 엣지)뿐이다 — 환경 변수 CHROME_PATH 로 바꿀 수 있다. 크롬을 화면 없이 띄워
- * 개발자 도구 통로(CDP)로 HTML 한 장씩을 JPEG 로 찍는다. 다른 패키지는 쓰지 않는다 (Node 22 이상의 WebSocket).
+ * 필요한 것은 크롬(또는 엣지)뿐이다 — 환경 변수 CHROME_PATH 로 바꿀 수 있다. 굽는 부분은 chrome-bake.mjs.
  * 인스타그램 게시 API 는 JPEG 만 받는다.
  */
-import { mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { spawn } from 'node:child_process';
-import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CAROUSEL_SIZE, slideHtml, ctaHtml, buildCaption } from './carousel-html.mjs';
+import { bakePages } from './chrome-bake.mjs';
 
 function args(argv) {
   const o = {};
@@ -36,105 +34,15 @@ function args(argv) {
   return o;
 }
 
-function findChrome() {
-  const list = [
-    process.env.CHROME_PATH,
-    'C:/Program Files/Google/Chrome/Application/chrome.exe',
-    'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
-    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-    'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
-    '/usr/bin/google-chrome',
-    '/usr/bin/chromium',
-  ].filter(Boolean);
-  const found = list.find((p) => existsSync(p));
-  if (!found) throw new Error('크롬을 찾지 못했습니다 — CHROME_PATH 를 주세요');
-  return found;
-}
-
-/** 크롬을 화면 없이 띄우고 개발자 도구 주소(ws://…)가 찍힐 때까지 기다린다. */
-function launch(chrome, profile) {
-  const child = spawn(
-    chrome,
-    [
-      '--headless=new',
-      '--disable-gpu',
-      '--hide-scrollbars',
-      '--allow-file-access-from-files',
-      '--remote-debugging-port=0',
-      `--user-data-dir=${profile}`,
-      'about:blank',
-    ],
-    { stdio: ['ignore', 'ignore', 'pipe'] }
-  );
-  const ready = new Promise((resolve, reject) => {
-    let buf = '';
-    const timer = setTimeout(() => reject(new Error('크롬이 30초 안에 뜨지 않았습니다')), 30_000);
-    child.stderr.on('data', (d) => {
-      buf += d;
-      const m = buf.match(/DevTools listening on (ws:\/\/[^\s]+)/);
-      if (m) {
-        clearTimeout(timer);
-        resolve(m[1]);
-      }
-    });
-    child.on('exit', (code) => reject(new Error(`크롬이 끝났습니다 (종료 ${code})`)));
-  });
-  return { child, ready };
-}
-
-/** 개발자 도구 통로 — 보낸 번호로 답을 짝짓고, 이벤트는 이름으로 한 번 기다린다. */
-function connect(wsUrl) {
-  const ws = new WebSocket(wsUrl);
-  let seq = 0;
-  const waiting = new Map();
-  const events = new Map();
-  ws.addEventListener('message', (ev) => {
-    const msg = JSON.parse(ev.data);
-    if (msg.id && waiting.has(msg.id)) {
-      const { resolve, reject } = waiting.get(msg.id);
-      waiting.delete(msg.id);
-      if (msg.error) reject(new Error(msg.error.message));
-      else resolve(msg.result);
-    } else if (msg.method) {
-      const key = `${msg.sessionId || ''}:${msg.method}`;
-      const list = events.get(key);
-      if (list && list.length) list.shift()(msg.params);
-    }
-  });
-  const open = new Promise((resolve, reject) => {
-    ws.addEventListener('open', resolve);
-    ws.addEventListener('error', () => reject(new Error('개발자 도구에 붙지 못했습니다')));
-  });
-  return {
-    open,
-    send(method, params = {}, sessionId) {
-      const id = ++seq;
-      ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
-      return new Promise((resolve, reject) => waiting.set(id, { resolve, reject }));
-    },
-    once(method, sessionId) {
-      const key = `${sessionId || ''}:${method}`;
-      return new Promise((resolve) => {
-        if (!events.has(key)) events.set(key, []);
-        events.get(key).push(resolve);
-      });
-    },
-    close() {
-      ws.close();
-    },
-  };
-}
-
-async function main() {
-  const a = args(process.argv.slice(2));
-  if (!a.spec || !a.out) throw new Error('--spec <spec.json> --out <폴더> 가 필요합니다');
-  const specFile = path.resolve(a.spec);
+/**
+ * spec 파일 하나를 굽는다 — 다른 스크립트(week-bake.mjs)도 부른다.
+ * @returns {Promise<{files:string[], tones:string[], caption:string}>}
+ */
+export async function bakeCarousel(specPath, outDir, { source, quiet = false } = {}) {
+  const specFile = path.resolve(specPath);
   const spec = JSON.parse(await readFile(specFile, 'utf8'));
   const base = path.dirname(specFile);
-  const out = path.resolve(a.out);
-  const tmp = path.join(os.tmpdir(), `carousel-${process.pid}`);
-  await mkdir(tmp, { recursive: true });
-  await mkdir(out, { recursive: true });
+  const out = path.resolve(outDir);
 
   const slides = spec.slides || [];
   for (const s of slides) {
@@ -157,60 +65,12 @@ async function main() {
     html: ctaHtml({ tones, subject: spec.subject || 'kitchen', headline: spec.headline }),
   });
 
-  const { child, ready } = launch(findChrome(), path.join(tmp, 'profile'));
-  const files = [];
-  try {
-    const cdp = connect(await ready);
-    await cdp.open;
-    const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
-    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
-    await cdp.send('Page.enable', {}, sessionId);
-    await cdp.send(
-      'Emulation.setDeviceMetricsOverride',
-      {
-        width: CAROUSEL_SIZE.width,
-        height: CAROUSEL_SIZE.height,
-        deviceScaleFactor: 1,
-        mobile: false,
-      },
-      sessionId
-    );
-    for (const p of pages) {
-      const html = path.join(tmp, `${p.name}.html`);
-      await writeFile(html, p.html);
-      const loaded = cdp.once('Page.loadEventFired', sessionId);
-      await cdp.send('Page.navigate', { url: pathToFileURL(html).href }, sessionId);
-      await loaded;
-      // 큰 사진이 다 풀릴 때까지 — 그림이 모두 complete 인지 페이지에 묻는다
-      await cdp.send(
-        'Runtime.evaluate',
-        {
-          expression:
-            'Promise.all([...document.images].map((i) => (i.decode ? i.decode().catch(() => 0) : 0))).then(() => document.fonts.ready).then(() => 1)',
-          awaitPromise: true,
-        },
-        sessionId
-      );
-      const shot = await cdp.send(
-        'Page.captureScreenshot',
-        { format: 'jpeg', quality: 92 },
-        sessionId
-      );
-      const jpg = path.join(out, `${p.name}.jpg`);
-      await writeFile(jpg, Buffer.from(shot.data, 'base64'));
-      files.push(path.basename(jpg));
-      console.log(`만듦 ${jpg}`);
-    }
-    cdp.close();
-  } finally {
-    child.removeAllListeners('exit');
-    child.kill();
-  }
+  const files = await bakePages(pages, out, CAROUSEL_SIZE, { quiet });
 
   const caption = buildCaption({
     title: spec.title,
     tones,
-    source: (typeof a.source === 'string' && a.source) || spec.source || undefined,
+    source: (typeof source === 'string' && source) || spec.source || undefined,
     campaign: spec.campaign,
     subject: spec.subject || 'kitchen',
     tags: spec.tags,
@@ -224,11 +84,20 @@ async function main() {
       2
     )
   );
-  await rm(tmp, { recursive: true, force: true }).catch(() => {});
-  console.log(`글 ${path.join(out, 'caption.txt')}`);
+  if (!quiet) console.log(`글 ${path.join(out, 'caption.txt')}`);
+  return { files, tones, caption };
 }
 
-main().catch((e) => {
-  console.error(e.message || e);
-  process.exit(1);
-});
+async function main() {
+  const a = args(process.argv.slice(2));
+  if (!a.spec || !a.out) throw new Error('--spec <spec.json> --out <폴더> 가 필요합니다');
+  await bakeCarousel(a.spec, a.out, { source: a.source });
+}
+
+// 바로 돌렸을 때만 — 다른 스크립트가 불러 쓸 때는 돌지 않는다
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main().catch((e) => {
+    console.error(e.message || e);
+    process.exit(1);
+  });
+}
