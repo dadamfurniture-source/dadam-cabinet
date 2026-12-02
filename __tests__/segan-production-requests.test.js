@@ -159,6 +159,36 @@ const chosenDetail = (id) =>
       }),
     ],
   });
+/** 제작 대기 — 고른 팩토리가 미리 받았다 (워커 manager.js — deposit_paid · can_start) */
+const heldReq = (id, extra = {}) =>
+  req(id, {
+    status: 'held',
+    label: '제작 대기',
+    status_at: '2026-11-06T02:00:00Z', // 3일 1시간 전
+    can_choose: false,
+    factory: { company_id: F2, name: '다라 가구' },
+    deposit_paid: false,
+    can_start: true,
+    ...extra,
+  });
+const heldDetail = (id, extra = {}) =>
+  detail(id, {
+    ...heldReq(id),
+    recommendations: [
+      rec(F1, '가나 공방', { rank: 1 }),
+      rec(F2, '다라 가구', {
+        rank: 2,
+        chosen: true,
+        offer: {
+          state: 'held',
+          chosen_at: '2026-11-05T01:00:00Z',
+          expires_at: null,
+          responded_at: '2026-11-06T02:00:00Z',
+        },
+      }),
+    ],
+    ...extra,
+  });
 const drafts = () =>
   ok({
     items: [
@@ -210,7 +240,7 @@ const offer = (id, extra = {}) => ({
 });
 
 /**
- * me.html 을 올린다. 응답: partner · list() · detail(id) · create(body) · choose(body, id) · cancel(id) ·
+ * me.html 을 올린다. 응답: partner · list() · detail(id) · create(body) · choose(body, id) · start(id) · cancel(id) ·
  * drafts() · projects() · factory() · accept(id) · decline(body, id)
  */
 async function load(options = {}) {
@@ -223,6 +253,7 @@ async function load(options = {}) {
     create: () => ok(req(R2, { status: 'submitted', label: '접수' }), 201),
     choose: () => ok({ id: R1, status: 'chosen' }),
     cancel: () => ok({ id: R1, status: 'cancelled' }),
+    start: () => ok({ id: R1, status: 'accepted' }),
     drafts,
     projects: companyProjects,
     factory: () => ok({ ready: true, can_act: true, items: [] }),
@@ -295,6 +326,8 @@ async function load(options = {}) {
       return reply(await opts.choose(body, m[1]));
     if ((m = /^\/production-requests\/([^/]+)\/cancel$/.exec(tail)))
       return reply(await opts.cancel(m[1]));
+    if ((m = /^\/production-requests\/([^/]+)\/start$/.exec(tail)))
+      return reply(await opts.start(m[1]));
     if ((m = /^\/production-requests\/([^/]+)$/.exec(tail))) return reply(await opts.detail(m[1]));
     if (tail === '/factory/production-requests') return reply(await opts.factory());
     if ((m = /^\/factory\/production-requests\/([^/]+)\/accept$/.exec(tail)))
@@ -417,6 +450,7 @@ describe('자리 · 이름 — 워커와 같은 값', () => {
       'recommending',
       'recommended',
       'chosen',
+      'held',
       'accepted',
       'declined',
       'expired',
@@ -463,7 +497,7 @@ describe('누가 보나 — 등급(company.plan)으로, 직책(role)과 견주�
     expect(visible(box())).toBe(true);
     expect(box().querySelector('[data-act="new"]')).toBeNull();
     expect(box().querySelector('.mk-note').textContent).toContain(
-      '의뢰 · 고르기 · 거두기는 대표 · 실장이 합니다.'
+      '의뢰 · 고르기 · 제작 시작 · 거두기는 대표 · 실장이 합니다.'
     );
     await click(box().querySelector('[data-act="pick"]'));
     await until(() => box().querySelector('.me-prq-detail'));
@@ -522,8 +556,9 @@ describe('Manager — 목록 · 단계 · 추천 카드', () => {
       '접수',
       '본사 검토',
       '추천 도착',
-      '팩토리 답 기다림',
-      '받음',
+      '팩토리 답',
+      '제작 대기',
+      '제작 시작',
     ]);
     expect(d.querySelector('[aria-current="step"]').textContent).toBe('추천 도착');
     expect(steps.filter((s) => s.classList.contains('me-step--done'))).toHaveLength(3);
@@ -649,7 +684,7 @@ describe('Manager — 목록 · 단계 · 추천 카드', () => {
     await click(item.querySelector('[data-act="pick"]'));
     await until(() => box().querySelector('.me-prq-detail [data-offer]'));
     expect(box().querySelector('.me-prq-detail [aria-current="step"]').textContent).toBe(
-      '팩토리 답 기다림'
+      '팩토리 답'
     );
     expect(box().querySelector('.me-prq-detail [data-offer]').textContent).toBe('고름 · 답 기다림');
     expect(box().querySelectorAll('[data-expires]')).toHaveLength(1); // 기한은 한 번만
@@ -811,7 +846,7 @@ describe('Manager — 「제작 의뢰」 시트', () => {
       '팩토리 주소로 채웠습니다. 현장이 다르면 바꿔 주세요.'
     );
     expect(form.querySelector('[data-photo-note]').textContent).toBe(
-      '고른 플래너 설계는 팩토리가 받을 때 사본으로 넘어갑니다. 현장 사진은 보내지 않습니다.'
+      '고른 플래너 설계는 팩토리가 미리 받을 때 미리 보기 사본으로, 제작을 시작할 때 정식 사본으로 넘어갑니다. 현장 사진은 보내지 않습니다.'
     );
     expect(form.querySelector('textarea[name="note"]').getAttribute('maxlength')).toBe('1000');
   });
@@ -968,7 +1003,7 @@ describe('팩토리 — 제작 의뢰함', () => {
       ...extra,
     });
 
-  test('답할 의뢰가 먼저 — 업체 · 품목 · 지역 · 고른 때 · 답 기한 · 남은 시간 · 의뢰 내용, 받기 · 못 받음', async () => {
+  test('답할 의뢰가 먼저 — 업체 · 품목 · 지역 · 고른 때 · 답 기한 · 남은 시간 · 의뢰 내용, 미리 받기 · 못 받음', async () => {
     const O2 = '55555555-5555-4555-8555-555555555552';
     await loadF({
       factory: factoryOf([
@@ -1000,7 +1035,7 @@ describe('팩토리 — 제작 의뢰함', () => {
     expect(first.textContent).toContain('김고객 주방 · 벽 2 · 모듈 9');
     expect(first.textContent).toContain('상판은 세라믹으로 생각합니다');
     expect([...first.querySelectorAll('button')].map((b) => b.textContent)).toEqual([
-      '받기',
+      '미리 받기',
       '못 받음',
     ]);
     expect(fbox().querySelector('.me-prq-past').textContent).toBe('지난 의뢰');
@@ -1008,14 +1043,14 @@ describe('팩토리 — 제작 의뢰함', () => {
     expect(rows[1].querySelectorAll('button')).toHaveLength(0);
   });
 
-  test('직원 — 단추 없이 「받기 · 못 받음은 대표 · 실장이 합니다」', async () => {
+  test('직원 — 단추 없이 「미리 받기 · 못 받음은 대표 · 실장이 합니다」', async () => {
     await loadF({
       partner: partnerMe({ plan: 'agent', role: 'staff' }),
       factory: factoryOf([offer(R1, { can_act: false })], false),
     });
     expect(fbox().querySelectorAll('button')).toHaveLength(0);
     expect(fbox().querySelector('.mk-note').textContent).toContain(
-      '받기 · 못 받음은 대표 · 실장이 합니다.'
+      '미리 받기 · 못 받음은 대표 · 실장이 합니다.'
     );
   });
 
@@ -1027,7 +1062,7 @@ describe('팩토리 — 제작 의뢰함', () => {
     expect(row.querySelectorAll('button')).toHaveLength(0);
   });
 
-  test('받기 → POST accept → 「프로젝트와 플래너 설계 사본을 만들었습니다」, 프로젝트 칸도 다시 읽는다', async () => {
+  test('DB 0088 전 서버 — 미리 받기 → POST accept → 답에 status 가 없으면 바로 받음: 「프로젝트와 플래너 설계 사본을 만들었습니다」, 프로젝트 칸도 다시 읽는다', async () => {
     let accepted = false;
     const calls = await loadF({
       factory: () =>
@@ -1048,7 +1083,7 @@ describe('팩토리 — 제작 의뢰함', () => {
       },
     });
     const before = gets(calls, '/company/projects').length;
-    await click(button(fbox(), '받기'));
+    await click(button(fbox(), '미리 받기'));
     await until(() =>
       fbox().textContent.includes('받았습니다. 프로젝트와 플래너 설계 사본을 만들었습니다.')
     );
@@ -1150,5 +1185,330 @@ describe('팩토리 — 제작 의뢰함', () => {
     expect(F.listOf({ success: true, data: { ready: false, items: [] } })).toBeNull();
     expect(F.canSee({ company: company({ plan: 'manager', role: 'manager' }) })).toBe(false);
     expect(F.canSee({ company: company({ plan: 'expert', role: 'staff' }) })).toBe(true);
+  });
+});
+
+describe('Manager — 제작 대기 · 제작 시작(계약금 완료) (2026-12-02, DB 0088)', () => {
+  const loadHeld = (row, det, extra = {}) =>
+    load({
+      list: () => ok({ ready: true, can_act: true, can_create: true, items: [row] }),
+      detail: () => ok(det),
+      ...extra,
+    });
+
+  test('순수 값 — 며칠째 · 제작 대기 한 줄 · 상태 글', async () => {
+    await load();
+    const P = window.SeganProduction;
+    expect(P.STEPS.map((x) => x[0])).toEqual([
+      'submitted',
+      'recommending',
+      'recommended',
+      'chosen',
+      'held',
+      'accepted',
+    ]);
+    expect(P.stepIndex('held')).toBe(4);
+    expect(P.stepIndex('accepted')).toBe(5);
+    expect(P.OFFER_LABEL.held).toBe('미리 받음');
+    expect(P.sinceText('2026-11-09T01:00:00Z', NOW)).toBe('오늘');
+    expect(P.sinceText('2026-11-06T02:00:00Z', NOW)).toBe('3일째');
+    expect(P.sinceText('', NOW)).toBe('');
+    expect(P.heldText(heldReq(R1), NOW)).toBe(
+      '「다라 가구」 미리 받음 · 제작 대기 · 3일째 · 계약금 전'
+    );
+    expect(P.heldText(heldReq(R1, { deposit_paid: true }), NOW)).toBe(
+      '「다라 가구」 미리 받음 · 제작 대기 · 3일째 · 계약금 완료 — 제작 시작을 눌러 주세요'
+    );
+    // 계약금을 모르면(수주가 아직 없다 등) 그 말은 뺀다
+    expect(P.heldText(heldReq(R1, { deposit_paid: null, factory: null }), NOW)).toBe(
+      '미리 받음 · 제작 대기 · 3일째'
+    );
+    expect(P.statusNote(heldReq(R1))).toContain('계약금 받은 날을 적은 뒤');
+    expect(P.statusNote(heldReq(R1, { deposit_paid: true }))).toContain('계약금도 들어왔습니다');
+    expect(P.statusNote({ status: 'nope' })).toBe('');
+    expect(read('segan/shell.css')).toContain('.me-steps--6 {');
+  });
+
+  test('제작 대기 — 줄 위에 「미리 받음 · 제작 대기 · n일째 · 계약금 전」, 펼치면 단계 「제작 대기」 · 「제작 시작(계약금 완료)」 단추 · 고른 카드 「고름 · 미리 받음」', async () => {
+    await loadHeld(heldReq(R1), heldDetail(R1));
+    const item = box().querySelector(`[data-request="${R1}"]`);
+    expect(item.querySelector('.me-badge').textContent).toBe('제작 대기');
+    expect(item.querySelector('[data-held]').textContent).toBe(
+      '「다라 가구」 미리 받음 · 제작 대기 · 3일째 · 계약금 전'
+    );
+    expect(item.querySelector('[data-expires]')).toBeNull(); // 제작 대기에는 기한이 없다
+    await click(item.querySelector('[data-act="pick"]'));
+    await until(() => box().querySelector('.me-prq-detail'));
+    const d = box().querySelector('.me-prq-detail');
+    expect(d.querySelectorAll('.me-step')).toHaveLength(6);
+    expect(d.querySelector('.me-steps').classList.contains('me-steps--6')).toBe(true);
+    expect(d.querySelector('[aria-current="step"]').textContent).toBe('제작 대기');
+    expect(d.querySelector('[data-status-note]').textContent).toContain(
+      '고른 팩토리가 미리 받아 설계를 보고 있습니다.'
+    );
+    expect(d.querySelector('[data-act="start"]').textContent).toBe('제작 시작(계약금 완료)');
+    expect(d.querySelector('[data-offer]').textContent).toBe('고름 · 미리 받음');
+    expect(d.querySelector('[data-act="choose"]')).toBeNull();
+  });
+
+  test('직원 · 옛 서버(can_start 없음) — 제작 시작 단추가 없다', async () => {
+    await loadHeld(
+      heldReq(R1, { can_start: false, can_cancel: false }),
+      heldDetail(R1, { can_start: false, can_cancel: false })
+    );
+    await click(box().querySelector('[data-act="pick"]'));
+    await until(() => box().querySelector('.me-prq-detail'));
+    expect(box().querySelector('[data-act="start"]')).toBeNull();
+    const old = heldDetail(R1);
+    delete old.can_start;
+    await loadHeld(heldReq(R1), old);
+    await click(box().querySelector('[data-act="pick"]'));
+    await until(() => box().querySelector('.me-prq-detail'));
+    expect(box().querySelector('[data-act="start"]')).toBeNull();
+  });
+
+  test('제작 시작 → 가운데 창으로 한 번 묻고 → POST start → 「제작을 시작했습니다」, 목록을 다시 읽는다', async () => {
+    let started = false;
+    const calls = await loadHeld(null, null, {
+      list: () =>
+        ok({
+          ready: true,
+          can_act: true,
+          can_create: true,
+          items: [
+            started
+              ? req(R1, {
+                  status: 'accepted',
+                  label: '팩토리가 받음',
+                  can_choose: false,
+                  can_cancel: false,
+                  factory: { company_id: F2, name: '다라 가구' },
+                })
+              : heldReq(R1, { deposit_paid: true }),
+          ],
+        }),
+      detail: () =>
+        ok(
+          started
+            ? heldDetail(R1, {
+                status: 'accepted',
+                label: '팩토리가 받음',
+                can_start: false,
+                can_cancel: false,
+              })
+            : heldDetail(R1, { deposit_paid: true })
+        ),
+      start: (id) => {
+        started = true;
+        return ok({ id, status: 'accepted' });
+      },
+    });
+    await click(box().querySelector('[data-act="pick"]'));
+    await until(() => box().querySelector('[data-act="start"]'));
+    expect(box().querySelector('[data-status-note]').textContent).toContain(
+      '계약금도 들어왔습니다'
+    );
+    await click(box().querySelector('[data-act="start"]'));
+    await until(() => dialog());
+    expect(posts(calls, /\/start$/)).toHaveLength(0); // 묻기 전에는 보내지 않는다
+    expect(dialog().textContent).toContain('「다라 가구」에 제작을 시작할까요?');
+    expect(dialog().textContent).toContain('그 뒤에는 의뢰를 거둘 수 없습니다');
+    await click(dialog().querySelector('[data-confirm="yes"]'));
+    await until(() =>
+      box().textContent.includes('제작을 시작했습니다. 설계 사본이 팩토리로 넘어갔습니다.')
+    );
+    expect(posts(calls, /\/start$/).map((f) => [f.url, f.body])).toEqual([
+      [WORK + `/production-requests/${R1}/start`, undefined],
+    ]);
+    expect(box().querySelector(`[data-request="${R1}"] .me-badge`).textContent).toBe(
+      '팩토리가 받음'
+    );
+    expect(box().querySelector('[data-act="start"]')).toBeNull();
+  });
+
+  test('계약금 전(409 deposit_required) — 서버 글을 창 안에 적고 창은 그대로, 의뢰는 그대로 제작 대기', async () => {
+    const calls = await loadHeld(heldReq(R1), heldDetail(R1), {
+      start: () =>
+        fail(409, 'deposit_required', '계약금 받은 날을 먼저 적어 주세요 (수주 창 › 수금).'),
+    });
+    await click(box().querySelector('[data-act="pick"]'));
+    await until(() => box().querySelector('[data-act="start"]'));
+    await click(box().querySelector('[data-act="start"]'));
+    await until(() => dialog());
+    await click(dialog().querySelector('[data-confirm="yes"]'));
+    await until(() => dialog() && !dialog().querySelector('[data-err]').hidden);
+    expect(dialog().querySelector('[data-err]').textContent).toBe(
+      '계약금 받은 날을 먼저 적어 주세요 (수주 창 › 수금).'
+    );
+    expect(posts(calls, /\/start$/)).toHaveLength(1);
+    expect(box().querySelector(`[data-request="${R1}"] .me-badge`).textContent).toBe('제작 대기');
+  });
+
+  test('그사이 바뀜(409 not_held) — 창을 닫고 그 줄에 서버 글, 목록을 다시 읽는다', async () => {
+    const calls = await loadHeld(heldReq(R1), heldDetail(R1), {
+      start: () => fail(409, 'not_held', '제작 대기인 의뢰가 아닙니다.'),
+    });
+    await click(box().querySelector('[data-act="pick"]'));
+    await until(() => box().querySelector('[data-act="start"]'));
+    const before = gets(calls, '/production-requests').length;
+    await click(box().querySelector('[data-act="start"]'));
+    await until(() => dialog());
+    await click(dialog().querySelector('[data-confirm="yes"]'));
+    await until(() => box().textContent.includes('제작 대기인 의뢰가 아닙니다.'));
+    expect(gets(calls, '/production-requests').length).toBeGreaterThan(before);
+  });
+
+  test('제작 대기에서 거두기 — 「미리 받은 팩토리의 제작 대기도 풀립니다」', async () => {
+    const calls = await loadHeld(heldReq(R1), heldDetail(R1));
+    await click(box().querySelector('[data-act="pick"]'));
+    await until(() => box().querySelector('[data-act="cancel"]'));
+    await click(box().querySelector('[data-act="cancel"]'));
+    await until(() => dialog());
+    expect(dialog().textContent).toContain('미리 받은 팩토리의 제작 대기도 풀립니다.');
+    expect(posts(calls, /\/cancel$/)).toHaveLength(0);
+  });
+});
+
+describe('팩토리 — 미리 받기 · 제작 대기 (2026-12-02, DB 0088)', () => {
+  const O1 = '55555555-5555-4555-8555-555555555561';
+  const heldOffer = (extra = {}) =>
+    offer(O1, {
+      state: 'held',
+      expires_at: null,
+      responded_at: '2026-11-07T02:00:00Z', // 2일 1시간 전
+      can_act: false,
+      can_decline: true,
+      preview_draft_id: `pv-${O1}`,
+      ...extra,
+    });
+  const loadF = (extra = {}) =>
+    load({
+      url: '/segan/me.html#factory-requests',
+      partner: partnerMe({ plan: 'agent' }),
+      ...extra,
+    });
+  const items = (list, can_act = true) => ok({ ready: true, can_act, items: list });
+
+  test('순수 값 — 셋으로 나누기 · 며칠째 · 플래너 주소', async () => {
+    await loadF();
+    const F = window.SeganFactoryRequests;
+    const parts = F.splitItems(
+      [offer(R1), heldOffer(), offer(R2, { state: 'declined', can_act: false })],
+      NOW
+    );
+    expect(parts.open.map((x) => x.id)).toEqual([R1]);
+    expect(parts.held.map((x) => x.id)).toEqual([O1]);
+    expect(parts.past.map((x) => x.id)).toEqual([R2]);
+    expect(F.isHeld(heldOffer())).toBe(true);
+    expect(F.isHeld(offer(R1))).toBe(false);
+    expect(F.heldSinceText('2026-11-07T02:00:00Z', NOW)).toBe('제작 대기 2일째');
+    expect(F.heldSinceText('2026-11-09T02:00:00Z', NOW)).toBe('제작 대기 오늘');
+    expect(F.heldSinceText(null, NOW)).toBe('');
+    const base = window.SeganShell.ROLE_LINKS.find((l) => l.key === 'planner').href;
+    expect(F.plannerDraftUrl(`pv-${O1}`)).toBe(base + `?draft=pv-${O1}`);
+    for (const bad of ['', null, 'a', 'x y z w', '-abcd', 'abcd?x=1', 'ab/cd', 'a'.repeat(82)])
+      expect(F.plannerDraftUrl(bad)).toBe('');
+    expect(F.STATE_LABEL.held).toBe('제작 대기');
+  });
+
+  test('미리 받기 → POST accept → 답 status held: 「미리 받았습니다」, 프로젝트 칸은 다시 읽지 않는다 → 「제작 대기 · 계약금 전」 칸에 미리 보기 설계 열기 · 못 받음', async () => {
+    let held = false;
+    const calls = await loadF({
+      factory: () =>
+        items([held ? heldOffer({ responded_at: '2026-11-09T03:00:00Z' }) : offer(O1)]),
+      accept: (id) => {
+        held = true;
+        return ok({ request_id: id, status: 'held', preview_draft_id: `pv-${id}` });
+      },
+    });
+    const before = gets(calls, '/company/projects').length;
+    await click(button(fbox(), '미리 받기'));
+    await until(() =>
+      fbox().textContent.includes('미리 받았습니다. 미리 보기 설계를 먼저 열어 볼 수 있습니다.')
+    );
+    expect(posts(calls, /\/accept$/).map((f) => f.url)).toEqual([
+      WORK + `/factory/production-requests/${O1}/accept`,
+    ]);
+    expect(fbox().querySelector('[data-held-title]').textContent).toBe('제작 대기 · 계약금 전');
+    const row = fbox().querySelector('[data-offer]');
+    expect(row.querySelector('.me-badge').textContent).toBe('제작 대기');
+    expect(row.classList.contains('me-cs-item--off')).toBe(false);
+    expect(row.querySelector('[data-expires]')).toBeNull();
+    expect(row.querySelector('[data-held]').textContent).toContain(
+      '제작 대기 오늘 · 미리 받은 의뢰입니다.'
+    );
+    const base = window.SeganShell.ROLE_LINKS.find((l) => l.key === 'planner').href;
+    const a = row.querySelector('a[data-preview]');
+    expect(a.textContent).toBe('미리 보기 설계 열기');
+    expect(a.getAttribute('href')).toBe(base + `?draft=pv-${O1}`);
+    expect([...row.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['못 받음']);
+    expect(row.querySelector('a[href="#partner-projects"]')).toBeNull(); // 프로젝트는 제작 시작 뒤에
+    await flush();
+    expect(gets(calls, '/company/projects').length).toBe(before);
+  });
+
+  test('제작 대기에서 못 받음 — 사유 칸 → POST decline → 지난 의뢰로', async () => {
+    let declined = false;
+    const calls = await loadF({
+      factory: () =>
+        items([
+          declined
+            ? offer(O1, {
+                state: 'declined',
+                can_act: false,
+                can_decline: false,
+                design: null,
+                note: null,
+              })
+            : heldOffer(),
+        ]),
+      decline: (body, id) => {
+        declined = true;
+        return ok({ request_id: id, status: 'declined' });
+      },
+    });
+    await click(button(fbox(), '못 받음'));
+    const form = fbox().querySelector('[data-form="decline"]');
+    expect(form.getAttribute('data-id')).toBe(O1);
+    expect(fbox().querySelector('a[data-preview]')).toBeNull(); // 사유를 적는 동안은 사유 칸만
+    form.querySelector('textarea').value = '자재가 맞지 않습니다';
+    await click(button(fbox(), '못 받음 보내기'));
+    await until(() => fbox().textContent.includes('못 받음으로 돌려보냈습니다.'));
+    expect(posts(calls, /\/decline$/).map((f) => [f.url, f.body])).toEqual([
+      [WORK + `/factory/production-requests/${O1}/decline`, { reason: '자재가 맞지 않습니다' }],
+    ]);
+    expect(fbox().querySelector('[data-held-title]')).toBeNull();
+    expect(fbox().querySelector('[data-offer] .me-badge').textContent).toBe('못 받음');
+  });
+
+  test('미리 보기 설계가 빠졌으면 「미리 보기 다시 만들기」 → 같은 받기를 다시 보낸다', async () => {
+    let made = false;
+    const calls = await loadF({
+      factory: () => items([heldOffer(made ? {} : { preview_draft_id: null })]),
+      accept: (id) => {
+        made = true;
+        return ok({ request_id: id, status: 'held', preview_draft_id: `pv-${id}` });
+      },
+    });
+    const row = fbox().querySelector('[data-offer]');
+    expect(row.querySelector('[data-held]').textContent).toContain(
+      '미리 보기 설계가 아직 없습니다.'
+    );
+    expect(row.querySelector('a[data-preview]')).toBeNull();
+    await click(row.querySelector('[data-act="preview"]'));
+    await until(() => fbox().textContent.includes('미리 보기 설계를 만들었습니다.'));
+    expect(posts(calls, /\/accept$/)).toHaveLength(1);
+    expect(fbox().querySelector('a[data-preview]')).not.toBeNull();
+    expect(fbox().querySelector('[data-act="preview"]')).toBeNull();
+  });
+
+  test('직원 — 제작 대기를 보기만 (미리 보기 설계 열기는 된다, 못 받음 · 다시 만들기는 없다)', async () => {
+    await loadF({
+      partner: partnerMe({ plan: 'agent', role: 'staff' }),
+      factory: () => items([heldOffer({ can_decline: false })], false),
+    });
+    const row = fbox().querySelector('[data-offer]');
+    expect(row.querySelector('a[data-preview]')).not.toBeNull();
+    expect(row.querySelectorAll('button')).toHaveLength(0);
   });
 });
