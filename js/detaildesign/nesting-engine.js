@@ -96,8 +96,9 @@
   /**
    * 재단 배치에서 빼는 상판 — 상판 업체에 발주하는 석재 (2026-10-18 사장님: 상판 발주 요청서 대상, data-constants.js TOP_MATERIALS).
    *   2026-11-05 사장님 「석재 상판은 사내 재단 원장에서 뺀다 · MDF · PB 상판은 그대로 재단」 (작업지시서 손보기 5).
+   *   2026-12-03 대표님: PT 상판(포스트포밍 30T)도 상판 업체 발주 — 석재와 같이 뺀다.
    */
-  const OUTSOURCED_TOP_MATERIALS = ['인조대리석', '엔지니어드 스톤', '세라믹'];
+  const OUTSOURCED_TOP_MATERIALS = ['인조대리석', '엔지니어드 스톤', '세라믹', 'PT'];
 
   /** 석재 상판 행인가 — 상판 칸(slot top) 또는 부품 이름 「상판」 이고 자재가 석재 */
   function isOutsourcedTop(m) {
