@@ -7,7 +7,7 @@
  *
  * 연락처가 들어가므로 공유 링크가 붙는 문서(고객 확인서)에는 싣지 않는다.
  *
- * 엘리베이터 (2026-12-03 대표님 「현장 엘리베이터는 실측 단계에서 설정할 수 있도록」 — DB 0089):
+ * 엘리베이터 (2026-12-03 대표님 「현장 엘리베이터는 실측 단계에서 설정할 수 있도록」 — DB 0090):
  *   설계의 프로젝트에서 가장 최근 실측(예정 · 끝)이 적은 값을 먼저 쓴다. 실측 값이 없으면 예전처럼 이 표의 값.
  */
 
@@ -82,7 +82,7 @@ export function withVisitElevator(info, designId, visitElevator) {
   return { ...(info || { design_id: designId }), has_elevator: visitElevator };
 }
 
-/** 실측에서 적은 엘리베이터 (DB 0089) — 설계의 프로젝트에서 가장 최근 실측(예정 · 끝) 가운데 적힌 값. 없거나 0089 전이면 null */
+/** 실측에서 적은 엘리베이터 (DB 0090) — 설계의 프로젝트에서 가장 최근 실측(예정 · 끝) 가운데 적힌 값. 없거나 0090 전이면 null */
 export async function visitElevatorOf(env, designId) {
   try {
     const design = await selectOne(env, 'designs', { id: `eq.${designId}`, select: 'project_id' });

@@ -312,7 +312,7 @@ test('예정은 프로젝트에 하나 — 그 사이 다른 사람이 잡았으
   assert.deepEqual(fake.db.project_visits.map((v) => v.scheduled_at), [FAR]);
 });
 
-// ── 엘리베이터 (2026-12-03 대표님 「현장 엘리베이터는 실측 단계에서 설정할 수 있도록」 — DB 0089) ──
+// ── 엘리베이터 (2026-12-03 대표님 「현장 엘리베이터는 실측 단계에서 설정할 수 있도록」 — DB 0090) ──
 test('엘리베이터 — 일정과 같이 · 엘리베이터만 · 완료와 같이 · 끝낸 실측도 고친다, 잘못된 값은 422', async () => {
   const fake = createFake({ tables: tables() });
   assert.equal((await rowOf(fake, P1)).data.elevator_ready, true);
@@ -355,7 +355,7 @@ test('엘리베이터 — 일정과 같이 · 엘리베이터만 · 완료와 �
   assert.equal((await patch(fake, P1, { has_elevator: false }, STAFF2)).status, 403);
 });
 
-test('엘리베이터 — DB 0089 전: elevator_ready false, 일정 · 완료는 그대로, 엘리베이터를 보내면 409 db_pending', async () => {
+test('엘리베이터 — DB 0090 전: elevator_ready false, 일정 · 완료는 그대로, 엘리베이터를 보내면 409 db_pending', async () => {
   const missing = () =>
     new Response(
       JSON.stringify({

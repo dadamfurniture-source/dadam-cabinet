@@ -14,11 +14,11 @@
  * 차례(실측 → 설계)는 다음 할 일 판정(pipeline.js)이 지킨다 — 여기서는 설계가 있는 프로젝트의 실측을 막지 않는다(재실측).
  * DB 0079 적용 전이면 409 db_pending. 끝나면 일지에 한 줄 (project-log.js — 날짜 · 메모 · 이름은 싣지 않는다).
  *
- * 엘리베이터 (2026-12-03 대표님 「현장 엘리베이터는 실측 단계에서 설정할 수 있도록」 — DB 0089 project_visits.has_elevator)
+ * 엘리베이터 (2026-12-03 대표님 「현장 엘리베이터는 실측 단계에서 설정할 수 있도록」 — DB 0090 project_visits.has_elevator)
  *   PUT 본문 · PATCH 본문에 has_elevator (있음 true · 없음 false · 미확인 null — 없으면 그대로).
  *   PATCH { has_elevator } 만 보내면 예정인 실측, 없으면 가장 최근에 끝낸 실측에 적는다 (끝낸 실측도 고친다 — 현장 사실).
  *   상판 발주서 · 시공 지시서 · 작업자 현장 정보는 이 값을 설계 값보다 먼저 읽는다 (site-info.js visitElevatorOf).
- *   0089 전이면 목록은 elevator_ready false, 엘리베이터를 보내면 409 db_pending (일정 · 완료는 그대로 된다).
+ *   0090 전이면 목록은 elevator_ready false, 엘리베이터를 보내면 409 db_pending (일정 · 완료는 그대로 된다).
  */
 
 import {
@@ -47,7 +47,7 @@ export const VISIT_KIND = 'measure';
 const ROW_LIMIT = '500';
 const VISIT_COLUMNS =
   'id,project_id,status,scheduled_at,assignee_id,assignee_name,note,done_at,created_at';
-/** DB 0089 — 실측 엘리베이터 칸까지 */
+/** DB 0090 — 실측 엘리베이터 칸까지 */
 const VISIT_COLUMNS_ELEV = `${VISIT_COLUMNS},has_elevator`;
 
 /** 엘리베이터 값 — 있음 true · 없음 false · 그 밖은 미확인 null */
@@ -65,7 +65,7 @@ const dbPending = () =>
   conflict('DB 0079 적용 전입니다 — 실측 일정은 적용 뒤에 쓸 수 있습니다', 'db_pending');
 const stale = () => conflict('그 사이 바뀌었습니다 — 새로 불러온 뒤 다시 해 주세요', 'stale');
 const elevatorPending = () =>
-  conflict('DB 0089 적용 전입니다 — 실측 엘리베이터는 적용 뒤에 적을 수 있습니다', 'db_pending');
+  conflict('DB 0090 적용 전입니다 — 실측 엘리베이터는 적용 뒤에 적을 수 있습니다', 'db_pending');
 
 /** 화면에 주는 한 줄 — 갈 사람이 구성원이면 그 이름 (memberOf: Map(user_id → { name })) */
 export function visitOf(row, memberOf = null) {
@@ -126,7 +126,7 @@ export async function visitsOf(env, companyId, { projectId = null, limit = null 
   return { ready: true, byProject, elevator: got.elevator };
 }
 
-/** 실측 줄 읽기 — 엘리베이터 칸(DB 0089)까지, 0089 전이면 그 칸 없이. 표가 없으면(0079 전) 던진다 → { rows, elevator } */
+/** 실측 줄 읽기 — 엘리베이터 칸(DB 0090)까지, 0090 전이면 그 칸 없이. 표가 없으면(0079 전) 던진다 → { rows, elevator } */
 async function visitRows(env, filter) {
   try {
     return { rows: (await selectMany(env, 'project_visits', { ...filter, select: VISIT_COLUMNS_ELEV })) || [], elevator: true };
@@ -176,7 +176,7 @@ async function projectFor(env, user, projectId) {
   return { company, project };
 }
 
-/** 그 프로젝트의 예정인 실측 → { open: 줄 | null, elevator: 엘리베이터 칸이 있나(DB 0089) }. 표가 없으면 db_pending */
+/** 그 프로젝트의 예정인 실측 → { open: 줄 | null, elevator: 엘리베이터 칸이 있나(DB 0090) }. 표가 없으면 db_pending */
 async function openVisitOf(env, companyId, projectId) {
   try {
     const got = await visitRows(env, {
@@ -314,7 +314,7 @@ export async function changeProjectVisit(env, { user, params, body, ctx }) {
 }
 
 /**
- * 엘리베이터만 적기 — 예정인 실측, 없으면 가장 최근에 끝낸 실측 (끝낸 실측도 고친다 — DB 0089).
+ * 엘리베이터만 적기 — 예정인 실측, 없으면 가장 최근에 끝낸 실측 (끝낸 실측도 고친다 — DB 0090).
  *   일지에는 적지 않는다 (현장 정보 값). 그 사이 그 줄의 상태가 바뀌었으면 409 stale.
  */
 async function setVisitElevator(env, { company, project, open, elevator }) {

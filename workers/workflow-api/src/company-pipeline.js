@@ -91,7 +91,7 @@ export async function pipelineOf(env, { company, viewer, projects, designs, stag
   });
   if (meta) {
     meta.visit_ready = visits.ready;
-    meta.elevator_ready = visits.elevator === true; // 실측 엘리베이터 칸 (DB 0089)
+    meta.elevator_ready = visits.elevator === true; // 실측 엘리베이터 칸 (DB 0090)
     meta.order_at = new Map();
   }
   if (!projects.length) return out;

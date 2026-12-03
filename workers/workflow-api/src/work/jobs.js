@@ -197,7 +197,7 @@ export async function loadWorkerSite(env, job) {
       design_id: `eq.${job.design_id}`,
       select: 'address,address_detail,floor,has_elevator,elevator_note,access_note,contact_name,contact_phone',
     })) || null;
-    // 엘리베이터는 실측에서 적은 값이 먼저 (DB 0089 — site-info.js)
+    // 엘리베이터는 실측에서 적은 값이 먼저 (DB 0090 — site-info.js)
     return withVisitElevator(info, job.design_id, await visitElevatorOf(env, job.design_id));
   } catch (err) {
     if (isMissingRelation(err)) return null;
