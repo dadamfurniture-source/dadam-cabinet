@@ -293,7 +293,8 @@ describe('붙은 곳', () => {
     const shell = read('segan/shell.js');
     expect(shell).toContain(String.raw`SHELL_SRC.replace(/shell\.js(\?[^#]*)?$/, 'consent.js$1')`);
     expect(shell).toMatch(
-      /ready\.then\(function \(r\) \{\s*if \(r && r\.session\) loadConsent\(\);/
+      // 로그인한 화면에서만 — 같은 자리에서 알림함(notifications.js)도 싣는다 (2026-12-03)
+      /ready\.then\(function \(r\) \{\s*if \(r && r\.session\) \{\s*loadConsent\(\);/
     );
     expect(shell).toContain('consent: consent,');
     expect(read('segan/sw.js')).toContain("versioned(SCOPE + 'consent.js')");
