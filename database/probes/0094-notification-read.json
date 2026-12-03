@@ -1,0 +1,65 @@
+{
+  "title": "0094 앱 안 알림함 읽음 — notification_outbox.read_at (서버만 읽고 쓴다 · 처음엔 안 읽음 · 다른 제약은 그대로)",
+  "ids": [
+    "company_x",
+    "note_x"
+  ],
+  "users": [
+    "x_owner_user"
+  ],
+  "setup": [
+    "INSERT INTO public.companies (id, kind, name, plan, status) VALUES ({{company_x}}, 'partner', 'probe X', 'agent', 'active')",
+    "INSERT INTO public.company_members (company_id, user_id, role, status) VALUES ({{company_x}}, {{x_owner_user}}, 'owner', 'active')",
+    "INSERT INTO public.notification_outbox (id, user_id, company_id, kind, title, body, url, state, last_error) VALUES ({{note_x}}, {{x_owner_user}}, {{company_x}}, 'consult_assigned', 'probe', 'probe body', '/segan/me.html#p-consult', 'skipped', 'no_subscription')"
+  ],
+  "roles": {
+    "anon": {
+      "role": "anon"
+    },
+    "x_owner": {
+      "role": "authenticated",
+      "user": "x_owner_user"
+    },
+    "service_role": {
+      "role": "service_role"
+    }
+  },
+  "checks": [
+    {
+      "name": "읽기 — 서버만 (받는 사람 본인 · 익명 deny)",
+      "sql": "select count(*) from public.notification_outbox where id = {{note_x}}",
+      "expect": {
+        "anon": "deny",
+        "x_owner": "deny",
+        "service_role": "1"
+      }
+    },
+    {
+      "name": "처음엔 안 읽음 (read_at 없음)",
+      "sql": "select coalesce((select read_at::text from public.notification_outbox where id = {{note_x}}), 'null')",
+      "expect": {
+        "anon": "deny",
+        "x_owner": "deny",
+        "service_role": "null"
+      }
+    },
+    {
+      "name": "읽음 적기 — 서버만, 기기로 못 보낸 줄(skipped)에도 적는다",
+      "sql": "update public.notification_outbox set read_at = now() where id = {{note_x}} and read_at is null",
+      "expect": {
+        "anon": "deny",
+        "x_owner": "deny",
+        "service_role": "rows:1"
+      }
+    },
+    {
+      "name": "보낸 줄 제약은 그대로 (sent 인데 sent_at 없음 → 23514)",
+      "sql": "update public.notification_outbox set state = 'sent' where id = {{note_x}}",
+      "expect": {
+        "anon": "deny",
+        "x_owner": "deny",
+        "service_role": "err:23514"
+      }
+    }
+  ]
+}
