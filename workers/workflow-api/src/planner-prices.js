@@ -3,13 +3,14 @@
  *   (2026-11-17 사장님 「각 품목마다 얼마인지 최종 계산」 · 「재고 단가 먼저, 없으면 생산 설정 단가」 · 「팩토리마다 자기 목록」).
  *
  *   POST /planner/prices   내 팩토리의 단가를 보낸 줄마다 붙여 돌려준다 (값을 저장하지 않는다 — 읽기)
- *     본문 { boards [{ material, thickness, kind?, color? }], hardware [{ category, item }], edge [{ t }], tops [{ material, thickness }] } — 묶음마다 PRICE_LINES_MAX 줄까지
+ *     본문 { boards [{ material, thickness, kind?, color? }], hardware [{ category, item }], edge [{ t }], tops [{ material, thickness, color?, pieces? }] } — 묶음마다 PRICE_LINES_MAX 줄까지
  *       boards 의 kind (body 몸통 · back 우라 · door 도어) · color (몸통 · 우라는 색 이름, 도어는 색 코드) 는 자재 가격표와 맞춰 볼 때만 쓴다 — 없어도 된다
  *     → 대표 · 실장(· 관리자): { money: true, company { id, name }, settings_missing,
  *          boards   [{ material, thickness, unit_price, unit, source }],     보낸 차례 그대로
  *          hardware [{ category, item, unit_price, unit, source, part_id?, part_name? }],   part_* = 카탈로그에서 고른 상품 (source 'catalog')
  *          edge     [{ t, unit_price, unit: 'm', source }],
- *          tops     [{ material, thickness, unit_price, unit: 'm', source }] }
+ *          tops     [{ material, thickness, unit_price, unit: 'm' | '장', qty?, slab?, source }] }
+ *            세라믹에 생산 설정 원장 값이 있으면 unit '장' · qty = pieces(상판 조각 [길이, 깊이] mm)를 원장에 놓은 장수 (top-sheets.js)
  *        source = 'list' (자재 가격표 — 색까지 맞은 값) | 'stock' (구매 · 재고에 적은 단가) | 'catalog' (철물 · 부속 카탈로그 「견적에 사용」 상품 — 3단계)
  *               | 'settings' (생산 설정 단가) | null (단가 없음 — unit_price 도 null)
  *     → 직원: { money: false, company } — 금액은 대표 · 실장에게만 (재고 단가 · 생산 설정과 같은 규칙)
@@ -24,7 +25,7 @@
  *     2) 생산 설정 (company_settings.settings.quote — 견적이 쓰는 원가 기준, 값이 없으면 기본값)
  *              판재: 견적이 원판을 가르는 조건 그대로 (quote-sheet.js boardPriceKeyOf — PB · MDF 뒷판 · MDF 도어)
  *              철물: 견적이 값을 매기는 다섯 분류 (HARDWARE_PRICE_KEYS — 경첩 · 레일 · 다리발 · 브라켓 · 옷봉)
- *              엣지: 0.6T 만 (edgeRoll ÷ edgeRollMeters, m당) · 상판: 인조대리석만 (countertopPerMeter, m당)
+ *              엣지: 0.6T 만 (edgeRoll ÷ edgeRollMeters, m당) · 상판: 재질마다 (price-resolve.js TOP_SETTING_KEYS — m당, 세라믹은 원장 1장)
  *     3) 둘 다 없으면 단가 없음 — 값을 지어내지 않는다 (플래너는 그 줄을 합계에서 뺀다)
  *
  *   GET /planner/colors   내 팩토리의 몸통 색 · 우라 색 이름 목록 — 플래너 구성원 누구나 (설계할 때 고른다)
@@ -95,6 +96,9 @@ export async function stockPricesOf(env, company) {
   return out;
 }
 
+/** 상판 한 줄에 받는 조각 수 */
+const TOP_PIECES_MAX = 40;
+
 /**
  * 보낸 줄마다 단가를 붙인다 (순수) — stock: stockPricesOf 의 Map, quote: 합친 생산 설정 quote, listItems: 지금 자재 가격표의 줄 (없으면 빈 목록).
  *   단가 고르기는 price-resolve.js (고객 견적 snapshots.js 와 같은 함수 — 2026-12-03 「고객 견적 자재 = BOM 요약과 같게」).
@@ -122,7 +126,11 @@ export function priceLines(body, stock, quote, listItems = [], topCatalog = null
     const thickness = Number(r.thickness);
     // 상판 색 (2026-12-03 — 고른 색의 조사 참고가 먼저, price-resolve.js resolveTopPrice). 색 코드 모양이 아니면 없는 것으로
     const color = /^TOP-[A-Z0-9-]{1,20}$/.test(text(r.color)) ? text(r.color) : null;
-    return { material, thickness, ...(color ? { color } : {}), ...resolveTopPrice(ctx, { material, color }) };
+    // 상판 조각 [길이, 깊이] (mm) — 세라믹 원장 장수를 센다 (2026-12-03 「세라믹은 1장당 가격」). 모양이 틀린 조각은 버린다
+    const pieces = Array.isArray(r.pieces) ? r.pieces.slice(0, TOP_PIECES_MAX)
+      .filter((x) => Array.isArray(x) && x.length === 2 && x.every((n) => typeof n === 'number' && Number.isFinite(n) && n > 0 && n <= 20000))
+      .map((x) => [x[0], x[1]]) : undefined;
+    return { material, thickness, ...(color ? { color } : {}), ...resolveTopPrice(ctx, { material, color, pieces }) };
   });
   return { boards, hardware, edge, tops };
 }

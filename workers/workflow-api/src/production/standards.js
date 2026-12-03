@@ -139,6 +139,16 @@ export const DEFAULT_QUOTE = Object.freeze({
   // 상판·설비·철거도 원가 × (1 + 마진) — 견적 전체가 "최종 지출비용 × 1.2" 가 되게 (2026-10-13 대표)
   // 인조대리석 상판 매입+시공, m당 — 고객가 m당 16만 ÷ 1.2 (2026-10-19 대표 확정). 예전 기본 125,000 은 mergeSettings 가 바꿔 읽는다
   countertopPerMeter: 133333,
+  // 다른 상판 재질 원가 (2026-12-03 대표님 「세라믹은 1장당 가격으로 책정하고 나머지 상판은 m당 책정」) — 공급처에서 받은 매입(+가공 · 시공) 값.
+  //   0 = 아직 안 적음 → 조사 참고가(DB 0092)로 셈한다 (price-resolve.js resolveTopPrice)
+  stoneTopPerMeter: 0, // 엔지니어드 스톤 (m당)
+  ptTopPerMeter: 0, // PT (m당)
+  mdfTopPerMeter: 0, // MDF (m당)
+  pbTopPerMeter: 0, // PB (m당)
+  ceramicSlab: 0, // 세라믹 원장 1장
+  // 세라믹 원장 크기 (mm) — 상판 조각을 원장에 놓아 장수를 센다 (top-sheets.js). 기본 3200 × 1600 (2026-12-03 대표님 질문 창)
+  ceramicSlabLength: 3200,
+  ceramicSlabWidth: 1600,
   sinkBowl: 55000, // 싱크볼 (거래명세서 DS850)
   faucet: 30000, // 수전 (거래명세서 KF-7)
   hood: 59000, // 후드 (거래명세서 하이드 IB60S)

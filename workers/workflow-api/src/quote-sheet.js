@@ -246,6 +246,23 @@ export function bomTopMaterials(bom) {
 }
 
 /**
+ * BOM 상판 줄의 조각 — 품목마다 [[길이 w, 깊이 h], …] (mm, bomTopLengths 와 같은 묶음 · 줄 하나 = 조각 하나). 세라믹 원장 장수를 셀 때 쓴다 (top-sheets.js)
+ * @returns {Map<number, Array<[number, number]>>}
+ */
+export function bomTopPieces(bom) {
+  const rows = ((bom && bom.materials) || []).filter((m) => m && (m.slot === 'top' || m.part === '상판'));
+  const by = new Map();
+  for (const row of rows) {
+    const idx = parseInt(String(row.partId || '').replace(/^line\|/, ''), 10);
+    const w = num(row.w);
+    const h = num(row.h);
+    if (!Number.isInteger(idx) || !(w > 0) || !(h > 0)) continue;
+    by.set(idx, [...(by.get(idx) || []), [w, h]]);
+  }
+  return by;
+}
+
+/**
  * 설비를 골랐나 — 앱으로 보낸 품목 사양에 그 자리의 상품이 있을 때만 (2026-12-02 대표님 「싱크볼, 수전, 선택 되지 않았는데 견적에 들어가 있음」).
  *   상판 발주에서 고른 모델(sinkModelId · faucetModelId) 또는 설비장에서 고른 상품(fixtureParts 의 그 자리).
  */
@@ -317,11 +334,12 @@ export function demolitionMmOf(demolition) {
  * fixturePrices (동결 단가 prices_used.fixtures — 견적 정확도 3단계): 있으면 설비 줄을 상품 값으로 (fixtureLineOf) — 쿡탑 줄도 생긴다.
  *   값이 없는 설비는 { missing: true } 줄 (금액 없음 — 부르는 쪽이 「단가 없음」으로 알린다). 없으면(옛 동결본) 예전 셈 그대로.
  */
-export function extraCostLines(design, Q, bom = null, demolition = undefined, tops = null, fixturePrices = undefined) {
+export function extraCostLines(design, Q, bom = null, demolition = undefined, tops = null, fixturePrices = undefined, topsStrict = false) {
   const items = (design && Array.isArray(design.items)) ? design.items : [];
   const topLen = bomTopLengths(bom);
-  // 동결 때 고른 상판 단가 (price-resolve.js quotePricesOf tops — 2026-12-03 조사 참고가). 없거나 단가가 없으면 예전 셈(생산 설정 인조대리석 단가)
-  const topPrice = new Map((Array.isArray(tops) ? tops : []).filter((t) => t && Number.isInteger(t.index) && Number(t.unit_price) > 0).map((t) => [t.index, t]));
+  // 동결 때 고른 상판 단가 (price-resolve.js quotePricesOf tops — 2026-12-03 생산 설정 재질마다 · 조사 참고가).
+  //   topsStrict (동결 판 3 부터): 단가가 없는 품목은 「단가 없음」 줄 — 예전(판 2 까지)은 생산 설정 인조대리석 단가로 셈했다
+  const topEntry = new Map((Array.isArray(tops) ? tops : []).filter((t) => t && Number.isInteger(t.index)).map((t) => [t.index, t]));
   const lines = [];
   let demolitionMm = 0;
   let cabinets = false;
@@ -333,8 +351,12 @@ export function extraCostLines(design, Q, bom = null, demolition = undefined, to
     if (input.category !== 'door' && demolition === undefined) demolitionMm += a.lower_cabinets.reduce((s, c) => s + c.width_mm, 0) + a.upper_cabinets.reduce((s, c) => s + c.width_mm, 0);
     const specs = (items[input.index] && items[input.index].specs) || {};
     const ct = (a.countertop_length_mm > 0 && topLen.has(input.index) ? topLen.get(input.index) : num(a.countertop_length_mm)) / 1000;
-    const tp = topPrice.get(input.index);
-    if (ct > 0 && tp) lines.push({ name: `${label} 상판 (${tp.material})`, qty: Math.round(ct * 100) / 100, unit: 'm', cost: ct * Number(tp.unit_price), key: 'countertop', source: tp.source });
+    const te = topEntry.get(input.index);
+    const tp = te && Number(te.unit_price) > 0 ? te : null;
+    // 세라믹 — 원장 1장 값 × 장수 (2026-12-03 대표님 「세라믹은 1장당 가격」)
+    if (ct > 0 && tp && tp.unit === '장' && Number.isInteger(tp.qty) && tp.qty > 0) lines.push({ name: `${label} 상판 (${tp.material})`, qty: tp.qty, unit: '장', cost: tp.qty * Number(tp.unit_price), key: 'countertop', source: tp.source });
+    else if (ct > 0 && tp && tp.unit !== '장') lines.push({ name: `${label} 상판 (${tp.material})`, qty: Math.round(ct * 100) / 100, unit: 'm', cost: ct * Number(tp.unit_price), key: 'countertop', source: tp.source });
+    else if (ct > 0 && te && topsStrict) lines.push({ name: `${label} 상판 (${te.material})`, qty: Math.round(ct * 100) / 100, unit: 'm', key: 'countertop', missing: true, missingKind: 'top' });
     else if (ct > 0) lines.push({ name: `${label} 상판 (인조대리석)`, qty: Math.round(ct * 100) / 100, unit: 'm', cost: ct * Q.countertopPerMeter, key: 'countertop' });
     if (Array.isArray(fixturePrices)) {
       for (const f of FIXTURE_LINES) if (a[f.flag]) lines.push(...fixtureLineOf(f, input, specs, Q, fixturePrices));
@@ -453,9 +475,10 @@ export function calculateSheetQuote({ design, bom, cutPlan, settings = {}, extra
   // 금액이 아직 없는 줄 (철거 미확정) — 이름만 적고 합계에 넣지 않는다
   const pendingItems = [];
   const fixturePrices = P && Array.isArray(prices.fixtures) ? prices.fixtures : undefined;
-  for (const x of extraCostLines(design, Q, bom, demolition, P && prices ? prices.tops : null, fixturePrices)) {
+  const topsStrict = Boolean(P && prices && Number(prices.v) >= 3);
+  for (const x of extraCostLines(design, Q, bom, demolition, P && prices ? prices.tops : null, fixturePrices, topsStrict)) {
     if (x.pending) { pendingItems.push({ name: x.name, quantity: '-', unit_price: null, total: 0, pending: true }); continue; }
-    if (x.missing) { if (P) P.missing.push({ kind: 'fixture', name: x.name, qty: x.qty, unit: x.unit }); continue; }
+    if (x.missing) { if (P) P.missing.push({ kind: x.missingKind || 'fixture', name: x.name, qty: x.qty, unit: x.unit }); continue; }
     if (x.qty > 0 && x.cost > 0) { add(x.name, x.qty, x.unit, x.cost, x.key, P ? x.source || EXTRA_SOURCE[x.key] || 'settings' : undefined); extraCost[x.key] = (extraCost[x.key] || 0) + x.cost; }
   }
 
