@@ -22,7 +22,7 @@
    (결제 · 신청 흐름은 마이페이지 팩토리 칸 segan/partner.js. 로그인이 없으면 그 화면의 로그인 안내가
    돌아올 곳에 #partner 를 붙인다 — me.js keepHashOnGate).
    ============================================================ */
-/* global window, document, fetch, location, URL */
+/* global window, document, fetch, location, URL, URLSearchParams, history */
 (function () {
   'use strict';
 
@@ -162,6 +162,33 @@
     status: { paid: '사용 중', cancelled: '결제 취소', refunded: '환불', expired: '기간 끝' },
   };
   var ts = { packs: [], pick: null, session: null, base: '', cost: null, data: null, busy: false };
+
+  /**
+   * 자동충전 (2026-12-03 충전 계획 6단계 · 약관 제7조의3 · payments-api /credit-topups/auto).
+   *   처음에는 꺼짐 · 기준과 금액은 미리 골라 두지 않는다 · 둘 다 고르고 카드가 있고 동의 칸을 켜야 「자동충전 켜기」.
+   *   켜 둔 채 기준이나 금액을 바꿔도 다시 동의 · 끄기는 단추 한 번. 기준 크레딧 · 한 달 상한 · 금액은 서버 값.
+   *   카드 등록은 토스 requestBillingAuth('CARD') → 이 화면 ?auto=card 로 돌아오면 POST /credit-topups/auto/card
+   *   (돌아온 값은 주소창에서 바로 지운다 — 새로 고침으로 같은 authKey 를 다시 보내지 않게, billing.js 와 같다)
+   */
+  var AUTO = {
+    on: '자동충전 켜짐 — 크레딧이 {t} 아래로 내려가면 {won}을 {card}로 결제합니다. 이번 달 {k} / {limit}번.',
+    limitReached: '이번 달 상한에 닿아 다음 달부터 다시 충전합니다.',
+    off: '자동충전 꺼짐.',
+    failed: '자동충전 결제에 실패해 자동충전을 껐습니다. 카드를 확인해 주세요.',
+    notOwner: '팩토리 대표가 아니어서 팩토리 자동충전을 껐습니다.',
+    staff: '팩토리 자동충전은 팩토리 대표만 설정할 수 있습니다.',
+    noCard: '등록한 카드 없음',
+    needCard: '자동충전에 쓸 카드를 먼저 등록해 주세요.',
+    terms:
+      '크레딧이 {t} 아래로 내려가면 {won}을 {card}로 결제합니다. 한 달에 {limit}번까지 결제되고, 결제할 때마다 알림을 보냅니다. 구독 관리에서 언제든 끌 수 있습니다.',
+    turnedOn: '자동충전을 켰습니다.',
+    changed: '바꾼 내용으로 저장했습니다.',
+    turnedOff: '자동충전을 껐습니다.',
+    cardDone: '카드를 등록했습니다.',
+    cardFail: '카드를 등록하지 못했습니다. 다시 시도해 주세요.',
+    fail: '저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.',
+  };
+  var as = { data: null, th: null, amt: null, busy: false };
 
   function won(n) {
     var v = Number(n) || 0;
@@ -455,6 +482,203 @@
     buyBtn.addEventListener('click', buy);
     box.hidden = false;
     if (location.hash === '#topup') box.scrollIntoView();
+    // 자동충전 칸은 충전 칸 안에서 따로 연다 (SeganPlans.autoReady → 열었는지)
+    api.autoReady = startAuto().catch(function () {
+      return false;
+    });
+    return true;
+  }
+
+  function autoCard(s) {
+    return s && s.card_label ? '등록한 카드(' + s.card_label + ')' : '등록한 카드';
+  }
+
+  function autoOption(label, on, pick) {
+    var b = el('button', 'pl-auto-opt', label);
+    b.type = 'button';
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', String(on));
+    b.addEventListener('click', pick);
+    return b;
+  }
+
+  function renderAutoForm() {
+    var d = as.data || {};
+    var s = d.setting;
+    var limit = d.month_limit;
+    var th = $('plAutoThresholds');
+    th.textContent = '';
+    (d.thresholds || []).forEach(function (t) {
+      th.appendChild(
+        autoOption(num(t), as.th === t, function () {
+          as.th = t;
+          $('plAutoAgree').checked = false; // 고르는 것이 바뀌면 다시 동의
+          renderAutoForm();
+        })
+      );
+    });
+    var am = $('plAutoAmounts');
+    am.textContent = '';
+    ts.packs.forEach(function (p) {
+      am.appendChild(
+        autoOption(won(p.amount_krw), as.amt === p.amount_krw, function () {
+          as.amt = p.amount_krw;
+          $('plAutoAgree').checked = false;
+          renderAutoForm();
+        })
+      );
+    });
+    var ul = $('plAutoTerms');
+    ul.textContent = '';
+    var hasCard = !!(s && s.has_card);
+    if (as.th != null && as.amt != null) {
+      ul.appendChild(
+        el(
+          'li',
+          '',
+          AUTO.terms
+            .replace('{t}', num(as.th))
+            .replace('{won}', won(as.amt))
+            .replace('{card}', autoCard(s))
+            .replace('{limit}', num(limit))
+        )
+      );
+    }
+    if (!hasCard) ul.appendChild(el('li', '', AUTO.needCard));
+    var on = $('plAutoOn');
+    on.textContent = s && s.enabled ? '바꾼 내용으로 저장' : '자동충전 켜기';
+    on.disabled = as.busy || as.th == null || as.amt == null || !hasCard || !$('plAutoAgree').checked;
+    $('plAutoOff').hidden = !(s && s.enabled);
+    $('plAutoOff').disabled = as.busy;
+    $('plAutoCardBtn').disabled = as.busy;
+  }
+
+  function renderAuto() {
+    var d = as.data || {};
+    var s = d.setting;
+    var state = $('plAutoState');
+    if (!d.can_set) {
+      state.textContent = AUTO.staff;
+      $('plAutoSet').hidden = true;
+      return;
+    }
+    if (s && s.enabled) {
+      var line = AUTO.on
+        .replace('{t}', num(s.threshold))
+        .replace('{won}', won(s.amount_krw))
+        .replace('{card}', autoCard(s))
+        .replace('{k}', num(s.month_count))
+        .replace('{limit}', num(s.month_limit));
+      if (s.month_count >= s.month_limit) line += ' ' + AUTO.limitReached;
+      state.textContent = line;
+    } else {
+      var why = s && s.stopped_reason === 'failed' ? AUTO.failed : s && s.stopped_reason === 'not_owner' ? AUTO.notOwner : '';
+      state.textContent = AUTO.off + (why ? ' ' + why : '');
+    }
+    $('plAutoCard').textContent = s && s.card_label ? s.card_label : AUTO.noCard;
+    $('plAutoCardBtn').textContent = s && s.has_card ? '카드 바꾸기' : '카드 등록';
+    $('plAutoSet').hidden = false;
+    renderAutoForm();
+  }
+
+  async function saveAuto(enabled) {
+    var msg = $('plAutoMsg');
+    var wasOn = !!(as.data && as.data.setting && as.data.setting.enabled);
+    var body = enabled
+      ? { enabled: true, threshold: as.th, amount_krw: as.amt, agreed: $('plAutoAgree').checked === true }
+      : { enabled: false };
+    as.busy = true;
+    renderAutoForm();
+    msg.textContent = '';
+    try {
+      var r = await topupFetch('POST', '/credit-topups/auto', body);
+      if (r.ok) {
+        as.data = r.body.data || as.data;
+        as.th = null;
+        as.amt = null;
+        $('plAutoAgree').checked = false;
+        msg.textContent = enabled ? (wasOn ? AUTO.changed : AUTO.turnedOn) : AUTO.turnedOff;
+      } else {
+        msg.textContent = r.body.message || AUTO.fail;
+      }
+    } catch {
+      msg.textContent = AUTO.fail;
+    } finally {
+      as.busy = false;
+      renderAuto();
+    }
+  }
+
+  async function registerCard() {
+    var d = as.data || {};
+    var msg = $('plAutoMsg');
+    if (!d.client_key || typeof window.TossPayments !== 'function') {
+      msg.textContent = TOPUP.module;
+      return;
+    }
+    try {
+      // 등록이 끝나면 토스가 successUrl 에 authKey · customerKey 를 붙여 이 화면으로 돌려보낸다
+      await window.TossPayments(d.client_key).requestBillingAuth('CARD', {
+        customerKey: d.customer_key,
+        successUrl: new URL('plans.html?auto=card', location.href).href,
+        failUrl: new URL('plans.html?auto=cardfail', location.href).href,
+      });
+    } catch (e) {
+      if (!(e && e.code === 'USER_CANCEL')) msg.textContent = (e && e.message) || AUTO.cardFail;
+    }
+  }
+
+  /** 토스 카드 등록에서 돌아왔는가 — 주소창에서는 바로 지운다 */
+  function cardReturn() {
+    var q = new URLSearchParams(location.search);
+    var auto = q.get('auto');
+    if (auto !== 'card' && auto !== 'cardfail') return null;
+    try {
+      history.replaceState(null, '', location.pathname + '#topup');
+    } catch {
+      /* 주소를 못 바꿔도 등록은 한다 */
+    }
+    if (auto === 'card' && q.get('authKey') && q.get('customerKey')) {
+      return { auth_key: q.get('authKey'), customer_key: q.get('customerKey') };
+    }
+    return { fail: true };
+  }
+
+  /** 자동충전 칸 열기 — 충전 칸을 연 사람에게만. 서버가 설정을 주지 않으면 숨긴 채 */
+  async function startAuto() {
+    var box = $('plAuto');
+    if (!box) return false;
+    var back = cardReturn();
+    var note = '';
+    if (back && back.fail) note = AUTO.cardFail;
+    if (back && back.auth_key) {
+      try {
+        var c = await topupFetch('POST', '/credit-topups/auto/card', back);
+        note = c.ok ? AUTO.cardDone : c.body.message || AUTO.cardFail;
+      } catch {
+        note = AUTO.cardFail;
+      }
+    }
+    var r;
+    try {
+      r = await topupFetch('GET', '/credit-topups/auto');
+    } catch {
+      return false;
+    }
+    if (!r.ok || !r.body.data) return false;
+    as.data = r.body.data;
+    $('plAutoAgree').addEventListener('change', renderAutoForm);
+    $('plAutoOn').addEventListener('click', function () {
+      saveAuto(true);
+    });
+    $('plAutoOff').addEventListener('click', function () {
+      saveAuto(false);
+    });
+    $('plAutoCardBtn').addEventListener('click', registerCard);
+    renderAuto();
+    $('plAutoMsg').textContent = note;
+    box.hidden = false;
+    if (back) $('plTopup').scrollIntoView();
     return true;
   }
 
@@ -477,6 +701,7 @@
     creditText: creditText,
     render: render,
     TOPUP: TOPUP,
+    AUTO: AUTO,
     termsLines: termsLines,
   };
   window.SeganPlans = api;
