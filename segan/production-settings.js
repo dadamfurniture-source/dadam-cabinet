@@ -94,12 +94,7 @@
       edgeRoll: '0.6T 엣지 1롤',
       edgeRollMeters: '엣지 1롤 길이 (m)',
       doorSheet: '도어 외주 원장 1장',
-      hinge: '경첩 1개',
-      rail: '서랍 레일 1조',
       drawerBox: '서랍 박스 (개당 원가)',
-      leg: '다리발 1개',
-      shelfPin: '선반 다보 1개',
-      rod: '옷봉 1개',
       fastenerPerBox: '체결 부속 (통당)',
       cutterMonthly: '재단 기사 월급',
       workDays: '월 근무일',
@@ -122,8 +117,24 @@
       hood: '후드 원가',
       demolitionPerMeter: '철거 원가 (m당)',
       measureTolerance: '실측 허용 차이 (mm — 넘게 어긋나면 확인서 발행을 막음)',
+      // 철물 기본 단가 — 엔진 BOM 철물 분류마다 (단위 = 엔진 줄). 「견적」 묶음 안 「철물 기본 단가」 칸에 그린다 (HW_KEYS)
+      hinge: '경첩 1개',
+      rail: '서랍 레일 1조',
+      leg: '다리발 1개',
+      shelfPin: '선반 다보 1개',
+      rod: '옷봉 1개',
+      handle: '손잡이 1개 (0 = 단가 없음)',
+      spiceBasket: '양념망 1세트 (0 = 단가 없음)',
+      liftUp: '리프트업 철물 1세트 (0 = 단가 없음)',
+      gasStay: '가스쇼바 1개 (0 = 단가 없음)',
+      kickCover: '걸레받이카바 1개 (0 = 단가 없음)',
+      slidingRail: '슬라이딩 상·하레일 1조 (0 = 단가 없음)',
+      slidingFitting: '슬라이딩 상부속 · 하부속 1개 (0 = 단가 없음)',
+      benchPipe: '벤치 받침 각파이프 1개 (0 = 단가 없음)',
     },
   };
+  // 「견적」 묶음 안에서 「철물 기본 단가」 칸으로 따로 그리는 키 (2026-12-03 대표님 「견적에 쓸 철물은 모두 쓸거고, 생산 설정에 기본값 입력」)
+  var HW_KEYS = ['hinge', 'rail', 'leg', 'shelfPin', 'rod', 'handle', 'spiceBasket', 'liftUp', 'gasStay', 'kickCover', 'slidingRail', 'slidingFitting', 'benchPipe'];
   var SHEET_BASIS = ['area', 'nested']; // quote.sheetBasis — 이 화면에 칸이 없다 (저장된 값을 지킨다)
   var FIELD_RE = /(standards|crew|costs|leads|quote|vendors|countertop)\.([A-Za-z]+)/;
   var MONEY_ROLES = ['owner', 'manager']; // 원가 설정 — 대표 · 실장 (서버 settingsCompanyOf 와 같다)
@@ -163,6 +174,7 @@
     quoteHelp:
       '아래 「견적」 묶음은 상세설계 견적(장당 계산: BOM 수량 × 실제 원가 × (1 + 마진율))에 쓰입니다. 바꾸면 다음 스냅샷부터 반영됩니다.',
     emptyHelp: '숫자 칸을 비우고 저장하면 그 값은 기본값으로 돌아갑니다.',
+    hwTitle: '철물 기본 단가',
     bandTitle: '소부품 · 밴드 재고',
     cutTitle: '재단기 설정',
     cutHelp:
@@ -480,18 +492,21 @@
     );
   }
   function groupHtml(group) {
+    var keys = Object.keys(LABELS[group]);
+    var hw = group === 'quote' ? keys.filter(function (k) { return HW_KEYS.indexOf(k) >= 0; }) : [];
+    var rest = keys.filter(function (k) { return hw.indexOf(k) < 0; });
+    var grid = function (list) {
+      return '<div class="ps-grid">' + list.map(function (key) { return fieldHtml(group, key); }).join('') + '</div>';
+    };
     return (
       '<div class="od-sec ps-sec" data-ps-group="' +
       group +
       '"><h4 class="od-h">' +
       esc(GROUP_TITLE[group]) +
-      '</h4><div class="ps-grid">' +
-      Object.keys(LABELS[group])
-        .map(function (key) {
-          return fieldHtml(group, key);
-        })
-        .join('') +
-      '</div></div>'
+      '</h4>' +
+      grid(rest) +
+      (hw.length ? '<h5 class="od-h ps-sub" data-ps-hw>' + esc(TEXT.hwTitle) + '</h5>' + grid(hw) : '') +
+      '</div>'
     );
   }
   /** 소부품 · 밴드 재고 — 더하기 · 빼기 고르기 + 밴드 본 · 수 (재단기 설정 위). 값 · 고르기만, 풀이는 AI 도우미 지식에 */
@@ -895,6 +910,7 @@
     GROUPS: GROUPS,
     GROUP_TITLE: GROUP_TITLE,
     LABELS: LABELS,
+    HW_KEYS: HW_KEYS,
     COLOR_GROUPS: COLOR_GROUPS,
     COLOR_LABELS: COLOR_LABELS,
     CUT_KEYS: CUT_KEYS,

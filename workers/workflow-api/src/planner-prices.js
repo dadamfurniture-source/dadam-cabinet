@@ -24,7 +24,7 @@
  *              매입가 → 참고가 (catalog-prices.js). 0091 전이면 건너뛴다.
  *     2) 생산 설정 (company_settings.settings.quote — 견적이 쓰는 원가 기준, 값이 없으면 기본값)
  *              판재: 견적이 원판을 가르는 조건 그대로 (quote-sheet.js boardPriceKeyOf — PB · MDF 뒷판 · MDF 도어)
- *              철물: 견적이 값을 매기는 다섯 분류 (HARDWARE_PRICE_KEYS — 경첩 · 레일 · 다리발 · 브라켓 · 옷봉)
+ *              철물: 엔진 철물 분류 모두 (hardwarePriceKeyOf — 경첩 · 레일 · 다리발 · 브라켓 · 옷봉 + 손잡이 ~ 벤치 받침, 새 분류는 0 = 단가 없음)
  *              엣지: 0.6T 만 (edgeRoll ÷ edgeRollMeters, m당) · 상판: 재질마다 (price-resolve.js TOP_SETTING_KEYS — m당, 세라믹은 원장 1장)
  *     3) 둘 다 없으면 단가 없음 — 값을 지어내지 않는다 (플래너는 그 줄을 합계에서 뺀다)
  *

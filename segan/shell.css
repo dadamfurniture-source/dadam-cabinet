@@ -3643,6 +3643,12 @@ button.sm-num[aria-pressed='true'] {
   min-width: 0;
 }
 
+/* 「견적」 묶음 안 「철물 기본 단가」 — 엔진 철물 분류마다 한 칸 */
+.ps-sub {
+  margin-top: 22px;
+  font-size: 14px;
+}
+
 .ps-field > span {
   font-size: 13px;
   line-height: 1.45;
