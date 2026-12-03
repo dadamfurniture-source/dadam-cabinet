@@ -478,3 +478,118 @@ test('cancellable — 7일 안 · 하나도 안 씀 · paid 만', () => {
   assert.equal(cancellable({ ...row, paid_at: new Date(NOW - 8 * DAY).toISOString() }, NOW), false);
   assert.equal(cancellable({ ...row, status: 'cancelled' }, NOW), false);
 });
+
+// ─── 환불 신청 · 본사 처리 (5단계) ───
+
+test('환불 신청 — 7일 지난 충전분은 신청만 적고(크레딧은 그대로), 내역에 예상 금액, 7일 안 미사용은 「결제 취소」로 안내', async () => {
+  await buy('tok-admin', 30000);
+  const t = topups()[0];
+  // 7일 안 · 미사용
+  const early = await post('/credit-topups/refund-request', 'tok-admin', { id: t.id });
+  assert.equal(early.status, 409);
+  assert.equal((await early.json()).code, 'use_cancel');
+  // 30일 뒤 · 120 남음 → 120 × 93.75 × 90 % = 10,125원
+  be.state.nowMs = NOW + 30 * DAY;
+  t.remaining = 120;
+  const r = await post('/credit-topups/refund-request', 'tok-admin', { id: t.id });
+  assert.equal(r.status, 200);
+  const got = (await r.json()).data.topup;
+  assert.deepEqual(
+    [got.status, got.remaining, got.refund_estimate_krw, !!got.refund_requested_at],
+    ['paid', 120, 10125, true]
+  );
+  assert.equal(be.cancels().length, 0, '신청만으로는 결제사를 부르지 않는다');
+  const list = (await (await req('GET', '/credit-topups', 'tok-admin')).json()).data.items[0];
+  assert.equal(list.refund_estimate_krw, 10125);
+  // 남의 충전 · 다 쓴 충전
+  assert.equal(
+    (await post('/credit-topups/refund-request', 'tok-other', { id: t.id }, OPEN)).status,
+    404
+  );
+  t.remaining = 0;
+  assert.equal(
+    (await post('/credit-topups/refund-request', 'tok-admin', { id: t.id })).status,
+    409
+  );
+});
+
+test('본사 환불 — 관리자만, 금액은 DB 셈(그때 남은 양) 기본, 결제사 부분 취소(cancelAmount · 멱등키) 뒤 refunded', async () => {
+  await buy('tok-owner', 30000, OPEN);
+  const t = topups()[0];
+  be.state.nowMs = NOW + 30 * DAY;
+  t.remaining = 120;
+  t.refund_requested_at = new Date(NOW + 29 * DAY).toISOString();
+  assert.equal((await req('GET', '/admin/credit-topups', 'tok-owner', null, OPEN)).status, 403);
+  const list = (await (await req('GET', '/admin/credit-topups', 'tok-admin')).json()).data;
+  assert.deepEqual(
+    list.requested.map((x) => [x.id, x.refund_estimate_krw, x.company_id]),
+    [[t.id, 10125, FACTORY]]
+  );
+  assert.ok(!JSON.stringify(list).includes('payment_key'));
+  assert.equal(
+    (await post('/admin/credit-topups/refund', 'tok-owner', { id: t.id }, OPEN)).status,
+    403
+  );
+  const r = await post('/admin/credit-topups/refund', 'tok-admin', { id: t.id });
+  assert.equal(r.status, 200);
+  const c = be.cancels();
+  assert.equal(c.length, 1);
+  assert.deepEqual([c[0].body.cancelAmount, c[0].idempotencyKey], [10125, `topup-refund-${t.id}`]);
+  assert.deepEqual([t.status, t.remaining, t.refund_amount_krw], ['refunded', 0, 10125]);
+  assert.match(t.note, /^결제사 취소/);
+  // 두 번은 안 된다
+  assert.equal((await post('/admin/credit-topups/refund', 'tok-admin', { id: t.id })).status, 409);
+});
+
+test('본사 환불 — 금액을 정해 줄 수 있다(결제 금액까지), 카드를 취소할 수 없으면 「직접 돌려줌」으로 적기만', async () => {
+  await buy('tok-admin', 10000);
+  const t = topups()[0];
+  be.state.nowMs = NOW + 30 * DAY;
+  t.remaining = 50;
+  assert.equal(
+    (await post('/admin/credit-topups/refund', 'tok-admin', { id: t.id, amount_krw: 20000 }))
+      .status,
+    422
+  );
+  be.state.cancelResult = {
+    status: 400,
+    code: 'NOT_CANCELABLE_PAYMENT',
+    message: '취소할 수 없는 결제',
+  };
+  const fail = await post('/admin/credit-topups/refund', 'tok-admin', {
+    id: t.id,
+    amount_krw: 10000,
+  });
+  assert.equal(fail.status, 400);
+  assert.equal(t.status, 'paid', '결제사 취소가 안 되면 적지 않는다');
+  be.state.cancelResult = null;
+  const manual = await post('/admin/credit-topups/refund', 'tok-admin', {
+    id: t.id,
+    amount_krw: 4500,
+    manual: true,
+    note: '전화로 안내 · 계좌 이체',
+  });
+  assert.equal(manual.status, 200);
+  assert.equal(be.cancels().length, 1, '직접 돌려줌은 결제사를 부르지 않는다 (앞의 실패 한 번뿐)');
+  assert.deepEqual([t.status, t.refund_amount_krw], ['refunded', 4500]);
+  assert.match(t.note, /^본사가 직접 돌려줌 · 전화로 안내/);
+});
+
+test('refundEstimate — 7일 안 미사용 = 전액, 그 밖은 남은 크레딧 × 한 개 값 × 비율(버림), 받을 것이 없으면 0', async () => {
+  const { refundEstimate } = await import('../src/topup.js');
+  const row = {
+    status: 'paid',
+    amount_krw: 100000,
+    credits: 1200,
+    refund_rate: '0.950',
+    remaining: 1200,
+    paid_at: new Date(NOW - DAY).toISOString(),
+  };
+  assert.equal(refundEstimate(row, NOW), 100000);
+  assert.equal(
+    refundEstimate({ ...row, remaining: 1000 }, NOW),
+    Math.floor(((1000 * 100000) / 1200) * 0.95)
+  );
+  assert.equal(refundEstimate({ ...row, remaining: 0 }, NOW), 0);
+  assert.equal(refundEstimate({ ...row, status: 'refunded' }, NOW), 0);
+});
