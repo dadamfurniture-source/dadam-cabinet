@@ -5,7 +5,7 @@
  * 0088 전의 길(계약금 뒤 의뢰 · 받으면 바로 accepted)은 production-requests.test.js.
  * 가짜 Supabase 는 test/helpers/distribution-fake.js (0050 · 0088 지킴이 · 제약을 흉내 낸다). 시험 데이터는 모두 가짜다.
  */
-import { test, beforeEach } from 'node:test';
+import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../src/worker.js';
 import { clearHqCompanyCache } from '../src/supabase.js';
@@ -159,7 +159,16 @@ function tables() {
 
 const HOUR = 3600 * 1000;
 const NOW = Date.parse('2026-12-02T03:00:00Z');
-const fresh = (extra = {}) => createFake({ tables: tables(), admins: [ADMIN], nowMs: NOW, ...extra });
+// 시험의 시계를 세운다 — 가짜 DB 의 now()(고른 때 · 기한)는 NOW 인데 서버는 Date.now() 로 기한을 본다.
+// 세우지 않으면 실제 날짜가 NOW + 24시간을 넘긴 날(2026-12-03)부터 「답할 시간이 지났습니다」로 모두 막힌다.
+const REAL_NOW = Date.now;
+beforeEach(() => {
+  Date.now = () => NOW;
+});
+afterEach(() => {
+  Date.now = REAL_NOW;
+});
+const fresh =(extra = {}) => createFake({ tables: tables(), admins: [ADMIN], nowMs: NOW, ...extra });
 const call = (fake, path, token, opts) => callWorker(worker, fake, path, token, opts);
 const post = (fake, path, token, body) => call(fake, path, token, { method: 'POST', body });
 const kindsOf = (fake, kind) => fake.db.notification_outbox.filter((n) => n.kind === kind);
