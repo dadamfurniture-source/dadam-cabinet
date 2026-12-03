@@ -1426,6 +1426,23 @@ describe('철물 hardware[] — 다리발 · 레일 · 경첩 컵 자리 (2026-1
     expect(h.every((e) => e.edge === 'left' && e.at && !e.pending)).toBe(true);
   });
 
+  // 2026-12-03 대표님 「플래너에서 서랍이 들어가면 레일 높이 설정할 수 있는 옵션 … 목찬넬 및 손잡이를 따졌을 때 서랍이 너무 높으면 경고」
+  //   질문 창: 박스 크기는 지금 기준 그대로 · 넘치면 경고 · 선 = 지금 칸 위 · 높이 = 측판 밑단 → 레일 밑단
+  test('칸 레일 높이 (drawer.fronts[k].railY): 그 높이에 레일 · 박스는 레일 + 30, 크기 그대로 — 칸 위를 넘으면 over · 경고, 비우면 예전 자리', () => {
+    const base = specOf('shoerack').items[0].modules.find((x) => x.moduleKey === '0-l2');
+    const auto = hwOf(specOf('shoerack'), '0-l2', 'rail').filter((h) => h.tags.side === 'left').map((h) => h.at[1]);
+    const s = specWith('shoerack', 'l2', { drawer: { fronts: [{}, { railY: auto[1] + 20 }] } });
+    const m = s.items[0].modules.find((x) => x.moduleKey === '0-l2');
+    // 위 칸은 비워서 예전 그대로 (새 필드 없음), 아래 칸은 20 올림 — 박스 크기(외경 · 레일 길이) 그대로
+    expect(m.drawerBoxes[0]).toEqual(base.drawerBoxes[0]);
+    expect(m.drawerBoxes[1]).toEqual(Object.assign({}, base.drawerBoxes[1], { y0: auto[1] + 20 + 30, railY: auto[1] + 20, railYAuto: auto[1], over: m.drawerBoxes[1].over }));
+    expect(hwOf(s, '0-l2', 'rail').filter((h) => h.tags.side === 'left').map((h) => h.at[1])).toEqual([auto[0], auto[1] + 20]);
+    // 아주 높이 — 칸 위를 넘는 만큼 over
+    const hi = specWith('shoerack', 'l2', { drawer: { fronts: [{}, { railY: auto[1] + 400 }] } }).items[0].modules.find((x) => x.moduleKey === '0-l2');
+    expect(hi.drawerBoxes[1].over).toBeGreaterThan(0);
+    expect(hi.drawerBoxes[1].over - m.drawerBoxes[1].over).toBe(Math.min(380, hi.drawerBoxes[1].over));
+  });
+
   test('볼레일: 박스마다 왼·오, 측판 바깥면에 두께 14, 밑단 = 박스 측판 밑단, 앞끝 = 박스 앞끝 (4-1 D)', () => {
     const s = specWith('shoerack', 'l2', { drawer: { rail: 'ball' } });
     const m = s.items[0].modules.find((x) => x.moduleKey === '0-l2');

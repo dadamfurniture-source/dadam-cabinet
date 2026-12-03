@@ -11,7 +11,7 @@
 const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const { DRAWER_RULES, layoutDrawerModule, layoutByGrades, distributeFronts, frontAreaOf, channelCountFor,
-  assignChannels, pickBox, railLengthFor, drawerBoxDims } = require(path.join(ROOT, 'js/detaildesign/bom-drawer-rules.js'));
+  assignChannels, pickBox, railLengthFor, drawerBoxDims, railFitOf } = require(path.join(ROOT, 'js/detaildesign/bom-drawer-rules.js'));
 
 const drawers = (n) => Array.from({ length: n }, () => ({ kind: 'drawer' }));
 const lay = (n, rail = 'under', H = 758) => layoutDrawerModule({ H, T: 15, fronts: drawers(n), rail });
@@ -418,5 +418,34 @@ describe('BOM 적용 (extractors.js)', () => {
       ['문주 댐핑 볼레일', '400mm', 2, 'B · 두께 14'],
       ['문주 댐핑 언더레일', '500mm', 4, 'C'],
     ]);
+  });
+});
+
+// 2026-12-03 대표님 「플래너에서 서랍이 들어가면 레일 높이 설정할 수 있는 옵션 … 서랍이 너무 높으면 경고」 (frontSpecs[k].railY)
+describe('칸 레일 높이 railY — 측판 밑단 → 레일 밑단, 박스 크기 그대로, 칸 위를 넘으면 경고', () => {
+  test('비우면 예전 답 그대로 (새 필드 없음)', () => {
+    expect(layoutDrawerModule({ H: 758, T: 15, fronts: drawers(3), rail: 'under', frontSpecs: [{}, {}, {}] }).boxes)
+      .toEqual(lay(3).boxes);
+  });
+  test('언더레일 — 자동 = 칸 바닥, 박스 위 + 10 이 칸 위를 넘는 만큼 over · 경고 「서랍 k」', () => {
+    const L0 = lay(3);
+    const b = L0.boxes[0], f = L0.fronts[b.frontIndex];
+    const auto = 758 - f.zone.bottom;
+    const room = (758 - f.zone.top) - (auto + 30 + b.h + 10);   // 칸 위까지 남는 여유
+    const ok = layoutDrawerModule({ H: 758, T: 15, fronts: drawers(3), rail: 'under', frontSpecs: [{ railY: auto + room }] });
+    expect(ok.boxes[0]).toEqual(Object.assign({}, b, { railY: auto + room, railYAuto: auto, over: 0 }));
+    expect(ok.warnings).toEqual(L0.warnings);
+    const hi = layoutDrawerModule({ H: 758, T: 15, fronts: drawers(3), rail: 'under', frontSpecs: [{ railY: auto + room + 40 }] });
+    expect(hi.boxes[0].size).toBe(b.size);
+    expect(hi.boxes[0].over).toBe(40);
+    expect(hi.warnings).toContain(`서랍 1: 레일 ${auto + room + 40} 이면 박스 위가 목찬넬 자리보다 40 높습니다`);
+  });
+  test('볼레일 — 레일 밑 = 박스 밑, 자동 = 칸 바닥 + 10', () => {
+    expect(railFitOf({ H: 758, top: 100, bottom: 400, rail: 'ball', boxH: 180, railY: 368 })).toEqual({ auto: 368, over: 0 });
+    expect(railFitOf({ H: 758, top: 100, bottom: 400, rail: 'ball', boxH: 180, railY: 500 })).toEqual({ auto: 368, over: 32 });
+    expect(railFitOf({ H: 758, top: 100, bottom: 400, rail: 'under', boxH: 180, railY: 358 })).toEqual({ auto: 358, over: 0 });
+  });
+  test('깨진 값 · 몸통 밖은 비운 것으로', () => {
+    ['abc', -5, 9999, null, ''].forEach((v) => expect(layoutDrawerModule({ H: 758, T: 15, fronts: drawers(2), rail: 'under', frontSpecs: [{ railY: v }] }).boxes[0].railY).toBeUndefined());
   });
 });
