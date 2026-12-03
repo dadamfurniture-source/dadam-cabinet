@@ -53,14 +53,15 @@ const CERT = 'b0000000-0000-4000-8000-000000000001';
 // 가짜 개인정보 — 글에 나오면 안 된다
 const PII = ['1234567891', '123-45-67891', '김가짜', '새봄가구', '99,000', '99000'];
 
-test('종류 — 0077 셋이 이 차례로 (그 뒤는 0082 의 둘). 검토 결과만 업체 없이 넣는 종류', () => {
-  assert.deepEqual(NOTIFICATION_KINDS.slice(-2), ['as_factory', 'install_change']);
-  assert.deepEqual(NOTIFICATION_KINDS.slice(-5, -2), [
+test('종류 — 0077 셋이 이 차례로 (그 뒤는 0082 의 둘 · 0095 의 셋). 검토 결과 · 충전 셋만 업체 없이 넣는 종류', () => {
+  assert.deepEqual(NOTIFICATION_KINDS.slice(-3), ['topup_charged', 'topup_auto_stopped', 'topup_expiring']);
+  assert.deepEqual(NOTIFICATION_KINDS.slice(-5, -3), ['as_factory', 'install_change']);
+  assert.deepEqual(NOTIFICATION_KINDS.slice(-8, -5), [
     'trial_ending',
     'biz_cert_review',
     'biz_cert_decided',
   ]);
-  assert.deepEqual(PERSON_NOTIFICATION_KINDS, ['biz_cert_decided']);
+  assert.deepEqual(PERSON_NOTIFICATION_KINDS, ['biz_cert_decided', 'topup_charged', 'topup_auto_stopped', 'topup_expiring']);
   assert.ok(PERSON_NOTIFICATION_KINDS.every((k) => !WORK_NOTIFICATION_KINDS.includes(k)));
   assert.deepEqual(OWNER_ACTIVE_KINDS, ['trial_ending']);
   assert.deepEqual(REVIEWER_KINDS, ['biz_cert_review']);
@@ -234,4 +235,32 @@ test('넣기 — 검토 결과는 업체 없이 된다. 무료 종료 · 검토 
       ['biz_cert_decided', 'trial_ending', 'biz_cert_review']
     );
   });
+});
+
+test('충전 알림 셋 (0095) — 글 · 열 곳(구독 › 크레딧 충전), 금액 · 카드 없음, 이상한 값은 null, 그 사람의 기기 모두로', () => {
+  assert.deepEqual(buildMessage('topup_charged', { count: 2 }), {
+    title: '크레딧 자동충전',
+    body: '크레딧이 기준 아래로 내려가 자동충전했습니다. 이번 달 2 / 3번. 충전 내역은 구독 화면에서 봅니다.',
+    url: '/segan/plans.html#topup',
+  });
+  assert.equal(buildMessage('topup_charged', { count: 4 }), null);
+  assert.equal(buildMessage('topup_charged', {}), null);
+  assert.equal(buildMessage('topup_auto_stopped', { reason: 'failed' }).body, '자동충전 결제에 실패해 자동충전을 껐습니다. 구독 화면에서 카드를 확인해 주세요.');
+  assert.match(buildMessage('topup_auto_stopped', { reason: 'limit' }).body, /^이번 달 자동충전 3번을 다 써서/);
+  assert.equal(buildMessage('topup_auto_stopped', { reason: 'x' }), null);
+  assert.equal(buildMessage('topup_expiring', {}).title, '충전 크레딧 기간 안내');
+  for (const m of [buildMessage('topup_charged', { count: 3 }), buildMessage('topup_auto_stopped', { reason: 'not_owner' }), buildMessage('topup_expiring', {})]) {
+    assert.ok(isValidMessage(m));
+    assert.ok(!/원|카드 끝|\d{4}/.test(m.body), m.body);
+  }
+  const row = { kind: 'topup_charged', user_id: 'u1', company_id: null };
+  assert.equal(isEligible(row, []), true);
+  assert.deepEqual(
+    targetsFor(row, [
+      { user_id: 'u1', company_id: 'c1', endpoint: 'a' },
+      { user_id: 'u1', company_id: null, endpoint: 'b' },
+      { user_id: 'u2', company_id: null, endpoint: 'c' },
+    ]).map((s) => s.endpoint),
+    ['a', 'b']
+  );
 });

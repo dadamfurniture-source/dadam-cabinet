@@ -10,6 +10,7 @@
  * 다른 워커가 같은 글을 따로 들고 있다 (서로 import 하지 않는다 — 워커마다 따로 배포된다):
  *   workers/account-api/src/push-outbox.js  업체 신청 (partner_application) · 사업자등록증 검토 (biz_cert_review · biz_cert_decided)
  *   workers/payments-api/src/push-outbox.js 결제 실패 · 업체 정지 (billing_failed · company_suspended) · 무료가 곧 끝남 (trial_ending)
+ *                                            · 크레딧 자동충전 · 멈춤 · 충전 기간 (topup_charged · topup_auto_stopped · topup_expiring)
  * 시험이 이 파일과 같은지 본다 — 글을 바꾸면 세 곳을 같이 바꾼다.
  */
 
@@ -52,6 +53,10 @@ export const NOTIFICATION_KINDS = Object.freeze([
   // 0082 (2026-11-23 뒤 공정 3차) — 영업 사원 업체 수주의 A/S 를 만든 팩토리가 받는다 · 고객이 설치 날을 바꿔 달라고 했다
   'as_factory',
   'install_change',
+  // 0095 (2026-12-03 크레딧 충전 6단계) — 자동충전했다 · 자동충전을 멈췄다 · 충전 크레딧이 30일 뒤 끝난다 (업체 없이 그 사람에게)
+  'topup_charged',
+  'topup_auto_stopped',
+  'topup_expiring',
 ]);
 
 /** 작업자 알림 — 업체 없이(company_id 비움) 넣고 업체 없는 기기로 간다 (DB notification_outbox_company_check, 0023) */
@@ -61,7 +66,12 @@ export const WORK_NOTIFICATION_KINDS = Object.freeze(['work_invited', 'work_regi
  * 올린 사람에게 가는 알림 (0077) — 업체 없이(company_id 비움) 넣는다 (올린 사람에게 업체가 아직 없다, DB notification_outbox_company_check).
  *   biz_cert_decided  사업자등록증 본사 검토 결과 (승인 · 반려). 그 사람의 기기 모두로 간다 (sender.js)
  */
-export const PERSON_NOTIFICATION_KINDS = Object.freeze(['biz_cert_decided']);
+export const PERSON_NOTIFICATION_KINDS = Object.freeze(['biz_cert_decided', 'topup_charged', 'topup_auto_stopped', 'topup_expiring']);
+
+/** 구독 › 크레딧 충전 (자동충전 · 충전 내역) */
+export const TOPUP_URL = '/segan/plans.html#topup';
+/** 자동충전 한 달 상한 (payments-api src/auto-topup.js AUTO_MONTH_LIMIT 와 같다 — 약관 초안 제7조의3) */
+export const TOPUP_AUTO_LIMIT = 3;
 
 /**
  * 팩토리 대표 · 실장에게 가는 작업자 알림 (0064) — 업체 칸이 있어야 한다. 받는 사람은 그 팩토리의 대표 · 실장 (sender.js).
@@ -566,6 +576,35 @@ function bizCertDecided({ approved } = {}) {
     : { title: '사업자등록증 확인', body: '사업자등록증을 확인하지 못했습니다. 다시 올리거나 바로 시작할 수 있습니다.', url: PARTNER_URL };
 }
 
+/** 자동충전했다 — { count } = 이번 달 몇 번째 (1 ~ 3). 금액 · 카드는 싣지 않는다 */
+function topupCharged({ count } = {}) {
+  if (!Number.isInteger(count) || count < 1 || count > TOPUP_AUTO_LIMIT) return null;
+  return {
+    title: '크레딧 자동충전',
+    body: `크레딧이 기준 아래로 내려가 자동충전했습니다. 이번 달 ${count} / ${TOPUP_AUTO_LIMIT}번. 충전 내역은 구독 화면에서 봅니다.`,
+    url: TOPUP_URL,
+  };
+}
+
+/** 자동충전을 멈췄다 — { reason } limit = 한 달 상한, failed = 결제 실패(자동충전을 껐다), not_owner = 팩토리 대표가 아니다 */
+function topupAutoStopped({ reason } = {}) {
+  const body = {
+    limit: `이번 달 자동충전 ${TOPUP_AUTO_LIMIT}번을 다 써서 더 충전하지 않습니다. 필요하면 구독 화면에서 직접 충전해 주세요.`,
+    failed: '자동충전 결제에 실패해 자동충전을 껐습니다. 구독 화면에서 카드를 확인해 주세요.',
+    not_owner: '팩토리 대표가 아니어서 팩토리 자동충전을 껐습니다.',
+  }[reason];
+  return body ? { title: '크레딧 자동충전 멈춤', body, url: TOPUP_URL } : null;
+}
+
+/** 충전 크레딧이 30일 뒤 끝난다 (약관 초안 제7조의2 3호) — 크레딧 수 · 날짜는 싣지 않는다 (화면에서 본다) */
+function topupExpiring() {
+  return {
+    title: '충전 크레딧 기간 안내',
+    body: '충전한 크레딧 일부를 쓸 수 있는 기간이 30일 뒤 끝납니다. 구독 화면에서 남은 크레딧을 확인해 주세요.',
+    url: TOPUP_URL,
+  };
+}
+
 const BUILDERS = Object.freeze({
   order_request: orderRequest,
   order_request_decided: orderRequestDecided,
@@ -597,6 +636,9 @@ const BUILDERS = Object.freeze({
   biz_cert_decided: bizCertDecided,
   as_factory: asFactory,
   install_change: installChange,
+  topup_charged: topupCharged,
+  topup_auto_stopped: topupAutoStopped,
+  topup_expiring: topupExpiring,
 });
 
 /**

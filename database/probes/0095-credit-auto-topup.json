@@ -1,0 +1,204 @@
+{
+  "title": "0095 크레딧 자동충전 — 설정은 본인만 읽기(카드 결제 키 빼고) · 쓰기는 서버만, 켜려면 기준 · 금액 · 카드 · 동의, 자동충전할 통장 = 기준 아래 · 이번 달 3번 미만 · 15분 안에 연 자동충전 없음 · 개인은 팩토리 구성원이 아닐 때 · 팩토리는 대표일 때, 알림 종류 셋은 업체 없이 (scripts/rls-probe.mjs --migration database/migrations/0095_credit_auto_topup.sql --probe database/probes/0095-credit-auto-topup.json)",
+  "ids": [
+    "company_x",
+    "auto_p",
+    "auto_rich",
+    "auto_c",
+    "auto_full",
+    "auto_member"
+  ],
+  "users": [
+    "p_user",
+    "rich_user",
+    "c_owner_user",
+    "full_user",
+    "member_user",
+    "other_user"
+  ],
+  "setup": [
+    "INSERT INTO public.companies (id, kind, name, plan, status) VALUES ({{company_x}}, 'partner', 'probe X', 'manager', 'active')",
+    "INSERT INTO public.company_members (company_id, user_id, role, status) VALUES ({{company_x}}, {{c_owner_user}}, 'owner', 'active'), ({{company_x}}, {{member_user}}, 'staff', 'active')",
+    "INSERT INTO public.user_credits (user_id, balance, period_start, period_end) VALUES ({{p_user}}, 10, now() - interval '1 day', now() + interval '20 days'), ({{rich_user}}, 90, now() - interval '1 day', now() + interval '20 days'), ({{full_user}}, 0, now() - interval '1 day', now() + interval '20 days'), ({{member_user}}, 0, now() - interval '1 day', now() + interval '20 days')",
+    "INSERT INTO public.company_credits (company_id, balance, period_start, period_end) VALUES ({{company_x}}, 5, now() - interval '1 day', now() + interval '20 days') ON CONFLICT (company_id) DO UPDATE SET balance = 5, period_end = now() + interval '20 days'",
+    "INSERT INTO public.credit_auto_topups (id, user_id, company_id, enabled, threshold, amount_krw, billing_key, customer_key, card_label, agreed_at, month_key, month_count) VALUES ({{auto_p}}, {{p_user}}, NULL, true, 40, 30000, 'bk-probe-p', 'dadam-probe-p', '신한 **** 1234', now(), to_char(now() AT TIME ZONE 'Asia/Seoul', 'YYYY-MM'), 1), ({{auto_rich}}, {{rich_user}}, NULL, true, 40, 10000, 'bk-probe-r', 'dadam-probe-r', NULL, now(), NULL, 0), ({{auto_c}}, {{c_owner_user}}, {{company_x}}, true, 20, 10000, 'bk-probe-c', 'dadam-probe-c', NULL, now(), '2000-01', 3), ({{auto_full}}, {{full_user}}, NULL, true, 100, 10000, 'bk-probe-f', 'dadam-probe-f', NULL, now(), to_char(now() AT TIME ZONE 'Asia/Seoul', 'YYYY-MM'), 3), ({{auto_member}}, {{member_user}}, NULL, true, 100, 10000, 'bk-probe-m', 'dadam-probe-m', NULL, now(), NULL, 0)"
+  ],
+  "roles": {
+    "anon": {
+      "role": "anon"
+    },
+    "p": {
+      "role": "authenticated",
+      "user": "p_user"
+    },
+    "c_owner": {
+      "role": "authenticated",
+      "user": "c_owner_user"
+    },
+    "other": {
+      "role": "authenticated",
+      "user": "other_user"
+    },
+    "service_role": {
+      "role": "service_role"
+    }
+  },
+  "checks": [
+    {
+      "name": "설정 읽기 — 본인 것만 (팩토리 통장도 켠 대표만), 로그인 없으면 못 읽는다",
+      "sql": "select count(*)::text from public.credit_auto_topups a where a.id in ({{auto_p}}, {{auto_rich}}, {{auto_c}}, {{auto_full}}, {{auto_member}})",
+      "roles": [
+        "anon",
+        "p",
+        "c_owner",
+        "other",
+        "service_role"
+      ],
+      "expect": {
+        "anon": "deny",
+        "p": "1",
+        "c_owner": "1",
+        "other": "0",
+        "service_role": "5"
+      }
+    },
+    {
+      "name": "카드 결제 키는 화면에 내보내지 않는다 (카드 이름 줄은 된다)",
+      "sql": "select count(a.billing_key)::text from public.credit_auto_topups a where a.id = {{auto_p}}",
+      "roles": [
+        "p",
+        "service_role"
+      ],
+      "expect": {
+        "p": "deny",
+        "service_role": "1"
+      }
+    },
+    {
+      "name": "카드 이름 · 기준 · 금액 · 이번 달 횟수는 본인이 읽는다",
+      "sql": "select a.card_label || '/' || a.threshold || '/' || a.amount_krw || '/' || a.month_count from public.credit_auto_topups a where a.id = {{auto_p}}",
+      "roles": [
+        "p"
+      ],
+      "expect": {
+        "p": "신한 **** 1234/40/30000/1"
+      }
+    },
+    {
+      "name": "설정 쓰기 — 사람은 못 고친다 (서버만)",
+      "sql": "update public.credit_auto_topups set threshold = 100 where id = {{auto_p}}",
+      "roles": [
+        "p",
+        "service_role"
+      ],
+      "expect": {
+        "p": "deny",
+        "service_role": "rows:1"
+      }
+    },
+    {
+      "name": "켜려면 기준 · 금액 · 카드 · 동의가 다 있어야 한다 (카드 없이 켜기는 거절)",
+      "sql": "update public.credit_auto_topups set billing_key = NULL where id = {{auto_p}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "없는 기준 · 없는 금액은 거절",
+      "sql": "update public.credit_auto_topups set threshold = 30 where id = {{auto_p}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "통장 하나에 설정 한 줄 — 같은 사람의 두 번째 개인 설정은 거절",
+      "sql": "insert into public.credit_auto_topups (user_id) values ({{p_user}})",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23505"
+      }
+    },
+    {
+      "name": "지금 쓸 수 있는 크레딧 — 지급 잔액 + 충전분 (개인 10 · 넉넉한 사람 90 · 팩토리 5), 서버만",
+      "sql": "select public.credit_wallet_total({{p_user}}, NULL) || '/' || public.credit_wallet_total({{rich_user}}, NULL) || '/' || public.credit_wallet_total({{c_owner_user}}, {{company_x}})",
+      "roles": [
+        "p",
+        "service_role"
+      ],
+      "expect": {
+        "p": "deny",
+        "service_role": "10/90/5"
+      }
+    },
+    {
+      "name": "자동충전할 통장 — 기준 아래 개인(10 < 40) · 달이 바뀐 팩토리(지난달 3번이어도 0 부터), 넉넉한 사람(90 ≥ 40) · 이번 달 3번 다 쓴 사람 · 팩토리 직원의 개인 설정은 빠진다",
+      "sql": "select string_agg(case d.id when {{auto_p}} then 'p:' when {{auto_c}} then 'c:' when {{auto_rich}} then 'rich:' when {{auto_full}} then 'full:' when {{auto_member}} then 'member:' end || d.month_count || ':' || d.total, ',' order by d.total) from public.auto_topup_due(100) d where d.id in ({{auto_p}}, {{auto_rich}}, {{auto_c}}, {{auto_full}}, {{auto_member}})",
+      "roles": [
+        "p",
+        "service_role"
+      ],
+      "expect": {
+        "p": "deny",
+        "service_role": "c:0:5,p:1:10"
+      }
+    },
+    {
+      "name": "자동충전할 통장 — 15분 안에 연 자동충전(ready)이 있으면 그 통장은 빠진다",
+      "sql": "insert into public.credit_topups (order_id, user_id, company_id, amount_krw, credits, refund_rate, auto) values ('probe-auto-' || {{p_user}}::text, {{p_user}}, NULL, 30000, 320, 0.9, true); select count(*)::text from public.auto_topup_due(100) d where d.id = {{auto_p}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "0"
+      }
+    },
+    {
+      "name": "자동충전할 통장 — 팩토리 대표가 나가면 그 팩토리 설정은 빠진다",
+      "sql": "update public.company_members set role = 'staff' where company_id = {{company_x}} and user_id = {{c_owner_user}}; select count(*)::text from public.auto_topup_due(100) d where d.id = {{auto_c}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "0"
+      }
+    },
+    {
+      "name": "알림 종류 셋 — 업체 없이 그 사람에게 넣는다",
+      "sql": "insert into public.notification_outbox (user_id, company_id, kind, title, body, url, dedupe_key) values ({{p_user}}, NULL, 'topup_charged', '크레딧 자동충전', '본문', '/segan/plans.html#topup', 'probe:' || {{p_user}}::text), ({{p_user}}, NULL, 'topup_auto_stopped', '자동충전 멈춤', '본문', '/segan/plans.html#topup', 'probe2:' || {{p_user}}::text), ({{p_user}}, NULL, 'topup_expiring', '충전 크레딧 기간', '본문', '/segan/plans.html#topup', 'probe3:' || {{p_user}}::text)",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "ok"
+      }
+    },
+    {
+      "name": "알림 — 예전 종류는 그대로 업체가 있어야 한다 (업체 없는 결제 실패는 거절)",
+      "sql": "insert into public.notification_outbox (user_id, company_id, kind, title, body, url, dedupe_key) values ({{p_user}}, NULL, 'billing_failed', '결제 실패', '본문', '/segan/me.html', 'probe4:' || {{p_user}}::text)",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "함수 모양 — 자동충전할 통장 · 쓸 수 있는 크레딧은 서버만",
+      "sql": "select string_agg(p.proname || ':' || has_function_privilege('anon', p.oid, 'EXECUTE')::text || '/' || has_function_privilege('authenticated', p.oid, 'EXECUTE')::text || '/' || has_function_privilege('service_role', p.oid, 'EXECUTE')::text, ',' order by p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('auto_topup_due', 'credit_wallet_total')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "auto_topup_due:false/false/true,credit_wallet_total:false/false/true"
+      }
+    }
+  ]
+}
