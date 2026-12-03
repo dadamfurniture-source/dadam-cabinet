@@ -164,6 +164,13 @@ curl https://dadam-payments-api.dadamfurniture.workers.dev/plans
 - cron(하루 한 번)이 쓸 수 있는 기간(5년)이 끝난 충전분을 닫는다(`topup_expire`).
 - 토스 키는 구독과 같은 `TOSS_CLIENT_KEY` · `TOSS_SECRET_KEY` 를 쓴다 (2026-12-03 기준 시험 키).
 
+## 크레딧 자동충전 (DB 0095 · 2026-12-03)
+
+- **DB 0095 를 적용한 뒤에 배포한다** — 그 전에 배포하면 10분 cron 이 없는 함수(`auto_topup_due`)를 부른다.
+- 주소: `GET /credit-topups/auto` · `POST /credit-topups/auto`(켜기 · 끄기) · `POST /credit-topups/auto/card`(토스 카드 등록 authKey → 결제 키) — `src/auto-topup.js`. 개인은 본인, 팩토리는 대표만.
+- cron `*/10 * * * *`(wrangler.toml 둘째 줄): 기준 아래 통장을 등록 카드로 결제(멱등키 = 주문번호 `dadamtopup-…`) → `topup_mark_paid` → 이번 달 횟수 · 앱 알림. 한 달 3번 · 결제사 거절이면 끄고 알림 · 결과를 모르면 15분 뒤 주문번호로 결제사에 물어 맞춘다.
+- 하루 cron 이 29 ~ 30일 뒤 끝나는 충전분을 결제한 사람에게 알린다(약관 제7조의2 3호 · `topup_expiring`).
+
 ## 토스 웹훅 등록
 
 토스 대시보드 → 개발 연동 → 웹훅 → URL 등록:
