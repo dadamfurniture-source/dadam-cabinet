@@ -4,21 +4,21 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 /* global require, describe, test, expect, __dirname */
 /**
- * database/migrations/0092_credit_topup.sql 정적 시험 (DB 없이).
+ * database/migrations/0093_credit_topup.sql 정적 시험 (DB 없이).
  *
  *   크레딧 충전 (2026-12-03 대표님 「추천 진행」 — 충전 계획 2단계)
  *   충전 값      1만 100 · 3만 320 · 5만 550 · 10만 1,200 (10만 원만 환불 95 %) — 표에 두고 누구나 읽는다
  *   충전 줄      본인 · 업체 구성원만 읽기, 결제 키는 빼고, 쓰기는 서버 · 함수만
  *   크레딧 쓰기   0057 본문에서 「모자라면 막기」 자리만 바뀐다 — 지급분 먼저, 모자라면 충전분
  *   환불         같은 ref 의 줄을 모두 쓴 자리로 (사람 · 서버 함수는 같은 도우미로)
- *   값은 database/probes/0092-credit-topup.json 이 실DB 트랜잭션에서 본다.
+ *   값은 database/probes/0093-credit-topup.json 이 실DB 트랜잭션에서 본다.
  */
 const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
 const DIR = path.join(ROOT, 'database', 'migrations');
-const PROBE = path.join(ROOT, 'database', 'probes', '0092-credit-topup.json');
+const PROBE = path.join(ROOT, 'database', 'probes', '0093-credit-topup.json');
 const raw = (name) => fs.readFileSync(path.join(DIR, name), 'utf8').split('\r\n').join('\n');
 const noComments = (text) =>
   text
@@ -26,7 +26,7 @@ const noComments = (text) =>
     .map((l) => l.replace(/--.*$/, ''))
     .join('\n');
 const flat = (text) => text.replace(/\s+/g, ' ').trim();
-const f = flat(noComments(raw('0092_credit_topup.sql')));
+const f = flat(noComments(raw('0093_credit_topup.sql')));
 const old = flat(noComments(raw('0057_factory_as_agent.sql')));
 
 /** 함수 하나의 본문 ($function$ 사이) */
@@ -37,7 +37,7 @@ function body(text, name) {
   return text.slice(start, text.indexOf('$function$', start)).trim();
 }
 
-describe('0092 크레딧 충전', () => {
+describe('0093 크레딧 충전', () => {
   test('충전 값 — 대표님이 고르신 추천안 넷, 10만 원만 95 %', () => {
     expect(f).toContain(
       'INSERT INTO public.credit_topup_packs (amount_krw, credits, refund_rate, sort) VALUES (10000, 100, 0.900, 1), (30000, 320, 0.900, 2), (50000, 550, 0.900, 3), (100000, 1200, 0.950, 4) ON CONFLICT (amount_krw) DO NOTHING;'
@@ -185,7 +185,7 @@ describe('0092 크레딧 충전', () => {
 
   test('확인표가 있고 이 파일을 미리 돌려 본다', () => {
     const p = JSON.parse(fs.readFileSync(PROBE, 'utf8'));
-    expect(p.title).toContain('--migration database/migrations/0092_credit_topup.sql');
+    expect(p.title).toContain('--migration database/migrations/0093_credit_topup.sql');
     expect(p.checks.length).toBeGreaterThanOrEqual(20);
   });
 });

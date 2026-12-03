@@ -1,5 +1,5 @@
 {
-  "title": "0092 크레딧 충전 — 충전 값은 누구나 읽기, 충전 줄은 본인 · 업체 구성원만 읽기(결제 키 빼고) · 쓰기는 서버만, 크레딧은 지급분 먼저 · 모자라면 충전분(먼저 산 것부터 · 기간 끝난 것 빼고), 충전이 없으면 지금과 같다, 생성 실패 환불은 쓴 자리로, 충전 열기 · 결제 확인 · 환불 · 기간 끝 (scripts/rls-probe.mjs --migration database/migrations/0092_credit_topup.sql --probe database/probes/0092-credit-topup.json)",
+  "title": "0093 크레딧 충전 — 충전 값은 누구나 읽기, 충전 줄은 본인 · 업체 구성원만 읽기(결제 키 빼고) · 쓰기는 서버만, 크레딧은 지급분 먼저 · 모자라면 충전분(먼저 산 것부터 · 기간 끝난 것 빼고), 충전이 없으면 지금과 같다, 생성 실패 환불은 쓴 자리로, 충전 열기 · 결제 확인 · 환불 · 기간 끝 (scripts/rls-probe.mjs --migration database/migrations/0093_credit_topup.sql --probe database/probes/0093-credit-topup.json)",
   "ids": [
     "company_x",
     "top_p1",

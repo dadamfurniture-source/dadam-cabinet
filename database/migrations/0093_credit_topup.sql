@@ -1,5 +1,5 @@
 -- =============================================
--- 0092 크레딧 충전 (2026-12-03 대표님 「추천 진행」 — 충전 계획 2단계 · 약관 초안 제7조의2)
+-- 0093 크레딧 충전 (2026-12-03 대표님 「추천 진행」 — 충전 계획 2단계 · 약관 초안 제7조의2)
 --
 --   지금까지 크레딧은 등급마다 매달 주는 「지급 크레딧」 하나였다. 달이 바뀌면 통장 잔액을 월 지급량으로 덮어쓴다.
 --   돈을 내고 사는 「충전 크레딧」은 그 통장에 넣으면 다음 달에 사라지므로 충전마다 따로 센다.
@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS public.credit_topup_packs (
     CONSTRAINT credit_topup_packs_rate_check CHECK (refund_rate > 0 AND refund_rate <= 1)
 );
 
-COMMENT ON TABLE public.credit_topup_packs IS '크레딧 충전 값 — 금액(원, 부가세 포함) · 받는 크레딧 · 7일 뒤 환불 비율 (0092 · 2026-12-03)';
+COMMENT ON TABLE public.credit_topup_packs IS '크레딧 충전 값 — 금액(원, 부가세 포함) · 받는 크레딧 · 7일 뒤 환불 비율 (0093 · 2026-12-03)';
 
 INSERT INTO public.credit_topup_packs (amount_krw, credits, refund_rate, sort) VALUES
     (10000, 100, 0.900, 1),
@@ -102,7 +102,7 @@ CREATE TABLE IF NOT EXISTS public.credit_topups (
     CONSTRAINT credit_topups_paid_check CHECK (status IN ('ready', 'failed') OR (paid_at IS NOT NULL AND expires_at IS NOT NULL))
 );
 
-COMMENT ON TABLE public.credit_topups IS '크레딧 충전 — 한 번 = 한 줄. company_id 가 있으면 업체 충전분(구성원이 함께 쓴다), 없으면 user_id 의 개인 충전분. 쓰기는 서버 · 함수만 (0092)';
+COMMENT ON TABLE public.credit_topups IS '크레딧 충전 — 한 번 = 한 줄. company_id 가 있으면 업체 충전분(구성원이 함께 쓴다), 없으면 user_id 의 개인 충전분. 쓰기는 서버 · 함수만 (0093)';
 COMMENT ON COLUMN public.credit_topups.remaining IS '아직 쓸 수 있는 크레딧 — 쓰면 줄고 생성 실패 환불이면 돌아온다. 취소 · 환불 · 기간 끝이면 0';
 COMMENT ON COLUMN public.credit_topups.refund_rate IS '7일 뒤 환불 비율 — 산 때의 충전 값에서 옮겨 얼린다';
 
@@ -141,7 +141,7 @@ CREATE INDEX IF NOT EXISTS idx_credit_ledger_topup ON public.credit_ledger USING
 --   ref 가 없는 줄(월 지급 · 환불 · 충전 · 기간 끝)은 그대로 색인 밖이다.
 DROP INDEX IF EXISTS public.idx_credit_ledger_ref;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_credit_ledger_ref_part ON public.credit_ledger USING btree (ref, topup_id) NULLS NOT DISTINCT WHERE (ref IS NOT NULL);
-COMMENT ON COLUMN public.credit_ledger.topup_id IS '충전분 줄 — 있으면 balance_after 는 그 충전의 남은 양 (0092)';
+COMMENT ON COLUMN public.credit_ledger.topup_id IS '충전분 줄 — 있으면 balance_after 는 그 충전의 남은 양 (0093)';
 GRANT SELECT (topup_id) ON TABLE public.credit_ledger TO authenticated;
 
 -- 4) 안쪽 도우미 (아무도 직접 못 부른다 — consume_credit · refund_credit 가 부른다) -------------
@@ -275,7 +275,7 @@ BEGIN
       VALUES (v_user, v_company, v_grant, 'plan_reset', v_grant);
     END IF;
 
-    -- 충전분 (0092) — 지급분으로 모자랄 때만 센다
+    -- 충전분 (0093) — 지급분으로 모자랄 때만 센다
     v_top := CASE WHEN v_balance < v_cost THEN public.credit_topup_usable(v_user, v_company) ELSE 0 END;
     IF v_balance + v_top < v_cost THEN
       RAISE EXCEPTION 'insufficient_credit';
@@ -318,7 +318,7 @@ BEGIN
 
   -- 남은 게 단가보다 적으면 못 쓴다. 0 보다 큰지가 아니라 단가와 견준다 —
   -- 안 그러면 5 크레딧 남은 사람이 20짜리 생성을 하고 잔액이 음수가 된다.
-  -- 충전분 (0092) — 지급분으로 모자랄 때만 센다
+  -- 충전분 (0093) — 지급분으로 모자랄 때만 센다
   v_top := CASE WHEN v_balance < v_cost THEN public.credit_topup_usable(v_user, NULL) ELSE 0 END;
   IF v_balance + v_top < v_cost THEN
     RAISE EXCEPTION 'insufficient_credit';
