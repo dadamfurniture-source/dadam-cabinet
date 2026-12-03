@@ -58,17 +58,22 @@ test('저장소 문서 → 파일 꼴, 바뀐 곳을 줄로', () => {
   assert.deepEqual(diffCopy(cur, same), []);
   const docs = docsOf(cur).map((d) => ({ id: d.id, data: JSON.parse(JSON.stringify(d.data)) }));
   docs[0].data.head = '  상담이 들어오는\r\n가구 업체 ';
-  docs[0].data.approved = true;
+  // 승인은 지금 파일 값의 반대로 — 파일이 바뀌어도 시험이 그대로 돈다
+  const was = cur.biz.leads.approved;
+  docs[0].data.approved = !was;
   docs[1].data.points[2].desc = '사업자등록번호마다 한 번만 받을 수 있습니다.';
   docs[4].data.ctaSub = '그 자리에서 상담을 신청하세요.';
   const next = fromDocs(docs, cur);
   assert.equal(next.biz.leads.head, '상담이 들어오는\n가구 업체');
-  assert.equal(next.biz.leads.approved, true);
+  assert.equal(next.biz.leads.approved, !was);
   assert.deepEqual(checkCopy(next), []);
   const lines = diffCopy(cur, next);
   assert.equal(lines.length, 4);
   assert.match(lines.join('\n'), /업체 leads · head/);
-  assert.match(lines.join('\n'), /업체 leads · 승인: 아니오 → 예/);
+  assert.match(
+    lines.join('\n'),
+    was ? /업체 leads · 승인: 예 → 아니오/ : /업체 leads · 승인: 아니오 → 예/
+  );
   assert.match(lines.join('\n'), /업체 free-month · 3 설명/);
   assert.match(lines.join('\n'), /캐러셀 · ctaSub/);
   // 저장소에 없는 주제는 비어 검사에 걸린다 — 반쪽만 옮기지 않는다
@@ -86,4 +91,14 @@ test('카드 · 캐러셀이 파일의 말을 쓴다', () => {
   );
   assert.ok(ctaHtml({ tones: ['가 · 나'] }).includes(c.carousel.ctaSub));
   assert.ok(buildCaption({ title: 't', tones: ['가 · 나'] }).includes(c.carousel.captionConsult));
+});
+
+test('첫 장 큰 글씨 — 줄이 길면 한 단계씩 줄인다', async () => {
+  const { headSize } = await import('../scripts/cards-html.mjs');
+  assert.equal(headSize('고객 상담을\n받는 가구 업체'), 104);
+  assert.equal(headSize('직접 만든 사진으로\n가구제작 의뢰하세요.'), 92);
+  assert.equal(headSize('열세 글자가 넘는 아주 긴 한 줄'), 80);
+  assert.equal(headSize(''), 104);
+  const html = bizCards('leads')[0].html;
+  assert.match(html, new RegExp(`<h1 style="font-size:${headSize(file().biz.leads.head)}px">`));
 });

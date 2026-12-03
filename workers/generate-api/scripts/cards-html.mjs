@@ -255,6 +255,17 @@ export const BIZ_TRIAL = [
  */
 export const BIZ_SETS = loadCopy().biz;
 
+/**
+ * 첫 장 큰 글씨 크기 — 한 줄이 길면 한 단계씩 줄여 카드 폭(936px) 안에 두 줄로 들게 한다.
+ * 104px 에서 한 줄 10자 안팎이 끝이다 (2026-12-03 「가구제작 의뢰하세요.」 11자가 셋째 줄로 넘쳤다).
+ * 편집 페이지(「SEGAN 문구 고치기」) 미리보기도 같은 규칙을 쓴다.
+ */
+export function headSize(head) {
+  const lines = String(head || '').split(/\r?\n/);
+  const longest = Math.max(0, ...lines.map((l) => l.trim().length));
+  return longest > 12 ? 80 : longest > 10 ? 92 : 104;
+}
+
 const won = (n) => `${Number(n).toLocaleString('ko-KR')}원`;
 
 /**
@@ -273,7 +284,7 @@ export function bizCards(key) {
       name: '01',
       html: page(
         `<div class="brand">SEGAN</div><div class="count">1 / ${total}</div>
-<div class="txt"><p class="kick">가구 · 인테리어 업체</p><h1>${esc(set.head)}</h1><p class="sub">${esc(set.sub)}</p></div>
+<div class="txt"><p class="kick">가구 · 인테리어 업체</p><h1 style="font-size:${headSize(set.head)}px">${esc(set.head)}</h1><p class="sub">${esc(set.sub)}</p></div>
 <div class="foot"><span>옆으로 넘겨 보세요</span><b>${esc(url)}</b></div>`,
         `${dark}
 .txt{position:absolute;left:72px;right:72px;top:330px}
