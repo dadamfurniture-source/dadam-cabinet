@@ -51,30 +51,36 @@ export function trialEndingMessage(days) {
 export const TOPUP_URL = '/segan/plans.html#topup';
 export const TOPUP_AUTO_LIMIT = 3;
 
-/** 자동충전했다 — count = 이번 달 몇 번째 */
-export function topupChargedMessage(count) {
+/** 자동충전했다 — threshold = 기준 크레딧, count = 이번 달 몇 번째 */
+export function topupChargedMessage(threshold, count) {
   return {
     title: '크레딧 자동충전',
-    body: `크레딧이 기준 아래로 내려가 자동충전했습니다. 이번 달 ${count} / ${TOPUP_AUTO_LIMIT}번. 충전 내역은 구독 화면에서 봅니다.`,
+    body: `크레딧이 ${threshold} 아래로 내려가 자동충전했습니다. 이번 달 ${count} / ${TOPUP_AUTO_LIMIT}번.`,
     url: TOPUP_URL,
   };
+}
+
+/** 한국 날짜 「2031. 12. 2.」 */
+export function kstDay(iso) {
+  const d = new Date(Date.parse(iso) + 9 * 3600 * 1000);
+  return `${d.getUTCFullYear()}. ${d.getUTCMonth() + 1}. ${d.getUTCDate()}.`;
 }
 
 /** 자동충전을 멈췄다 — reason limit · failed · not_owner */
 export function topupAutoStoppedMessage(reason) {
   const body = {
-    limit: `이번 달 자동충전 ${TOPUP_AUTO_LIMIT}번을 다 써서 더 충전하지 않습니다. 필요하면 구독 화면에서 직접 충전해 주세요.`,
-    failed: '자동충전 결제에 실패해 자동충전을 껐습니다. 구독 화면에서 카드를 확인해 주세요.',
+    limit: `이번 달 자동충전 ${TOPUP_AUTO_LIMIT}번을 다 써서 더 충전하지 않습니다.`,
+    failed: '자동충전 결제에 실패해 자동충전을 껐습니다. 카드를 확인해 주세요.',
     not_owner: '팩토리 대표가 아니어서 팩토리 자동충전을 껐습니다.',
   }[reason];
   return body ? { title: '크레딧 자동충전 멈춤', body, url: TOPUP_URL } : null;
 }
 
-/** 충전 크레딧이 30일 뒤 끝난다 */
-export function topupExpiringMessage() {
+/** 충전 크레딧이 30일 뒤 끝난다 — credits 남은 크레딧, endsOn 「2031. 12. 2.」 */
+export function topupExpiringMessage(credits, endsOn) {
   return {
     title: '충전 크레딧 기간 안내',
-    body: '충전한 크레딧 일부를 쓸 수 있는 기간이 30일 뒤 끝납니다. 구독 화면에서 남은 크레딧을 확인해 주세요.',
+    body: `충전 크레딧 ${Number(credits).toLocaleString('ko-KR')} 이 30일 뒤(${endsOn}) 쓸 수 있는 기간이 끝납니다.`,
     url: TOPUP_URL,
   };
 }

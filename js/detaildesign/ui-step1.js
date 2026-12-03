@@ -1823,7 +1823,8 @@
             if (!isWardrobe && !isOpen && !drawerAtBottom && s && s.interior && typeof s.interior === 'object') {
               const IR = _interiorRules();
               const iv = IR ? IR.normalize(s.interior) : null;
-              if (iv) out[out.length - 1].interior = Object.assign({ mids: iv.mids, inner: iv.inner }, iv.cols ? { cols: iv.cols } : {});
+              // 2026-12-03 정한 자리 — 세로칸막이 자리 xs · 칸마다 선반 밑면 ys (bom-interior-rules 「정한 자리」, 없으면 예전 payload 그대로)
+              if (iv) out[out.length - 1].interior = Object.assign({ mids: iv.mids, inner: iv.inner }, iv.cols ? { cols: iv.cols } : {}, iv.xs ? { xs: iv.xs } : {}, iv.ys ? { ys: iv.ys } : {});
             }
             // 2026-09-16: 전면 배분식의 기준높이는 **배치(영역) 높이**다 — 플래너가 payload 에 실어 보낸다.
             //   없으면 BOM 이 totalH(모듈 전체 높이) 로 떨어진다. 옛 저장 설계가 그 경우다.

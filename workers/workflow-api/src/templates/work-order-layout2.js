@@ -5,6 +5,8 @@
  *    (엣지 표시가 다 연결 되지 않고, 끊겨서 보이도록해서 인식잘되게.) 어떤 모듈인지도 표시, 재단선도 옅게 표시해주셈. 그리고 도어가 발주라면
  *    발주에만 생성, 내수라면 재단지시서에 포함되어 생성, 도어에 보링이 있다면 보링도 표시, 판재 도면은 필요없음. 엣지_부재마다 붙일 변 도 필요없음」 ·
  *    「도어재 발주 : 재단지시서와 같은 형식」).
+ *   2026-12-03 대표님 「각 장마다 원장 하나가 재단 되는 걸로 되어 있는데 그 옆이나 밑에 사이즈, 모듈, 어느부분인지, 엣지표시 표로 같이」 —
+ *    원장 쪽마다 그 원장의 부재 표를 다시 붙인다 (sheetPartsTable — 가로 원장은 그림 밑, 세로 원장은 옆). 첫 쪽의 큰 부재 표는 그대로 없다.
  *
  * 발행(documents.js docPayloadOf)이 render_payload.sheet_layout = 2 를 고정한 문서 · 미리보기만 이 판으로 그린다 — 옛 문서는 예전 틀 그대로.
  * 숫자는 재단 배치 · 자재 행 · 경첩 보링 행 그대로 옮긴다 (치수 규칙 없음). 그림 크기 · 선 굵기 · 글자 크기는 그림용 값이다.
@@ -33,6 +35,8 @@ import {
   boringRows,
   bandCutsOf,
   edgeLenOf,
+  edgeSvg,
+  edgeText,
   uncoveredInHouse,
   qtyOf,
   fmtMeters,
@@ -57,6 +61,18 @@ const V2_CSS = `<style>
 .v2-sheet-head .checks { margin-left: auto; font-size: 10pt; letter-spacing: .4pt; }
 .v2-sheet-svg { text-align: center; }
 .v2-sheet-svg svg { display: inline-block; width: auto; height: auto; max-width: 100%; max-height: 236mm; }
+.v2-sheet-body { display: flex; flex-direction: column; gap: 4pt; }
+.v2-sheet-body.wide .v2-sheet-svg svg { max-height: 120mm; }
+.v2-sheet-body.tall { flex-direction: row; align-items: flex-start; }
+.v2-sheet-body.tall .v2-sheet-svg { flex: 0 0 44%; }
+.v2-sheet-body.tall .v2-sheet-svg svg { max-height: 236mm; }
+.v2-sheet-body.tall .v2-parts { flex: 1 1 auto; min-width: 0; }
+.v2-parts { width: 100%; border-collapse: collapse; margin: 0; font-size: 8.5pt; }
+.v2-parts th, .v2-parts td { border: 0.4pt solid #000; padding: 1.5pt 4pt; white-space: nowrap; }
+.v2-parts td.mod { white-space: normal; }
+.v2-parts th { background: #eee; }
+.v2-parts td.num, .v2-parts th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.v2-parts .edge-svg { width: 18pt; height: 12pt; }
 .v2-legend { font-size: 8.5pt; color: #444; margin: 2pt 0 6pt; }
 .v2-band svg { display: block; width: 100%; height: auto; margin: 2pt 0 6pt; }
 </style>`;
@@ -266,17 +282,51 @@ function summaryTable(groups, { colorLabel = (c) => esc(c) } = {}) {
   return `<table class="v2-sum">${thead(head, cls)}<tbody>${rows}${groups.length > 1 ? foot : ''}</tbody></table>`;
 }
 
-/** 원장 한 쪽 — 머리(번호 · 자재 · 색 · 재단기 파일 · 확인 칸) + 큰 그림 */
+/**
+ * 원장 한 장의 부재 표 (2026-12-03 대표님 「각 장마다 원장 하나가 재단 되는 걸로 되어 있는데 그 옆이나 밑에 사이즈, 모듈, 어느부분인지,
+ *   엣지표시 표로 같이」) — 그 원장에 놓인 조각을 자재 행마다 한 줄: 라벨 · 모듈 · 부품 · 가로 × 세로 · 이 원장 수량 · 엣지.
+ *   치수 · 엣지는 자재 행 그대로 (부재 기준 — 원장 위에서 눕혀도 같은 값), 차례 = 라벨 번호.
+ */
+export function sheetPartsTable(ctx, sheet) {
+  const parts = Array.isArray(sheet.parts) ? sheet.parts : [];
+  if (!parts.length) return '';
+  const groups = new Map();
+  for (const p of parts) {
+    const key = pieceBaseId(p.partId) || `${p.part || ''}|${p.w}|${p.h}`;
+    let g = groups.get(key);
+    if (!g) { g = { m: rowOfPiece(ctx, p), p, ids: [] }; groups.set(key, g); }
+    g.ids.push(p.partId);
+  }
+  const firstNo = (g) => Math.min(...g.ids.map((id) => ctx.labelNo.get(String(id || '')) || Infinity));
+  const rows = [...groups.values()].sort((a, b) => firstNo(a) - firstNo(b)).map((g) => {
+    const m = g.m;
+    const w = m ? Number(m.w) || g.p.w : g.p.w;
+    const h = m ? Number(m.h) || g.p.h : g.p.h;
+    return tr([
+      pieceLabelText(ctx, g.ids),
+      m ? esc(m.module || '') : '<span class="muted">—</span>',
+      esc((m && m.part) || g.p.part || ''),
+      `${num(w)} × ${num(h)}`,
+      num(g.ids.length),
+      m ? `${edgeSvg(rowEdges(m))}${edgeText(m)}` : '<span class="muted">—</span>',
+    ], ['num', 'mod', '', 'num', 'num', '']);
+  }).join('');
+  const cls = ['num', '', '', 'num', 'num', ''];
+  return `<table class="v2-parts">${thead(['라벨', '모듈', '부품', '가로 × 세로', '수량', '엣지'], cls)}<tbody>${rows}</tbody></table>`;
+}
+
+/** 원장 한 쪽 — 머리(번호 · 자재 · 색 · 재단기 파일 · 확인 칸) + 큰 그림 + 부재 표 (가로로 긴 원장은 그림 밑, 세로로 긴 원장은 그림 옆) */
 function sheetPage(ctx, raw, info, { checks = true } = {}) {
   const cnc = cncOf(ctx, raw);
   const sheet = screenSheetOf(raw, cnc.file);
   const parts = Array.isArray(sheet.parts) ? sheet.parts : [];
+  const tall = Number(sheet.size && sheet.size.h) > Number(sheet.size && sheet.size.w);
   const file = cnc.file ? ` · 재단기 파일 <b class="mono">${esc(cnc.file.name)}</b> · 길이 ${num(cnc.file.length)} × 넓이 ${num(cnc.file.width)} · 선재단 ${num(cnc.file.lead)}` : cnc.problem ? ` · <span class="warn">재단기 파일 없음 — ${esc(cnc.problem.reason || '')}</span>` : '';
   const checkLine = checks ? `<span class="checks">${itemsFor(ctx.checkList, 'cut', 'sheet').map((x) => `${esc(x.short || x.label)} ☐`).join(' ')}</span>` : '';
   return `
 <div class="sheet">
   <div class="v2-sheet-head"><b>원장 #${num(sheet.no)}</b> ${esc(sheet.material || '')} ${num(sheet.thickness)}T · ${esc(sheet.partClass || '')}${sheet.color ? ` · ${esc(sheet.color)}` : ''} · ${num(sheet.size && sheet.size.w)} × ${num(sheet.size && sheet.size.h)} · 조각 ${num(parts.length)}${file}${checkLine}</div>
-  <div class="v2-sheet-svg">${bigSheetSvg(sheet, info)}</div>
+  <div class="v2-sheet-body ${tall ? 'tall' : 'wide'}"><div class="v2-sheet-svg">${bigSheetSvg(sheet, info)}</div>${sheetPartsTable(ctx, sheet)}</div>
 </div>`;
 }
 

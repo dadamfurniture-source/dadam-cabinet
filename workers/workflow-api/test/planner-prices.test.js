@@ -237,7 +237,7 @@ test('본문 — 묶음마다 줄 목록, PRICE_LINES_MAX 까지, 비우면 빈 
   });
 });
 
-test('priceLines — 생산 설정 단가는 견적이 가르는 조건 그대로 (판재 · 철물 다섯 · 0.6T 엣지 · 인조대리석 상판)', () => {
+test('priceLines — 생산 설정 단가는 견적이 가르는 조건 그대로 (판재 · 철물 ·  0.6T 엣지 · 인조대리석 상판)', () => {
   const none = new Map();
   const r = priceLines({
     boards: [{ material: 'pb', thickness: 15 }, { material: 'PB(E0)', thickness: 18 }, { material: 'MDF', thickness: 2.7 }, { material: 'MDF', thickness: 9 }, { material: 'MDF', thickness: 15 }],
@@ -245,7 +245,8 @@ test('priceLines — 생산 설정 단가는 견적이 가르는 조건 그대�
   }, none, DEFAULT_QUOTE);
   assert.deepEqual(r.boards.map((b) => b.unit_price), [DEFAULT_QUOTE.pbSheet, DEFAULT_QUOTE.pbSheet, DEFAULT_QUOTE.backSheet, null, DEFAULT_QUOTE.doorSheet]);
   assert.deepEqual(r.boards.map((b) => boardPriceKeyOf(b.material, b.thickness)), ['pbSheet', 'pbSheet', 'backSheet', null, 'doorSheet']);
-  assert.deepEqual(r.hardware.map((h) => h.unit_price), [DEFAULT_QUOTE.hinge, DEFAULT_QUOTE.rail, DEFAULT_QUOTE.leg, DEFAULT_QUOTE.shelfPin, DEFAULT_QUOTE.rod, null]);
+  // 예전 다섯은 기본값 · 새 일곱(손잡이 ~ 벤치 받침)은 기본 0 = 아직 안 적음 → 단가 없음 · 엔진 분류가 아닌 줄도 단가 없음
+  assert.deepEqual(r.hardware.map((h) => h.unit_price), [DEFAULT_QUOTE.hinge, DEFAULT_QUOTE.rail, DEFAULT_QUOTE.leg, DEFAULT_QUOTE.shelfPin, DEFAULT_QUOTE.rod, null, null, null, null, null, null, null]);
   assert.equal(SETTINGS_EDGE_T, 0.6);
   assert.equal(SETTINGS_TOP_MATERIAL, '인조대리석');
   // 견적의 장수 · 철물 셈이 같은 조건을 쓴다 — 값이 예전과 같다
@@ -257,7 +258,7 @@ test('priceLines — 생산 설정 단가는 견적이 가르는 조건 그대�
     hardware: [{ category: '경첩', qty: 4 }, { category: '레일', qty: 2 }, { category: '다리발', qty: 8 }, { category: '브라켓', qty: 16 }, { category: '옷봉', qty: 1 }, { category: '전기', qty: 3 }],
   };
   assert.deepEqual(areaSheets(bom, DEFAULT_QUOTE).areaM2, { pb: 2, back: 1, door: 1 });
-  assert.deepEqual(hardwareCounts(bom), { hinge: 4, rail: 2, leg: 8, shelfPin: 16, rod: 1 });
+  assert.deepEqual(hardwareCounts(bom), { hinge: 4, rail: 2, leg: 8, shelfPin: 16, rod: 1, handle: 0, spiceBasket: 0, liftUp: 0, gasStay: 0, kickCover: 0, benchPipe: 0 });
 });
 
 test('색 목록 — 대표 · 실장이 생산 설정에 적고, 플래너 구성원 누구나 읽는다 (없으면 빈 목록)', async () => {

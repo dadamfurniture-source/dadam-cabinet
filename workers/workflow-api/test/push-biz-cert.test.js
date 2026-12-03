@@ -237,21 +237,30 @@ test('넣기 — 검토 결과는 업체 없이 된다. 무료 종료 · 검토 
   });
 });
 
-test('충전 알림 셋 (0095) — 글 · 열 곳(구독 › 크레딧 충전), 금액 · 카드 없음, 이상한 값은 null, 그 사람의 기기 모두로', () => {
-  assert.deepEqual(buildMessage('topup_charged', { count: 2 }), {
+test('충전 알림 셋 (0095) — 승인 초안 글 · 열 곳(구독 › 크레딧 충전), 카드 · 금액(원) 없음, 이상한 값은 null, 그 사람의 기기 모두로', () => {
+  assert.deepEqual(buildMessage('topup_charged', { threshold: 40, count: 1 }), {
     title: '크레딧 자동충전',
-    body: '크레딧이 기준 아래로 내려가 자동충전했습니다. 이번 달 2 / 3번. 충전 내역은 구독 화면에서 봅니다.',
+    body: '크레딧이 40 아래로 내려가 자동충전했습니다. 이번 달 1 / 3번.',
     url: '/segan/plans.html#topup',
   });
-  assert.equal(buildMessage('topup_charged', { count: 4 }), null);
-  assert.equal(buildMessage('topup_charged', {}), null);
-  assert.equal(buildMessage('topup_auto_stopped', { reason: 'failed' }).body, '자동충전 결제에 실패해 자동충전을 껐습니다. 구독 화면에서 카드를 확인해 주세요.');
-  assert.match(buildMessage('topup_auto_stopped', { reason: 'limit' }).body, /^이번 달 자동충전 3번을 다 써서/);
+  assert.equal(buildMessage('topup_charged', { threshold: 40, count: 4 }), null);
+  assert.equal(buildMessage('topup_charged', { threshold: 30, count: 1 }), null);
+  assert.equal(buildMessage('topup_auto_stopped', { reason: 'failed' }).body, '자동충전 결제에 실패해 자동충전을 껐습니다. 카드를 확인해 주세요.');
+  assert.equal(buildMessage('topup_auto_stopped', { reason: 'limit' }).body, '이번 달 자동충전 3번을 다 써서 더 충전하지 않습니다.');
   assert.equal(buildMessage('topup_auto_stopped', { reason: 'x' }), null);
-  assert.equal(buildMessage('topup_expiring', {}).title, '충전 크레딧 기간 안내');
-  for (const m of [buildMessage('topup_charged', { count: 3 }), buildMessage('topup_auto_stopped', { reason: 'not_owner' }), buildMessage('topup_expiring', {})]) {
+  assert.equal(
+    buildMessage('topup_expiring', { credits: 1200, endsOn: '2031. 12. 2.' }).body,
+    '충전 크레딧 1,200 이 30일 뒤(2031. 12. 2.) 쓸 수 있는 기간이 끝납니다.'
+  );
+  assert.equal(buildMessage('topup_expiring', { credits: 0, endsOn: '2031. 12. 2.' }), null);
+  assert.equal(buildMessage('topup_expiring', { credits: 5, endsOn: '12월' }), null);
+  for (const m of [
+    buildMessage('topup_charged', { threshold: 100, count: 3 }),
+    buildMessage('topup_auto_stopped', { reason: 'not_owner' }),
+    buildMessage('topup_expiring', { credits: 120, endsOn: '2031. 1. 9.' }),
+  ]) {
     assert.ok(isValidMessage(m));
-    assert.ok(!/원|카드 끝|\d{4}/.test(m.body), m.body);
+    assert.ok(!/원|카드 끝/.test(m.body), m.body);
   }
   const row = { kind: 'topup_charged', user_id: 'u1', company_id: null };
   assert.equal(isEligible(row, []), true);

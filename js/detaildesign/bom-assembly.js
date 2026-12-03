@@ -420,7 +420,7 @@
     // 2026-10-30 세로칸막이 — 나뉜 칸 · 칸막이 자리 (BOM 행과 같은 규칙 interiorLayoutOf, x 는 몸통 왼쪽 겉면부터)
     const divLayout = interior && interior.mids > 0
       ? InteriorRules.interiorLayoutOf({ H, W, D, T, shelves: Math.max(0, Math.round(Number(mod.shelfCount) || 0)), mids: interior.mids, cols: interior.cols, inner: interior.inner,
-        topCut: chanTop ? DR.CHANNEL_TOP_NOTCH_H : 0 })
+        xs: interior.xs, ys: interior.ys, topCut: chanTop ? DR.CHANNEL_TOP_NOTCH_H : 0 })
       : null;
     const braceLift = innerZone ? innerZone.totalH : 0;
     const skip = (row, reason) => unplaced.push({ rowPartId: row.partId, moduleKey: mk, part: row.part, qty: row.qty, reason });
