@@ -6777,6 +6777,13 @@ a.ch-row:focus-visible .ch-label {
   color: var(--v5-ink-60);
 }
 
+/* 제작 의뢰 곁줄 — 내 일 아래 한 줄 (segan/partner-projects.js requestNoteHtml, 2026-12-03) */
+.pj-req {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--v5-ink-60);
+}
+
 .pj-since {
   align-self: center;
   font-size: 12px;
