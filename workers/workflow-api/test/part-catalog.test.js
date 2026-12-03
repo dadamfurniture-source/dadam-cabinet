@@ -657,6 +657,8 @@ test('플래너 설비 상품 — 공용 설비 목록: 다담 공장이 공개 
     ]);
     // 거래명세서에서 온 공급 회사 (사이트 주소 없음) — 다담 공장 것으로만
     await put(OWNER, { name: '명세서 상사' }, [{ category: '씽크볼', name: '명세서 볼', buy_price: 50000, buy_price_on: '2025-08-11' }]);
+    // 사이트 주소는 있지만 명세서에서 온 상품 (번호 없음) — 공용에 안 든다
+    await put(OWNER, { name: '무림 상사', site_url: 'https://store.example.com/allsink' }, [{ category: '씽크볼', name: '명세서 사각볼', buy_price: 90000, buy_price_on: '2025-09-01' }]);
     await put(PARTNER_OWNER, { name: '마바 상사' }, [{ category: '씽크볼', name: '협력 팩토리 볼', buy_price: 40000, buy_price_on: '2026-11-01' }]);
     db.part_items.find((x) => x.name === '공용 숨긴 볼').active = false;
     const k1 = db.part_items.find((x) => x.vendor_item_no === 'K1');
@@ -680,7 +682,8 @@ test('플래너 설비 상품 — 공용 설비 목록: 다담 공장이 공개 
 
     // 다담 공장 · 본사 구성원 — 이미 자기 것 (겹치지 않고 shared 표시 없음, 매입가는 대표 · 실장에게)
     const own = await plannerParts(ENV, { user: u(OWNER), query: { kind: 'sink' } });
-    assert.deepEqual(own.items.map((x) => [x.name, x.buy_price, x.shared === true]).sort(), [['공용 사각볼 900', 180000, false], ['명세서 볼', 50000, false]]);
-    assert.equal((await plannerParts(ENV, { user: u(HQ_PERSON), query: { kind: 'sink' } })).total, 2);
+    assert.deepEqual(own.items.map((x) => [x.name, x.buy_price, x.shared === true]).sort(), [['공용 사각볼 900', 180000, false], ['명세서 볼', 50000, false], ['명세서 사각볼', 90000, false]]);
+    assert.equal((await plannerParts(ENV, { user: u(HQ_PERSON), query: { kind: 'sink' } })).total, 3);
+    assert.equal((await plannerParts(ENV, { user: u(PARTNER_OWNER), query: { kind: 'sink', q: '명세서' } })).total, 0);
   });
 });
