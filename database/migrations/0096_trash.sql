@@ -1,5 +1,5 @@
 -- =============================================
--- 0095 — 휴지통 (프로젝트 · 설계 지우기 → 30일 보관 → 지움)
+-- 0096 — 휴지통 (프로젝트 · 설계 지우기 → 30일 보관 → 지움)
 --
 --   2026-12-03 대표님: 「휴지통 만들어서 설계 삭제, 프로젝트 삭제 만들고, 삭제하면 30일 동안 휴지통에 보관하도록 하고 삭제」.
 --   같은 날 고르신 것:
@@ -46,11 +46,11 @@ ALTER TABLE public.projects
         AND (trash_reason IS NULL OR length(trash_reason) BETWEEN 1 AND 500)
     );
 
-COMMENT ON COLUMN public.projects.trashed_at IS '휴지통에 넣은 때 — 있으면 목록에서 빠진다. 되살리면 빈다 (0095)';
-COMMENT ON COLUMN public.projects.trashed_by IS '휴지통에 넣은 사람 (0095)';
-COMMENT ON COLUMN public.projects.trash_reason IS '지운 까닭(사유서) — 수주 · 제작 의뢰가 있는 프로젝트는 워커가 꼭 받는다, 500자까지 (0095)';
-COMMENT ON COLUMN public.projects.purge_after IS '이때부터 지운다 = trashed_at + 30일. DB 가 정한다 (0095)';
-COMMENT ON COLUMN public.projects.purged_at IS '30일이 지나 지운 때 — 수주 · 수금 기록이 남는 프로젝트만 숨긴 채 이 줄로 남는다. 되살리지 못한다 (0095)';
+COMMENT ON COLUMN public.projects.trashed_at IS '휴지통에 넣은 때 — 있으면 목록에서 빠진다. 되살리면 빈다 (0096)';
+COMMENT ON COLUMN public.projects.trashed_by IS '휴지통에 넣은 사람 (0096)';
+COMMENT ON COLUMN public.projects.trash_reason IS '지운 까닭(사유서) — 수주 · 제작 의뢰가 있는 프로젝트는 워커가 꼭 받는다, 500자까지 (0096)';
+COMMENT ON COLUMN public.projects.purge_after IS '이때부터 지운다 = trashed_at + 30일. DB 가 정한다 (0096)';
+COMMENT ON COLUMN public.projects.purged_at IS '30일이 지나 지운 때 — 수주 · 수금 기록이 남는 프로젝트만 숨긴 채 이 줄로 남는다. 되살리지 못한다 (0096)';
 
 CREATE OR REPLACE FUNCTION public.projects_trash_guard()
  RETURNS trigger
@@ -111,7 +111,7 @@ BEGIN
 END;
 $function$;
 
-COMMENT ON FUNCTION public.projects_trash_guard() IS '프로젝트 휴지통 지킴이 — 넣으면 지울 날 = 30일 뒤, 그 전에만 되살림, 지울 날 뒤에만 지움 표시, 지운 것은 그대로 (0095)';
+COMMENT ON FUNCTION public.projects_trash_guard() IS '프로젝트 휴지통 지킴이 — 넣으면 지울 날 = 30일 뒤, 그 전에만 되살림, 지울 날 뒤에만 지움 표시, 지운 것은 그대로 (0096)';
 
 REVOKE ALL ON FUNCTION public.projects_trash_guard() FROM PUBLIC, anon, authenticated, service_role;
 
@@ -156,10 +156,10 @@ ALTER TABLE public.planner_drafts
         AND (discarded_at IS NOT NULL OR (trashed_by IS NULL AND trashed_project_id IS NULL))
     );
 
-COMMENT ON COLUMN public.planner_drafts.purge_after IS '휴지통(버림)에서 지울 날 = discarded_at + 30일. DB 가 정한다 (0095)';
-COMMENT ON COLUMN public.planner_drafts.purged_at IS '30일이 지나 내용을 비운 때 — 줄은 학습 자료 · 제작 의뢰 때문에 남는다. 되살리지 못한다 (0095)';
-COMMENT ON COLUMN public.planner_drafts.trashed_by IS '휴지통에 넣은 사람 (0095)';
-COMMENT ON COLUMN public.planner_drafts.trashed_project_id IS '프로젝트와 같이 휴지통에 간 설계 — 그 프로젝트를 되살리면 같이 돌아온다 (0095)';
+COMMENT ON COLUMN public.planner_drafts.purge_after IS '휴지통(버림)에서 지울 날 = discarded_at + 30일. DB 가 정한다 (0096)';
+COMMENT ON COLUMN public.planner_drafts.purged_at IS '30일이 지나 내용을 비운 때 — 줄은 학습 자료 · 제작 의뢰 때문에 남는다. 되살리지 못한다 (0096)';
+COMMENT ON COLUMN public.planner_drafts.trashed_by IS '휴지통에 넣은 사람 (0096)';
+COMMENT ON COLUMN public.planner_drafts.trashed_project_id IS '프로젝트와 같이 휴지통에 간 설계 — 그 프로젝트를 되살리면 같이 돌아온다 (0096)';
 
 CREATE OR REPLACE FUNCTION public.planner_drafts_guard()
  RETURNS trigger
@@ -243,7 +243,7 @@ BEGIN
 END;
 $function$;
 
-COMMENT ON FUNCTION public.planner_drafts_guard() IS '플래너 설계 초안 지킴이 — 열쇠 · 만든 사람 · 만든 때 그대로, 내용이 바뀌면 rev + 1, 버리면(휴지통) 지울 날 30일 뒤 · 그 전에만 되살림 · 지울 날 뒤에 내용 비움, 고친 때를 찍는다 (0046 · 0095)';
+COMMENT ON FUNCTION public.planner_drafts_guard() IS '플래너 설계 초안 지킴이 — 열쇠 · 만든 사람 · 만든 때 그대로, 내용이 바뀌면 rev + 1, 버리면(휴지통) 지울 날 30일 뒤 · 그 전에만 되살림 · 지울 날 뒤에 내용 비움, 고친 때를 찍는다 (0046 · 0096)';
 
 CREATE INDEX IF NOT EXISTS idx_planner_drafts_trash ON public.planner_drafts USING btree (company_id, discarded_at DESC)
     WHERE (discarded_at IS NOT NULL AND purged_at IS NULL);
