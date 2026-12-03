@@ -494,10 +494,11 @@ export function slackName(name) {
 export const ADMIN_PAGE = '/segan/admin.html#production';
 
 /**
- * 본사 Slack 한 메시지 (순수). kind: new(새 의뢰) | declined(못 받음) | expired(답 없음).
+ * 본사 Slack 한 메시지 (순수). kind: new(새 의뢰) | declined(못 받음) | expired(답 없음) |
+ *   chosen(영업 사원이 팩토리를 골랐다) | late(고른 팩토리가 답할 시간이 hoursLeft 시간 남았다 — 2026-12-03 전체 워크플로우 잇기 2차).
  * 업체 이름 · 품목 · 지역만 — 고객 이름 · 연락처 · 요청 메모 · 설계 이름은 싣지 않는다.
  */
-export function buildHqSlack(kind, { managerName, item, region, adminUrl = '' } = {}) {
+export function buildHqSlack(kind, { managerName, item, region, adminUrl = '', factoryName = '', hoursLeft = null } = {}) {
   const what = [slackName(managerName), itemLabel(item) || '품목 미지정', region || '']
     .filter(Boolean)
     .join(' · ');
@@ -507,6 +508,10 @@ export function buildHqSlack(kind, { managerName, item, region, adminUrl = '' } 
     line = `제작 의뢰 다시 추천 필요 — ${what}: 고른 팩토리가 못 받았습니다.`;
   else if (kind === 'expired')
     line = `제작 의뢰 다시 추천 필요 — ${what}: 고른 팩토리가 ${OFFER_TTL_HOURS}시간 안에 답하지 않았습니다.`;
+  else if (kind === 'chosen')
+    line = `제작 의뢰 팩토리 고름 — ${what} → ${slackName(factoryName)}. ${OFFER_TTL_HOURS}시간 안에 팩토리가 받기 · 못 받음을 고릅니다.`;
+  else if (kind === 'late' && Number.isInteger(hoursLeft) && hoursLeft > 0)
+    line = `제작 의뢰 답 늦음 — ${what} → ${slackName(factoryName)}: 아직 답이 없습니다. ${hoursLeft}시간 남았습니다. 팩토리에 연락해 주세요.`;
   else return null;
   return {
     text: adminUrl ? `${line}\n${adminUrl}` : line,
@@ -519,8 +524,8 @@ export function buildHqSlack(kind, { managerName, item, region, adminUrl = '' } 
   };
 }
 
-/** 본사 Slack 보내기 (던지지 않는다). 웹훅이 없으면 건너뛴다 */
-export async function notifyHq(env, kind, req, managerCompany) {
+/** 본사 Slack 보내기 (던지지 않는다). 웹훅이 없으면 건너뛴다. extra = { factoryName, hoursLeft } (chosen · late) */
+export async function notifyHq(env, kind, req, managerCompany, extra = {}) {
   if (!env || !env.SLACK_WEBHOOK_URL) return false;
   try {
     const base = String(env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
@@ -529,6 +534,8 @@ export async function notifyHq(env, kind, req, managerCompany) {
       item: req.item,
       region: regionOf(req) || regionOf(managerCompany),
       adminUrl: base ? `${base}${ADMIN_PAGE}` : '',
+      factoryName: extra.factoryName || '',
+      hoursLeft: Number.isInteger(extra.hoursLeft) ? extra.hoursLeft : null,
     });
     if (!payload) return false;
     const sent = await postToWebhook(env, payload);

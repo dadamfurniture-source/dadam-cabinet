@@ -106,16 +106,13 @@ export async function chargeBillingKey(
 }
 
 /**
- * 결제 전액 취소. cancelAmount 를 빼면 전액이다.
+ * 결제 취소. cancelAmount 를 빼면 전액이다 (주면 그 금액만 — 부분 취소, 크레딧 충전 환불이 쓴다).
  * cancelReason 은 필수, 200자 이하.
  */
-export async function cancelPayment(env, paymentKey, { cancelReason, idempotencyKey }) {
-  return postJson(
-    env,
-    `/v1/payments/${encodeURIComponent(paymentKey)}/cancel`,
-    { cancelReason: String(cancelReason || '결제 취소').slice(0, 200) },
-    idempotencyKey
-  );
+export async function cancelPayment(env, paymentKey, { cancelReason, idempotencyKey, cancelAmount }) {
+  const payload = { cancelReason: String(cancelReason || '결제 취소').slice(0, 200) };
+  if (Number.isInteger(cancelAmount) && cancelAmount > 0) payload.cancelAmount = cancelAmount;
+  return postJson(env, `/v1/payments/${encodeURIComponent(paymentKey)}/cancel`, payload, idempotencyKey);
 }
 
 /**

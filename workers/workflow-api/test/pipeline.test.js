@@ -389,3 +389,36 @@ test('실측 — 설계가 없는 프로젝트는 실측 일정 잡기 → 완�
   assert.equal(stepOf(ready({ status: 'on_hold', visit: today })), 'measure');
   assert.equal(nextStep(ready({ status: 'on_hold', visit: today }), owner, NOW), null);
 });
+
+test('영업 사원 — 계약 전에 낸 제작 의뢰: 추천이 오면 수주 없이도 「팩토리 고르기」, 남을 기다리면 내 일 곁에 의뢰 곁줄 (2026-12-03 2차)', () => {
+  const req = (status, at = '2026-11-21T01:00:00Z') => ({ id: 'r1', status, status_at: at });
+  const sales = (extra = {}) => base({ factory: false, designs: 1, stage: 'design', ...extra });
+  // 추천 도착 — 설계만 있어도(수주 없음) 고르기가 먼저
+  assert.deepEqual(brief(sales({ request: req('recommended') }), manager), ['choose', 'p-make', false, true]);
+  assert.deepEqual(brief(sales({ request: req('recommended'), quote: quote() }), staff), ['choose', 'p-make', false, false]);
+  assert.equal(next(sales({ request: req('recommended') })).request_note, undefined);
+  // 팩토리 답 기다림 — 내 일(견적 내기)은 그대로, 곁줄에 기한 (고른 때 + 24시간)
+  const chosen = next(sales({ request: req('chosen') }));
+  assert.equal(chosen.key, 'quote');
+  assert.deepEqual(chosen.request_note, {
+    key: 'factory',
+    label: '팩토리 답 기다림',
+    since: '2026-11-21T01:00:00Z',
+    until: '2026-11-22T01:00:00.000Z',
+  });
+  // 제작 대기 — 고객 답 기다림 곁에 「팩토리가 미리 받음 — 계약금 뒤 제작 시작」
+  const held = next(sales({ request: req('held'), quote: quote() }));
+  assert.equal(held.key, 'customer');
+  assert.deepEqual([held.request_note.key, held.request_note.label], ['held', '팩토리가 미리 받음 — 계약금 뒤 제작 시작']);
+  // 본사 차례
+  for (const s of ['submitted', 'recommending', 'declined', 'expired'])
+    assert.equal(next(sales({ request: req(s) })).request_note.key, 'hq', s);
+  // 수주가 있고 계약금 전 — 「계약금 입금 적기」가 「팩토리 답 기다림」을 가리지 않는다: 곁줄로 같이
+  const dep = next(sales({ request: req('chosen'), order: order('confirmed'), deposit: 'unpaid' }));
+  assert.deepEqual([dep.key, dep.request_note.key], ['deposit', 'factory']);
+  // 의뢰 그 자체가 다음 할 일이면 곁줄 없음 · 생산이 시작되면 곁줄 없음 · 팩토리 업체는 의뢰 값을 보지 않는다
+  assert.equal(next(sales({ request: req('held'), order: order('confirmed'), deposit: 'paid' })).request_note, undefined);
+  assert.equal(next(sales({ request: req('accepted'), order: order('in_production') })).request_note, undefined);
+  assert.equal(next(base({ designs: 1, request: req('chosen') })).request_note, undefined);
+  assert.equal(NEXT_LABEL.held, '팩토리가 미리 받음 — 계약금 뒤 제작 시작');
+});

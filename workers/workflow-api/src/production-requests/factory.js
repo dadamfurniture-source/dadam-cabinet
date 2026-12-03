@@ -6,6 +6,8 @@
  *   POST /factory/production-requests/:id/accept  미리 받기 → { request_id, status: 'held', preview_draft_id } (DB 0088 전에는 받기 → 바로 accepted)
  *   POST /factory/production-requests/:id/decline { reason? } 못 받음 (답 기다림 · 제작 대기) → 본사 Slack · Manager 앱 알림, 본사가 다시 추천
  *   runProductionOfferExpiry (1분 cron)           24시간 지난 답 기다림 → 답 없음(expired), 못 받음과 같게 알린다
+ *   runProductionOfferReminder (1분 cron)         답 기한이 REMIND_LEFT_HOURS 시간 남은 그 1분 — 팩토리 대표 · 실장에게 앱 알림 한 번 더 ·
+ *                                                 본사 Slack 「답 늦음」 (2026-12-03 대표님 답 ② 「본사 대리 안 함 · 대신 답 늦음 알림」)
  *
  * 미리 받기 (2026-12-02 대표님 「제작에서 먼저 받아 볼수 있고 … 영업사원이 제작 시작(계약금 완료) 시동 걸면 제작 의뢰」, DB 0088):
  *   의뢰       chosen → held 「제작 대기」. 추천 줄의 답은 accepted (받겠다)
@@ -671,6 +673,66 @@ export async function declineFactoryRequest(env, { user, params, body, ctx, nowM
     });
     return { request_id: req.id, status: 'declined' };
   });
+}
+
+/** 답 늦음 알림 — 기한까지 이만큼 남은 때 (고른 뒤 24 - 12 = 12시간째) */
+export const REMIND_LEFT_HOURS = 12;
+const MINUTE_MS = 60 * 1000;
+
+/**
+ * 1분 cron — 기한까지 REMIND_LEFT_HOURS 시간 남은 그 1분(기한 - 12시간이 (지금 - 1분, 지금] 안)에 든 답 기다림마다 한 번:
+ *   팩토리 대표 · 실장 앱 알림(production_offered 「제작 의뢰 답 기한」, 같은 의뢰 · 차례에 한 번 — dedupe remind) ·
+ *   본사 Slack 「답 늦음」. 기록 칸 없이 1분 칸으로 한 번만 보낸다 (cron 한 번을 건너뛰면 그 의뢰는 다시 알리지 않는다 —
+ *   앱 알림함 · 「답할 시간」 표시는 그대로 남는다). 0050 전이면 조용히 건너뛴다. 던지지 않는다.
+ */
+export async function runProductionOfferReminder(env, { nowMs = Date.now() } = {}) {
+  const out = { reminded: 0, failed: 0 };
+  const mark = nowMs + REMIND_LEFT_HOURS * 3600 * 1000;
+  let recs;
+  try {
+    recs =
+      (await selectMany(env, 'production_recommendations', {
+        chosen: 'eq.true',
+        response: 'is.null',
+        expires_at: `lte.${new Date(mark).toISOString()}`,
+        select: REC_COLUMNS,
+        order: 'expires_at.desc',
+        limit: String(EXPIRE_BATCH),
+      })) || [];
+  } catch (e) {
+    if (e instanceof DbError && /PGRST20[45]|42P01|42703/.test(String(e.message || ''))) return { ...out, skipped: 'db' };
+    console.error('[production] 답 늦음 읽기 실패:', e && e.statusCode ? e.statusCode : 'error');
+    return { ...out, failed: 1 };
+  }
+  const due = recs.filter((rec) => {
+    const at = Date.parse(expiresAtOf(rec) || '');
+    return Number.isFinite(at) && at > mark - MINUTE_MS && at <= mark;
+  });
+  for (const rec of due) {
+    try {
+      const req = await loadRequest(env, rec.request_id);
+      if (offerState(rec, req) !== 'open') continue;
+      const companies = await companiesById(env, [req.company_id, rec.company_id]).catch(() => new Map());
+      await Promise.all([
+        notifyActors(env, {
+          companyId: rec.company_id,
+          kind: 'production_offered',
+          params: { item: req.item, hoursLeft: REMIND_LEFT_HOURS },
+          refId: rec.id,
+          dedupeSuffix: 'remind',
+        }),
+        notifyHq(env, 'late', req, companies.get(req.company_id) || null, {
+          factoryName: (companies.get(rec.company_id) || {}).name || '',
+          hoursLeft: REMIND_LEFT_HOURS,
+        }),
+      ]);
+      out.reminded += 1;
+    } catch (e) {
+      out.failed += 1;
+      console.error('[production] 답 늦음 알림 실패:', e && e.statusCode ? e.statusCode : 'error');
+    }
+  }
+  return out;
 }
 
 /**

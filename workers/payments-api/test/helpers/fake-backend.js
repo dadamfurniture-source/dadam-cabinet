@@ -53,6 +53,8 @@ function matches(row, col, expr) {
   const raw = expr.slice(dot + 1);
   const v = row[col];
   switch (op) {
+    case 'not':
+      return !matches(row, col, raw);
     case 'is':
       if (raw === 'null') return v === null || v === undefined;
       if (raw === 'true') return v === true;

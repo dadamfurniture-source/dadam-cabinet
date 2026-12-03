@@ -6,6 +6,9 @@
  *   POST /credit-topups/checkout 결제창 열기 { amount_krw, agreed: true } → 토스 결제창에 넣을 값
  *   POST /credit-topups/confirm  결제창이 돌아오면 { paymentKey, orderId, amount } → 토스 승인 → 크레딧 채움
  *   POST /credit-topups/cancel   7일 안 · 하나도 안 쓴 충전분 전액 취소 { id }
+ *   POST /credit-topups/refund-request  그 밖의 충전분 환불 신청 { id } — 남은 크레딧 × 한 개 값 × 90 · 95 % (본사가 처리)
+ *   GET  /admin/credit-topups           (관리자) 환불 신청 · 최근 충전
+ *   POST /admin/credit-topups/refund    (관리자) 환불 { id, amount_krw?, manual?, note? } — 결제사 부분 취소 → DB 적기
  *   웹훅 (worker.js handleWebhook) — 조회 API 로 다시 확인한 결제로 applyTopupPayment
  *   cron (하루 한 번) — 쓸 수 있는 기간(5년)이 끝난 충전분 닫기 (topup_expire)
  *
@@ -17,11 +20,16 @@
  *   - 열기 전(5단계 「고객에게 열기」 전)에는 관리자만 쓴다 — env.TOPUP_OPEN = 'all' 이면 누구나
  *   - 카드 · 간편결제만 (결제창에서 고른다 — 가상계좌 · 계좌이체는 화면이 띄우지 않는다)
  *
- * 남은 것 (5단계): 7일 뒤 · 일부 쓴 충전분의 환불 신청과 본사 처리(부분 취소)
+ * 환불 신청 · 본사 처리 (2026-12-03 5단계, 약관 초안 제7조의2 6 ~ 8호)
+ *   고객이 신청하면 refund_requested_at 만 적는다 (크레딧은 그대로 쓸 수 있다 — 처리할 때 남은 양으로 다시 센다).
+ *   본사가 처리할 때: 금액 = DB topup_refund_quote (그때의 남은 양), 서비스가 안내와 다르게 제공된 때는 결제 금액까지 줄 수 있다.
+ *   결제사 부분 취소(멱등키 topup-refund-<id>) → topup_record_refund. 카드를 취소할 수 없으면(오래됨 등) 본사가 연락해 돌려주고
+ *   manual: true 로 적기만 한다 (계좌 번호를 앱에 받지 않는다 — 2026-12-03 대표님 「추천 진행」).
+ *   기간이 끝나기 30일 전 알림은 아직 없다 — 첫 충전분이 끝나는 날(5년 뒤) 전에 만든다.
  */
 
 import { confirmPayment, cancelPayment, TossError } from './toss.js';
-import { DbError, rpc, selectOne, selectMany } from './supabase.js';
+import { DbError, rpc, selectOne, selectMany, updateById } from './supabase.js';
 import { readMembership } from './company.js';
 
 /** 토스에 보내는 주문 번호 머리 — 웹훅이 구독 · 수주 결제와 가른다 */
@@ -30,7 +38,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const WEEK_MS = 7 * 24 * 3600 * 1000;
 /** 화면에 내보내는 칸 — 결제 키 · 메모는 싣지 않는다 */
 const TOPUP_COLUMNS =
-  'id,order_id,user_id,company_id,amount_krw,credits,remaining,status,auto,method,paid_at,expires_at,refund_requested_at,refund_amount_krw,refunded_at,created_at';
+  'id,order_id,user_id,company_id,amount_krw,credits,refund_rate,remaining,status,auto,method,paid_at,expires_at,refund_requested_at,refund_amount_krw,refunded_at,created_at';
 
 export class TopupError extends Error {
   constructor(statusCode, code, message, extra = {}) {
@@ -107,9 +115,22 @@ export function publicTopup(row, nowMs = Date.now()) {
     expires_at: row.expires_at || null,
     refund_amount_krw: row.refund_amount_krw ?? null,
     refunded_at: row.refunded_at || null,
+    refund_requested_at: row.refund_requested_at || null,
     created_at: row.created_at,
     cancellable: cancellable(row, nowMs),
+    refund_estimate_krw: refundEstimate(row, nowMs),
   };
+}
+
+/** 지금 환불을 받으면 얼마인가 (DB topup_refund_quote 와 같은 셈 — 처리할 때 DB 가 다시 센다). 받을 것이 없으면 0 */
+export function refundEstimate(row, nowMs = Date.now()) {
+  if (!row || row.status !== 'paid' || !(Number(row.remaining) > 0)) return 0;
+  if (cancellable(row, nowMs)) return Number(row.amount_krw);
+  const rate = Number(row.refund_rate);
+  if (!(rate > 0)) return 0;
+  return Math.floor(
+    ((Number(row.remaining) * Number(row.amount_krw)) / Number(row.credits)) * rate
+  );
 }
 
 /** 이 충전 줄을 이 사람이 다룰 수 있나 — 개인 충전은 본인, 팩토리 충전은 그 팩토리 대표 */
@@ -328,6 +349,117 @@ export async function cancelTopup(env, { user, body }) {
     }
   } catch (e) {
     // 웹훅이 먼저 적었으면 그대로
+    if (!(e instanceof TopupError && e.code === 'not_refundable')) throw e;
+  }
+  return {
+    topup: publicTopup(
+      await selectOne(env, 'credit_topups', { id: `eq.${row.id}`, select: TOPUP_COLUMNS })
+    ),
+  };
+}
+
+/** POST /credit-topups/refund-request — 7일 안 · 미사용이면 「결제 취소」로 안내, 그 밖은 신청만 적는다 */
+export async function requestRefund(env, { user, body }, nowMs = Date.now()) {
+  const id = body && body.id;
+  if (!UUID_RE.test(String(id || '')))
+    throw new TopupError(404, 'not_found', '충전을 찾을 수 없습니다.');
+  const row = await selectOne(env, 'credit_topups', { id: `eq.${id}`, select: TOPUP_COLUMNS });
+  if (!(await ownRow(env, user, row)))
+    throw new TopupError(404, 'not_found', '충전을 찾을 수 없습니다.');
+  if (cancellable(row, nowMs)) {
+    throw new TopupError(
+      409,
+      'use_cancel',
+      '결제 후 7일 안이고 쓰지 않은 충전분은 「결제 취소」로 바로 전액 돌려받습니다.'
+    );
+  }
+  if (row.status !== 'paid' || !(Number(row.remaining) > 0)) {
+    throw new TopupError(409, 'not_refundable', RAISED.not_refundable[1]);
+  }
+  if (!row.refund_requested_at) {
+    await updateById(env, 'credit_topups', row.id, {
+      refund_requested_at: new Date(nowMs).toISOString(),
+    });
+  }
+  return {
+    topup: publicTopup(
+      await selectOne(env, 'credit_topups', { id: `eq.${row.id}`, select: TOPUP_COLUMNS }),
+      nowMs
+    ),
+  };
+}
+
+// ── 본사 (관리자) ─────────────────────────────────────────
+
+/** GET /admin/credit-topups — 환불 신청(처리 전) 먼저, 그다음 최근 충전 50 */
+export async function adminListTopups(env) {
+  const cols = `${TOPUP_COLUMNS},note`;
+  const requested =
+    (await selectMany(env, 'credit_topups', {
+      select: cols,
+      status: 'eq.paid',
+      refund_requested_at: 'not.is.null',
+      order: 'refund_requested_at.asc',
+      limit: '200',
+    })) || [];
+  const recent =
+    (await selectMany(env, 'credit_topups', {
+      select: cols,
+      status: 'in.(paid,cancelled,refunded,expired)',
+      order: 'created_at.desc',
+      limit: '50',
+    })) || [];
+  const view = (r) => ({
+    ...publicTopup(r),
+    user_id: r.user_id || null,
+    company_id: r.company_id || null,
+    note: r.note || null,
+  });
+  return { requested: requested.map(view), recent: recent.map(view) };
+}
+
+/** POST /admin/credit-topups/refund */
+export async function adminRefund(env, { admin, body }) {
+  const b = body || {};
+  if (!UUID_RE.test(String(b.id || '')))
+    throw new TopupError(404, 'not_found', '충전을 찾을 수 없습니다.');
+  const row = await selectOne(env, 'credit_topups', {
+    id: `eq.${b.id}`,
+    select: `${TOPUP_COLUMNS},payment_key`,
+  });
+  if (!row) throw new TopupError(404, 'not_found', '충전을 찾을 수 없습니다.');
+  if (row.status !== 'paid' || !(Number(row.remaining) > 0)) {
+    throw new TopupError(409, 'not_refundable', RAISED.not_refundable[1]);
+  }
+  const quote = first(await call(env, 'topup_refund_quote', { p_topup: row.id }));
+  const amount = b.amount_krw == null ? Number(quote && quote.amount_krw) : Number(b.amount_krw);
+  if (!Number.isInteger(amount) || amount < 0 || amount > Number(row.amount_krw)) {
+    throw new TopupError(422, 'bad_amount', `환불 금액은 0 ~ ${row.amount_krw}원입니다.`);
+  }
+  const manual = b.manual === true;
+  const note =
+    `${manual ? '본사가 직접 돌려줌' : '결제사 취소'} · ${String(b.note || '').slice(0, 200)} · ${admin.id}`.slice(
+      0,
+      300
+    );
+  if (!manual && amount > 0) {
+    if (!row.payment_key)
+      throw new TopupError(
+        409,
+        'no_payment_key',
+        '결제 키가 없어 결제사 취소를 할 수 없습니다. 직접 돌려준 뒤 「직접 돌려줌」으로 적어 주세요.'
+      );
+    // 전액이면 cancelAmount 없이 (전액 취소), 아니면 부분 취소
+    await cancelPayment(env, row.payment_key, {
+      cancelReason: '크레딧 충전 환불 (남은 크레딧)',
+      idempotencyKey: `topup-refund-${row.id}`,
+      cancelAmount: amount === Number(row.amount_krw) ? undefined : amount,
+    });
+  }
+  try {
+    await call(env, 'topup_record_refund', { p_topup: row.id, p_amount: amount, p_note: note });
+  } catch (e) {
+    // 웹훅(결제사 취소)이 먼저 적었으면 그대로
     if (!(e instanceof TopupError && e.code === 'not_refundable')) throw e;
   }
   return {

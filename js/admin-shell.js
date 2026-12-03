@@ -17,6 +17,7 @@
     { href: 'management.html', label: '경영 대시보드' },
     { href: 'counterparties.html', label: '거래처 · 공급처' },
     { href: 'users.html', label: '회원 관리' },
+    { href: 'credit-topups.html', label: '크레딧 충전' },
     { href: 'gallery.html', label: '시공사례 관리' },
     { href: 'reference-images.html', label: '참고 이미지' },
     { href: 'fusion-gate.html', label: '퓨전 관문' },
