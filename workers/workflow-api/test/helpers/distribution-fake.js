@@ -73,7 +73,7 @@ function matches(row, col, expr) {
 }
 
 const RESERVED = new Set(['select', 'order', 'limit', 'on_conflict']);
-const PK = { company_evaluations: 'company_id', company_service_settings: 'company_id' };
+const PK = { company_evaluations: 'company_id', company_service_settings: 'company_id', project_measures: 'project_id' };
 
 let seq = 0;
 export const fakeId = () => {
@@ -375,6 +375,9 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
     // 단계 사진 (0083) — 새 줄은 지우지 않은 것
     if (table === 'project_files')
       return { ...base, note: null, created_by: null, created_at: nowIso(), deleted_at: null, deleted_by: null };
+    // 실측 치수 (0089) — 벽 없음 · 철거 미확정
+    if (table === 'project_measures')
+      return { ...base, walls: [], demolition: null, confirmed_at: null, confirmed_by: null, created_at: nowIso(), updated_at: nowIso() };
     if (table === 'project_visits')
       return {
         ...base,
@@ -477,7 +480,7 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
       if (r) return r;
     }
     // 실측 일정(DB 0079) · 고객 초대(DB 0082) — 시험이 표를 넣지 않았으면 「없는 표」로 답한다 (적용 전과 같다)
-    if (!db[table] && (table === 'project_visits' || table === 'customer_invites' || table === 'project_files'))
+    if (!db[table] && (table === 'project_visits' || table === 'customer_invites' || table === 'project_files' || table === 'project_measures'))
       return json({ code: '42P01', message: `relation "public.${table}" does not exist` }, 404);
     if (!db[table]) throw new Error(`fake: 모르는 표 ${table}`);
     const reply = (rows, status) =>

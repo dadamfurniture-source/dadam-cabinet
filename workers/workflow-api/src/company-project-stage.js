@@ -8,8 +8,9 @@
  *       consult   { consults [{ id, created_at, sido, gugun, categories, door_finish, demolition_needed, price_tier,
  *                               preferred_date, preferred_time, wanted_done_date, description, has_image }] }
  *                 그림은 GET /company/consults/:id/image 로 받는다 (버킷 경로 · 서명 주소는 싣지 않는다 — 지금 규칙 그대로)
- *       measure   { ready, visit { id, status, scheduled_at, assignee_id, assignee_name, note, done_at } | null, photos[] }
- *                 photos = 플래너에 넣은 현장사진
+ *       measure   { ready, visit { id, status, scheduled_at, assignee_id, assignee_name, note, done_at } | null, photos[],
+ *                   size { ready, measure { walls, demolition, confirmed_at } | null, tolerance } }
+ *                 photos = 플래너에 넣은 현장사진 · size = 실측 치수 · 철거 확정 (DB 0089 — company-project-measure.js, 적용 전이면 ready false)
  *       design    { designs [{ id, name, created_at, updated_at }], drafts [{ id, name, updated_at, walls, modules }],
  *                   renders [{ design_id, kind, url }], photos[] }      renders = 앱으로 보낸 설계의 정면 · 입체 · 평면 · 배치
  *       quote     { quotes [{ id, design_id, doc_no, rev, current, created_at, expires_at, first_viewed_at, view_count,
@@ -40,6 +41,7 @@ import { membersOf } from './company-assignee.js';
 import { isMissingRelation } from './work-order-data.js';
 import { STEPS, STEP_LABEL } from './pipeline.js';
 import { visitOf } from './company-project-visits.js';
+import { measureRowOf, measureView, toleranceOf } from './company-project-measure.js';
 import { createSignedUrls, RENDERS_BUCKET } from './storage.js';
 import { quoteTotals } from './company-quotes.js';
 import { REPORT_BUCKET, REPORT_KIND_LABEL } from './order-reports.js';
@@ -386,12 +388,18 @@ const LOADERS = {
       ready = false;
     }
     const row = rows.find((r) => r.status !== 'cancelled') || null;
-    const [members, designs] = await Promise.all([row && row.assignee_id ? membersOf(c.env, c.company.id) : [], designsOf(c)]);
+    const [members, designs, size, tolerance] = await Promise.all([
+      row && row.assignee_id ? membersOf(c.env, c.company.id) : [],
+      designsOf(c),
+      measureRowOf(c.env, c.company.id, c.project.id),
+      toleranceOf(c.env, c.company.id),
+    ]);
     const planner = await plannerOf(c, designs);
     return {
       ready,
       visit: visitOf(row, new Map(members.map((m) => [m.user_id, m]))),
       photos: plannerPhotos(planner, ['site']),
+      size: { ready: size.ready, measure: measureView(size.row), tolerance },
     };
   },
 

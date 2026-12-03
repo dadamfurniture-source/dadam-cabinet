@@ -301,6 +301,7 @@ import { getCompanyInbox, markInboxSeen } from './company-inbox.js';
 import { getCompanyProject } from './company-project.js';
 import { setProjectStatus } from './company-project-status.js';
 import { changeProjectVisit, setProjectVisit } from './company-project-visits.js';
+import { getProjectMeasure, putProjectMeasure } from './company-project-measure.js';
 import { logAt } from './project-log.js';
 import { listCompanyCustomers, updateCompanyCustomer } from './company-customers.js';
 import { getCompanySummary } from './company-summary.js';
@@ -1822,6 +1823,8 @@ const router = createRouter([
   { method: 'PATCH', path: '/company/projects/:id/status',        auth: 'jwt', handler: workRoute((env, a) => setProjectStatus(env, a)) },
   { method: 'PUT',   path: '/company/projects/:id/visit',         auth: 'jwt', handler: workRoute((env, a) => setProjectVisit(env, a)) },
   { method: 'PATCH', path: '/company/projects/:id/visit',         auth: 'jwt', handler: workRoute((env, a) => changeProjectVisit(env, a)) },
+  { method: 'GET',   path: '/company/projects/:id/measure',       auth: 'jwt', handler: workRoute((env, a) => getProjectMeasure(env, a)) },
+  { method: 'PUT',   path: '/company/projects/:id/measure',       auth: 'jwt', handler: workRoute((env, a) => putProjectMeasure(env, a)) },
   { method: 'POST',  path: '/company/projects/:id/customer-invite', auth: 'jwt', handler: workRoute((env, a) => createCustomerInvite(env, a), 201) },
   { method: 'PUT',  path: '/company/projects/:id/assignee',       auth: 'jwt', handler: handleSetProjectAssignee },
   { method: 'GET',  path: '/company/projects/:id/assignee-candidates', auth: 'jwt', handler: handleAssigneeCandidates },

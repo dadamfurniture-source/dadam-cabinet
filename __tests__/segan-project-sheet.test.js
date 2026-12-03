@@ -1403,3 +1403,137 @@ describe('품목 칸 · 단계 칸의 품목 이름', () => {
     expect(text(document.body.querySelector('.od-h'))).toBe('계약');
   });
 });
+
+describe('실측 치수 · 철거 확정 (2026-12-03 대표님 「철거는 실측 때 확정」 — DB 0089)', () => {
+  afterEach(() => {
+    delete window.SeganPartnerConsults;
+  });
+  const withSize = (size) => (key) => ({
+    ok: true,
+    status: 200,
+    data: key === 'measure' ? { ...STAGE_DATA.measure, size } : STAGE_DATA[key],
+  });
+
+  test('글 — 철거 미확정 · 없음 · 있음(부위 · 합 · 메모), 고칠 거리 ↔ 보낼 본문', () => {
+    loadStages();
+    const S = window.SeganProjectSheet;
+    expect(S.demolitionText(null)).toMatch(/^미확정/);
+    expect(S.demolitionText({ state: 'none' })).toMatch(/^없음/);
+    expect(S.demolitionText({ state: 'yes', upper_mm: 2400, lower_mm: 3000, note: '타일' })).toBe(
+      '있음 — 상부장 2,400 · 하부장 3,000 (합 5,400mm) · 타일'
+    );
+    const draft = S.measureDraftOf(null);
+    expect(draft).toEqual({
+      walls: [{ name: '', length: '', ceiling: '', depth: '' }],
+      state: '',
+      demo: { note: '', upper_mm: '', lower_mm: '', tall_mm: '', wardrobe_mm: '' },
+    });
+    draft.walls.push({ name: ' B ', length: '1800', ceiling: '', depth: '600' });
+    draft.state = 'yes';
+    draft.demo.lower_mm = '3000';
+    draft.demo.note = ' 보존 ';
+    expect(S.measureBodyOf(draft)).toEqual({
+      walls: [{ name: 'B', length: 1800, ceiling: null, depth: 600 }],
+      demolition: { state: 'yes', lower_mm: 3000, note: '보존' },
+    });
+    expect(S.measureBodyOf({ ...draft, state: '' }).demolition).toBe(null);
+    expect(S.measureBodyOf({ ...draft, state: 'none' }).demolition).toEqual({ state: 'none' });
+  });
+
+  test('실측 단계 — 적은 치수 · 철거를 보이고, 대표 · 담당자는 적어서 저장한다', async () => {
+    const { pp } = loadStages({
+      stage: withSize({ ready: true, measure: null, tolerance: 10 }),
+    });
+    pp.canMeasure = () => true;
+    pp.saveMeasure = jest.fn(async (id, body) => ({
+      ok: true,
+      status: 200,
+      data: {
+        project_id: id,
+        ready: true,
+        tolerance: 10,
+        measure: { walls: body.walls, demolition: body.demolition, confirmed_at: '2026-11-21T01:00:00Z' },
+      },
+    }));
+    await window.SeganProjectSheet.open(P1);
+    await flush();
+    await pick('measure');
+    expect(text(panel())).toContain('실측 치수 · 철거');
+    expect(text(panel())).toContain('아직 적은 치수가 없습니다');
+    expect(text(panel())).toContain('미확정 — 견적에 금액 없이');
+
+    panel().querySelector('[data-act="ms-edit"]').click();
+    await flush();
+    const put = (f, v, group = 'wall', i = 0) => {
+      const el = panel().querySelector(`[data-ms="${group}"][data-i="${i}"][data-f="${f}"]`);
+      el.value = v;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    put('name', 'A');
+    put('length', '3200');
+    put('ceiling', '2400');
+    // 벽을 더해도 적던 값이 남는다
+    panel().querySelector('[data-act="ms-add"]').click();
+    await flush();
+    expect(panel().querySelector('[data-ms="wall"][data-i="0"][data-f="length"]').value).toBe('3200');
+    put('length', '1800', 'wall', 1);
+    panel().querySelector('[data-act="ms-demo"][data-v="yes"]').click();
+    await flush();
+    expect(panel().querySelector('[data-act="ms-demo"][data-v="yes"]').getAttribute('aria-pressed')).toBe('true');
+    put('upper_mm', '2400', 'demo');
+    panel().querySelector('[data-act="ms-save"]').click();
+    await flush();
+    await flush();
+    expect(pp.saveMeasure).toHaveBeenCalledWith(P1, {
+      walls: [
+        { name: 'A', length: 3200, ceiling: 2400, depth: null },
+        { name: null, length: 1800, ceiling: null, depth: null },
+      ],
+      demolition: { state: 'yes', upper_mm: 2400 },
+    });
+    expect(text(panel())).toContain('저장했습니다');
+    expect(text(panel())).toContain('길이 3,200 · 천장 2,400');
+    expect(text(panel())).toContain('있음 — 상부장 2,400');
+    expect(panel().querySelector('[data-act="ms-edit"]').textContent).toBe('실측 고치기');
+  });
+
+  test('실측 단계 — 서버가 거절하면 글을 그대로 두고 까닭을 알린다 · 권한이 없으면 단추가 없다 · DB 전이면 칸이 없다', async () => {
+    const { pp } = loadStages({ stage: withSize({ ready: true, measure: null, tolerance: 10 }) });
+    pp.canMeasure = () => true;
+    pp.saveMeasure = jest.fn(async () => ({ ok: false, status: 422, code: '', message: '1번째 벽 길이을(를) 적어 주세요', data: null }));
+    await window.SeganProjectSheet.open(P1);
+    await flush();
+    await pick('measure');
+    panel().querySelector('[data-act="ms-edit"]').click();
+    await flush();
+    panel().querySelector('[data-act="ms-save"]').click();
+    await flush();
+    await flush();
+    expect(panel().querySelector('.mk-error').textContent).toContain('1번째 벽 길이');
+    expect(panel().querySelector('[data-ps="ms-form"]')).not.toBeNull();
+
+    document.body.innerHTML = '';
+    const other = loadStages({ stage: withSize({ ready: true, measure: null, tolerance: 10 }) });
+    other.pp.canMeasure = () => false;
+    other.pp.saveMeasure = jest.fn();
+    await window.SeganProjectSheet.open(P1);
+    await flush();
+    await pick('measure');
+    expect(text(panel())).toContain('실측 치수 · 철거');
+    expect(panel().querySelector('[data-act="ms-edit"]')).toBeNull();
+
+    document.body.innerHTML = '';
+    loadStages({ stage: withSize({ ready: false, measure: null, tolerance: 10 }) });
+    await window.SeganProjectSheet.open(P1);
+    await flush();
+    await pick('measure');
+    expect(text(panel())).not.toContain('실측 치수 · 철거');
+  });
+
+  test('서버 · 프로젝트 칸 — 실측 길과 저장 함수가 있다', () => {
+    const rowsJs = read('segan/partner-projects.js');
+    expect(rowsJs).toMatch(/call\('PUT', '\/company\/projects\/' \+ id \+ '\/measure', body\)/);
+    expect(rowsJs).toContain('canMeasure: canMeasure');
+    expect(read('workers/workflow-api/src/worker.js')).toContain("path: '/company/projects/:id/measure'");
+  });
+});
