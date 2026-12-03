@@ -664,10 +664,10 @@
       const bomDividerLayoutOf = (mod, W, H, modD, T, topCut) => {
         const it = bomInteriorOf(mod);
         if (!it || !(it.mids > 0)) return null;
-        return InteriorRules.interiorLayoutOf({ H, W, D: modD, T, shelves: Math.max(0, Math.round(Number(mod.shelfCount) || 0)), mids: it.mids, cols: it.cols, inner: it.inner, topCut });
+        return InteriorRules.interiorLayoutOf({ H, W, D: modD, T, shelves: Math.max(0, Math.round(Number(mod.shelfCount) || 0)), mids: it.mids, cols: it.cols, inner: it.inner, xs: it.xs, ys: it.ys, topCut });
       };
       /** 가운데 세로칸막이가 처짐방지목 자리를 차지하나 — 그러면 처짐방지목을 뺀다 (2026-10-30 사장님 「가운데 칸막이가 있으면 처짐방지목 빼기」) */
-      const bomBraceOffOf = (mod, W, T) => { const it = bomInteriorOf(mod); return !!(it && it.mids > 0 && InteriorRules.columnsOf(W, T, it.mids).braceOff); };
+      const bomBraceOffOf = (mod, W, T) => { const it = bomInteriorOf(mod); return !!(it && it.mids > 0 && InteriorRules.columnsOf(W, T, it.mids, it.xs).braceOff); };
       /** 2026-10-25 사장님: 위 도어 + 아래 서랍은 두 몸통 — 서랍 모듈 행의 module 이름 (붙박이장 `-서랍모듈` 과 같은 꼴) */
       const bomDrawerModLabel = (modLabel, layout) => (layout && layout.split ? `${modLabel}-서랍모듈` : modLabel);
 
@@ -1835,7 +1835,7 @@
           const DL = bomDividerLayoutOf(mod, W, H, modD, T, topCut);
           if (DL) {
             this.add(materials, modLabel, '세로칸막이', 'PB', T, panelD, DL.divH, it.mids, '1면(전)',
-                     `세로칸막이 — 좌우 칸 균등${DL.braceOff ? ' · 처짐방지목 대신' : ''} (interior-parts.md)`);
+                     `세로칸막이 — ${DL.custom ? '칸 폭 정함' : '좌우 칸 균등'}${DL.braceOff ? ' · 처짐방지목 대신' : ''} (interior-parts.md)`);
           }
           const L = bomInnerZoneOf(mod, W, modD, T);
           if (!L || !WardrobeRules) return;
