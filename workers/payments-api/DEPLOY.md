@@ -157,7 +157,7 @@ curl https://dadam-payments-api.dadamfurniture.workers.dev/plans
 ## 크레딧 충전 (DB 0093 · 2026-12-03)
 
 - 주소: `GET /credit-topups/packs`(공개) · `GET /credit-topups` · `POST /credit-topups/checkout` · `/confirm` · `/cancel` — `src/topup.js`.
-- **고객에게 열기 전에는 관리자(is_admin)만 쓴다.** 열 때는 vars 에 `TOPUP_OPEN = "all"` 을 넣고 배포한다(지금은 넣지 않았다). 끄려면 그 줄을 지운다.
+- **고객에게 열기 전에는 관리자(is_admin)만 쓴다.** 2026-12-03 `wrangler.toml` vars 에 `TOPUP_OPEN = "all"` 을 넣어 열었다(충전 계획 5단계). 끄려면 그 줄을 지우고 배포한다 — 다시 관리자만.
 - 금액 · 크레딧은 DB `credit_topup_packs` 에서만 정한다. 크레딧은 DB 함수(`topup_mark_paid`)만 채운다 — 같은 주문은 한 번만.
 - 주문번호 머리 `dadamtopup-` — 웹훅이 구독 · 수주 결제와 가른다. 승인 응답이 끊겨도 웹훅(DONE)이 채우고, 결제사에서 한 취소(CANCELED)도 맞춘다.
 - 7일 안 · 미사용 충전분은 화면에서 전액 취소(결제사 취소 멱등키 `topup-cancel-<id>` → DB 적기). 그 밖의 환불은 5단계(신청 · 본사 처리).

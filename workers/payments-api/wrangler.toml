@@ -20,6 +20,9 @@ TOSS_PRICE_AGENT_KRW = "299000"
 # 프로덕션은 dadamfurniture.com 이다. 전에는 dadam.kr 만 있어서
 # 브라우저가 전부 차단당했다 — 결제가 한 번도 안 쓰인 이유 중 하나.
 CORS_ORIGINS = "https://dadamfurniture.com,https://www.dadamfurniture.com,http://127.0.0.1:8899,http://localhost:8899"
+# 크레딧 충전(src/topup.js)을 고객에게 연다 — 2026-12-03 대표님 「다음 단계 진행」 (충전 계획 5단계).
+# 이 줄을 지우면(또는 all 이 아니면) 다시 관리자만 쓴다. 토스 키가 시험 키인 동안은 실제 돈이 나가지 않는다.
+TOPUP_OPEN = "all"
 
 # 아래 값들은 Cloudflare 대시보드 또는 wrangler secret put 으로 등록:
 #   wrangler secret put TOSS_CLIENT_KEY
