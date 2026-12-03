@@ -166,6 +166,17 @@ describe('0092 크레딧 충전', () => {
     );
   });
 
+  test('장부 ref 유일 색인 — ref 하나에 한 줄 → (ref, topup_id) 하나에 한 줄 (섞어 쓰면 줄이 둘)', () => {
+    expect(f).toContain('DROP INDEX IF EXISTS public.idx_credit_ledger_ref;');
+    expect(f).toContain(
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_credit_ledger_ref_part ON public.credit_ledger USING btree (ref, topup_id) NULLS NOT DISTINCT WHERE (ref IS NOT NULL);'
+    );
+    // 기준선에 있던 그 색인이 맞다 (이름이 바뀌면 DROP 이 헛돈다)
+    expect(raw('0000_baseline.sql')).toContain(
+      'CREATE UNIQUE INDEX idx_credit_ledger_ref ON public.credit_ledger USING btree (ref) WHERE (ref IS NOT NULL);'
+    );
+  });
+
   test('자동충전은 이 파일에 없다 (6단계) · 트랜잭션 문 · 표 지우기 없음', () => {
     expect(f).not.toMatch(/auto_topup|autotopup/i);
     expect(f).not.toMatch(/\b(BEGIN|COMMIT|ROLLBACK)\s*;/);

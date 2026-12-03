@@ -17,6 +17,7 @@
 -- 바꾸는 것
 --   표   credit_topup_packs (충전 값) · credit_topups (충전 한 번 = 한 줄 — 결제 · 남은 양 · 끝나는 날 · 환불)
 --   칸   credit_ledger.topup_id — 충전분에서 쓰거나 돌려준 줄
+--   색인 장부 ref 유일 색인 — ref 하나에 한 줄 → (ref, topup_id) 하나에 한 줄 (섞어 쓰면 한 ref 에 지급 · 충전 줄이 함께 생긴다)
 --   함수 consume_credit     충전분이 없으면 지금과 한 글자도 다르지 않게 돈다 (지급분 ≥ 단가면 줄 하나 그대로).
 --                          돌려주는 balance = 지급 잔액 + 쓸 수 있는 충전분 (충전이 없으면 지금 값과 같다)
 --        refund_credit(_svc) 한 번 쓴 것이 여러 줄(지급 · 충전)일 수 있어 같은 ref 의 줄을 모두 쓴 자리로 돌려준다
@@ -135,7 +136,11 @@ ALTER TABLE public.credit_ledger ADD COLUMN IF NOT EXISTS topup_id uuid;
 ALTER TABLE public.credit_ledger DROP CONSTRAINT IF EXISTS credit_ledger_topup_id_fkey;
 ALTER TABLE public.credit_ledger ADD CONSTRAINT credit_ledger_topup_id_fkey FOREIGN KEY (topup_id) REFERENCES public.credit_topups(id);
 CREATE INDEX IF NOT EXISTS idx_credit_ledger_topup ON public.credit_ledger USING btree (topup_id) WHERE (topup_id IS NOT NULL);
-CREATE INDEX IF NOT EXISTS idx_credit_ledger_ref ON public.credit_ledger USING btree (ref) WHERE (ref IS NOT NULL);
+-- 기준선의 「한 번 쓴 것(ref) = 장부 한 줄」 유일 색인을 「ref 안에서 지급분 한 줄 + 충전마다 한 줄」로 넓힌다.
+--   지급분이 모자라 충전분과 섞어 쓰면 같은 ref 로 줄이 둘 이상 생긴다 (2026-12-03 확인표에서 23505 로 걸림).
+--   ref 가 없는 줄(월 지급 · 환불 · 충전 · 기간 끝)은 그대로 색인 밖이다.
+DROP INDEX IF EXISTS public.idx_credit_ledger_ref;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_credit_ledger_ref_part ON public.credit_ledger USING btree (ref, topup_id) NULLS NOT DISTINCT WHERE (ref IS NOT NULL);
 COMMENT ON COLUMN public.credit_ledger.topup_id IS '충전분 줄 — 있으면 balance_after 는 그 충전의 남은 양 (0092)';
 GRANT SELECT (topup_id) ON TABLE public.credit_ledger TO authenticated;
 
