@@ -43,18 +43,26 @@ describe('0092 크레딧 충전', () => {
       'INSERT INTO public.credit_topup_packs (amount_krw, credits, refund_rate, sort) VALUES (10000, 100, 0.900, 1), (30000, 320, 0.900, 2), (50000, 550, 0.900, 3), (100000, 1200, 0.950, 4) ON CONFLICT (amount_krw) DO NOTHING;'
     );
     expect(f).toContain('GRANT SELECT ON TABLE public.credit_topup_packs TO anon, authenticated;');
-    expect(f).toMatch(/CREATE POLICY credit_topup_packs_read ON public.credit_topup_packs FOR SELECT TO anon, authenticated USING \(active\);/);
+    expect(f).toMatch(
+      /CREATE POLICY credit_topup_packs_read ON public.credit_topup_packs FOR SELECT TO anon, authenticated USING \(active\);/
+    );
   });
 
   test('충전 줄 — 결제 키는 사람 권한에 없다, 쓰기 권한은 서버만, 회원을 지워도 결제 기록은 남는다', () => {
-    const grant = f.match(/GRANT SELECT \(([^)]*)\) ON TABLE public.credit_topups TO authenticated;/);
+    const grant = f.match(
+      /GRANT SELECT \(([^)]*)\) ON TABLE public.credit_topups TO authenticated;/
+    );
     expect(grant).not.toBeNull();
     expect(grant[1]).not.toMatch(/payment_key/);
     expect(grant[1]).not.toMatch(/\bnote\b/);
     expect(f).toContain('GRANT ALL ON TABLE public.credit_topups TO service_role;');
-    expect(f).not.toMatch(/GRANT (INSERT|UPDATE|DELETE|ALL)[^;]*credit_topups TO (anon|authenticated)/);
+    expect(f).not.toMatch(
+      /GRANT (INSERT|UPDATE|DELETE|ALL)[^;]*credit_topups TO (anon|authenticated)/
+    );
     expect(f).toContain('REFERENCES auth.users(id) ON DELETE SET NULL');
-    expect(f).toContain("CHECK (status IN ('ready', 'paid', 'cancelled', 'refunded', 'expired', 'failed'))");
+    expect(f).toContain(
+      "CHECK (status IN ('ready', 'paid', 'cancelled', 'refunded', 'expired', 'failed'))"
+    );
   });
 
   test('크레딧 쓰기 — 0057 본문과 「모자라면 막기」 앞까지 같고, 두 갈래 모두 지급분 → 충전분 차례', () => {
@@ -69,10 +77,16 @@ describe('0092 크레딧 충전', () => {
     expect(headB).toBe(head(a));
     // 두 갈래 모두: 충전분은 모자랄 때만 세고, 합이 모자라면 같은 오류, 지급분 먼저 · 나머지는 충전분
     for (const scope of ['v_company', 'NULL']) {
-      expect(b).toContain(`v_top := CASE WHEN v_balance < v_cost THEN public.credit_topup_usable(v_user, ${scope}) ELSE 0 END;`);
-      expect(b).toContain(`PERFORM public.credit_take_topups(v_user, ${scope}, v_cost - v_take, p_reason, v_ref);`);
+      expect(b).toContain(
+        `v_top := CASE WHEN v_balance < v_cost THEN public.credit_topup_usable(v_user, ${scope}) ELSE 0 END;`
+      );
+      expect(b).toContain(
+        `PERFORM public.credit_take_topups(v_user, ${scope}, v_cost - v_take, p_reason, v_ref);`
+      );
     }
-    expect(b.match(/IF v_balance \+ v_top < v_cost THEN RAISE EXCEPTION 'insufficient_credit'; END IF;/g)).toHaveLength(2);
+    expect(
+      b.match(/IF v_balance \+ v_top < v_cost THEN RAISE EXCEPTION 'insufficient_credit'; END IF;/g)
+    ).toHaveLength(2);
     expect(b.match(/v_take := LEAST\(v_balance, v_cost\);/g)).toHaveLength(2);
     expect(b).not.toContain('IF v_balance < v_cost THEN');
   });
@@ -104,7 +118,9 @@ describe('0092 크레딧 충전', () => {
     expect(f).toContain(
       'RETURNS TABLE(scope text, company_id uuid, plan text, balance integer, monthly integer, period_end timestamp with time zone, usable boolean, topup integer, topup_expires timestamp with time zone)'
     );
-    expect(f).toContain('GRANT EXECUTE ON FUNCTION public.my_credit_wallet() TO authenticated, service_role;');
+    expect(f).toContain(
+      'GRANT EXECUTE ON FUNCTION public.my_credit_wallet() TO authenticated, service_role;'
+    );
   });
 
   test('충전 함수는 서버만, 안쪽 도우미는 아무도 — 만들고 바로 권한을 걷는다', () => {
@@ -113,7 +129,9 @@ describe('0092 크레딧 충전', () => {
       'credit_take_topups(uuid, uuid, integer, text, uuid)',
       'credit_refund_ref(uuid, uuid)',
     ]) {
-      expect(f).toContain(`REVOKE ALL ON FUNCTION public.${sig} FROM PUBLIC, anon, authenticated, service_role;`);
+      expect(f).toContain(
+        `REVOKE ALL ON FUNCTION public.${sig} FROM PUBLIC, anon, authenticated, service_role;`
+      );
       expect(f).not.toContain(`GRANT EXECUTE ON FUNCTION public.${sig}`);
     }
     for (const sig of [
@@ -124,7 +142,9 @@ describe('0092 크레딧 충전', () => {
       'topup_record_refund(uuid, integer, text)',
       'topup_expire()',
     ]) {
-      expect(f).toContain(`REVOKE ALL ON FUNCTION public.${sig} FROM PUBLIC, anon, authenticated, service_role;`);
+      expect(f).toContain(
+        `REVOKE ALL ON FUNCTION public.${sig} FROM PUBLIC, anon, authenticated, service_role;`
+      );
       expect(f).toContain(`GRANT EXECUTE ON FUNCTION public.${sig} TO service_role;`);
     }
   });
@@ -138,8 +158,12 @@ describe('0092 크레딧 충전', () => {
     expect(paid).toContain("RAISE EXCEPTION 'amount_mismatch'");
     expect(paid).toContain("expires_at = now() + INTERVAL '5 years'");
     const quote = body(f, 'topup_refund_quote');
-    expect(quote).toContain("WHEN t.remaining = t.credits AND t.paid_at > now() - INTERVAL '7 days' THEN t.amount_krw");
-    expect(quote).toContain('floor(t.remaining::numeric * t.amount_krw / t.credits * t.refund_rate)::int');
+    expect(quote).toContain(
+      "WHEN t.remaining = t.credits AND t.paid_at > now() - INTERVAL '7 days' THEN t.amount_krw"
+    );
+    expect(quote).toContain(
+      'floor(t.remaining::numeric * t.amount_krw / t.credits * t.refund_rate)::int'
+    );
   });
 
   test('자동충전은 이 파일에 없다 (6단계) · 트랜잭션 문 · 표 지우기 없음', () => {
