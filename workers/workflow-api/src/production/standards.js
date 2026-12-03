@@ -129,6 +129,17 @@ export const DEFAULT_QUOTE = Object.freeze({
   leg: 600,
   shelfPin: 20,
   rod: 1700,
+  // 나머지 엔진 철물 분류 (2026-12-03 대표님 「견적에 쓸 철물은 모두 쓸거고, 생산 설정에 기본값 입력 할 수 있게 해주면 됨」).
+  //   단위는 엔진 BOM 줄 그대로 · 0 = 아직 안 적음 → 견적에 「단가 없음」 (price-resolve.js resolveHardwarePrice).
+  //   슬라이딩은 엔진이 레일(조)과 부속(EA)을 따로 내므로 두 칸.
+  handle: 0, // 손잡이 1개
+  spiceBasket: 0, // 양념망 (풀아웃) 1세트
+  liftUp: 0, // 리프트업 철물 1세트
+  gasStay: 0, // 가스쇼바 1개
+  kickCover: 0, // 걸레받이카바 1개
+  slidingRail: 0, // 슬라이딩 상·하레일 1조
+  slidingFitting: 0, // 슬라이딩 상부속 · 하부속 1개
+  benchPipe: 0, // 벤치 받침 각파이프 1개
   fastenerPerBox: 1800, // 미니픽스·피스
   cutterMonthly: 3500000, // 재단 기사 월급 (4대보험 포함)
   workDays: 22,

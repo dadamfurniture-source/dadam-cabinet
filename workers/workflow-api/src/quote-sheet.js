@@ -71,8 +71,21 @@ export function boardPriceKeyOf(material, thickness) {
   return null;
 }
 
-/** 철물 분류(HardwareExtractor) → 단가 키 — 견적이 값을 매기는 다섯. hardwareCounts 와 플래너 BOM 요약 단가가 같이 쓴다 */
-export const HARDWARE_PRICE_KEYS = Object.freeze({ 경첩: 'hinge', 레일: 'rail', 다리발: 'leg', 브라켓: 'shelfPin', 옷봉: 'rod' });
+/** 철물 분류(HardwareExtractor) → 생산 설정 단가 키. hardwareCounts(옛 셈 — 앞 다섯만 곱한다)와 플래너 BOM 요약 · 견적 단가가 같이 쓴다.
+ *   손잡이 ~ 벤치 받침은 2026-12-03 대표님 「생산 설정에 기본값 입력」 — 0 이면 단가 없음 (ZERO_IS_EMPTY_HW_KEYS).
+ *   슬라이딩은 줄(item)마다 키가 다르다 — hardwarePriceKeyOf */
+export const HARDWARE_PRICE_KEYS = Object.freeze({
+  경첩: 'hinge', 레일: 'rail', 다리발: 'leg', 브라켓: 'shelfPin', 옷봉: 'rod',
+  손잡이: 'handle', 양념망: 'spiceBasket', 리프트업: 'liftUp', 가스쇼바: 'gasStay', 걸레받이카바: 'kickCover', '벤치 받침': 'benchPipe',
+});
+/** 0 을 「아직 안 적음」으로 읽는 철물 키 (예전 다섯은 0 도 값이다 — 이미 나간 셈이 바뀌지 않게) */
+export const ZERO_IS_EMPTY_HW_KEYS = Object.freeze(['handle', 'spiceBasket', 'liftUp', 'gasStay', 'kickCover', 'slidingRail', 'slidingFitting', 'benchPipe']);
+/** 철물 한 줄 → 생산 설정 단가 키 (없으면 null). 슬라이딩: 엔진 「SDR-2 상·하레일」(조) → slidingRail, 상부속 · 하부속(EA) → slidingFitting */
+export function hardwarePriceKeyOf(category, item) {
+  const cat = String(category || '').trim();
+  if (cat === '슬라이딩') return /레일/.test(String(item || '')) ? 'slidingRail' : 'slidingFitting';
+  return HARDWARE_PRICE_KEYS[cat] || null;
+}
 
 /** 올림 (step 단위). 부동소수 오차로 1.0000001 이 1.1 이 되지 않게 살짝 깎는다. */
 const ceilTo = (x, step) => (x > 0 ? Math.ceil(x / step - 1e-9) * step : 0);

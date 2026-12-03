@@ -321,3 +321,42 @@ test('플래너 BOM 요약도 카탈로그 철물 — 같은 철물 줄을 POST 
   const planner = priceLines({ hardware: SINK_I.bom.hardware.map((h) => ({ category: h.category, item: h.item })) }, CTX_I.stock, CTX_I.quote, CTX_I.listItems, null, CATALOG);
   assert.deepEqual(prices.hardware.map((b) => [b.unit_price, b.source, b.part_id || null]), planner.hardware.map((b) => [b.unit_price, b.source, b.part_id || null]));
 });
+
+// ── 생산 설정 철물 기본 단가 12 분류 (2026-12-03 대표님 「견적에 쓸 철물은 모두 쓸거고, 생산 설정에 기본값 입력 할 수 있게 해주면 됨」) ──
+import { hardwarePriceKeyOf, ZERO_IS_EMPTY_HW_KEYS } from '../src/quote-sheet.js';
+import { mergeSettings, sanitizeSettings } from '../src/production/service.js';
+
+test('생산 설정 철물 — 엔진 철물 분류 모두 칸이 있다 · 새 일곱은 기본 0 = 단가 없음 · 슬라이딩은 레일(조) · 부속(EA) 두 칸', () => {
+  const ENGINE_KINDS = ['경첩', '레일', '다리발', '브라켓', '옷봉', '손잡이', '양념망', '리프트업', '가스쇼바', '걸레받이카바', '슬라이딩', '벤치 받침'];
+  for (const k of ENGINE_KINDS) assert.ok(hardwarePriceKeyOf(k, 'x') in DEFAULT_QUOTE, k);
+  assert.equal(hardwarePriceKeyOf('슬라이딩', 'SDR-2 상·하레일'), 'slidingRail');
+  assert.equal(hardwarePriceKeyOf('슬라이딩', 'SDR-2 상부속'), 'slidingFitting');
+  assert.equal(hardwarePriceKeyOf('슬라이딩', 'SDR-2 하부속'), 'slidingFitting');
+  assert.equal(hardwarePriceKeyOf('전기', '콘센트'), null);
+  for (const k of ZERO_IS_EMPTY_HW_KEYS) assert.equal(DEFAULT_QUOTE[k], 0, k);
+  const ctx = { stock: new Map(), quote: Q };
+  assert.deepEqual(resolveHardwarePrice(ctx, { category: '손잡이', item: '목찬넬' }), { unit_price: null, unit: null, source: null });
+  // 옛 설정(새 칸 없음)도 읽힌다 — 기본 0
+  assert.equal(mergeSettings({ quote: { hinge: 500 } }).quote.handle, 0);
+  // 저장 검증 — 새 칸을 받는다
+  assert.deepEqual(sanitizeSettings({ quote: { handle: 3500, slidingRail: 42000 } }).quote, { handle: 3500, slidingRail: 42000 });
+});
+
+test('① 일자 2400 + 생산 설정 손잡이 3,500 — 손잡이 줄이 settings 로 셈해지고 단가 없음에서 빠진다', () => {
+  const quote = { ...Q, handle: 3500 };
+  const { prices, q } = quoteOf(SINK_I, { ...CTX_I, quote });
+  assert.deepEqual(prices.hardware.find((h) => h.category === '손잡이'), { category: '손잡이', item: '목찬넬', unit_price: 3500, unit: '개', source: 'settings' });
+  assert.deepEqual(q.missing_prices, [{ kind: 'edge', name: '엣지 1T', qty: 4, unit: 'm' }]);
+  // 몸통 원가 288,030 + 손잡이 3 × 3,500 = 298,530 → 298,530 × 1.2 ÷ 4 = 89,559 → 89,600
+  assert.deepEqual(lineOf(q)[0], ['몸통 제작 (PB 15T · 재단·엣지·조립·철물 포함)', '4장', 89600, 358400, 'price_list']);
+  // 0 을 적으면(= 안 적음) 예전처럼 단가 없음
+  const zero = quoteOf(SINK_I, { ...CTX_I, quote: { ...Q, handle: 0 } }).q;
+  assert.equal(zero.missing_prices[0].name, '손잡이 목찬넬');
+});
+
+test('슬라이딩 — 상·하레일 1조 · 부속 개수마다 다른 칸', () => {
+  const ctx = { stock: new Map(), quote: { ...Q, slidingRail: 42000, slidingFitting: 1500 } };
+  assert.equal(resolveHardwarePrice(ctx, { category: '슬라이딩', item: 'SDR-2 상·하레일' }).unit_price, 42000);
+  assert.equal(resolveHardwarePrice(ctx, { category: '슬라이딩', item: 'SDR-2 상부속' }).unit_price, 1500);
+  assert.equal(resolveHardwarePrice(ctx, { category: '슬라이딩', item: 'SDR-2 하부속' }).source, 'settings');
+});

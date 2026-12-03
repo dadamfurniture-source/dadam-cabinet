@@ -433,7 +433,13 @@ describe('생산 설정 화면 — 다담 공장', () => {
     expect(labelsOf('vendors')).toContain('세라믹 상판 업체');
     // 27 + 실측 허용 차이 (2026-12-03 대표님 「10mm」 — 넘게 어긋나면 확인서 발행을 막는다)
     // + 상판 재질마다 원가 7칸 (2026-12-03 대표님 「세라믹은 1장당 가격으로 책정하고 나머지 상판은 m당 책정」)
-    expect(labelsOf('quote').length).toBe(35);
+    expect(labelsOf('quote').length).toBe(43);
+    // 철물 기본 단가 — 엔진 철물 분류 모두 (2026-12-03 대표님 「견적에 쓸 철물은 모두 쓸거고, 생산 설정에 기본값 입력」)
+    expect(labelsOf('quote')).toContain('손잡이 1개 (0 = 단가 없음)');
+    expect(labelsOf('quote')).toContain('슬라이딩 상·하레일 1조 (0 = 단가 없음)');
+    const hw = box().querySelector('[data-ps-group="quote"] [data-ps-hw]');
+    expect(text(hw)).toBe('철물 기본 단가');
+    expect([...hw.nextElementSibling.querySelectorAll('input[data-k]')].map((i) => i.getAttribute('data-k'))).toEqual(P.HW_KEYS);
     expect(labelsOf('quote')).toContain('세라믹 상판 원장 1장 원가 (0 = 조사 참고가)');
     expect(labelsOf('quote')).toContain('실측 허용 차이 (mm — 넘게 어긋나면 확인서 발행을 막음)');
     expect(box().querySelectorAll('input[data-g][data-k]').length).toBe(

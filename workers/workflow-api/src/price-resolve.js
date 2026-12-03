@@ -7,7 +7,7 @@
  *     1) 재고 — 자재 잇기로 이어진 품목의 단가 (판재 `B|재질|두께` · 철물 `H|분류|이름`, stock-needs.js 키) (source 'stock')
  *     1½) 철물만 — 철물 · 부속 카탈로그에서 그 분류에 「견적에 사용」으로 고른 상품 (매입가 → 참고가, catalog-prices.js) (source 'catalog')
  *         (2026-12-03 대표님 「부자재 값은 철물 · 부속 카탈로그에서」 — 견적 정확도 3단계, DB 0091)
- *     2) 생산 설정 quote — 판재 boardPriceKeyOf · 철물 HARDWARE_PRICE_KEYS · 엣지 0.6T · 상판 인조대리석 (source 'settings')
+ *     2) 생산 설정 quote — 판재 boardPriceKeyOf · 철물 hardwarePriceKeyOf (12 분류, 새 일곱은 0 = 단가 없음) · 엣지 0.6T · 상판 인조대리석 (source 'settings')
  *     상판은 따로 — 생산 설정(재질마다 — 세라믹은 원장 1장) → 고른 상판 색의 조사 참고가 → 그 재질 조사 참고가의 가운데 값 (source 'catalog', resolveTopPrice)
  *     3) 단가 없음 — { unit_price: null, unit: null, source: null } (값을 지어내지 않는다)
  *
@@ -15,7 +15,7 @@
  * 카탈로그 「견적에 사용」 Map(분류 → { part_id, part_name, unit_price }) 도 부르는 쪽이 읽어 ctx.catalog 로 넘긴다 (없으면 빈 것).
  */
 
-import { boardAskOf, boardGroupsOf, boardPriceKeyOf, bomTopMaterials, bomTopPieces, edgeLinesOf, hardwareLinesOf, HARDWARE_PRICE_KEYS } from './quote-sheet.js';
+import { boardAskOf, boardGroupsOf, boardPriceKeyOf, bomTopMaterials, bomTopPieces, edgeLinesOf, hardwareLinesOf, hardwarePriceKeyOf, ZERO_IS_EMPTY_HW_KEYS } from './quote-sheet.js';
 import { boardKey, hardwareKey } from './stock-needs.js';
 import { listBoardPrice } from './price-lists.js';
 import { topSheetsOf } from './top-sheets.js';
@@ -70,7 +70,7 @@ export function resolveBoardPrice(ctx, { material, thickness, kind, color }) {
 }
 
 /**
- * 철물 한 줄 (개당) — 재고 → 카탈로그 「견적에 사용」 → 생산 설정 다섯 분류 → 단가 없음.
+ * 철물 한 줄 (개당) — 재고 → 카탈로그 「견적에 사용」 → 생산 설정 (엔진 철물 분류 모두, 새 분류는 0 이면 건너뜀) → 단가 없음.
  *   카탈로그에서 고른 상품이면 part_id · part_name 을 같이 준다 (값이 없는 상품이면 그 다음 차례로 넘어간다).
  */
 export function resolveHardwarePrice(ctx, { category, item }) {
@@ -80,7 +80,9 @@ export function resolveHardwarePrice(ctx, { category, item }) {
   if (cat && cat.unit_price !== null && cat.unit_price !== undefined) {
     return { unit_price: cat.unit_price, unit: '개', source: 'catalog', part_id: cat.part_id, part_name: cat.part_name };
   }
-  return pick(stock, settingOf(ctx.quote, HARDWARE_PRICE_KEYS[category], '개'));
+  const hk = hardwarePriceKeyOf(category, item);
+  const setting = hk && ZERO_IS_EMPTY_HW_KEYS.includes(hk) && priceOf((ctx.quote || {})[hk]) === 0 ? null : settingOf(ctx.quote, hk, '개');
+  return pick(stock, setting);
 }
 
 /** 엣지 한 줄 (m당) — 생산 설정 0.6T 만 (1롤 값 ÷ 롤 길이, 1전 단위) */
