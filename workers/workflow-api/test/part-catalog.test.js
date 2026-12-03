@@ -643,3 +643,44 @@ test('거래명세표에서 가져오기 — 사이트에서 모은 상품(번�
     assert.ok(db.part_items.filter((x) => !x.vendor_item_no).every((x) => x.buy_price === 1100 && x.buy_price_on === '2026-11-01'));
   });
 });
+
+test('플래너 설비 상품 — 공용 설비 목록: 다담 공장이 공개 사이트에서 모은 공급 회사의 상품을 모든 팩토리가 본다 · 자기 것이 먼저 · 매입가는 안 간다', async () => {
+  const db = makeDb();
+  await withDb(db, async () => {
+    const put = (user, vendor, items) => importParts(ENV, { user: u(user), body: { vendor, seen_on: '2026-12-03', items } });
+    await put(OWNER, { name: '키친가이드', site_url: 'https://kitchen.example.com' }, [
+      { vendor_item_no: 'K1', category: '씽크볼', sub_category: '백조', name: '공용 사각볼 900', ref_price: 210000, buy_price: 180000, buy_price_on: '2026-11-19' },
+      { vendor_item_no: 'K2', category: '쿡탑', sub_category: '인덕션', name: '공용 인덕션 3구', ref_price: 600000 },
+      { vendor_item_no: 'K3', category: '후드', name: '공용 침니 후드', ref_price: 300000 },
+      { vendor_item_no: 'K4', category: '수전', name: '공용 거위목 수전', ref_price: 70000 },
+      { vendor_item_no: 'K5', category: '씽크볼', name: '공용 숨긴 볼', ref_price: 1 },
+    ]);
+    // 거래명세서에서 온 공급 회사 (사이트 주소 없음) — 다담 공장 것으로만
+    await put(OWNER, { name: '명세서 상사' }, [{ category: '씽크볼', name: '명세서 볼', buy_price: 50000, buy_price_on: '2025-08-11' }]);
+    await put(PARTNER_OWNER, { name: '마바 상사' }, [{ category: '씽크볼', name: '협력 팩토리 볼', buy_price: 40000, buy_price_on: '2026-11-01' }]);
+    db.part_items.find((x) => x.name === '공용 숨긴 볼').active = false;
+    const k1 = db.part_items.find((x) => x.vendor_item_no === 'K1');
+
+    // 협력 팩토리 — 자기 것이 먼저, 그다음 공용. 공용 상품의 매입가는 안 간다 (자기 것은 간다)
+    const sink = await plannerParts(ENV, { user: u(PARTNER_OWNER), query: { kind: 'sink' } });
+    assert.deepEqual([sink.company.id, sink.total], [P1, 2]);
+    assert.deepEqual(sink.items.map((x) => [x.name, x.vendor, x.buy_price, x.shared === true]), [
+      ['협력 팩토리 볼', '마바 상사', 40000, false],
+      ['공용 사각볼 900', '키친가이드', null, true],
+    ]);
+    assert.deepEqual((await plannerParts(ENV, { user: u(PARTNER_OWNER), query: { kind: 'cooktop' } })).items.map((x) => x.name), ['공용 인덕션 3구']);
+    assert.deepEqual((await plannerParts(ENV, { user: u(PARTNER_OWNER), query: { kind: 'hood' } })).items.map((x) => x.name), ['공용 침니 후드']);
+    assert.deepEqual((await plannerParts(ENV, { user: u(PARTNER_OWNER), query: { kind: 'faucet' } })).items.map((x) => x.name), ['공용 거위목 수전']);
+    // 글로 찾기 · id 로 다시 읽기 (BOM 창)
+    assert.deepEqual((await plannerParts(ENV, { user: u(PARTNER_OWNER), query: { kind: 'cooktop', q: '인덕션' } })).items.map((x) => x.name), ['공용 인덕션 3구']);
+    const again = await plannerParts(ENV, { user: u(PARTNER_OWNER), query: { ids: k1.id } });
+    assert.deepEqual([again.total, again.items[0].ref_price, again.items[0].buy_price], [1, 210000, null]);
+    // Manager 팩토리도 공용 목록을 본다
+    assert.deepEqual((await plannerParts(ENV, { user: u(MANAGER_PLAN_OWNER), query: { kind: 'sink' } })).items.map((x) => x.name), ['공용 사각볼 900']);
+
+    // 다담 공장 · 본사 구성원 — 이미 자기 것 (겹치지 않고 shared 표시 없음, 매입가는 대표 · 실장에게)
+    const own = await plannerParts(ENV, { user: u(OWNER), query: { kind: 'sink' } });
+    assert.deepEqual(own.items.map((x) => [x.name, x.buy_price, x.shared === true]).sort(), [['공용 사각볼 900', 180000, false], ['명세서 볼', 50000, false]]);
+    assert.equal((await plannerParts(ENV, { user: u(HQ_PERSON), query: { kind: 'sink' } })).total, 2);
+  });
+});

@@ -44,7 +44,7 @@
  * DB 0071 적용 전: 모두 409 db_pending.
  */
 
-import { ConflictError, DbError, ForbiddenError, NotFoundError, TooLargeError, ValidationError, activeMemberships, insertMany, insertOne, selectMany, selectOne, updateBy } from './supabase.js';
+import { ConflictError, DbError, ForbiddenError, NotFoundError, TooLargeError, ValidationError, activeMemberships, hqCompanyId, insertMany, insertOne, selectMany, selectOne, updateBy } from './supabase.js';
 import { canUsePlanner, plannerCompanyOf, sniffPhoto } from './planner-drafts.js';
 
 /** 카탈로그를 가지는 팩토리 — 플래너를 쓰는 팩토리와 같다 (다담 공장 · active Manager · Expert · Agent) */
@@ -295,7 +295,7 @@ export function railTypeOf(it) {
 export const PLANNER_PARTS_MAX = 60;
 export const PLANNER_PARTS_Q_MAX = 60;
 
-const partOut = (it, canManage, vendor, photo) => ({
+const partOut = (it, canManage, vendor, photo, shared = false) => ({
   id: it.id, vendor: vendor || '', brand: it.brand || '', name: it.name, category: it.category || '', sub_category: it.sub_category || '',
   ref_price: it.ref_price === null || it.ref_price === undefined ? null : Number(it.ref_price), ref_price_on: it.ref_price_on || null,
   buy_price: canManage && it.buy_price !== null && it.buy_price !== undefined ? Number(it.buy_price) : null, buy_price_on: canManage ? it.buy_price_on || null : null,
@@ -304,7 +304,31 @@ const partOut = (it, canManage, vendor, photo) => ({
   width_mm: it.specs_checked === true ? it.width_mm ?? null : null, depth_mm: it.specs_checked === true ? it.depth_mm ?? null : null, height_mm: it.specs_checked === true ? it.height_mm ?? null : null,
   photo_url: photo || null,
   rail_type: railTypeOf(it),
+  ...(shared ? { shared: true } : {}),
 });
+
+/**
+ * 공용 설비 목록 (2026-12-03 대표님 「싱크볼, 수전, 가스레인지 및 인덕션, 후드 목록이 안나옴」 · 질문 창 「공용 설비 목록」 —
+ *   모은 설비 상품을 모든 팩토리가 보고, 팩토리가 올린 자기 상품이 맨 위 · 매입가는 각 팩토리 것만).
+ *   공용 = 다담 공장 카탈로그 가운데 공개 사이트에서 모은 공급 회사(사이트 주소가 https 인 곳 — 키친가이드 등)의 쓰는 상품.
+ *   거래명세서에서 온 공급 회사(사이트 주소 없음 — 매입가뿐)는 다담 공장 것이라 넣지 않는다.
+ *   부르는 사람 팩토리가 다담 공장이면 이미 자기 것이라 빈 목록. 다담 공장을 못 찾으면 공용 없이 (자기 것만).
+ * @returns {Promise<{ items: object[], vendors: Map<string,string> }>}
+ */
+async function sharedPartsOf(env, companyId) {
+  let hq = null;
+  try {
+    hq = await hqCompanyId(env);
+  } catch (e) {
+    if (!(e instanceof DbError)) throw e;
+  }
+  if (!hq || hq === companyId) return { items: [], vendors: new Map() };
+  const pub = ((await selectMany(env, 'part_vendors', { company_id: `eq.${hq}`, select: 'id,name,site_url', limit: '200' })) || [])
+    .filter((v) => UUID_RE.test(String(v.id)) && /^https:\/\/\S/.test(String(v.site_url || '')));
+  if (!pub.length) return { items: [], vendors: new Map() };
+  const items = await itemsOf(env, hq, { active: 'eq.true', vendor_id: `in.(${pub.map((v) => v.id).join(',')})` });
+  return { items, vendors: new Map(pub.map((v) => [v.id, v.name])) };
+}
 
 /** GET /planner/parts */
 export async function plannerParts(env, { user, query }) {
@@ -320,8 +344,13 @@ export async function plannerParts(env, { user, query }) {
   const head = { company: { id: company.id, name: company.name }, money: !!canManage };
   if (!canHoldCatalog(company)) return { ...head, catalog: false, total: 0, items: [] };
   return db(async () => {
-    const all = await itemsOf(env, company.id, { active: 'eq.true' });
+    const own = await itemsOf(env, company.id, { active: 'eq.true' });
     const vendors = new Map(((await selectMany(env, 'part_vendors', { company_id: `eq.${company.id}`, select: 'id,name', limit: '200' })) || []).map((v) => [v.id, v.name]));
+    // 공용 설비 목록 — 자기 팩토리 상품 뒤에 (같은 차례 규칙 안에서 자기 것이 먼저)
+    const shared = await sharedPartsOf(env, company.id);
+    shared.vendors.forEach((name, id) => vendors.set(id, name));
+    const sharedIds = new Set(shared.items.map((it) => it.id));
+    const all = [...own, ...shared.items];
     const ofKind = (it) => !!words && words.some((w) => nameKey(it.category).includes(nameKey(w))) && (kind !== 'rail' || !!railTypeOf(it));
     let hit;
     if (ids) hit = all.filter((it) => ids.includes(it.id));
@@ -335,7 +364,7 @@ export async function plannerParts(env, { user, query }) {
     } else hit = all.filter(ofKind);
     const page = hit.slice(0, PLANNER_PARTS_MAX);
     const photos = await signedPhotos(env, page);
-    return { ...head, catalog: true, total: hit.length, items: page.map((it) => partOut(it, canManage, vendors.get(it.vendor_id), photos.get(it.photo_path))) };
+    return { ...head, catalog: true, total: hit.length, items: page.map((it) => partOut(it, canManage && !sharedIds.has(it.id), vendors.get(it.vendor_id), photos.get(it.photo_path), sharedIds.has(it.id))) };
   });
 }
 
