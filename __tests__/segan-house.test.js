@@ -253,7 +253,8 @@ describe('시안이라 지키는 것', () => {
             : walk(rel);
         return /\.(html|js|txt|xml|webmanifest)$/.test(e.name) ? [rel] : [];
       });
-    const own = ['segan/house.html', 'segan/house.js', 'segan/house-data.js'];
+    // sw.js 는 미리 담는 목록이지 고객이 누르는 길이 아니다 (segan-sw.test.js — 모든 앱 화면을 담는다)
+    const own = ['segan/house.html', 'segan/house.js', 'segan/house-data.js', 'segan/sw.js'];
     const offenders = [
       ...walk('segan'),
       ...walk('js'),
