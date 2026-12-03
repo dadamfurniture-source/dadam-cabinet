@@ -73,8 +73,30 @@ test('글의 꺾쇠는 글자로', () => {
   const html = buildReviewHtml(plan, {
     [mon.date]: { files, caption: '<script>alert(1)</script> #주방' },
   });
-  assert.equal(html.includes('<script>'), false);
+  assert.equal(html.includes('<script>alert'), false);
   assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt; #주방'));
+});
+
+test('직접 올리기 — 글 복사 단추 · 사진은 크게 여는 링크 · 영상 파일 링크', () => {
+  const video = plan.days[2];
+  const html = buildReviewHtml(plan, {
+    [mon.date]: { files, caption: '월요일 글' },
+    [video.date]: { video: 'v/video.mp4', caption: '영상 글' },
+  });
+  assert.equal(html.match(/<button type="button" class="copy">글 복사<\/button>/g).length, 2);
+  assert.ok(html.includes('<pre>월요일 글</pre>'));
+  assert.equal(
+    html.match(/<a href="2026-12-07-x\/\d\d(-cta)?\.jpg" target="_blank" rel="noopener"><img /g)
+      .length,
+    6
+  );
+  assert.ok(
+    html.includes(
+      '<a class="file" href="v/video.mp4" target="_blank" rel="noopener">영상 파일 열기'
+    )
+  );
+  assert.match(html, /navigator\.clipboard\.writeText/);
+  assert.match(html, /길게 눌러 저장합니다/);
 });
 
 test('아티팩트 꼴 — title, 문서 태그 없음, 밝음 · 어두움', () => {
