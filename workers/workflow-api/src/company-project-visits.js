@@ -13,6 +13,12 @@
  * 어느 프로젝트: 진행 중(active)인 프로젝트만. 보류 · 그만둠 · 끝난 프로젝트는 409 not_active.
  * 차례(실측 → 설계)는 다음 할 일 판정(pipeline.js)이 지킨다 — 여기서는 설계가 있는 프로젝트의 실측을 막지 않는다(재실측).
  * DB 0079 적용 전이면 409 db_pending. 끝나면 일지에 한 줄 (project-log.js — 날짜 · 메모 · 이름은 싣지 않는다).
+ *
+ * 엘리베이터 (2026-12-03 대표님 「현장 엘리베이터는 실측 단계에서 설정할 수 있도록」 — DB 0090 project_visits.has_elevator)
+ *   PUT 본문 · PATCH 본문에 has_elevator (있음 true · 없음 false · 미확인 null — 없으면 그대로).
+ *   PATCH { has_elevator } 만 보내면 예정인 실측, 없으면 가장 최근에 끝낸 실측에 적는다 (끝낸 실측도 고친다 — 현장 사실).
+ *   상판 발주서 · 시공 지시서 · 작업자 현장 정보는 이 값을 설계 값보다 먼저 읽는다 (site-info.js visitElevatorOf).
+ *   0090 전이면 목록은 elevator_ready false, 엘리베이터를 보내면 409 db_pending (일정 · 완료는 그대로 된다).
  */
 
 import {
@@ -41,6 +47,11 @@ export const VISIT_KIND = 'measure';
 const ROW_LIMIT = '500';
 const VISIT_COLUMNS =
   'id,project_id,status,scheduled_at,assignee_id,assignee_name,note,done_at,created_at';
+/** DB 0090 — 실측 엘리베이터 칸까지 */
+const VISIT_COLUMNS_ELEV = `${VISIT_COLUMNS},has_elevator`;
+
+/** 엘리베이터 값 — 있음 true · 없음 false · 그 밖은 미확인 null */
+export const elevatorOf = (v) => (v === true ? true : v === false ? false : null);
 
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -53,6 +64,8 @@ function conflict(message, code) {
 const dbPending = () =>
   conflict('DB 0079 적용 전입니다 — 실측 일정은 적용 뒤에 쓸 수 있습니다', 'db_pending');
 const stale = () => conflict('그 사이 바뀌었습니다 — 새로 불러온 뒤 다시 해 주세요', 'stale');
+const elevatorPending = () =>
+  conflict('DB 0090 적용 전입니다 — 실측 엘리베이터는 적용 뒤에 적을 수 있습니다', 'db_pending');
 
 /** 화면에 주는 한 줄 — 갈 사람이 구성원이면 그 이름 (memberOf: Map(user_id → { name })) */
 export function visitOf(row, memberOf = null) {
@@ -69,6 +82,7 @@ export function visitOf(row, memberOf = null) {
     assignee_name: row.assignee_id ? (member && member.name) || null : row.assignee_name || null,
     note: row.note || null,
     done_at: row.done_at || null,
+    has_elevator: elevatorOf(row.has_elevator),
   };
 }
 
@@ -84,22 +98,21 @@ export function canVisit(project, viewer) {
  * @returns {Promise<{ ready: boolean, byProject: Map<string, object> }>} ready false = DB 0079 전 (표가 없다)
  */
 export async function visitsOf(env, companyId, { projectId = null, limit = null } = {}) {
-  let rows;
+  let got;
   try {
-    rows =
-      (await selectMany(env, 'project_visits', {
-        company_id: `eq.${companyId}`,
-        ...(projectId ? { project_id: `eq.${projectId}` } : {}),
-        kind: `eq.${VISIT_KIND}`,
-        status: 'in.(scheduled,done)',
-        select: VISIT_COLUMNS,
-        order: 'created_at.desc',
-        limit: limit || ROW_LIMIT,
-      })) || [];
+    got = await visitRows(env, {
+      company_id: `eq.${companyId}`,
+      ...(projectId ? { project_id: `eq.${projectId}` } : {}),
+      kind: `eq.${VISIT_KIND}`,
+      status: 'in.(scheduled,done)',
+      order: 'created_at.desc',
+      limit: limit || ROW_LIMIT,
+    });
   } catch (e) {
-    if (isMissingRelation(e)) return { ready: false, byProject: new Map() };
+    if (isMissingRelation(e)) return { ready: false, byProject: new Map(), elevator: false };
     throw e;
   }
+  const rows = got.rows;
   const byProject = new Map();
   for (const r of rows) {
     const cur = byProject.get(r.project_id);
@@ -110,7 +123,25 @@ export async function visitsOf(env, companyId, { projectId = null, limit = null 
         byProject.set(r.project_id, r);
     }
   }
-  return { ready: true, byProject };
+  return { ready: true, byProject, elevator: got.elevator };
+}
+
+/** 실측 줄 읽기 — 엘리베이터 칸(DB 0090)까지, 0090 전이면 그 칸 없이. 표가 없으면(0079 전) 던진다 → { rows, elevator } */
+async function visitRows(env, filter) {
+  try {
+    return { rows: (await selectMany(env, 'project_visits', { ...filter, select: VISIT_COLUMNS_ELEV })) || [], elevator: true };
+  } catch (e) {
+    if (!isMissingRelation(e)) throw e;
+  }
+  return { rows: (await selectMany(env, 'project_visits', { ...filter, select: VISIT_COLUMNS })) || [], elevator: false };
+}
+
+/** 본문의 엘리베이터 — 없으면 undefined(그대로), 있음 true · 없음 false · 미확인 null. 그 밖은 422 */
+function elevatorIn(body) {
+  if (!has(body, 'has_elevator')) return undefined;
+  const v = body.has_elevator;
+  if (v === true || v === false || v === null) return v;
+  throw new ValidationError('엘리베이터는 있음 · 없음 · 미확인 가운데 하나입니다', { field: 'has_elevator' });
 }
 
 /** 글 칸 — 없거나 빈 글이면 null, 넘치면 422 */
@@ -145,16 +176,17 @@ async function projectFor(env, user, projectId) {
   return { company, project };
 }
 
-/** 그 프로젝트의 예정인 실측 — 없으면 null. 표가 없으면 db_pending */
+/** 그 프로젝트의 예정인 실측 → { open: 줄 | null, elevator: 엘리베이터 칸이 있나(DB 0090) }. 표가 없으면 db_pending */
 async function openVisitOf(env, companyId, projectId) {
   try {
-    return await selectOne(env, 'project_visits', {
+    const got = await visitRows(env, {
       company_id: `eq.${companyId}`,
       project_id: `eq.${projectId}`,
       kind: `eq.${VISIT_KIND}`,
       status: 'eq.scheduled',
-      select: VISIT_COLUMNS,
+      limit: '1',
     });
+    return { open: got.rows[0] || null, elevator: got.elevator };
   } catch (e) {
     if (isMissingRelation(e)) throw dbPending();
     throw e;
@@ -169,6 +201,7 @@ export async function setProjectVisit(env, { user, params, body, ctx }) {
     throw new ValidationError('실측 날짜 · 시각이 필요합니다', { field: 'scheduled_at' });
   const scheduledAt = when.toISOString();
   const note = optText(body, 'note', VISIT_NOTE_MAX, '메모');
+  const elevator = elevatorIn(body);
   let assigneeName = optText(body, 'assignee_name', VISIT_NAME_MAX, '갈 사람');
   let assigneeId = null;
   if (has(body, 'assignee_id') && body.assignee_id !== null) {
@@ -203,7 +236,11 @@ export async function setProjectVisit(env, { user, params, body, ctx }) {
       payload,
     });
 
-  const open = await openVisitOf(env, company.id, project.id);
+  const { open, elevator: elevatorReady } = await openVisitOf(env, company.id, project.id);
+  if (elevator !== undefined) {
+    if (!elevatorReady) throw elevatorPending();
+    fields.has_elevator = elevator;
+  }
   if (!open) {
     let row;
     try {
@@ -229,7 +266,7 @@ export async function setProjectVisit(env, { user, params, body, ctx }) {
     env,
     'project_visits',
     // 예정일 때만 — 그 사이 끝냈거나 취소했으면 한 줄도 안 바뀐다
-    { id: `eq.${open.id}`, status: 'eq.scheduled', select: VISIT_COLUMNS },
+    { id: `eq.${open.id}`, status: 'eq.scheduled', select: elevatorReady ? VISIT_COLUMNS_ELEV : VISIT_COLUMNS },
     fields
   );
   const row = Array.isArray(rows) ? rows[0] : rows;
@@ -240,19 +277,25 @@ export async function setProjectVisit(env, { user, params, body, ctx }) {
   return { project_id: project.id, visit: visitOf(row, memberOf) };
 }
 
-/** PATCH /company/projects/:id/visit — 실측 완료 처리 · 취소 */
+/** PATCH /company/projects/:id/visit — 실측 완료 처리 · 취소 · 엘리베이터 적기 */
 export async function changeProjectVisit(env, { user, params, body, ctx }) {
-  if (!isPlainObject(body) || (body.status !== 'done' && body.status !== 'cancelled'))
+  const elevator = isPlainObject(body) ? elevatorIn(body) : undefined;
+  const onlyElevator = isPlainObject(body) && !has(body, 'status') && elevator !== undefined;
+  if (!onlyElevator && (!isPlainObject(body) || (body.status !== 'done' && body.status !== 'cancelled')))
     throw new ValidationError('status 는 done · cancelled 가운데 하나입니다', { field: 'status' });
   const to = body.status;
   const { company, project } = await projectFor(env, user, params && params.id);
-  const open = await openVisitOf(env, company.id, project.id);
+  const { open, elevator: elevatorReady } = await openVisitOf(env, company.id, project.id);
+  if (elevator !== undefined && !elevatorReady) throw elevatorPending();
+  if (onlyElevator) return setVisitElevator(env, { company, project, open, elevator });
   if (!open) throw conflict('예정인 실측이 없습니다', 'no_visit');
+  const patch = to === 'done' ? { status: 'done', done_by: user.id } : { status: 'cancelled' };
+  if (to === 'done' && elevator !== undefined) patch.has_elevator = elevator;
   const rows = await updateBy(
     env,
     'project_visits',
-    { id: `eq.${open.id}`, status: 'eq.scheduled', select: VISIT_COLUMNS },
-    to === 'done' ? { status: 'done', done_by: user.id } : { status: 'cancelled' }
+    { id: `eq.${open.id}`, status: 'eq.scheduled', select: elevatorReady ? VISIT_COLUMNS_ELEV : VISIT_COLUMNS },
+    patch
   );
   const row = Array.isArray(rows) ? rows[0] : rows;
   if (!row) throw stale();
@@ -268,4 +311,27 @@ export async function changeProjectVisit(env, { user, params, body, ctx }) {
   });
   // 취소한 방문은 없는 것으로 친다 — 화면은 다시 「실측 일정 잡기」를 낸다
   return { project_id: project.id, visit: to === 'done' ? visitOf(row) : null };
+}
+
+/**
+ * 엘리베이터만 적기 — 예정인 실측, 없으면 가장 최근에 끝낸 실측 (끝낸 실측도 고친다 — DB 0090).
+ *   일지에는 적지 않는다 (현장 정보 값). 그 사이 그 줄의 상태가 바뀌었으면 409 stale.
+ */
+async function setVisitElevator(env, { company, project, open, elevator }) {
+  let target = open;
+  if (!target) {
+    const { byProject } = await visitsOf(env, company.id, { projectId: project.id });
+    target = byProject.get(project.id) || null;
+  }
+  if (!target) throw conflict('엘리베이터를 적을 실측이 없습니다 — 실측 일정을 먼저 잡아 주세요', 'no_visit');
+  const rows = await updateBy(
+    env,
+    'project_visits',
+    { id: `eq.${target.id}`, status: `eq.${target.status}`, select: VISIT_COLUMNS_ELEV },
+    { has_elevator: elevator }
+  );
+  const row = Array.isArray(rows) ? rows[0] : rows;
+  if (!row) throw stale();
+  const members = await membersOf(env, company.id);
+  return { project_id: project.id, visit: visitOf(row, new Map(members.map((m) => [m.user_id, m]))) };
 }

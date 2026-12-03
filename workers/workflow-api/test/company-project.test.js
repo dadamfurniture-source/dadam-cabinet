@@ -383,6 +383,7 @@ test('팩토리 — 설계 · 견적 · 수주 · A/S: 이 프로젝트의 것�
     'role',
     'can_manage',
     'actions',
+    'elevator_ready',
     'project',
     'designs',
     'quotes',
