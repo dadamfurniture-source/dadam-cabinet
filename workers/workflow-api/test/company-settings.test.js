@@ -234,11 +234,13 @@ const RULES = [
 ];
 
 /** 스냅샷 동결 · 미리보기에 필요한 표 — snapshots: 이미 있는 스냅샷 행 (id 로 찾는다) */
-function quoteDb({ settings = {}, failSettings = false, snapshots = [] } = {}) {
+function quoteDb({ settings = {}, failSettings = false, snapshots = [], more = () => null } = {}) {
   return db({
     settings,
     failSettings,
     extra: (u, method, body) => {
+      const m = more(u, method, body);
+      if (m) return m;
       if (u.includes('/pricing_rule_sets?')) return json([{ id: 'RS1', version: 'v1', is_active: true }]);
       if (u.includes('/pricing_rules?')) return json(RULES);
       if (method === 'POST' && u.endsWith('/design_snapshots')) return json([{ id: 'S-new', ...body }], 201);
@@ -351,6 +353,65 @@ test('미리보기 — 원가 · 수금 권한이 없으면 원가 · 마진 · 
     const out = await previewQuote(ENV, { snapshotId: 'S1', user: { id: HQ_STAFF } });
     for (const k of ['cost', 'margin_rate', 'settings_used']) assert.ok(!(k in out.quote), `${k} 없음`);
     assert.ok(out.quote.total > 0);
+  });
+});
+
+// ── 자재 단가 = BOM 요약과 같게 (2026-12-03 견적 정확도 2단계) ──
+
+/** 재단 배치가 있는 동결 본문 — 몸통 PB 15T 원장 1 · 도어 MDF 18T YR-SM-01 원장 1 */
+function cutBody() {
+  const b = snapshotBody();
+  b.cutPlan = { version: 1, sheets: [
+    { no: 1, material: 'PB', thickness: 15, partClass: '본체', size: { w: 1220, h: 2440 }, parts: [0, 1, 2, 3].map((i) => ({ partId: `p1#${i + 1}`, x: (i % 2) * 560, y: Math.floor(i / 2) * 880, w: 550, h: 870 })) },
+    { no: 2, material: 'MDF', thickness: 18, partClass: '도어', color: 'YR-SM-01', size: { w: 1220, h: 2440 }, parts: [0, 1, 2].map((i) => ({ partId: `p2#${i + 1}`, x: 0, y: i * 710, w: 450, h: 700 })) },
+  ] };
+  return b;
+}
+/** 재고(PB 15T 31,000) · 가격표(도어 SM-01) · 자재 카탈로그(YR-SM-01 → SM-01) */
+const priceRoutes = (doorPrice) => (u) => {
+  if (u.includes('/stock_links?')) return json([{ match_key: 'B|PB|15', item_id: 'I1' }]);
+  if (u.includes('/stock_items?')) return json([{ id: 'I1', unit: '장', unit_price: 31000 }]);
+  if (u.includes('/price_lists?')) return json([{ id: 'L1', supplier: '예림' }]);
+  if (u.includes('/price_list_items?')) return json([{ list_id: 'L1', seq: 1, kind: 'door', color_name: '매트 화이트', code: 'SM-01', thickness: 18, unit_price: doorPrice }]);
+  if (u.includes('/materials?')) return json([{ code: 'YR-SM-01', vendor: 'yerim', vendor_code: 'SM-01' }]);
+  return null;
+};
+const priceReads = (calls) => calls.filter((c) => /\/(stock_links|stock_items|price_lists|price_list_items|materials)\?/.test(c.url));
+
+test('동결 — 자재 단가를 BOM 요약 차례(가격표 → 재고 → 생산 설정)로 골라 prices_used 로 박는다 · 원장 = 재단 배치', async () => {
+  await withFetch(quoteDb({ settings: { [HQ]: {} }, more: priceRoutes(62000) }), async () => {
+    const { snapshot } = await createSnapshot(ENV, { designId: 'd-hq', user: { id: HQ_OWNER }, body: cutBody() });
+    const q = snapshot.quote_payload;
+    assert.equal(q.sheets_source, 'cut_plan');
+    assert.deepEqual(q.prices_used.boards.map((b) => [b.kind, b.ask_color, b.unit_price, b.source]), [['body', null, 31000, 'stock'], ['door', 'SM-01', 62000, 'list']]);
+    assert.deepEqual(q.items.slice(0, 2).map((i) => [i.quantity, i.price_source]), [['1장', 'stock'], ['1장', 'price_list']]);
+    assert.deepEqual(q.missing_prices, []);
+  });
+});
+
+test('미리보기 — 박힌 자재 단가로 계산한다 (가격표가 바뀌어도 금액 그대로 · 가격표를 읽지 않는다) · 원가 권한이 없으면 prices_used 가 빠진다', async () => {
+  let frozenQuote;
+  await withFetch(quoteDb({ settings: { [HQ]: {} }, more: priceRoutes(62000) }), async () => {
+    frozenQuote = (await createSnapshot(ENV, { designId: 'd-hq', user: { id: HQ_OWNER }, body: cutBody() })).snapshot.quote_payload;
+  });
+  const b = cutBody();
+  const snap = { ...frozen('d-hq', frozenQuote), cut_plan_payload: b.cutPlan };
+  await withFetch(quoteDb({ settings: { [HQ]: {} }, snapshots: [snap], more: priceRoutes(99000) }), async (calls) => {
+    const out = await previewQuote(ENV, { snapshotId: 'S1', user: { id: HQ_OWNER } });
+    assert.equal(out.quote.total, frozenQuote.total);
+    assert.deepEqual(out.quote.prices_used, frozenQuote.prices_used);
+    assert.equal(priceReads(calls).length, 0);
+    const staff = await previewQuote(ENV, { snapshotId: 'S1', user: { id: HQ_STAFF } });
+    assert.ok(!('prices_used' in staff.quote));
+  });
+  // 단가를 박기 전 동결본 — 예전 셈 (원장 장수 · 단가 출처 칸 없음)
+  const old = { ...frozenQuote };
+  delete old.prices_used;
+  await withFetch(quoteDb({ settings: { [HQ]: {} }, snapshots: [{ ...frozen('d-hq', old), cut_plan_payload: b.cutPlan }], more: priceRoutes(99000) }), async (calls) => {
+    const out = await previewQuote(ENV, { snapshotId: 'S1', user: { id: HQ_OWNER } });
+    assert.equal(out.quote.sheets_source, undefined);
+    assert.ok(!('prices_used' in out.quote));
+    assert.equal(priceReads(calls).length, 0);
   });
 });
 

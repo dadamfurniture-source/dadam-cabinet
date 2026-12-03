@@ -37,6 +37,7 @@
  *     company-projects.js linkDesignProject 의 첫 잇기와 같다). 못 이어도 보내기는 그대로다 — 답 project_linked.
  * 숫자는 플래너(엔진)가 낸 BOM 그대로 — 여기서 다시 계산하지 않는다 (견적은 createSnapshot 이 활성 단가로).
  */
+import { missingPricesOf } from './quote-sheet.js';
 import {
   selectOne,
   insertOne,
@@ -359,5 +360,7 @@ export async function receivePlannerDesign(env, { user, body }) {
   // 동결본에 실린 재단 방식 (플래너가 고른 것 — 없으면 null). 방식이나 배치가 바뀌면 새 판이다 (snapshots.js)
   const cutPlan = snapshot.cut_plan_payload;
   const cutStrategy = cutPlan && typeof cutPlan.strategy === 'string' ? cutPlan.strategy : null;
-  return { design_id: design.id, created, snapshot_id: snapshot.id, rev: snapshot.rev, reused: !!reused, renders_saved: rendered.saved, renders_dropped: rendered.dropped, cut_strategy: cutStrategy, project_linked: projectLinked };
+  // 단가 없는 줄 (2026-12-03 견적 정확도 2단계) — 플래너 「앱으로 보내기」 답에 「단가 없음 n줄」. 예전 동결본(다시 쓴 판)이면 null
+  const missingPrices = missingPricesOf(snapshot.quote_payload);
+  return { design_id: design.id, created, snapshot_id: snapshot.id, rev: snapshot.rev, reused: !!reused, renders_saved: rendered.saved, renders_dropped: rendered.dropped, cut_strategy: cutStrategy, project_linked: projectLinked, missing_prices: missingPrices };
 }
