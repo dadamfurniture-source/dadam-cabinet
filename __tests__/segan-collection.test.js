@@ -1110,7 +1110,9 @@ describe('다운로드 없음 · 관리자 내리기 없음', () => {
     expect($('clTiles').querySelectorAll('a')).toHaveLength(0);
     expect([...sheet().querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual([
       'make.html?ref=' + uid(0),
+      'consult.html', // 2026-12-03 사진 보기 아래 「상담 신청」
     ]);
+    expect(sheet().querySelector('a.pv-consult').textContent).toBe('상담 신청');
     expect(document.body.textContent).not.toMatch(/내리기|다운로드/);
     expect(document.querySelectorAll('[data-take-down]')).toHaveLength(0);
     for (const img of [tiles()[0].querySelector('img'), sheet().querySelector('.pv-photo img')]) {

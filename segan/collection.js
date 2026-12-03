@@ -369,6 +369,7 @@
         return isLiked(p);
       },
       loginHref: loginHref(),
+      consult: true, // 사진 보기 아래 「상담 신청」 (2026-12-03)
       img: tile ? tile.querySelector('img') : null,
       onLike: function (post, on) {
         if (on) S.liked[post.id] = true;
