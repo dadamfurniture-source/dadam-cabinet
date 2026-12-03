@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- 회원 번호 · 결제 금액이 담긴다 — 색인 · 참조자 노출을 막는다 -->
+    <meta name="robots" content="noindex, nofollow, noarchive" />
+    <meta name="referrer" content="no-referrer" />
+    <title>크레딧 충전 - 다담가구 관리자</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700&display=swap" rel="stylesheet" />
+    <script src="../js/config.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45"></script>
+    <script src="../js/admin-access.js?v=2026120313"></script>
+    <!--
+      크레딧 충전 · 환불 처리 — 2026-12-03 충전 계획 5단계 (약관 초안 제7조의2 6 ~ 8호 · DB 0093).
+      읽기 payments-api GET /admin/credit-topups (관리자만) — 환불 신청(처리 전) · 최근 충전 50.
+      환불 POST /admin/credit-topups/refund { id, amount_krw, manual?, note? }
+        결제사 취소 — 금액이 결제 금액보다 적으면 부분 취소. 기본 금액 = 남은 크레딧 × 한 개 값 × 90 · 95 % (서버가 그때 다시 센다)
+        직접 돌려줌 — 카드를 취소할 수 없을 때(오래됨 등) 본사가 연락해 돌려준 뒤 적기만 한다. 계좌 번호는 여기에 적지 않는다
+      서비스가 안내와 다르게 제공되었으면 결제 금액까지 돌려줄 수 있다 (금액 칸을 고친다).
+      알림창(confirm)을 쓰지 않는다 — 줄 안에서 한 번 더 누른다. 화면에 넣는 값은 전부 esc() 를 거친다.
+    -->
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      body { font-family: 'Noto Sans KR', sans-serif; background: #f6f3ee; color: #2d2a26; }
+      .sidebar { position: fixed; left: 0; top: 0; width: 250px; height: 100vh; background: #2d2a26; color: rgba(246, 243, 238, 0.92); padding: 20px 0; overflow-y: auto; }
+      .sidebar-logo { padding: 0 20px 20px; border-bottom: 1px solid rgba(255,255,255,0.1); margin-bottom: 20px; }
+      .sidebar-logo h1 { font-size: 20px; font-weight: 700; }
+      .sidebar-logo span { font-size: 12px; color: rgba(246, 243, 238, 0.42); }
+      .nav-menu { list-style: none; }
+      .nav-menu li a { display: flex; align-items: center; gap: 12px; padding: 12px 20px; color: rgba(246, 243, 238, 0.6); text-decoration: none; transition: all 0.3s; }
+      .nav-menu li a:hover, .nav-menu li a.active { background: rgba(255,255,255,0.1); color: rgba(246, 243, 238, 0.92); }
+      .nav-menu li a.active { border-left: 3px solid #8a7457; }
+      .nav-icon { font-size: 18px; width: 24px; text-align: center; }
+      .sidebar-footer { position: absolute; bottom: 20px; left: 20px; right: 20px; }
+      .sidebar-footer a { display: block; padding: 10px; text-align: center; background: rgba(255,255,255,0.1); color: rgba(246, 243, 238, 0.6); text-decoration: none; font-size: 13px; }
+      .main-content { margin-left: 250px; padding: 20px 30px; min-height: 100vh; }
+      .header { margin-bottom: 20px; padding-bottom: 20px; border-bottom: 1px solid rgba(45, 42, 38, 0.18); }
+      .header h2 { font-size: 24px; font-weight: 700; }
+      .muted { color: rgba(45, 42, 38, 0.55); font-size: 12px; line-height: 1.7; }
+      .status-line { font-size: 13px; color: rgba(45, 42, 38, 0.62); min-height: 18px; margin-bottom: 12px; }
+      .access-denied { display: none; text-align: center; padding: 100px 20px; }
+      .access-denied h2 { margin-bottom: 10px; }
+      .access-denied a { color: #0b2545; }
+      .card { background: #fff; padding: 16px 18px; margin-bottom: 18px; }
+      .card h3 { font-size: 15px; font-weight: 500; margin-bottom: 10px; }
+      .btn { padding: 7px 12px; border: none; cursor: pointer; font-size: 13px; font-family: inherit; }
+      .btn-dark { background: #2d2a26; color: #f6f3ee; }
+      .btn-light { background: #fff; color: #2d2a26; border: 1px solid rgba(45, 42, 38, 0.18); }
+      .btn:disabled { opacity: 0.45; cursor: default; }
+      table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+      table.tbl th, table.tbl td { border-bottom: 1px solid rgba(45, 42, 38, 0.1); padding: 8px 6px; text-align: left; vertical-align: top; }
+      table.tbl th { color: rgba(45, 42, 38, 0.55); font-weight: 500; font-size: 12px; }
+      td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .tbl-wrap { overflow-x: auto; }
+      .acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+      .acts input[type='number'] { width: 110px; padding: 6px 8px; border: 1px solid rgba(45, 42, 38, 0.18); font-family: inherit; font-size: 13px; }
+      .acts input[type='text'] { width: 200px; padding: 6px 8px; border: 1px solid rgba(45, 42, 38, 0.18); font-family: inherit; font-size: 13px; }
+      .ask { margin-top: 6px; font-size: 12.5px; color: #0b2545; }
+      .empty-state { color: rgba(45, 42, 38, 0.55); font-size: 13px; padding: 10px 0; line-height: 1.7; }
+      @media (max-width: 900px) { .sidebar { display: none; } .main-content { margin-left: 0; padding: 16px; } }
+    </style>
+  </head>
+  <body>
+    <nav class="sidebar">
+      <div class="sidebar-logo">
+        <h1>다담가구</h1>
+        <span>관리자 패널</span>
+      </div>
+      <ul class="nav-menu" id="adminNav"></ul>
+      <script src="../js/admin-shell.js?v=2026120313"></script>
+      <div class="sidebar-footer"><a href="../index.html">← 메인 사이트로</a></div>
+    </nav>
+
+    <main class="main-content">
+      <div class="access-denied" id="accessDenied">
+        <h2>접근 권한이 없습니다</h2>
+        <p>관리자만 접근할 수 있는 페이지입니다.</p>
+        <a href="../index.html">메인 페이지로 돌아가기</a>
+      </div>
+
+      <div id="pageContent" style="display: none">
+        <header class="header">
+          <h2>크레딧 충전</h2>
+          <div class="muted">
+            고객 · 팩토리가 충전한 크레딧과 환불 신청입니다. 환불 금액은 남은 크레딧 × 크레딧 한 개 값 × 90 %(10만 원 충전분은 95 %)이고,
+            처리할 때 서버가 그때 남은 양으로 다시 셉니다. 서비스가 안내와 다르게 제공되었으면 결제 금액까지 돌려줄 수 있습니다.<br />
+            카드를 취소할 수 없으면 고객에게 연락해 돌려준 뒤 「직접 돌려줌」으로 적습니다. 계좌 번호는 여기에 적지 않습니다.
+          </div>
+        </header>
+
+        <div class="status-line" id="statusLine" role="status"></div>
+
+        <section class="card">
+          <h3>환불 신청 (처리 전)</h3>
+          <div class="tbl-wrap"><table class="tbl" id="tblRequested">
+            <thead><tr><th scope="col">신청한 때</th><th scope="col">누구</th><th scope="col">충전</th><th scope="col">남은 크레딧</th><th scope="col">예상 환불</th><th scope="col">처리</th></tr></thead>
+            <tbody></tbody>
+          </table></div>
+        </section>
+
+        <section class="card">
+          <h3>최근 충전</h3>
+          <div class="tbl-wrap"><table class="tbl" id="tblRecent">
+            <thead><tr><th scope="col">결제한 때</th><th scope="col">누구</th><th scope="col">충전</th><th scope="col">상태</th><th scope="col">남은 크레딧</th><th scope="col">돌려준 금액</th><th scope="col">메모</th></tr></thead>
+            <tbody></tbody>
+          </table></div>
+        </section>
+      </div>
+    </main>
+
+    <script>
+      (function () {
+        'use strict';
+
+        const state = { sb: null, data: null };
+        const $ = (id) => document.getElementById(id);
+        const esc = (v) => String(v === null || v === undefined ? '' : v)
+          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        const STATUS = { paid: '사용 중', cancelled: '결제 취소', refunded: '환불', expired: '기간 끝' };
+        const won = (n) => `${Number(n || 0).toLocaleString('ko-KR')}원`;
+        const num = (n) => Number(n || 0).toLocaleString('ko-KR');
+
+        function apiBase() {
+          return (window.DADAM_CONFIG && window.DADAM_CONFIG.paymentsApi && window.DADAM_CONFIG.paymentsApi.url) || '';
+        }
+        async function api(path, body) {
+          const r = await state.sb.auth.getSession();
+          const t = r && r.data && r.data.session && r.data.session.access_token;
+          if (!t) throw new Error('로그인이 필요합니다.');
+          const init = { headers: { Authorization: `Bearer ${t}` }, cache: 'no-store' };
+          if (body) {
+            init.method = 'POST';
+            init.headers['Content-Type'] = 'application/json';
+            init.body = JSON.stringify(body);
+          }
+          const res = await fetch(apiBase() + path, init);
+          let out = null;
+          try { out = await res.json(); } catch (e) { out = null; }
+          if (!res.ok || !out || !out.success) throw new Error((out && (out.message || out.code)) || `요청 실패 (${res.status})`);
+          return out.data;
+        }
+        function setStatus(msg) {
+          $('statusLine').textContent = msg || '';
+        }
+        /** 한국 시간 'YYYY.MM.DD HH:mm' */
+        function when(iso) {
+          const t = Date.parse(iso);
+          if (Number.isNaN(t)) return '';
+          const k = new Date(t + 9 * 3600 * 1000).toISOString();
+          return `${k.slice(0, 4)}.${k.slice(5, 7)}.${k.slice(8, 10)} ${k.slice(11, 16)}`;
+        }
+        /** 누구 — 팩토리 충전이면 팩토리, 아니면 회원 (번호 앞 8자리) */
+        const who = (x) => (x.company_id ? `팩토리 ${String(x.company_id).slice(0, 8)}` : `회원 ${String(x.user_id || '-').slice(0, 8)}`);
+
+        function render() {
+          const d = state.data || { requested: [], recent: [] };
+          $('tblRequested').querySelector('tbody').innerHTML = d.requested.length
+            ? d.requested.map((x) => `<tr data-id="${esc(x.id)}"><td>${esc(when(x.refund_requested_at))}</td><td>${esc(who(x))}</td>` +
+                `<td class="num">${esc(won(x.amount_krw))} · ${esc(num(x.credits))}</td><td class="num">${esc(num(x.remaining))}</td><td class="num">${esc(won(x.refund_estimate_krw))}</td>` +
+                `<td><div class="acts"><input type="number" min="0" max="${esc(x.amount_krw)}" step="1" value="${esc(x.refund_estimate_krw)}" data-amount aria-label="돌려줄 금액(원)" />` +
+                `<input type="text" maxlength="200" placeholder="메모 (선택)" data-note aria-label="메모" />` +
+                `<button class="btn btn-dark" type="button" data-act="card">결제사 취소로 환불</button>` +
+                `<button class="btn btn-light" type="button" data-act="manual">직접 돌려줌</button></div><div class="ask" data-ask hidden></div></td></tr>`).join('')
+            : '<tr><td colspan="6" class="empty-state">처리할 환불 신청이 없습니다.</td></tr>';
+          $('tblRecent').querySelector('tbody').innerHTML = d.recent.length
+            ? d.recent.map((x) => `<tr><td>${esc(when(x.paid_at || x.created_at))}</td><td>${esc(who(x))}</td><td class="num">${esc(won(x.amount_krw))} · ${esc(num(x.credits))}</td>` +
+                `<td>${esc(STATUS[x.status] || x.status)}${x.refund_requested_at && x.status === 'paid' ? ' · 환불 신청' : ''}</td><td class="num">${esc(num(x.remaining))}</td>` +
+                `<td class="num">${x.refund_amount_krw == null ? '' : esc(won(x.refund_amount_krw))}</td><td>${esc(x.note || '')}</td></tr>`).join('')
+            : '<tr><td colspan="7" class="empty-state">충전한 내역이 없습니다.</td></tr>';
+          setStatus(`환불 신청 ${d.requested.length}건 · 최근 충전 ${d.recent.length}건`);
+        }
+
+        /** 처리 — 줄 안에서 한 번 더 누른다 (알림창을 쓰지 않는다) */
+        async function act(tr, kind) {
+          const ask = tr.querySelector('[data-ask]');
+          const raw = String(tr.querySelector('[data-amount]').value || '').trim();
+          const amount = Number(raw);
+          const note = tr.querySelector('[data-note]').value.trim();
+          if (!/^\d+$/.test(raw) || !Number.isInteger(amount)) {
+            ask.hidden = false;
+            ask.textContent = '돌려줄 금액을 원 단위 숫자로 적어 주세요.';
+            return;
+          }
+          const label = kind === 'card' ? `결제사 취소로 ${won(amount)}을 돌려줍니다.` : `직접 돌려준 ${won(amount)}을 적기만 합니다 (결제사를 부르지 않습니다).`;
+          if (ask.dataset.armed !== kind) {
+            ask.dataset.armed = kind;
+            ask.hidden = false;
+            ask.textContent = `${label} 맞으면 같은 단추를 한 번 더 누르세요.`;
+            return;
+          }
+          tr.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+          try {
+            await api('/admin/credit-topups/refund', { id: tr.getAttribute('data-id'), amount_krw: amount, manual: kind === 'manual', note });
+            setStatus('처리했습니다.');
+            await load();
+          } catch (e) {
+            ask.textContent = e.message || '처리하지 못했습니다.';
+            delete ask.dataset.armed;
+            tr.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+          }
+        }
+
+        async function load() {
+          setStatus('불러오는 중…');
+          try {
+            state.data = await api('/admin/credit-topups');
+            render();
+          } catch (e) {
+            setStatus(e.message || '불러오지 못했습니다.');
+          }
+        }
+
+        function showAccessDenied() {
+          $('accessDenied').style.display = 'block';
+          $('pageContent').style.display = 'none';
+        }
+
+        async function init() {
+          if (!window.supabase || !window.DADAM_CONFIG || !window.DADAM_CONFIG.supabase) return showAccessDenied();
+          const { url, anonKey } = window.DADAM_CONFIG.supabase;
+          state.sb = window.supabase.createClient(url, anonKey);
+          const { data: { session } } = await state.sb.auth.getSession();
+          if (!session) return showAccessDenied();
+          const isAdmin = window.AdminAccess ? await window.AdminAccess.isAdmin(state.sb) : false;
+          if (!isAdmin) return showAccessDenied();
+          $('pageContent').style.display = 'block';
+          $('tblRequested').addEventListener('click', (e) => {
+            const b = e.target.closest('button[data-act]');
+            if (b) act(b.closest('tr'), b.getAttribute('data-act'));
+          });
+          if (!apiBase()) { setStatus('결제 서버(paymentsApi.url)가 설정되지 않았습니다.'); return; }
+          await load();
+        }
+
+        window.CreditTopupsAdmin = { init, render, state, when, who };
+        if (!window.__CREDIT_TOPUPS_NO_AUTOSTART) {
+          if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+          else init();
+        }
+      })();
+    </script>
+  </body>
+</html>

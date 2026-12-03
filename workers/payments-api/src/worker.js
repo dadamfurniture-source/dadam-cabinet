@@ -19,6 +19,8 @@
  *   POST /credit-topups/checkout — 충전 결제창 열기 (인증)
  *   POST /credit-topups/confirm  — 충전 결제창이 돌아오면 토스 승인 → 크레딧 채움 (인증)
  *   POST /credit-topups/cancel   — 7일 안 · 미사용 충전분 전액 취소 (인증)
+ *   POST /credit-topups/refund-request — 그 밖의 충전분 환불 신청 (인증)
+ *   GET  /admin/credit-topups · POST /admin/credit-topups/refund — 본사 환불 처리 (관리자)
  *   충전은 고객에게 열기 전(env.TOPUP_OPEN 이 'all' 이 아니면) 관리자만 쓴다.
  *   업체 구독의 결제 · 카드 · 해지는 업체 대표(owner)만 한다.
  *
@@ -66,6 +68,9 @@ import {
   startTopup,
   confirmTopup,
   cancelTopup,
+  requestRefund,
+  adminListTopups,
+  adminRefund,
   applyTopupWebhook,
   expireTopups,
 } from './topup.js';
@@ -1253,6 +1258,23 @@ async function handleTopupCancel(request, env) {
   return jsonResponse(request, env, { success: true, data: await cancelTopup(env, { user, body }) });
 }
 
+async function handleTopupRefundRequest(request, env) {
+  const user = await topupUser(request, env);
+  const body = (await readJson(request)) || {};
+  return jsonResponse(request, env, { success: true, data: await requestRefund(env, { user, body }) });
+}
+
+async function handleAdminTopups(request, env) {
+  await verifyAdmin(request, env);
+  return jsonResponse(request, env, { success: true, data: await adminListTopups(env) });
+}
+
+async function handleAdminTopupRefund(request, env) {
+  const admin = await verifyAdmin(request, env);
+  const body = (await readJson(request)) || {};
+  return jsonResponse(request, env, { success: true, data: await adminRefund(env, { admin, body }) });
+}
+
 // ===== 라우터 =====
 
 const ROUTES = [
@@ -1279,6 +1301,9 @@ const ROUTES = [
   { method: 'POST', path: '/credit-topups/checkout', handler: handleTopupCheckout },
   { method: 'POST', path: '/credit-topups/confirm', handler: handleTopupConfirm },
   { method: 'POST', path: '/credit-topups/cancel', handler: handleTopupCancel },
+  { method: 'POST', path: '/credit-topups/refund-request', handler: handleTopupRefundRequest },
+  { method: 'GET', path: '/admin/credit-topups', handler: handleAdminTopups },
+  { method: 'POST', path: '/admin/credit-topups/refund', handler: handleAdminTopupRefund },
 ];
 
 export default {
