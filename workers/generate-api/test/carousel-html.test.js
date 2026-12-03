@@ -63,6 +63,7 @@ test('마지막 장: 색 다섯 줄과 AI 연출 고지', () => {
   for (const t of TONES) assert.ok(h.includes(t));
   assert.match(h, /AI 로 연출한 이미지이며 실제 시공 사진이 아닙니다/);
   assert.ok(h.includes('dadamfurniture.com/segan'));
+  assert.ok(h.includes('마음에 들면 그 자리에서 상담을 신청할 수 있습니다'));
 });
 
 test('게시 글: 번호 · 고지 · 꼬리표 붙은 링크', () => {
@@ -76,10 +77,13 @@ test('게시 글: 번호 · 고지 · 꼬리표 붙은 링크', () => {
   assert.match(c, /AI 로 연출한 이미지입니다\. 실제 시공 사진이 아닙니다/);
   assert.ok(
     c.includes(
-      'https://dadamfurniture.com/segan/?utm_source=instagram&utm_medium=social&utm_campaign=kitchen-tones_2026-11'
+      'https://dadamfurniture.com/segan/make?utm_source=instagram&utm_medium=social&utm_campaign=kitchen-tones_2026-11'
     )
   );
   assert.match(c, /#주방인테리어/);
+  assert.ok(c.includes('연출컷을 만든 뒤 그 자리에서 상담을 신청할 수 있습니다'));
+  // 상담 페이지에 없는 말(무료)은 쓰지 않는다
+  assert.equal(/무료/.test(c), false);
 });
 
 test('게시 글 링크의 utm_source — 채널마다 (캐러셀 스크립트가 spec.source · --source 를 넘긴다)', () => {
@@ -91,7 +95,7 @@ test('게시 글 링크의 utm_source — 채널마다 (캐러셀 스크립트�
   });
   assert.ok(
     c.includes(
-      'https://dadamfurniture.com/segan/?utm_source=threads&utm_medium=social&utm_campaign=tones'
+      'https://dadamfurniture.com/segan/make?utm_source=threads&utm_medium=social&utm_campaign=tones'
     )
   );
   const script = readFileSync(new URL('../scripts/carousel.mjs', import.meta.url), 'utf8');

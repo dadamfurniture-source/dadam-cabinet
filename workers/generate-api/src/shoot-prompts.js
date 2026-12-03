@@ -129,6 +129,8 @@ export const SHOOT_HANDLES_LINE =
 /**
  * 품목 → 구조. scene 은 가구 배치, split 은 두 색을 어디에 나눠 칠하는지.
  * 품목 차례는 대표님 주력 순서: 주방 → 붙박이장 · 드레스룸 → 냉장고장 · 홈카페장 · 수납장.
+ * 구조에 split · props 가 있으면 그 구조만 품목의 것 대신 그것을 쓴다 (화장대 · 서재 · 현관처럼 품목의 말이 맞지 않을 때).
+ * 2026-12-02 대표님 「주방 말고 다른 품목도 날마다 다르게」 → 화장대(붙박이장 쪽) · 현관 신발장 · 서재(수납장 쪽)를 더했다.
  */
 export const SHOOT_SUBJECTS = {
   kitchen: {
@@ -197,6 +199,19 @@ export const SHOOT_SUBJECTS = {
         scene:
           'A small bedroom wall of built-in wardrobes to the ceiling with a desk niche in the middle: a floating desktop, two open shelves above it with a recessed light, and a simple chair.',
       },
+      {
+        key: 'vanity',
+        label: '화장대',
+        scene:
+          'A built-in dressing table in a corner of the main bedroom: a wall-mounted counter with a bank of drawers below, a large frameless mirror above it with soft integrated lighting, a tall cabinet at one end and a small upholstered stool tucked under the counter.',
+        split: (p) =>
+          `Drawer fronts and the tall cabinet: ${p.upper}. The counter top, the mirror surround and any open shelves: ${p.lower}.`,
+        props: [
+          'a few perfume bottles on a small tray, a ceramic dish of rings and a folded hand towel',
+          'a small vase of white flowers, a wooden hairbrush and a lidded ceramic jar',
+          'a stack of two books, a small candle and a linen pouch',
+        ],
+      },
     ],
   },
   storage: {
@@ -221,6 +236,35 @@ export const SHOOT_SUBJECTS = {
         label: '다이닝 수납장',
         scene:
           'A dining room storage wall: tall cabinets at both ends and a long low sideboard between them with an open display niche above, beside a dining table with four chairs.',
+      },
+      {
+        key: 'shoe-entry',
+        label: '현관 신발장',
+        scene:
+          'An apartment entrance hall: a full-height shoe cabinet along one wall, floor to ceiling, with a floating lower section that leaves a lit gap above the floor, an open niche at waist height lit by a concealed LED strip, and a short built-in bench at one end. The floor is large-format tile at the door, stepping up to the wood floor of the hall.',
+        noSurface: true,
+        noLooseFurniture: true,
+        room: 'The hall is finished like a recent Korean apartment: plain off-white walls, a flat white ceiling with a few small recessed downlights, and daylight reaching in from the living room beyond the hall.',
+        props: [
+          'a pair of white sneakers on the floor beside the bench, a small ceramic key dish in the niche and a folded umbrella',
+          'a woven basket under the bench, a small potted plant in the niche and a pair of leather loafers',
+          'a small framed print leaning in the niche, a wooden shoehorn hanging at the side and a pair of slippers',
+        ],
+      },
+      {
+        key: 'study-wall',
+        label: '서재',
+        scene:
+          'A home study: a floor-to-ceiling built-in bookcase covering one wall, with closed low cabinets along the bottom, open bookshelves with evenly spaced shelves above, and one built-in desk section with a knee space, a slim drawer and a desk chair. A reading armchair stands nearby.',
+        noSurface: true,
+        noLooseFurniture: true,
+        split: (p) =>
+          `Closed low cabinets, the desk and its drawer: ${p.upper}. The open bookshelves, their back panels and side panels: ${p.lower}.`,
+        props: [
+          'rows of books on the shelves, a brass desk lamp and a ceramic pen cup',
+          'a few framed photos and a potted plant on the shelves and an open notebook on the desk',
+          'a stack of magazines, a small globe and a woven storage box on the shelves',
+        ],
       },
     ],
   },
@@ -507,7 +551,9 @@ export function planShoots({ count = 6, seed = 1, subjects } = {}) {
       home: homes[i % homes.length],
       shot: shots[i % shots.length],
       light: lights[i % lights.length],
-      props: props[subject][n % props[subject].length],
+      props: layout.props
+        ? shuffled(layout.props, seed + n)[0]
+        : props[subject][n % props[subject].length],
       tone,
       surface: isRoom ? null : surfaces[d % surfaces.length],
       floor: floors[i % floors.length],
@@ -523,18 +569,23 @@ export function buildShootPrompt(s) {
   return [
     `An interior photograph of built-in furniture in ${s.home.room}.`,
     `SCENE: ${s.layout.scene}`,
-    `FINISH: ${subj.split(s.tone)} Fronts are flat slab doors, matte.`,
-    ...(s.surface
+    `FINISH: ${(s.layout.split || subj.split)(s.tone)} Fronts are flat slab doors, matte.`,
+    // 상판 · 곁가구 줄은 주방 · 식탁 말이라, 현관 · 서재처럼 맞지 않는 구조는 끈다(noSurface · noLooseFurniture)
+    ...(s.surface && !s.layout.noSurface
       ? [`SURFACES: ${s.surface.text}. Every countertop and ledge in the picture is this material.`]
       : []),
-    s.subject === 'wardrobe'
-      ? `LOOSE FURNITURE: any bed frame, bench, chair or side table in the picture is ${s.table.text}.`
-      : `LOOSE FURNITURE: any dining table, stools and chairs in the picture: ${s.table.text}. Stools follow the same materials.`,
+    ...(s.layout.noLooseFurniture
+      ? []
+      : [
+          s.subject === 'wardrobe'
+            ? `LOOSE FURNITURE: any bed frame, bench, chair or side table in the picture is ${s.table.text}.`
+            : `LOOSE FURNITURE: any dining table, stools and chairs in the picture: ${s.table.text}. Stools follow the same materials.`,
+        ]),
     SHOOT_HANDLES_LINE,
     `CAMERA: ${s.shot.camera}`,
     `LIGHT: ${s.light.light}`,
     `STYLING: only a few everyday objects — ${s.props}.`,
-    `ROOM: ${ROOM_LINE} FLOOR: ${s.floor.text}.`,
+    `ROOM: ${s.layout.room || ROOM_LINE} FLOOR: ${s.floor.text}.`,
     ...PHOTO_LINES,
     CLEAN_LINE,
   ].join('\n');
@@ -548,7 +599,7 @@ export function buildShootRecolourPrompt(s, tone) {
   const subj = SHOOT_SUBJECTS[s.subject];
   return [
     'Recolour only the built-in furniture in this photograph.',
-    `FINISH: ${subj.split(tone)}`,
+    `FINISH: ${(s.layout.split || subj.split)(tone)}`,
     'Keep everything else exactly as photographed: camera position and lens, framing, light and every shadow, the countertop, walls, ceiling, floor, window, appliances and each styled object. The door divisions, reveals and proportions of the furniture stay the same.',
     SHOOT_HANDLES_LINE,
     'The result is the same real photograph with different furniture finishes: natural exposure, real material grain, no render look.',

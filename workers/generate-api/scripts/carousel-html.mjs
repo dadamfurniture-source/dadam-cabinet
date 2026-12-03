@@ -134,7 +134,7 @@ body{background:#ffffff;color:#2d2a26}
   const body = `
 <div class="brand">SEGAN</div>
 <div class="head">${esc(head)}</div>
-<div class="sub">방 사진 한 장을 올리면 맞춤 가구가 들어간 연출컷과 예상 견적을 만들어 드립니다.</div>
+<div class="sub">방 사진 한 장을 올리면 맞춤 가구가 들어간 연출컷과 예상 견적을 만들어 드립니다. 마음에 들면 그 자리에서 상담을 신청할 수 있습니다.</div>
 <div class="list">${rows}</div>
 <div class="site">${esc(site)}</div>
 <div class="note">앞의 사진은 모두 AI 로 연출한 이미지이며 실제 시공 사진이 아닙니다 · 다담가구</div>`;
@@ -164,7 +164,8 @@ export function buildCaption({
   const words = subjectWords(subject);
   const long = tones.some((t) => String(t).length > LONG_TONE);
   const list = tones.map((t, i) => `${CIRCLED[i] || i + 1} ${t}`).join(long ? '\n' : '  ');
-  const link = `https://dadamfurniture.com/segan/?utm_source=${encodeURIComponent(source)}&utm_medium=social&utm_campaign=${encodeURIComponent(campaign)}`;
+  // 링크는 연출컷 만들기로 (2026-12-02 — 홈을 거치지 않게). 유입 꼬리표는 그 화면이 받아 둔다 (segan/source.js)
+  const link = `https://dadamfurniture.com/segan/make?utm_source=${encodeURIComponent(source)}&utm_medium=social&utm_campaign=${encodeURIComponent(campaign)}`;
   const hash = (tags || [...words.tags, ...COMMON_TAGS]).map((t) => `#${t}`).join(' ');
   return [
     `${title}. 방은 그대로 두고 가구 색만 바꿨습니다.`,
@@ -172,6 +173,7 @@ export function buildCaption({
     '어느 쪽이 우리 집에 어울릴까요? 번호로 알려 주세요.',
     '',
     `내 ${words.place} 사진으로도 해 볼 수 있습니다. 사진 한 장을 올리면 맞춤 가구가 들어간 연출컷과 예상 견적이 나옵니다.`,
+    '마음에 드는 조합이 있으면 연출컷을 만든 뒤 그 자리에서 상담을 신청할 수 있습니다.',
     link,
     '',
     '※ AI 로 연출한 이미지입니다. 실제 시공 사진이 아닙니다. 화면의 색은 실제 자재와 다를 수 있습니다.',

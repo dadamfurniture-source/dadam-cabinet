@@ -109,8 +109,10 @@ test('자재가 장마다 들어가고 고르게 돈다', () => {
   for (const s of plan) {
     const p = buildShootPrompt(s);
     assert.ok(p.includes(s.floor.text), `${s.id}: 바닥`);
-    assert.ok(p.includes(s.table.text), `${s.id}: 식탁 · 곁가구`);
-    if (s.surface) assert.ok(p.includes(s.surface.text), `${s.id}: 상판`);
+    // 현관 · 서재(noLooseFurniture · noSurface)는 식탁 · 상판 줄을 끈다 (2026-12-02)
+    if (s.layout.noLooseFurniture) assert.doesNotMatch(p, /LOOSE FURNITURE:/);
+    else assert.ok(p.includes(s.table.text), `${s.id}: 식탁 · 곁가구`);
+    if (s.surface && !s.layout.noSurface) assert.ok(p.includes(s.surface.text), `${s.id}: 상판`);
     else assert.doesNotMatch(p, /SURFACES:/);
   }
 });

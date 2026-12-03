@@ -4,7 +4,7 @@
  * 고정하는 것:
  *   1) 하루에 하나, 일곱 날 — 월 주방 · 화 붙박이장/드레스룸 · 수 영상 · 목 업체 · 금 냉장고장/홈카페장 · 토 매거진 · 일 수납장/작은방
  *   2) 주방은 한 주에 한 번뿐이다 (대표님 「주방 말고, 다른 품목도 날마다 다르게」)
- *   3) 같은 주는 늘 같은 편성, 다음 주는 다른 구조 — 열두 구조가 모두 나온다
+ *   3) 같은 주는 늘 같은 편성, 다음 주는 다른 구조 — 열다섯 구조가 모두 나온다 (12-02 화장대 · 현관 신발장 · 서재 더함)
  *   4) 캐러셀 한 세트 = 서로 다른 색 조합 다섯, 첫 장은 새로 찍고 나머지는 색만 바꾼다. 손잡이 문장이 들어 있다
  *   5) 영상은 그 주에 캐러셀이 있는 날을 가리킨다. 일곱 날 모두 폴더 · 제목 · 꼬리표가 있다
  *   6) 굽기 spec 은 carousel.mjs 가 읽는 꼴이다
@@ -84,7 +84,7 @@ test('주방은 한 주에 한 번 — 월요일뿐', () => {
   }
 });
 
-test('같은 주는 같은 편성, 열두 구조가 모두 돈다', () => {
+test('같은 주는 같은 편성, 열다섯 구조가 모두 돈다', () => {
   assert.deepEqual(planWeek('2026-12-07'), planWeek('2026-12-07'));
   assert.notDeepEqual(planWeek('2026-12-07').days[0].layout, planWeek('2026-12-14').days[0].layout);
   const seen = new Set();
@@ -95,7 +95,7 @@ test('같은 주는 같은 편성, 열두 구조가 모두 돈다', () => {
   const all = Object.entries(SHOOT_SUBJECTS).flatMap(([k, s]) =>
     s.layouts.map((l) => `${k}/${l.key}`)
   );
-  assert.equal(all.length, 12);
+  assert.equal(all.length, 15);
   assert.deepEqual([...seen].sort(), all.sort());
 });
 
@@ -175,4 +175,45 @@ test('굽기 spec — carousel.mjs 가 읽는 꼴', () => {
   assert.deepEqual(spec.slides[0], { file: '01.jpg', tone: day.photos[0].tone });
   assert.equal('source' in carouselSpec(day), false);
   assert.throws(() => carouselSpec(planWeek('2026-12-07').days[2]), /캐러셀 날이 아닙니다/);
+});
+
+test('새 구조(화장대 · 현관 신발장 · 서재) — 제목 · 색 나누기 · 소품이 그 구조의 것', () => {
+  const found = {};
+  for (let n = 0; n < 12; n++)
+    for (const d of planWeek(weekAfter(n)).days.filter((x) => x.kind === 'carousel'))
+      if (['vanity', 'shoe-entry', 'study-wall'].includes(d.layout.key)) found[d.layout.key] = d;
+  assert.deepEqual(Object.keys(found).sort(), ['shoe-entry', 'study-wall', 'vanity']);
+  assert.equal(found.vanity.title, '같은 화장대, 다른 색');
+  assert.equal(found['shoe-entry'].title, '같은 신발장, 다른 색');
+  assert.equal(found['study-wall'].title, '같은 서재, 다른 색');
+  assert.match(found.vanity.photos[0].prompt, /FINISH: Drawer fronts and the tall cabinet:/);
+  assert.match(
+    found['study-wall'].photos[0].prompt,
+    /FINISH: Closed low cabinets, the desk and its drawer:/
+  );
+  assert.match(
+    found['study-wall'].photos[1].prompt,
+    /FINISH: Closed low cabinets, the desk and its drawer:/
+  );
+  assert.match(found['shoe-entry'].photos[0].prompt, /FINISH: Tall door fronts:/);
+  // 현관에 커피잔 · 식탁 소품이 오지 않는다 — 구조의 소품을 쓴다
+  assert.match(
+    found['shoe-entry'].photos[0].prompt,
+    /STYLING: only a few everyday objects — [^\n]*(sneakers|loafers|slippers)/
+  );
+  for (const d of Object.values(found)) assert.ok(d.photos[0].prompt.includes(SHOOT_HANDLES_LINE));
+});
+
+test('현관 · 서재에는 상판 · 식탁 줄이 없고, 현관에는 창문 줄도 없다', () => {
+  const seen = {};
+  for (let n = 0; n < 12; n++)
+    for (const d of planWeek(weekAfter(n)).days.filter((x) => x.kind === 'carousel'))
+      if (['shoe-entry', 'study-wall'].includes(d.layout.key)) seen[d.layout.key] = d;
+  for (const d of Object.values(seen)) {
+    const p = d.photos[0].prompt;
+    assert.equal(/SURFACES:|LOOSE FURNITURE:|dining table|sink/.test(p), false, d.layout.key);
+    assert.equal(d.conditions.surface, null);
+  }
+  assert.equal(/sliding window/.test(seen['shoe-entry'].photos[0].prompt), false);
+  assert.match(seen['shoe-entry'].photos[0].prompt, /ROOM: The hall is finished/);
 });
