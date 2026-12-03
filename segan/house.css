@@ -1,0 +1,367 @@
+/* ============================================================
+   segan/house.css — 공간 맵 (시안)
+   v5 토큰만 쓴다 (segan/shell.css). 각진 모서리 · 그림자 없음 · 가는 선. 누르는 곳은 44px 이상.
+   꼭지점의 점만 둥글다(50 %) — 관리자 화면 규칙과 같은 두 값(0 · 50 %)만.
+   ============================================================ */
+
+.sg-main.hm {
+  gap: 18px;
+  padding-bottom: 48px;
+}
+
+.hm-tag {
+  align-self: flex-start;
+  padding: 2px 8px;
+  border: 1px solid var(--v5-line-25);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: var(--v5-ink-60);
+}
+
+/* ── 맵 ── */
+.hm-map {
+  position: relative;
+  width: 100%;
+  max-width: 520px;
+  aspect-ratio: 1 / 1;
+  margin: 0 auto;
+  background: var(--v5-well);
+}
+
+.hm-map svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.hm-outline {
+  fill: var(--v5-paper);
+  stroke: var(--v5-line-25);
+  stroke-width: 0.35;
+}
+
+.hm-center span {
+  display: inline-block;
+}
+
+.hm-center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 40%;
+  transform: translate(-50%, -50%);
+  margin: 0;
+  font-size: 15px;
+  font-weight: 400;
+  letter-spacing: 0.06em;
+  text-align: center;
+}
+
+.hm-nodes {
+  position: absolute;
+  inset: 0;
+}
+
+.hm-node {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 64px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--v5-ink);
+  font: inherit;
+  transform: translate(-50%, -26px);
+  cursor: pointer;
+}
+
+.hm-dot {
+  display: block;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border: 1px solid var(--v5-line-25);
+  border-radius: 50%;
+  background: var(--v5-paper);
+}
+
+.hm-node--working .hm-dot {
+  border: 1px dashed var(--v5-tan);
+}
+
+.hm-node--done .hm-dot {
+  border: 1px solid var(--v5-ink);
+}
+
+.hm-node.is-on .hm-dot {
+  outline: 2px solid var(--v5-navy);
+  outline-offset: 2px;
+}
+
+.hm-node:focus-visible {
+  outline: 2px solid var(--v5-navy);
+  outline-offset: 4px;
+}
+
+.hm-thumb {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.hm-name {
+  font-size: 12.5px;
+  font-weight: 400;
+  white-space: nowrap;
+  background: var(--v5-well);
+  padding: 0 4px;
+}
+
+.hm-state {
+  font-size: 11px;
+  color: var(--v5-ink-60);
+  white-space: nowrap;
+  background: var(--v5-well);
+  padding: 0 4px;
+}
+
+.hm-node--done .hm-state {
+  color: var(--v5-ink);
+}
+
+.hm-count {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--v5-ink-60);
+  text-align: center;
+}
+
+.hm-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.hm-add select {
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--v5-line-25);
+  border-radius: 0;
+  background: var(--v5-paper);
+  color: var(--v5-ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+/* ── 가운데 편집 ── */
+.hm-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--v5-line-18);
+  background: var(--v5-paper);
+}
+
+.hm-edit-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.hm-edit-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+}
+
+.hm-badge {
+  padding: 1px 8px;
+  border: 1px solid var(--v5-line-25);
+  font-size: 11.5px;
+  color: var(--v5-ink-60);
+}
+
+.hm-badge--working {
+  border-style: dashed;
+  border-color: var(--v5-tan);
+  color: var(--v5-tan);
+}
+
+.hm-badge--done {
+  border-color: var(--v5-ink);
+  color: var(--v5-ink);
+}
+
+.hm-slots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.hm-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.hm-slot-title {
+  font-size: 12px;
+  color: var(--v5-ink-60);
+}
+
+.hm-slot-view {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  background: var(--v5-photo);
+}
+
+.hm-slot-view img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.hm-slot-empty {
+  font-size: 12px;
+  color: var(--v5-ink-45);
+}
+
+.hm-file {
+  width: 100%;
+}
+
+.hm-variants {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.hm-variant {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--v5-line-18);
+  background: transparent;
+  color: var(--v5-ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.hm-variant img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+
+.hm-variant span {
+  padding: 4px 6px 6px;
+  text-align: left;
+}
+
+.hm-variant.is-on {
+  border-color: var(--v5-ink);
+  outline: 1px solid var(--v5-ink);
+}
+
+.hm-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding-top: 10px;
+  border-top: 1px solid var(--v5-line);
+}
+
+/* ── 집 전체 보기 ── */
+.hm-whole {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hm-board {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--v5-line-18);
+  background: var(--v5-paper);
+}
+
+.hm-board h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 400;
+}
+
+.hm-board-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+}
+
+.hm-tile {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hm-tile img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+
+.hm-tile figcaption {
+  font-size: 12px;
+  color: var(--v5-ink-60);
+}
+
+.hm-board-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hm-board-acts .mk-btn {
+  flex: 1 1 140px;
+}
+
+/* PC — 아래 가운데 비서 입력 줄(고정)이 마지막 글을 덮지 않게 */
+@media (min-width: 1024px) {
+  .sg-main.hm {
+    padding-bottom: 96px;
+  }
+}
+
+@media (max-width: 420px) {
+  .hm-node {
+    min-width: 56px;
+  }
+  .hm-dot {
+    width: 36px;
+    height: 36px;
+  }
+  .hm-node {
+    transform: translate(-50%, -22px);
+  }
+}
