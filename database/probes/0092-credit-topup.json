@@ -1,0 +1,318 @@
+{
+  "title": "0092 크레딧 충전 — 충전 값은 누구나 읽기, 충전 줄은 본인 · 업체 구성원만 읽기(결제 키 빼고) · 쓰기는 서버만, 크레딧은 지급분 먼저 · 모자라면 충전분(먼저 산 것부터 · 기간 끝난 것 빼고), 충전이 없으면 지금과 같다, 생성 실패 환불은 쓴 자리로, 충전 열기 · 결제 확인 · 환불 · 기간 끝 (scripts/rls-probe.mjs --migration database/migrations/0092_credit_topup.sql --probe database/probes/0092-credit-topup.json)",
+  "ids": [
+    "company_x",
+    "top_p1",
+    "top_p2",
+    "top_p_exp",
+    "top_c1",
+    "top_ready"
+  ],
+  "users": [
+    "p_user",
+    "c_owner_user",
+    "c_staff_user",
+    "low_user",
+    "plain_user"
+  ],
+  "setup": [
+    "INSERT INTO public.companies (id, kind, name, plan, status) VALUES ({{company_x}}, 'partner', 'probe X', 'manager', 'active')",
+    "INSERT INTO public.company_members (company_id, user_id, role, status) VALUES ({{company_x}}, {{c_owner_user}}, 'owner', 'active'), ({{company_x}}, {{c_staff_user}}, 'staff', 'active')",
+    "INSERT INTO public.user_credits (user_id, balance, period_start, period_end) VALUES ({{p_user}}, 10, now() - interval '1 day', now() + interval '20 days'), ({{low_user}}, 5, now() - interval '1 day', now() + interval '20 days')",
+    "INSERT INTO public.company_credits (company_id, balance, period_start, period_end) VALUES ({{company_x}}, 5, now() - interval '1 day', now() + interval '20 days') ON CONFLICT (company_id) DO UPDATE SET balance = 5, period_end = now() + interval '20 days'",
+    "INSERT INTO public.credit_topups (id, order_id, user_id, company_id, amount_krw, credits, refund_rate, remaining, status, payment_key, method, paid_at, expires_at) VALUES ({{top_p1}}, 'probe-' || {{top_p1}}::text, {{p_user}}, NULL, 30000, 320, 0.900, 120, 'paid', 'pk-probe-1', '카드', now() - interval '30 days', now() - interval '30 days' + interval '5 years'), ({{top_p2}}, 'probe-' || {{top_p2}}::text, {{p_user}}, NULL, 10000, 100, 0.900, 100, 'paid', 'pk-probe-2', '카드', now() - interval '2 days', now() - interval '2 days' + interval '5 years'), ({{top_p_exp}}, 'probe-' || {{top_p_exp}}::text, {{p_user}}, NULL, 10000, 100, 0.900, 100, 'paid', 'pk-probe-3', '카드', now() - interval '6 years', now() - interval '1 year'), ({{top_c1}}, 'probe-' || {{top_c1}}::text, {{c_owner_user}}, {{company_x}}, 10000, 100, 0.900, 100, 'paid', 'pk-probe-4', '카드', now() - interval '3 days', now() - interval '3 days' + interval '5 years')",
+    "INSERT INTO public.credit_topups (id, order_id, user_id, company_id, amount_krw, credits, refund_rate) VALUES ({{top_ready}}, 'probe-' || {{top_ready}}::text, {{p_user}}, NULL, 10000, 100, 0.900)"
+  ],
+  "roles": {
+    "anon": {
+      "role": "anon"
+    },
+    "p": {
+      "role": "authenticated",
+      "user": "p_user"
+    },
+    "c_staff": {
+      "role": "authenticated",
+      "user": "c_staff_user"
+    },
+    "low": {
+      "role": "authenticated",
+      "user": "low_user"
+    },
+    "plain": {
+      "role": "authenticated",
+      "user": "plain_user"
+    },
+    "service_role": {
+      "role": "service_role"
+    }
+  },
+  "checks": [
+    {
+      "name": "충전 값 — 로그인 없이도 읽는다 (1만 100 · 3만 320 · 5만 550 · 10만 1,200)",
+      "sql": "select string_agg(k.amount_krw || ':' || k.credits || ':' || k.refund_rate, ',' order by k.amount_krw) from public.credit_topup_packs k",
+      "roles": [
+        "anon",
+        "plain",
+        "service_role"
+      ],
+      "expect": {
+        "*": "10000:100:0.900,30000:320:0.900,50000:550:0.900,100000:1200:0.950"
+      }
+    },
+    {
+      "name": "충전 값 — 고치기는 서버만",
+      "sql": "update public.credit_topup_packs set credits = 1 where amount_krw = 10000",
+      "roles": [
+        "anon",
+        "plain",
+        "service_role"
+      ],
+      "expect": {
+        "anon": "deny",
+        "plain": "deny",
+        "service_role": "rows:1"
+      }
+    },
+    {
+      "name": "충전 줄 읽기 — 개인 충전은 본인만, 업체 충전은 그 업체 구성원, 로그인 없으면 못 읽는다",
+      "sql": "select count(*)::text from public.credit_topups t where t.id in ({{top_p1}}, {{top_p2}}, {{top_p_exp}}, {{top_c1}}, {{top_ready}})",
+      "roles": [
+        "anon",
+        "p",
+        "c_staff",
+        "plain",
+        "service_role"
+      ],
+      "expect": {
+        "anon": "deny",
+        "p": "4",
+        "c_staff": "1",
+        "plain": "0",
+        "service_role": "5"
+      }
+    },
+    {
+      "name": "결제 키는 화면에 내보내지 않는다",
+      "sql": "select count(t.payment_key)::text from public.credit_topups t where t.id = {{top_p1}}",
+      "roles": [
+        "p",
+        "service_role"
+      ],
+      "expect": {
+        "p": "deny",
+        "service_role": "1"
+      }
+    },
+    {
+      "name": "충전 줄 쓰기 — 사람은 못 넣고 못 고친다 (서버 · 함수만)",
+      "sql": "insert into public.credit_topups (order_id, user_id, amount_krw, credits, refund_rate, remaining, status, paid_at, expires_at) values ('probe-self-' || {{p_user}}::text, {{p_user}}, 10000, 100, 0.9, 100, 'paid', now(), now() + interval '5 years')",
+      "roles": [
+        "p",
+        "service_role"
+      ],
+      "expect": {
+        "p": "deny",
+        "service_role": "ok"
+      }
+    },
+    {
+      "name": "충전 줄 고치기 — 사람은 남은 양을 늘릴 수 없다",
+      "sql": "update public.credit_topups set remaining = 320 where id = {{top_p1}}",
+      "roles": [
+        "p"
+      ],
+      "expect": {
+        "p": "deny"
+      }
+    },
+    {
+      "name": "통장 — 충전분 두 칸 (개인: 기간 끝난 것 빼고 120 + 100, 업체: 업체 충전분, 충전 없음: 0 · 끝나는 날 없음)",
+      "sql": "select w.scope || '/' || w.topup || '/' || (w.topup_expires is not null)::text from public.my_credit_wallet() w",
+      "roles": [
+        "p",
+        "c_staff",
+        "plain"
+      ],
+      "expect": {
+        "p": "personal/220/true",
+        "c_staff": "company/100/true",
+        "plain": "personal/0/false"
+      }
+    },
+    {
+      "name": "크레딧 쓰기 — 지급분 10 을 먼저 다 쓰고 모자란 10 은 먼저 산 충전분에서 (남은 것 = 지급 0 + 충전 210)",
+      "sql": "select r.balance::text || '/' || r.cost from public.consume_credit('generate') r",
+      "roles": [
+        "p"
+      ],
+      "expect": {
+        "p": "210/20"
+      }
+    },
+    {
+      "name": "크레딧 쓰기 — 장부: 지급분 줄 하나 + 먼저 산 충전분 줄 하나, 충전분은 120 → 110, 나중에 산 것 · 기간 끝난 것은 그대로",
+      "sql": "select 1 from public.consume_credit('generate'); select string_agg(l.delta::text || coalesce('@' || case l.topup_id when {{top_p1}} then 'p1' when {{top_p2}} then 'p2' when {{top_p_exp}} then 'exp' end, ''), ',' order by (l.topup_id is not null), l.delta) || '|' || (select string_agg(t.remaining::text, ',' order by t.paid_at) from public.credit_topups t where t.id in ({{top_p1}}, {{top_p2}}, {{top_p_exp}})) from public.credit_ledger l where l.user_id = {{p_user}} and l.reason = 'generate'",
+      "roles": [
+        "p"
+      ],
+      "expect": {
+        "p": "-10,-10@p1|100,110,100"
+      }
+    },
+    {
+      "name": "크레딧 쓰기 — 업체 구성원: 업체 지급분 5 + 업체 충전분 15 (남은 것 = 0 + 85)",
+      "sql": "select r.balance::text from public.consume_credit('generate') r",
+      "roles": [
+        "c_staff"
+      ],
+      "expect": {
+        "c_staff": "85"
+      }
+    },
+    {
+      "name": "충전이 없으면 지금과 같다 — 지급분이 모자라면 insufficient_credit, 넉넉하면 줄 하나 · 충전 칸 없음",
+      "sql": "select 1 from public.consume_credit('generate'); select (w.balance = (select cp.monthly_credits from public.credit_plans cp where cp.tier = 'standard') - (select cc.credits from public.credit_costs cc where cc.action = 'generate'))::text || '/' || w.topup || '/' || (select count(*) || ':' || count(l.topup_id) from public.credit_ledger l where l.user_id = auth.uid() and l.reason = 'generate') from public.my_credit_wallet() w",
+      "roles": [
+        "low",
+        "plain"
+      ],
+      "expect": {
+        "low": "err:P0001",
+        "plain": "true/0/1:0"
+      }
+    },
+    {
+      "name": "생성 실패 환불 — 지급분 · 충전분 모두 쓴 자리로 돌아간다 (10 / 120)",
+      "sql": "DO $$ DECLARE r record; BEGIN SELECT * INTO r FROM public.consume_credit('generate'); PERFORM public.refund_credit(r.ref); END $$; select (select uc.balance from public.user_credits uc where uc.user_id = {{p_user}})::text || '/' || (select t.remaining from public.credit_topups t where t.id = {{top_p1}})",
+      "roles": [
+        "p"
+      ],
+      "expect": {
+        "p": "10/120"
+      }
+    },
+    {
+      "name": "충전 열기 — 서버만, 금액은 충전 값 표에서 (3만 → 320), 없는 금액 · 업체 대표가 아닌 사람은 거절",
+      "sql": "select t.amount_krw || ':' || t.credits from public.topup_open({{p_user}}, NULL, 30000, 'probe-open-' || {{p_user}}::text) t",
+      "roles": [
+        "p",
+        "service_role"
+      ],
+      "expect": {
+        "p": "deny",
+        "service_role": "30000:320"
+      }
+    },
+    {
+      "name": "충전 열기 — 없는 금액은 unknown_pack",
+      "sql": "select t.credits::text from public.topup_open({{p_user}}, NULL, 20000, 'probe-open2-' || {{p_user}}::text) t",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:P0001"
+      }
+    },
+    {
+      "name": "충전 열기 — 업체 충전은 대표만 (직원은 거절, 대표는 된다)",
+      "sql": "select (select count(*) from public.topup_open({{c_owner_user}}, {{company_x}}, 10000, 'probe-own-' || {{c_owner_user}}::text))::text",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "1"
+      }
+    },
+    {
+      "name": "충전 열기 — 업체 직원은 not_owner",
+      "sql": "select t.credits::text from public.topup_open({{c_staff_user}}, {{company_x}}, 10000, 'probe-staff-' || {{c_staff_user}}::text) t",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:P0001"
+      }
+    },
+    {
+      "name": "결제 확인 — 처음이면 채우고(paid · 100), 같은 주문을 다시 불러도 한 번만 채운다",
+      "sql": "select 1 from public.topup_mark_paid('probe-' || {{top_ready}}::text, 'pk-ready', '카드', 10000); select t.first_time::text || '/' || (select x.status || '/' || x.remaining || '/' || (x.expires_at > now() + interval '4 years')::text from public.credit_topups x where x.id = {{top_ready}}) || '/' || (select count(*) from public.credit_ledger l where l.topup_id = {{top_ready}} and l.reason = 'topup') from public.topup_mark_paid('probe-' || {{top_ready}}::text, 'pk-ready', '카드', 10000) t",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "false/paid/100/true/1"
+      }
+    },
+    {
+      "name": "결제 확인 — 금액이 다르면 amount_mismatch (채우지 않는다)",
+      "sql": "select t.credits::text from public.topup_mark_paid('probe-' || {{top_ready}}::text, 'pk-ready', '카드', 9000) t",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:P0001"
+      }
+    },
+    {
+      "name": "환불 금액 — 7일 안 · 하나도 안 씀 = 전액 취소, 30일 전 3만 원 중 120 남음 = 120 × 93.75 × 90 % = 10,125원, 기간 끝 · 아직 안 낸 것은 0",
+      "sql": "select string_agg(q.full_cancel::text || ':' || q.amount_krw, ',' order by x.ord) from (values ({{top_p2}}, 1), ({{top_p1}}, 2), ({{top_ready}}, 3)) as x(id, ord), public.topup_refund_quote(x.id) q",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "true:10000,false:10125,false:0"
+      }
+    },
+    {
+      "name": "환불 적기 — 남은 것 0 · refunded · 장부에 빼는 줄, 두 번은 안 된다",
+      "sql": "select 1 from public.topup_record_refund({{top_p1}}, 10125); select x.status || '/' || x.remaining || '/' || x.refund_amount_krw || '/' || (select string_agg(l.delta || ':' || l.reason, ',') from public.credit_ledger l where l.topup_id = {{top_p1}} and l.reason like 'topup_%') from public.credit_topups x where x.id = {{top_p1}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "refunded/0/10125/-120:topup_refund"
+      }
+    },
+    {
+      "name": "7일 안 전액이면 cancelled, 쓸 것이 없는 줄은 not_refundable",
+      "sql": "select 1 from public.topup_record_refund({{top_p2}}, 10000); select x.status || '/' || x.remaining from public.credit_topups x where x.id = {{top_p2}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "cancelled/0"
+      }
+    },
+    {
+      "name": "환불 적기 — 아직 안 낸 줄은 not_refundable",
+      "sql": "select public.topup_record_refund({{top_ready}}, 0)::text",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:P0001"
+      }
+    },
+    {
+      "name": "기간 끝 — 끝난 충전분을 닫고 장부에 빼는 줄 (expired/0/-100)",
+      "sql": "select 1 from public.topup_expire(); select x.status || '/' || x.remaining || '/' || (select string_agg(l.delta::text, ',') from public.credit_ledger l where l.topup_id = {{top_p_exp}} and l.reason = 'topup_expire') from public.credit_topups x where x.id = {{top_p_exp}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "expired/0/-100"
+      }
+    },
+    {
+      "name": "함수 모양 — 충전 함수는 서버만, 안쪽 도우미는 아무도, 통장은 로그인 · 서버 (anon/authenticated/service_role EXECUTE)",
+      "sql": "select string_agg(p.proname || ':' || has_function_privilege('anon', p.oid, 'EXECUTE')::text || '/' || has_function_privilege('authenticated', p.oid, 'EXECUTE')::text || '/' || has_function_privilege('service_role', p.oid, 'EXECUTE')::text, ',' order by p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('credit_refund_ref', 'credit_take_topups', 'credit_topup_usable', 'my_credit_wallet', 'topup_expire', 'topup_mark_failed', 'topup_mark_paid', 'topup_open', 'topup_record_refund', 'topup_refund_quote')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "credit_refund_ref:false/false/false,credit_take_topups:false/false/false,credit_topup_usable:false/false/false,my_credit_wallet:false/true/true,topup_expire:false/false/true,topup_mark_failed:false/false/true,topup_mark_paid:false/false/true,topup_open:false/false/true,topup_record_refund:false/false/true,topup_refund_quote:false/false/true"
+      }
+    }
+  ]
+}
