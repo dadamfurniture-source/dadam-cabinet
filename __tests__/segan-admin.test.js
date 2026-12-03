@@ -39,6 +39,16 @@ async function load(options = {}) {
         items: many(1),
       }),
       [WORK + '/reports/summary']: ok({ pendingProposals: 0, scope: 'all' }),
+      // 답 기다림 — 한 건은 기한 3시간 남음(늦음), 한 건은 20시간 남음, 제작 대기는 세지 않는다
+      [WORK + '/admin/production-requests?state=waiting']: ok({
+        ready: true,
+        state: 'waiting',
+        items: [
+          { id: 'r1', status: 'chosen', recommendations: [{ chosen: true, state: 'open', expires_at: new Date(Date.now() + 3 * 3600000).toISOString() }] },
+          { id: 'r2', status: 'chosen', recommendations: [{ chosen: false, state: null, expires_at: null }, { chosen: true, state: 'open', expires_at: new Date(Date.now() + 20 * 3600000).toISOString() }] },
+          { id: 'r3', status: 'held', recommendations: [{ chosen: true, state: 'held', expires_at: new Date(Date.now() - 3600000).toISOString() }] },
+        ],
+      }),
       [WORK + '/admin/push/coverage']: ok({
         companies: [
           { id: 'c-hq', name: '다담 공장', kind: 'hq', plan: 'agent', managers: 1, devices: 0 },
@@ -157,9 +167,10 @@ describe('오늘 할 일', () => {
       ['pending', '배정을 기다리는 상담', '2건', true, '#consults'],
       ['assigned', '팩토리 답을 기다리는 배정', '200+건', true, '#consults-assigned'],
       ['production', '추천할 제작 의뢰', '1건', true, '#production'],
+      ['late', '답이 늦은 제작 의뢰', '1건', true, '#production-waiting'],
       ['proposals', '결정할 생산 제안', '0건', false, '#reports'],
     ]);
-    expect(calls.fetch.map((f) => f.auth)).toEqual(Array(6).fill('Bearer tok-1'));
+    expect(calls.fetch.map((f) => f.auth)).toEqual(Array(7).fill('Bearer tok-1'));
   });
 
   test('알림 켠 기기가 없는 업체 — 오늘 할 일 아래, 다담 공장 먼저 · 종류 · 대표 · 실장 수, 이름은 글로만 (2026-12-03)', async () => {
@@ -211,6 +222,7 @@ describe('오늘 할 일', () => {
       '0건',
       '불러오지 못함',
       '불러오지 못함',
+      '불러오지 못함',
     ]);
   });
 
@@ -227,6 +239,16 @@ describe('오늘 할 일', () => {
     expect(A.productionOf({ success: true, data: { ready: true, items: many(3) } })).toBe(3);
     expect(A.productionOf({ success: true, data: { ready: false, items: [] } })).toBeNull();
     expect(A.productionOf({ success: true, data: [] })).toBeNull();
+    // 답이 늦은 제작 의뢰 — 기한 ${LATE_HOURS}시간 이하(지난 것 포함), 기한 없는 옛 서버는 null
+    const NOW = Date.parse('2026-12-03T00:00:00Z');
+    const open = (h) => ({ status: 'chosen', recommendations: [{ chosen: true, state: 'open', expires_at: new Date(NOW + h * 3600000).toISOString() }] });
+    expect(A.lateOf({ success: true, data: { ready: true, items: [open(12), open(12.1), open(-1)] } }, NOW)).toBe(2);
+    expect(A.lateOf({ success: true, data: { ready: true, items: [{ status: 'chosen', recommendations: [{ chosen: true, state: 'open' }] }] } }, NOW)).toBeNull();
+    expect(A.lateOf({ success: true, data: { ready: false, items: [] } }, NOW)).toBeNull();
+    expect(A.LATE_HOURS).toBe(12);
+    expect(read('workers/workflow-api/src/production-requests/factory.js')).toContain(
+      `export const REMIND_LEFT_HOURS = ${A.LATE_HOURS};`
+    );
     expect(A.countText(200, A.PRODUCTION_LIMIT)).toBe('200+건');
     expect(A.countText(null)).toBe('불러오지 못함');
     expect(A.countText(7, 200)).toBe('7건');

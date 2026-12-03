@@ -3,12 +3,15 @@
 
    누가 보나  관리자 — segan/shell.js 가 AdminAccess.isAdmin 으로 가려 SeganShell.ready 의 admin 에 싣는다.
              관리자가 아니면 「관리자만 볼 수 있습니다」만 (서버도 관리자만 답한다).
-   오늘 할 일  수 다섯 — 서버가 준 그대로 센다. 못 읽은 줄은 「불러오지 못함」 (0 으로 채우지 않는다)
+   오늘 할 일  수 여섯 — 서버가 준 그대로 센다. 못 읽은 줄은 「불러오지 못함」 (0 으로 채우지 않는다)
                새 업체 신청            account-api  GET /admin/partner/applications?status=applied,meeting  (data 배열)
                배정을 기다리는 상담    workflow-api GET /admin/consult-inbox?state=pending   (data.items)
                업체 답을 기다리는 배정  workflow-api GET /admin/consult-inbox?state=assigned  (data.items)
                추천할 제작 의뢰        workflow-api GET /admin/production-requests?state=todo  (data.items —
                                        DB 0050 적용 전 ready false 는 「불러오지 못함」)
+               답이 늦은 제작 의뢰      workflow-api GET /admin/production-requests?state=waiting — 고른 팩토리가 아직 답하지 않았고
+                                       답 기한까지 LATE_HOURS 시간 이하 남은 의뢰 (고른 줄 expires_at, 2026-12-03 전체 워크플로우 잇기 2차.
+                                       같은 때 서버가 본사 Slack 「답 늦음」 · 팩토리 다시 알림을 보낸다). 기한이 없는 옛 서버면 「불러오지 못함」
                결정할 생산 제안        workflow-api GET /reports/summary  (data.pendingProposals)
              목록 한 번 상한(INBOX_LIMIT 200 — 워커 distribution/admin.js, 제작 의뢰는 LIST_LIMIT 200 —
              워커 production-requests/common.js)에 닿으면 「200+」.
@@ -28,11 +31,13 @@
 
   var INBOX_LIMIT = 200; // 워커 distribution/admin.js INBOX_LIMIT
   var PRODUCTION_LIMIT = 200; // 워커 production-requests/common.js LIST_LIMIT
+  var LATE_HOURS = 12; // 워커 production-requests/factory.js REMIND_LEFT_HOURS
   var TODAY = [
     { key: 'applications', label: '새 팩토리 신청', href: '#applications' },
     { key: 'pending', label: '배정을 기다리는 상담', href: '#consults' },
     { key: 'assigned', label: '팩토리 답을 기다리는 배정', href: '#consults-assigned' },
     { key: 'production', label: '추천할 제작 의뢰', href: '#production' },
+    { key: 'late', label: '답이 늦은 제작 의뢰', href: '#production-waiting' },
     { key: 'proposals', label: '결정할 생산 제안', href: '#reports' },
   ];
   var FAIL = '불러오지 못함';
@@ -94,6 +99,29 @@
       : null;
   }
 
+  /**
+   * workflow-api production-requests?state=waiting 본문 → 답이 늦은 의뢰 수 | null.
+   * 고른 줄(chosen)이 아직 답 기다림(open)이고 기한까지 LATE_HOURS 시간 이하(지난 것 포함). 기한이 없으면 셀 수 없다 → null
+   */
+  function lateOf(body, nowMs) {
+    var d = body && body.success === true ? body.data : null;
+    if (!d || typeof d !== 'object' || d.ready !== true || !Array.isArray(d.items)) return null;
+    var now = typeof nowMs === 'number' ? nowMs : Date.now();
+    var n = 0;
+    for (var i = 0; i < d.items.length; i++) {
+      var recs = Array.isArray(d.items[i] && d.items[i].recommendations) ? d.items[i].recommendations : [];
+      for (var j = 0; j < recs.length; j++) {
+        var r = recs[j];
+        if (!r || r.chosen !== true || r.state !== 'open') continue;
+        var at = Date.parse(r.expires_at || '');
+        if (!isFinite(at)) return null;
+        if (at - now <= LATE_HOURS * 3600000) n += 1;
+        break;
+      }
+    }
+    return n;
+  }
+
   /** workflow-api reports/summary 본문 → 결정할 생산 제안 수 | null */
   function proposalsOf(body) {
     var d = body && body.success === true ? body.data : null;
@@ -138,6 +166,7 @@
       getJson(work, '/admin/consult-inbox?state=assigned'),
       getJson(work, '/admin/production-requests?state=todo'),
       getJson(work, '/reports/summary'),
+      getJson(work, '/admin/production-requests?state=waiting'),
     ]);
     return {
       applications: applicationsOf(got[0]),
@@ -145,6 +174,7 @@
       assigned: inboxOf(got[2]),
       production: productionOf(got[3]),
       proposals: proposalsOf(got[4]),
+      late: lateOf(got[5]),
     };
   }
 
@@ -191,7 +221,7 @@
       var limit =
         t.key === 'pending' || t.key === 'assigned'
           ? INBOX_LIMIT
-          : t.key === 'production'
+          : t.key === 'production' || t.key === 'late'
             ? PRODUCTION_LIMIT
             : 0;
       var on = Number(n) > 0;
@@ -274,6 +304,8 @@
     applicationsOf: applicationsOf,
     inboxOf: inboxOf,
     productionOf: productionOf,
+    lateOf: lateOf,
+    LATE_HOURS: LATE_HOURS,
     proposalsOf: proposalsOf,
     coverageOf: coverageOf,
     PUSH_TEXT: PUSH_TEXT,
