@@ -5,7 +5,7 @@
  * 0088 전의 길(계약금 뒤 의뢰 · 받으면 바로 accepted)은 production-requests.test.js.
  * 가짜 Supabase 는 test/helpers/distribution-fake.js (0050 · 0088 지킴이 · 제약을 흉내 낸다). 시험 데이터는 모두 가짜다.
  */
-import { test, beforeEach } from 'node:test';
+import { test, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../src/worker.js';
 import { clearHqCompanyCache } from '../src/supabase.js';
@@ -159,6 +159,8 @@ function tables() {
 
 const HOUR = 3600 * 1000;
 const NOW = Date.parse('2026-12-02T03:00:00Z');
+// 시계를 세워 둔다 — 화면 길(accept · decline …)은 nowMs 없이 Date.now() 를 쓴다. 날짜가 지나면 「답할 시간(24시간)이 지났습니다」로 깨졌다 (2026-12-03 CI)
+mock.timers.enable({ apis: ['Date'], now: NOW });
 const fresh = (extra = {}) => createFake({ tables: tables(), admins: [ADMIN], nowMs: NOW, ...extra });
 const call = (fake, path, token, opts) => callWorker(worker, fake, path, token, opts);
 const post = (fake, path, token, body) => call(fake, path, token, { method: 'POST', body });

@@ -12,6 +12,8 @@
  *   축척 = 그림 전체가 종이(CAD.PAGE_W_MM × CAD.PAGE_H_MM)에 드는 가장 작은 표준 축척 — svg 폭을 mm 로 적어 인쇄하면 그 축척 그대로다.
  *   글자 · 선 굵기는 종이 mm 로 정한다 (CAD.TEXT_MM 등 — 그림용 값).
  * 철물: 다리발(상자) · 레일(측면도 · 평면도에 길이 선, 정면도에 자리 표시) · 경첩 컵(정면도 원 — 도어 뒤라 가는 선).
+ * 레일 설치 높이 (2026-12-03 대표님 「조립 작업 지시서에 서랍장 있으면 레일 설치 할 수 있게 서랍장 측면도에 레일 설치 높이 표시」):
+ *   우측면도 앞(왼쪽) 바깥에 레일마다 「레일 N」 — N = 측판 밑단에서 레일 밑단(명세 hardware rail at[1])까지. 같은 높이(좌우 · 나란한 박스)는 한 번.
  */
 import { esc, num } from './html.js';
 
@@ -293,7 +295,23 @@ function frontDims(model, b, mod, k) {
   return out.join('');
 }
 
-/** 측면도 치수 — 아래 몸통 깊이 + 도어 앞, 왼쪽(앞 쪽) 선반 높이 연속, 따내기 */
+/**
+ * 레일 설치 높이 — 측판 밑단(몸통 측판 가운데 가장 낮은 밑면, 없으면 몸통 바닥 0)에서 레일 밑단까지, 낮은 것부터.
+ * @returns {Array<{y:number, h:number, z:number}>} y = 레일 밑단(명세 좌표), h = 설치 높이(mm 정수), z = 레일 앞끝
+ */
+export function railHeightsOf(model) {
+  const sides = model.parts.filter((p) => p.src && p.src.part === '측판').flatMap((p) => p.solids.map((s) => s.min[1]));
+  const base = sides.length ? Math.min(...sides) : 0;
+  const byH = new Map();
+  model.rails.forEach((r) => {
+    const h = Math.round(r.at[1] - base);
+    const z = r.at[2] + r.len;
+    if (!byH.has(h) || byH.get(h).z < z) byH.set(h, { y: r.at[1], h, z });
+  });
+  return [...byH.values()].sort((a, b) => a.h - b.h);
+}
+
+/** 측면도 치수 — 아래 몸통 깊이 + 도어 앞, 오른쪽(뒤 쪽) 선반 높이 연속, 왼쪽(앞 쪽) 레일 설치 높이, 따내기 */
 function sideDims(model, b, mod, k) {
   const D = Number(mod.box && mod.box.D) || b.x1 - b.x0;
   const H = Number(mod.box && mod.box.H) || -b.y0;
@@ -306,6 +324,16 @@ function sideDims(model, b, mod, k) {
   // 오른쪽(뒤 쪽) — 선반 윗면 높이 연속 (몸통 바닥 0 · 선반 · 몸통 위)
   const shelves = model.parts.filter((p) => p.shelf).flatMap((p) => p.solids.map((s) => -s.max[1]));
   if (shelves.length) out.push(chainDim([0, -H].concat(shelves), 'v', b.x1 + step * 1.2, b.x1, k, 1));
+  // 왼쪽(앞 쪽) 바깥 — 레일 설치 높이 (측판 밑단에서 레일 밑단까지). 레일 앞끝에서 연장선, 글자가 겹치면 위로 비킨다
+  let lastY = Infinity;
+  railHeightsOf(model).forEach((r) => {
+    const [sx, sy] = VIEWS.side(0, r.y, r.z);
+    const tx = b.x0 - k.text * 0.8;
+    const ty = Math.min(sy - k.text * 0.25, lastY - k.text * 1.15);
+    lastY = ty;
+    out.push(line([sx, sy, b.x0 - k.text * 0.4, sy], k.thin, ` stroke="#1d4f91" stroke-dasharray="${f1(k.dash)} ${f1(k.dash * 0.7)}"`));
+    out.push(`<text class="rail-h" x="${f1(tx)}" y="${f1(ty)}" font-size="${f1(k.text)}" font-weight="700" text-anchor="end" fill="#1d4f91">레일 ${num(r.h)}</text>`);
+  });
   // 따내기 — 오른쪽 측판의 따내기 자리 (높이 · 깊이)
   const side = model.parts.filter((p) => p.src && p.src.part === '측판' && p.src.frame && AX[p.src.frame.u] && Array.isArray(p.src.features) && p.src.features.some((f) => f && f.type === 'notch'))
     .sort((a, c) => c.solids[0].max[0] - a.solids[0].max[0])[0];
@@ -467,7 +495,9 @@ function layout(model, mod, S) {
   const I = isoView(model, k);
   const m = k.text * 6;   // 치수 자리
   // 정면도 원점 (0,0) — 평면도는 위, 측면도는 오른쪽 (3각법). x 는 정면도 · 평면도가 같고, y 는 정면도 · 측면도가 같다
-  const sideDx = F.bounds.x1 + m + k.gap - Sd.bounds.x0;
+  // 측면도 앞 쪽 바깥에 「레일 N」 글자 자리 (정면도 오른쪽 치수와 겹치지 않게)
+  const railW = model.rails.length ? k.text * 5.5 : 0;
+  const sideDx = F.bounds.x1 + m + k.gap + railW - Sd.bounds.x0;
   const topDy = F.bounds.y0 - m - k.gap - T.bounds.y1;
   const isoW = I.bounds.x1 - I.bounds.x0, isoH = I.bounds.y1 - I.bounds.y0;
   const isoDx = sideDx + Sd.bounds.x0 - I.bounds.x0;
@@ -483,10 +513,13 @@ function layout(model, mod, S) {
   const x0 = Math.min(F.bounds.x0, T.bounds.x0) - m - k.text * 2;
   const x1 = Math.max(sideDx + Sd.bounds.x1, isoDx + I.bounds.x0 + isoW) + m;
   const y0 = Math.min(topDy + T.bounds.y0, isoDy + I.bounds.y0) - k.title * 2.4;
-  const y1 = Math.max(F.bounds.y1, Sd.bounds.y1) + m + k.title * 2.2;
+  // 레일이 있으면 범례 아래 한 줄 더 — 「레일 N」 읽는 법
+  const railNote = model.rails.length ? '레일 N = 측판 밑단에서 레일 밑단까지 (mm)' : '';
+  const y1 = Math.max(F.bounds.y1, Sd.bounds.y1) + m + k.title * 2.2 + (railNote ? k.text * 1.4 : 0);
   const legend = `축척 1:${S} · mm · 실선 = 보이는 선 · 점선 = 숨은 선 · 일점쇄선 = 도어 · 서랍 앞판 · 파란 선 = 레일 · 원 = 경첩 컵`;
   const xr = Math.max(x1, x0 + legend.length * k.text * 0.62);
-  const note = `<text x="${f1(x0)}" y="${f1(y1 - k.text * 0.5)}" font-size="${f1(k.text)}" fill="#333">${esc(legend)}</text>`;
+  const note = `<text x="${f1(x0)}" y="${f1(y1 - k.text * (railNote ? 1.9 : 0.5))}" font-size="${f1(k.text)}" fill="#333">${esc(legend)}</text>`
+    + (railNote ? `<text x="${f1(x0)}" y="${f1(y1 - k.text * 0.5)}" font-size="${f1(k.text)}" font-weight="700" fill="#1d4f91">${esc(railNote)}</text>` : '');
   const vw = xr - x0, vh = y1 - y0;
   void isoH;
   const svg = `<svg class="mod-cad" viewBox="${f1(x0)} ${f1(y0)} ${f1(vw)} ${f1(vh)}" width="${f1(vw / S)}mm" height="${f1(vh / S)}mm" xmlns="http://www.w3.org/2000/svg" font-family="'Malgun Gothic', 'Pretendard', sans-serif">${parts.join('')}${note}</svg>`;
