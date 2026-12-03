@@ -311,7 +311,8 @@ const partOut = (it, canManage, vendor, photo, shared = false) => ({
  * 공용 설비 목록 (2026-12-03 대표님 「싱크볼, 수전, 가스레인지 및 인덕션, 후드 목록이 안나옴」 · 질문 창 「공용 설비 목록」 —
  *   모은 설비 상품을 모든 팩토리가 보고, 팩토리가 올린 자기 상품이 맨 위 · 매입가는 각 팩토리 것만).
  *   공용 = 다담 공장 카탈로그 가운데 공개 사이트에서 모은 공급 회사(사이트 주소가 https 인 곳 — 키친가이드 등)의 쓰는 상품.
- *   거래명세서에서 온 공급 회사(사이트 주소 없음 — 매입가뿐)는 다담 공장 것이라 넣지 않는다.
+ *   그 가운데 사이트에서 모은 상품(상품 번호 있음)만 — 거래명세서에서 온 상품(번호 없음 · 매입가뿐)은 사이트 주소가 있는 공급 회사여도 넣지 않는다
+ *   (2026-12-03 확인: 무림상사는 사이트 주소가 있지만 상품 66개 모두 명세서에서 왔다).
  *   부르는 사람 팩토리가 다담 공장이면 이미 자기 것이라 빈 목록. 다담 공장을 못 찾으면 공용 없이 (자기 것만).
  * @returns {Promise<{ items: object[], vendors: Map<string,string> }>}
  */
@@ -326,7 +327,8 @@ async function sharedPartsOf(env, companyId) {
   const pub = ((await selectMany(env, 'part_vendors', { company_id: `eq.${hq}`, select: 'id,name,site_url', limit: '200' })) || [])
     .filter((v) => UUID_RE.test(String(v.id)) && /^https:\/\/\S/.test(String(v.site_url || '')));
   if (!pub.length) return { items: [], vendors: new Map() };
-  const items = await itemsOf(env, hq, { active: 'eq.true', vendor_id: `in.(${pub.map((v) => v.id).join(',')})` });
+  // 사이트에서 모은 상품만 (공급 회사 상품 번호가 있다) — 거래명세서에서 온 상품(번호 없음 · 매입가뿐)은 같은 공급 회사여도 뺀다
+  const items = (await itemsOf(env, hq, { active: 'eq.true', vendor_id: `in.(${pub.map((v) => v.id).join(',')})` })).filter((it) => text(it.vendor_item_no) !== '');
   return { items, vendors: new Map(pub.map((v) => [v.id, v.name])) };
 }
 
