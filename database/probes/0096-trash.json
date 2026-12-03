@@ -1,0 +1,297 @@
+{
+  "title": "0096 휴지통 — 프로젝트 · 플래너 설계: 넣으면 지울 날 30일 뒤, 그 전에만 되살림, 그 뒤에만 지움, 지운 것은 그대로, 고객은 휴지통 프로젝트를 못 봄",
+  "ids": [
+    "company_x",
+    "cust_x",
+    "proj_live",
+    "proj_trash",
+    "proj_old",
+    "proj_gone",
+    "proj_back",
+    "proj_del"
+  ],
+  "users": [
+    "x_owner_user",
+    "x_customer_user"
+  ],
+  "setup": [
+    "INSERT INTO public.companies (id, kind, name, plan, status) VALUES ({{company_x}}, 'partner', 'probe X', 'agent', 'active')",
+    "INSERT INTO public.company_members (company_id, user_id, role, status) VALUES ({{company_x}}, {{x_owner_user}}, 'owner', 'active')",
+    "INSERT INTO public.customers (id, company_id, user_id, name) VALUES ({{cust_x}}, {{company_x}}, {{x_customer_user}}, 'probe')",
+    "INSERT INTO public.projects (id, company_id, customer_id, title) VALUES ({{proj_live}}, {{company_x}}, {{cust_x}}, 'probe live'), ({{proj_trash}}, {{company_x}}, {{cust_x}}, 'probe trash'), ({{proj_old}}, {{company_x}}, {{cust_x}}, 'probe old'), ({{proj_gone}}, {{company_x}}, {{cust_x}}, 'probe gone'), ({{proj_back}}, {{company_x}}, {{cust_x}}, 'probe back'), ({{proj_del}}, {{company_x}}, {{cust_x}}, 'probe del')",
+    "UPDATE public.projects SET trashed_at = now(), trashed_by = {{x_owner_user}}, trash_reason = '고객 취소', purge_after = now() + interval '1 day' WHERE id IN ({{proj_trash}}, {{proj_del}})",
+    "UPDATE public.projects SET trashed_at = now() - interval '31 days', trashed_by = {{x_owner_user}} WHERE id IN ({{proj_old}}, {{proj_gone}})",
+    "UPDATE public.projects SET purged_at = now() WHERE id = {{proj_gone}}",
+    "UPDATE public.projects SET trashed_at = now() - interval '1 day' WHERE id = {{proj_back}}",
+    "UPDATE public.projects SET trashed_at = NULL WHERE id = {{proj_back}}",
+    "UPDATE public.projects SET trashed_at = now() WHERE id = {{proj_back}}",
+    "INSERT INTO public.planner_drafts (company_id, id, name, model) VALUES ({{company_x}}, 'probe-live-0001', 'live', '{\"a\":1}'::jsonb), ({{company_x}}, 'probe-trash-0001', 'trash', '{\"a\":1}'::jsonb), ({{company_x}}, 'probe-old-00001', 'old', '{\"a\":1}'::jsonb), ({{company_x}}, 'probe-gone-0001', 'gone', '{\"a\":1}'::jsonb), ({{company_x}}, 'probe-back-0001', 'back', '{\"a\":1}'::jsonb), ({{company_x}}, 'probe-del-00001', 'del', '{\"a\":1}'::jsonb)",
+    "UPDATE public.planner_drafts SET discarded_at = now(), trashed_by = {{x_owner_user}}, trashed_project_id = {{proj_trash}}, purge_after = now() + interval '1 day' WHERE company_id = {{company_x}} AND id = 'probe-trash-0001'",
+    "UPDATE public.planner_drafts SET discarded_at = now(), trashed_project_id = {{proj_del}} WHERE company_id = {{company_x}} AND id = 'probe-del-00001'",
+    "DELETE FROM public.projects WHERE id = {{proj_del}}",
+    "UPDATE public.planner_drafts SET discarded_at = now() - interval '31 days' WHERE company_id = {{company_x}} AND id IN ('probe-old-00001', 'probe-gone-0001')",
+    "UPDATE public.planner_drafts SET purged_at = now(), name = '', model = '{}'::jsonb, summary = '{}'::jsonb, app_state = NULL WHERE company_id = {{company_x}} AND id = 'probe-gone-0001'",
+    "UPDATE public.planner_drafts SET discarded_at = now() - interval '1 day' WHERE company_id = {{company_x}} AND id = 'probe-back-0001'",
+    "UPDATE public.planner_drafts SET discarded_at = NULL WHERE company_id = {{company_x}} AND id = 'probe-back-0001'",
+    "UPDATE public.planner_drafts SET discarded_at = now() WHERE company_id = {{company_x}} AND id = 'probe-back-0001'"
+  ],
+  "roles": {
+    "x_customer": {
+      "role": "authenticated",
+      "user": "x_customer_user"
+    },
+    "service_role": {
+      "role": "service_role"
+    }
+  },
+  "checks": [
+    {
+      "name": "프로젝트 넣기 — 지울 날은 DB 가 30일 뒤로 (보낸 값 무시) · 사유 · 사람 남음",
+      "sql": "select (purge_after = trashed_at + interval '30 days')::text || ' ' || trash_reason || ' ' || (trashed_by = {{x_owner_user}})::text from public.projects where id = {{proj_trash}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "true 고객 취소 true"
+      }
+    },
+    {
+      "name": "고객 — 살아 있는 프로젝트만 보인다 (휴지통 · 지운 것 빼고)",
+      "sql": "select count(*) from public.projects where customer_id = {{cust_x}}",
+      "expect": {
+        "x_customer": "1",
+        "service_role": "5"
+      }
+    },
+    {
+      "name": "보관 중 되살리기 — 된다, 휴지통 칸이 모두 빈다",
+      "sql": "update public.projects set trashed_at = null where id = {{proj_trash}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "rows:1"
+      }
+    },
+    {
+      "name": "되살린 프로젝트 — 휴지통 칸이 모두 빈다 (같은 칸에서 되살리고 읽기 대신, 되살린 뒤 다시 넣은 back 의 사유 · 사람이 빈 것으로 본다)",
+      "sql": "select coalesce(trash_reason, 'null') || ' ' || coalesce(trashed_by::text, 'null') from public.projects where id = {{proj_back}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "null null"
+      }
+    },
+    {
+      "name": "30일 지난 프로젝트 되살리기 — 막힘",
+      "sql": "update public.projects set trashed_at = null where id = {{proj_old}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "30일 전에 지움 표시 — 막힘",
+      "sql": "update public.projects set purged_at = now() where id = {{proj_trash}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "30일 지난 프로젝트 지움 표시 — 된다",
+      "sql": "update public.projects set purged_at = now() where id = {{proj_old}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "rows:1"
+      }
+    },
+    {
+      "name": "휴지통 밖 프로젝트 지움 표시 — 막힘",
+      "sql": "update public.projects set purged_at = now() where id = {{proj_live}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "지운 프로젝트 되살리기 — 막힘",
+      "sql": "update public.projects set trashed_at = null where id = {{proj_gone}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "보관 중 사유 바꾸기 — 막힘",
+      "sql": "update public.projects set trash_reason = '다른 까닭' where id = {{proj_trash}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "휴지통에 넣은 채 새 프로젝트 — 막힘",
+      "sql": "insert into public.projects (company_id, customer_id, title, trashed_at) values ({{company_x}}, {{cust_x}}, 'probe new', now())",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "되살린 뒤 다시 넣은 프로젝트 — 지울 날 = 지금 + 30일",
+      "sql": "select (purge_after = now() + interval '30 days')::text from public.projects where id = {{proj_back}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "true"
+      }
+    },
+    {
+      "name": "설계 버리기(휴지통) — 지울 날 30일 뒤 · 같이 간 프로젝트 · 사람",
+      "sql": "select (purge_after = discarded_at + interval '30 days')::text || ' ' || (trashed_project_id = {{proj_trash}})::text || ' ' || (trashed_by = {{x_owner_user}})::text from public.planner_drafts where company_id = {{company_x}} and id = 'probe-trash-0001'",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "true true true"
+      }
+    },
+    {
+      "name": "설계 보관 중 되살리기 — 된다",
+      "sql": "update public.planner_drafts set discarded_at = null where company_id = {{company_x}} and id = 'probe-trash-0001'",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "rows:1"
+      }
+    },
+    {
+      "name": "설계 되살리며 내용 바꾸기 — 막힘",
+      "sql": "update public.planner_drafts set discarded_at = null, name = '바꿈' where company_id = {{company_x}} and id = 'probe-trash-0001'",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "버린 설계 고치기 — 막힘",
+      "sql": "update public.planner_drafts set name = '바꿈' where company_id = {{company_x}} and id = 'probe-trash-0001'",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "30일 지난 설계 되살리기 — 막힘",
+      "sql": "update public.planner_drafts set discarded_at = null where company_id = {{company_x}} and id = 'probe-old-00001'",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "30일 전에 설계 지우기 — 막힘",
+      "sql": "update public.planner_drafts set purged_at = now(), model = '{}'::jsonb where company_id = {{company_x}} and id = 'probe-trash-0001'",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "30일 지난 설계 지우기 — 내용 비우기와 함께 된다",
+      "sql": "update public.planner_drafts set purged_at = now(), name = '', model = '{}'::jsonb, summary = '{}'::jsonb, app_state = null where company_id = {{company_x}} and id = 'probe-old-00001'",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "rows:1"
+      }
+    },
+    {
+      "name": "지운 설계 — 내용이 비었고 줄은 남음",
+      "sql": "select name || '|' || model::text || '|' || (purged_at is not null)::text from public.planner_drafts where company_id = {{company_x}} and id = 'probe-gone-0001'",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "|{}|true"
+      }
+    },
+    {
+      "name": "지운 설계 되살리기 — 막힘",
+      "sql": "update public.planner_drafts set discarded_at = null where company_id = {{company_x}} and id = 'probe-gone-0001'",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "살아 있는 설계 — 휴지통 없이 지우기 막힘",
+      "sql": "update public.planner_drafts set purged_at = now() where company_id = {{company_x}} and id = 'probe-live-0001'",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "살아 있는 설계 — 고치기는 그대로 (rev + 1)",
+      "sql": "update public.planner_drafts set model = '{\"a\":2}'::jsonb, rev = 2 where company_id = {{company_x}} and id = 'probe-live-0001'",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "rows:1"
+      }
+    },
+    {
+      "name": "되살린 뒤 다시 버린 설계 — 지울 날 = 지금 + 30일",
+      "sql": "select (purge_after = now() + interval '30 days')::text from public.planner_drafts where company_id = {{company_x}} and id = 'probe-back-0001'",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "true"
+      }
+    },
+    {
+      "name": "같이 간 프로젝트를 줄째 지우면 설계의 칸만 빈다 (설계는 휴지통에 그대로)",
+      "sql": "select coalesce(trashed_project_id::text, 'null') || ' ' || (discarded_at is not null)::text || ' ' || (purge_after is not null)::text from public.planner_drafts where company_id = {{company_x}} and id = 'probe-del-00001'",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "null true true"
+      }
+    }
+  ]
+}
