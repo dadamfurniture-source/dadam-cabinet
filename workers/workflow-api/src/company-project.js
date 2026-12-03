@@ -354,6 +354,8 @@ export async function getCompanyProject(env, { user, projectId, nowMs = Date.now
     role,
     can_manage: canAct,
     actions,
+    // 실측 칸에서 엘리베이터를 적을 수 있나 (DB 0089)
+    elevator_ready: meta.elevator_ready === true,
     project: projectRow(project, {
       customer,
       designCount: designList.length,

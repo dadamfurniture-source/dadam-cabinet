@@ -305,6 +305,7 @@ test('실측 — 취소 아닌 가장 새 실측(갈 사람은 구성원 이름)
     assignee_name: '나직원',
     note: '가스 배관 왼쪽',
     done_at: at(5, 7),
+    has_elevator: null,
   });
   // 현장사진만 — 지운 사진 · 다른 프로젝트 초안의 사진은 없다
   assert.equal(d.photos.length, 1);

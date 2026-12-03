@@ -14,6 +14,7 @@
 
 import { ConflictError, NotFoundError, ValidationError, insertOne, selectMany, selectOne, updateBy } from '../supabase.js';
 import { isMissingRelation } from '../work-order-data.js';
+import { visitElevatorOf, withVisitElevator } from '../site-info.js';
 import { requireAdminEditor, requireAdminReader, requireApprovedWorker, requireWorker } from './access.js';
 import { recordEvent, recordJobStatusChange } from './events.js';
 import { later, notifyWorkSchedule } from '../push/work-hooks.js';
@@ -192,10 +193,12 @@ export async function loadWorkerSite(env, job) {
   try {
     const design = await selectOne(env, 'designs', { id: `eq.${job.design_id}`, company_id: `eq.${job.company_id}`, select: 'id' });
     if (!design) return null;
-    return (await selectOne(env, 'design_site_info', {
+    const info = (await selectOne(env, 'design_site_info', {
       design_id: `eq.${job.design_id}`,
       select: 'address,address_detail,floor,has_elevator,elevator_note,access_note,contact_name,contact_phone',
     })) || null;
+    // 엘리베이터는 실측에서 적은 값이 먼저 (DB 0089 — site-info.js)
+    return withVisitElevator(info, job.design_id, await visitElevatorOf(env, job.design_id));
   } catch (err) {
     if (isMissingRelation(err)) return null;
     throw err;
