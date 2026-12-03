@@ -133,6 +133,7 @@ test('업체 카드 — 편성이 돌리는 주제마다 넉 장, 링크는 구�
   for (const { key } of WEEK_BIZ_TOPICS) {
     assert.ok(BIZ_SETS[key], `카드가 없는 주제: ${key}`);
     assert.equal(BIZ_SETS[key].points.length, 3);
+    assert.ok(BIZ_SETS[key].points.every((p) => p.title && p.desc));
     const pages = bizCards(key);
     assert.deepEqual(
       pages.map((p) => p.name),

@@ -12,6 +12,7 @@
  *   - 모양은 캐러셀 마지막 장과 같은 다담 v5: 흰 바탕 · 가는 글자 · 각진 선. 글꼴은 PC 에 있는 것만.
  */
 import { CAROUSEL_SIZE, esc } from './carousel-html.mjs';
+import { loadCopy } from './marketing-copy.mjs';
 
 const FONT = "'Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR',sans-serif";
 const SITE = 'dadamfurniture.com/segan';
@@ -248,48 +249,22 @@ export const BIZ_TRIAL = [
 ];
 
 /**
- * 주제마다 머리와 세 가지. 도구 이름은 구독 화면의 목록에 있는 말만 쓴다.
- * 문구는 대표님 확인 전의 견본이다 — BIZ_COPY_APPROVED 가 true 가 되기 전에는 올리지 않는다.
+ * 주제마다 머리와 세 가지 — scripts/marketing-copy.json 에서 읽는다 (2026-12-03, 대표님이 「SEGAN 문구 고치기」
+ * 페이지에서 고친다). 승인 전(approved false)인 주제는 검토 페이지에 「문구 확인 전 — 올리지 않습니다」로 나온다.
+ * 도구 이름은 구독 화면의 목록에 있는 말만 쓴다.
  */
-export const BIZ_COPY_APPROVED = false;
-export const BIZ_SETS = {
-  leads: {
-    head: '고객 상담을\n받는 가구 업체',
-    sub: 'SEGAN 에서 연출컷을 만든 고객이 상담을 신청합니다.',
-    points: [
-      ['고객이 먼저 봅니다', '방 사진으로 연출컷과 예상 견적을 본 고객이 상담을 신청합니다.'],
-      ['가까운 업체에 배분', '들어온 상담을 지역에 맞는 팩토리에 배분합니다. Expert 등급부터.'],
-      ['프로젝트로 이어집니다', '받은 상담이 앱의 프로젝트 관리로 이어집니다.'],
-    ],
-  },
-  'free-month': {
-    head: '사업자등록증을\n등록하면 첫 달 무료',
-    sub: '가구 · 인테리어 업체가 SEGAN 을 써 보는 가장 쉬운 길입니다.',
-    points: [
-      ['30일 동안 결제 없음', '카드를 등록해도 30일 동안 결제되지 않습니다.'],
-      ['그 전에 해지하면 0원', '30일 안에 해지하면 결제되지 않습니다.'],
-      ['받을 수 있는 곳', '사업자등록번호마다 한 번, 계속사업자만 받을 수 있습니다.'],
-    ],
-  },
-  planner: {
-    head: '플래너로\n설계하고 저장',
-    sub: '모듈을 놓아 설계하고, 그 설계로 견적까지 냅니다.',
-    points: [
-      ['플래너 (설계 · 저장)', 'Manager 등급부터 씁니다.'],
-      ['철물 · 부속 카탈로그', '설계에 넣을 철물과 부속을 카탈로그에서 고릅니다.'],
-      ['상세 견적 · 프로젝트 관리', '설계한 내용으로 견적을 내고 프로젝트로 관리합니다.'],
-    ],
-  },
-  'work-orders': {
-    head: '설계에서\n작업지시서까지',
-    sub: '설계가 끝나면 만들 것들이 한 번에 나옵니다.',
-    points: [
-      ['BOM 산출', '설계에서 자재 목록을 뽑습니다. Expert 등급부터.'],
-      ['발주서 · 작업지시서', '공장에 넘길 문서를 냅니다.'],
-      ['재고 관리', '자재가 들어오고 나가는 것을 적습니다.'],
-    ],
-  },
-};
+export const BIZ_SETS = loadCopy().biz;
+
+/**
+ * 첫 장 큰 글씨 크기 — 한 줄이 길면 한 단계씩 줄여 카드 폭(936px) 안에 두 줄로 들게 한다.
+ * 104px 에서 한 줄 10자 안팎이 끝이다 (2026-12-03 「가구제작 의뢰하세요.」 11자가 셋째 줄로 넘쳤다).
+ * 편집 페이지(「SEGAN 문구 고치기」) 미리보기도 같은 규칙을 쓴다.
+ */
+export function headSize(head) {
+  const lines = String(head || '').split(/\r?\n/);
+  const longest = Math.max(0, ...lines.map((l) => l.trim().length));
+  return longest > 12 ? 80 : longest > 10 ? 92 : 104;
+}
 
 const won = (n) => `${Number(n).toLocaleString('ko-KR')}원`;
 
@@ -309,7 +284,7 @@ export function bizCards(key) {
       name: '01',
       html: page(
         `<div class="brand">SEGAN</div><div class="count">1 / ${total}</div>
-<div class="txt"><p class="kick">가구 · 인테리어 업체</p><h1>${esc(set.head)}</h1><p class="sub">${esc(set.sub)}</p></div>
+<div class="txt"><p class="kick">가구 · 인테리어 업체</p><h1 style="font-size:${headSize(set.head)}px">${esc(set.head)}</h1><p class="sub">${esc(set.sub)}</p></div>
 <div class="foot"><span>옆으로 넘겨 보세요</span><b>${esc(url)}</b></div>`,
         `${dark}
 .txt{position:absolute;left:72px;right:72px;top:330px}
@@ -324,8 +299,8 @@ h1{font-size:104px;font-weight:300;letter-spacing:-.04em;line-height:1.2;margin:
         `<div class="brand">SEGAN</div><div class="count">2 / ${total}</div>
 <div class="txt"><p class="kick">무엇이 달라지나</p><ol>${set.points
           .map(
-            ([t, d], i) =>
-              `<li><span class="n">${i + 1}</span><div><h2>${esc(t)}</h2><p>${esc(d)}</p></div></li>`
+            (p, i) =>
+              `<li><span class="n">${i + 1}</span><div><h2>${esc(p.title)}</h2><p>${esc(p.desc)}</p></div></li>`
           )
           .join('')}</ol></div>`,
         `.txt{position:absolute;left:72px;right:72px;top:210px}
@@ -396,7 +371,7 @@ export function bizCaption(key, { source = 'instagram', campaign } = {}) {
     `가구 · 인테리어 업체께 — ${set.head.replace(/\n/g, ' ')}`,
     set.sub,
     '',
-    ...set.points.map(([t, d]) => `· ${t} — ${d}`),
+    ...set.points.map((p) => `· ${p.title} — ${p.desc}`),
     '',
     BIZ_TRIAL[0],
     link,

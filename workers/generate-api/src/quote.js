@@ -36,13 +36,15 @@ RATES.study = RATES.office;
 RATES.bedroom = RATES.wardrobe;
 
 const INSTALL = 200000;
-const DEMOLITION_PER_1000 = 30000;
+// 기존 철거 줄은 싣지 않는다 (2026-12-03 대표님 「철거를 고려하지 않음」 — 상담 전이라 철거 여부를 모른다.
+//   철거는 실측 때 확정해 고객 견적(workflow-api quote-sheet)에 들어간다). 예전에 만든 연출컷의 철거 줄 · 합계는 그대로 둔다.
 
 /**
  * 고객에게 보이는 예상 견적의 최소 · 최대. 기준 = 합계(VAT 포함). 합계가 없으면 null.
  *   2026-12-02 대표님 「상세 품목별로 보여주지 말고 최종 견적만」 → 같은 날 「기준 견적 표시 해주고 최소 최대 견적 보여줘.
  *   최소는 -10% 최대는 +50%」. 화면은 기준 견적(합계)과 함께 이 둘을 보인다 — 화면도 같은 비율로 합계에서 센다
- *   (앱 연출컷 결과 화면의 QUOTE_MIN_RATE · QUOTE_MAX_RATE).
+ *   (앱 연출컷 결과 화면 segan/make.js 의 QUOTE_MIN_RATE · QUOTE_MAX_RATE — 시험 __tests__/ai-quote-band-sync.test.js 가 두 값이 같은지 본다).
+ * 비율은 이 둘 하나뿐이다 — 예전 칸 range 도 같은 띠다 (2026-12-03, 전에는 0.95 ~ 1.30 을 따로 적었다).
  */
 export const QUOTE_MIN_RATE = 0.9;
 export const QUOTE_MAX_RATE = 1.5;
@@ -89,12 +91,6 @@ export function buildQuote(category, wallW) {
     items.push({ name: f.name, quantity: '1개', unit_price: f.price, total: f.price });
   }
   items.push({ name: '시공비', quantity: '1식', unit_price: INSTALL, total: INSTALL });
-  items.push({
-    name: '기존 철거',
-    quantity: `${mm}mm`,
-    unit_price: DEMOLITION_PER_1000,
-    total: Math.round((DEMOLITION_PER_1000 * mm) / 1000),
-  });
   const subtotal = items.reduce((s, i) => s + i.total, 0);
   const vat = Math.round(subtotal * 0.1);
   const total = subtotal + vat;
@@ -103,7 +99,7 @@ export function buildQuote(category, wallW) {
     subtotal,
     vat,
     total,
-    range: { min: Math.round(total * 0.95), max: Math.round(total * 1.3) },
+    range: quoteBand(total),   // 예전 칸 — band 와 같은 띠 (읽는 곳이 남아 있을 수 있어 이름은 둔다)
     // 화면이 고객에게 보이는 범위 — 품목 줄(items)은 기록 · 직원 화면용으로 남긴다
     band: quoteBand(total),
     grade: 'basic',
