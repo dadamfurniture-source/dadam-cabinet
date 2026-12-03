@@ -71,6 +71,7 @@
       topMarble: '인조대리석 상판 업체',
       topStone: '엔지니어드 스톤 상판 업체',
       topCeramic: '세라믹 상판 업체',
+      topPt: 'PT 상판 업체',
     },
     countertop: {
       backsplash: '상판 뒷턱 기본 (1 있음 · 0 없음)',
@@ -125,6 +126,12 @@
   // 기본 이름 고르기 (2026-12-02 사장님 「몸통 · 우라 기본값 = 생산 설정에 기본 표시 칸」) — 서버 settings.colors.defaults { body?, back? }
   var COLOR_DEFAULT_LABELS = { body: '기본 몸통 색', back: '기본 우라 색' };
   var COLOR_RE = /colors\.(body|back)/;
+  // 색상 탭 기본값 가운데 코드인 것 (2026-12-03 대표님 「색상 단계의 도어, 상판, 몸통, 우라 설정은 생산 설정에 기본으로 지정된 값으로」)
+  //   서버 settings.colors.defaults { door, topMaterial, top } (workflow-api production/service.js CODE_DEFAULTS).
+  //   상판 두께는 플래너 배치 · 구조 단계 값이 최종이라 여기에 없다. 재질 이름 · 차례 = 엔진 TOP_MATERIALS (서버 TOP_MATERIAL_NAMES)
+  var CODE_DEFAULT_KEYS = ['door', 'topMaterial', 'top'];
+  var CODE_DEFAULT_LABELS = { door: '기본 도어 색', topMaterial: '기본 상판 재질', top: '기본 상판 색' };
+  var TOP_MATERIALS = ['인조대리석', '엔지니어드 스톤', '세라믹', 'PT', 'MDF', 'PB'];
   // 재단기 설정 — 칸 이름은 서버 settings.cut 과 같다 (workflow-api production/standards.js DEFAULT_CUT)
   var CUT_KEYS = ['kerf', 'trim'];
   var CUT_LABELS = { kerf: '톱날 두께 (mm)', trim: '원장 가장자리 여백 (mm)' };
@@ -158,6 +165,9 @@
       '간편 플래너 색상 탭에서 고르는 이름입니다. 한 줄에 하나씩 적어 주세요 (이름 40자 · 100개까지).',
     colorsDefaultHelp: '기본으로 고른 색은 몸통 · 우라 색이 비어 있는 설계에 저절로 들어갑니다.',
     colorDefaultNone: '정하지 않음',
+    codeDefaultsTitle: '플래너 색상 탭 기본값',
+    codeDefaultsHelp: '도어 · 상판 색이 비어 있는 설계에 저절로 들어갑니다. 상판 두께는 플래너에서 정한 값을 씁니다.',
+    topAnyMaterial: '공용',
     hqSaved: '설정을 저장했습니다. 생산 계획에서 「지금 다시 계산」을 누르면 반영됩니다.',
     partnerSaved: '설정을 저장했습니다.',
   };
@@ -172,6 +182,7 @@
     saved: null, // 저장된 그대로 (없으면 null)
     partner: false, // 협력업체 설정 (서버 hq === false)
     busy: false, // 저장하는 중
+    catalog: null, // 앱 자재 표의 도어재 · 상판 줄 { door, top } (readCatalog — 기본값 고르기)
   };
 
   function $(id) {
@@ -308,6 +319,7 @@
       var g = s.getAttribute('data-color-default');
       var v = String(s.value == null ? '' : s.value);
       if (COLOR_GROUPS.indexOf(g) >= 0 && v && out[g].indexOf(v) >= 0) defaults[g] = v;
+      else if (CODE_DEFAULT_KEYS.indexOf(g) >= 0 && v) defaults[g] = v;   // 도어 · 상판 (코드 — 서버가 모양을 본다)
     });
     if (Object.keys(defaults).length) out.defaults = defaults;
     return out;
@@ -572,8 +584,112 @@
       }).join('') +
       '</div><p class="mk-note">' +
       esc(TEXT.colorsDefaultHelp) +
+      '</p></div>' +
+      codeDefaultsHtml()
+    );
+  }
+
+  /** 도어 색 · 상판 재질 · 상판 색 기본값 (2026-12-03) — 고를 것은 앱 자재 표(materials)의 도어재 · 상판 줄 (J.catalog) */
+  function codeDefaultsHtml() {
+    return (
+      '<div class="od-sec ps-sec" data-ps-code-defaults><h4 class="od-h">' +
+      esc(TEXT.codeDefaultsTitle) +
+      '</h4><div class="ps-grid">' +
+      CODE_DEFAULT_KEYS.map(function (k) {
+        var id = 'ps-colors-default-' + k;
+        return (
+          '<label class="mk-input ps-field ps-color-default" for="' +
+          id +
+          '"><span>' +
+          esc(CODE_DEFAULT_LABELS[k]) +
+          '</span><select id="' +
+          id +
+          '" data-color-default="' +
+          k +
+          '">' +
+          codeOptions(k, colorDefault(k), colorDefault('topMaterial')) +
+          '</select></label>'
+        );
+      }).join('') +
+      '</div><p class="mk-note">' +
+      esc(TEXT.codeDefaultsHelp) +
       '</p></div>'
     );
+  }
+
+  /**
+   * 기본값 고르기 칸의 고를 것 — 「정하지 않음」 + 묶음(optgroup)별 줄.
+   *   door = 도어재 줄 (공급사 · 시리즈로 묶음), topMaterial = 재질 여섯, top = 고른 재질의 상판 색 (재질이 비면 모두 · 재질 없는 옛 줄은 「공용」)
+   *   지금 고른 값이 목록에 없으면(자재 표를 못 읽음 등) 그 코드를 그대로 한 줄 남긴다 — 저장해도 지워지지 않게
+   */
+  function codeOptions(key, now, material) {
+    var none = '<option value=""' + (now ? '' : ' selected') + '>' + esc(TEXT.colorDefaultNone) + '</option>';
+    var opt = function (v, label) {
+      return '<option value="' + esc(v) + '"' + (v === now ? ' selected' : '') + '>' + esc(label) + '</option>';
+    };
+    if (key === 'topMaterial')
+      return none + TOP_MATERIALS.map(function (m) {
+        return opt(m, m);
+      }).join('') + (now && TOP_MATERIALS.indexOf(now) < 0 ? opt(now, now) : '');
+    var rows = (obj(J.catalog)[key === 'door' ? 'door' : 'top'] || []).filter(function (r) {
+      return key !== 'top' || !material || !r.material || r.material === material;
+    });
+    var groups = [];
+    var by = {};
+    rows.forEach(function (r) {
+      var g = key === 'top' ? r.material || TEXT.topAnyMaterial : r.group || '';
+      if (!by[g]) {
+        by[g] = [];
+        groups.push(g);
+      }
+      by[g].push(r);
+    });
+    var seen = false;
+    var html = groups
+      .map(function (g) {
+        return (
+          '<optgroup label="' +
+          esc(g) +
+          '">' +
+          by[g]
+            .map(function (r) {
+              if (r.code === now) seen = true;
+              return opt(r.code, r.name + ' · ' + r.code);
+            })
+            .join('') +
+          '</optgroup>'
+        );
+      })
+      .join('');
+    return none + html + (now && !seen ? opt(now, now) : '');
+  }
+
+  /**
+   * 앱 자재 표에서 도어재 · 상판 줄을 읽는다 (읽기만 — 공개 자재 표). 못 읽으면 빈 목록 (저장된 값은 그대로 한 줄로 남는다).
+   *   상판 재질 칸(top_material, DB 0091)이 아직 없으면 그 칸 없이 다시 읽는다.
+   */
+  async function readCatalog(sb) {
+    var out = { door: [], top: [] };
+    if (!sb || typeof sb.from !== 'function') return out;
+    var cols = 'code,category,color_name,vendor,series,finish,top_material,sort_order';
+    var res = null;
+    try {
+      res = await sb.from('materials').select(cols).in('category', ['door_material', 'countertop']).eq('is_active', true).order('sort_order');
+      if (res && res.error) res = await sb.from('materials').select(cols.replace(',top_material', '')).in('category', ['door_material', 'countertop']).eq('is_active', true).order('sort_order');
+    } catch {
+      return out;
+    }
+    var rows = res && !res.error && Array.isArray(res.data) ? res.data : [];
+    rows.forEach(function (r) {
+      var code = r && typeof r.code === 'string' ? r.code : '';
+      if (!code) return;
+      var name = String(r.color_name || code);
+      if (r.category === 'countertop' && /^TOP-[A-Z0-9-]{1,20}$/.test(code))
+        out.top.push({ code: code, name: name, material: TOP_MATERIALS.indexOf(r.top_material) >= 0 ? r.top_material : null });
+      else if (r.category === 'door_material' && /^[A-Z][A-Z0-9-]{1,39}$/.test(code))
+        out.door.push({ code: code, name: name, group: [r.vendor === 'yerim' ? '예림' : '', r.series || r.finish || ''].filter(Boolean).join(' · ') || '기본' });
+    });
+    return out;
   }
   /** 저장 줄 — 단추와 결과 글 (위는 알림 줄, 아래는 같은 글을 눈으로만) */
   function barHtml(top) {
@@ -717,6 +833,16 @@
     var box = $('productionSettings');
     var pick = g && box ? box.querySelector('select[data-color-default="' + g + '"]') : null;
     if (pick) pick.innerHTML = colorDefaultOptions(namesOfText(el.value), pick.value);
+    // 상판 재질 기본값을 바꾸면 상판 색 고르기를 그 재질의 색으로 (고른 색이 그 재질에 없으면 「정하지 않음」)
+    if (el && el.getAttribute && el.getAttribute('data-color-default') === 'topMaterial' && box) {
+      var top = box.querySelector('select[data-color-default="top"]');
+      if (top) {
+        var keep = (obj(J.catalog).top || []).some(function (r) {
+          return r.code === top.value && (!r.material || !el.value || r.material === el.value);
+        });
+        top.innerHTML = codeOptions('top', keep ? top.value : '', el.value);
+      }
+    }
   }
 
   /**
@@ -745,6 +871,7 @@
     try {
       await read();
       if (!J.settings) return;
+      J.catalog = await readCatalog(sb);
       if (!box.getAttribute('data-bound')) {
         box.setAttribute('data-bound', '1');
         box.addEventListener('click', onClick);
@@ -769,6 +896,10 @@
     canSee: canSee,
     bodyOf: bodyOf,
     colorsOf: colorsOf,
+    codeOptions: codeOptions,
+    readCatalog: readCatalog,
+    CODE_DEFAULT_KEYS: CODE_DEFAULT_KEYS,
+    TOP_MATERIALS: TOP_MATERIALS,
     namesOfText: namesOfText,
     cutOf: cutOf,
     fieldOf: fieldOf,

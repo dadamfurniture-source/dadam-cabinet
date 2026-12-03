@@ -127,14 +127,16 @@ async function load(options = {}) {
     createClient: () => ({
       auth: { getSession: async () => ({ data: { session: opts.session } }) },
       rpc: async () => ({ data: [], error: null }),
-      from: () => {
+      from: (table) => {
         const chain = {
           select: () => chain,
           eq: () => chain,
+          in: () => chain,
           order: () => chain,
           limit: () => chain,
           maybeSingle: async () => ({ data: null, error: null }),
-          then: (resolve) => resolve({ data: [], error: null }),
+          // 자재 표 (도어재 · 상판 줄 — 기본값 고르기, 2026-12-03)
+          then: (resolve) => resolve({ data: table === 'materials' ? opts.materials || [] : [], error: null }),
         };
         return chain;
       },
@@ -498,10 +500,11 @@ describe('생산 설정 화면 — 다담 공장', () => {
     expect(bars.length).toBe(2);
     // 위 줄은 묶음들 앞, 아래 줄은 마지막 묶음 뒤
     expect(bars[0].nextElementSibling.getAttribute('data-ps-group')).toBe('standards');
-    // 마지막 묶음(견적) 다음에 플래너 색 목록, 그 뒤가 아래 저장 줄
-    expect(bars[1].previousElementSibling.hasAttribute('data-ps-colors')).toBe(true);
+    // 마지막 묶음(견적) 다음에 플래너 색 목록 · 색상 탭 기본값(2026-12-03), 그 뒤가 아래 저장 줄
+    expect(bars[1].previousElementSibling.hasAttribute('data-ps-code-defaults')).toBe(true);
+    expect(bars[1].previousElementSibling.previousElementSibling.hasAttribute('data-ps-colors')).toBe(true);
     // 색 목록 앞은 재단기 설정, 그 앞이 소부품 · 밴드 재고(2026-11-20), 그 앞이 마지막 묶음(견적)
-    const cut = bars[1].previousElementSibling.previousElementSibling;
+    const cut = bars[1].previousElementSibling.previousElementSibling.previousElementSibling;
     expect(cut.hasAttribute('data-ps-cut')).toBe(true);
     expect(cut.previousElementSibling.hasAttribute('data-ps-band')).toBe(true);
     expect(cut.previousElementSibling.previousElementSibling.getAttribute('data-ps-group')).toBe('quote');
@@ -552,6 +555,7 @@ describe('저장', () => {
       topMarble: '다온 상판',
       topStone: '',
       topCeramic: '',
+      topPt: '',
     });
     expect(body.quote.marginRate).toBe(0.2);
     expect('sheetBasis' in body.quote).toBe(false); // 저장된 적이 없으면 싣지 않는다
@@ -778,6 +782,42 @@ describe('플래너 색 목록 (2026-11-17 — 팩토리마다 자기 목록)', 
     await press(saveBtns()[0]);
     expect(posts(calls)[1].body.colors).toEqual({ body: ['그레이'], back: ['백색'] });
     expect(names().namesOfText(' 가 \n\n나\r\n가')).toEqual(['가', '나']);
+  });
+
+  test('도어 색 · 상판 재질 · 상판 색 기본값 (2026-12-03 대표님 「색상 단계 기본값 = 생산 설정」) — 자재 표의 줄로 고르고, 재질을 바꾸면 그 재질의 색만', async () => {
+    const pick = (k) => $(`ps-colors-default-${k}`);
+    const vals = (k) => [...pick(k).options].map((o) => o.value);
+    const materials = [
+      { code: 'PET-WHT-M', category: 'door_material', color_name: 'PET 매트 · 화이트', finish: 'pet-matte' },
+      { code: 'YR-LX101', category: 'door_material', color_name: '라임 화이트', vendor: 'yerim', series: 'LUX' },
+      { code: 'TOP-SNW', category: 'countertop', color_name: '스노우', top_material: null },
+      { code: 'TOP-HM-S028', category: 'countertop', color_name: '하이막스 화이트', top_material: '인조대리석' },
+      { code: 'TOP-VT-PU610', category: 'countertop', color_name: '비아테라 화이트', top_material: '엔지니어드 스톤' },
+      { code: 'bad', category: 'countertop', color_name: 'x' },
+    ];
+    const calls = await load({ materials, get: withColors({ body: [], back: [], defaults: { door: 'YR-LX101', topMaterial: '인조대리석', top: 'TOP-HM-S028' } }) });
+    expect(text(box().querySelector('[data-ps-code-defaults] h4'))).toBe('플래너 색상 탭 기본값');
+    expect(vals('door')).toEqual(['', 'PET-WHT-M', 'YR-LX101']);
+    expect(pick('door').value).toBe('YR-LX101');
+    expect(vals('topMaterial')).toEqual(['', '인조대리석', '엔지니어드 스톤', '세라믹', 'PT', 'MDF', 'PB']);
+    expect(vals('top')).toEqual(['', 'TOP-SNW', 'TOP-HM-S028']);
+    expect(pick('top').value).toBe('TOP-HM-S028');
+    // 재질을 바꾸면 그 재질의 색 + 공용 — 고른 색이 그 재질에 없으면 「정하지 않음」
+    pick('topMaterial').value = '엔지니어드 스톤';
+    pick('topMaterial').dispatchEvent(new window.Event('input', { bubbles: true }));
+    expect(vals('top')).toEqual(['', 'TOP-SNW', 'TOP-VT-PU610']);
+    expect(pick('top').value).toBe('');
+    pick('top').value = 'TOP-VT-PU610';
+    await press(saveBtns()[0]);
+    expect(posts(calls)[0].body.colors).toEqual({ body: [], back: [], defaults: { door: 'YR-LX101', topMaterial: '엔지니어드 스톤', top: 'TOP-VT-PU610' } });
+    // PT 상판 업체 칸
+    expect(box().querySelector('input[data-g="vendors"][data-k="topPt"]')).not.toBeNull();
+  });
+
+  test('자재 표를 못 읽어도 저장된 기본 코드는 한 줄로 남는다', async () => {
+    await load({ get: withColors({ body: [], back: [], defaults: { door: 'YR-LX101', top: 'TOP-CHC' } }) });
+    expect([...$('ps-colors-default-door').options].map((o) => o.value)).toEqual(['', 'YR-LX101']);
+    expect($('ps-colors-default-top').value).toBe('TOP-CHC');
   });
 
   test('목록이 없거나 모양이 틀리면 빈 칸', async () => {
