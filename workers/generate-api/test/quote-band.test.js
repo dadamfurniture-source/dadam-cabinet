@@ -22,8 +22,8 @@ test('buildQuote: band 가 붙고 예전 칸은 그대로', () => {
   const q = buildQuote('wardrobe', 3000);
   assert.deepEqual(Object.keys(q), ['items', 'subtotal', 'vat', 'total', 'range', 'band', 'grade']);
   assert.deepEqual(q.band, { min: Math.round(q.total * 0.9), max: Math.round(q.total * 1.5) });
-  // 예전 범위(0.95 ~ 1.3)는 기록으로 남긴다 — 화면은 band 를 쓴다
-  assert.deepEqual(q.range, { min: Math.round(q.total * 0.95), max: Math.round(q.total * 1.3) });
+  // 예전 칸 range 도 같은 띠 — 비율은 한 곳 (2026-12-03)
+  assert.deepEqual(q.range, q.band);
   assert.ok(q.items.length > 0 && q.total === q.subtotal + q.vat);
 });
 
