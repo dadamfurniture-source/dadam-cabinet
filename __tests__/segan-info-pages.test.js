@@ -404,10 +404,12 @@ describe('AI 시스템 소개 (about.html)', () => {
     expect(css).toMatch(/\n\.ab-hero \{[^}]*aspect-ratio:\s*16 \/ 9;/);
   });
 
-  test('「AI 연출컷 시작」(make.html) · 「구독 보기」(plans.html) · 셸 + SEGAN 비서만 싣는다 (로그인 · 데이터를 묻지 않는다)', async () => {
+  test('「AI 연출컷 시작」(make.html) · 「상담 신청」(consult.html) · 「구독 보기」(plans.html) · 셸 + SEGAN 비서만 싣는다 (로그인 · 데이터를 묻지 않는다)', async () => {
     const { calls, scripts } = await load('about.html');
     expect($$('.in-acts a').map((a) => [text(a), a.getAttribute('href')])).toEqual([
       ['AI 연출컷 시작', 'make.html'],
+      // 2026-12-03 대표님 상담 단추 ①「자리마다」
+      ['상담 신청', 'consult.html'],
       ['구독 보기', 'plans.html'],
     ]);
     // 설정 · Supabase 는 SEGAN 비서가 열릴 때만 로그인을 본다 (segan/guide.js) — 화면은 아무것도 묻지 않는다
