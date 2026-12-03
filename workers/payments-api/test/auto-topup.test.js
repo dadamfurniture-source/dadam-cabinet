@@ -108,6 +108,7 @@ test('설정 — 처음에는 없음(꺼짐), 카드 등록 → 「카드 끝 12
     [first.scope, first.can_set, first.setting, first.customer_key],
     ['personal', true, null, `dadam-${U_ME}`]
   );
+  assert.deepEqual([first.thresholds, first.month_limit], [[20, 40, 100], 3]);
   const res = await req('POST', '/credit-topups/auto/card', 'tok-me', {
     auth_key: 'ak_1',
     customer_key: `dadam-${U_ME}`,

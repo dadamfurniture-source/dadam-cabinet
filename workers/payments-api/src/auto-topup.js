@@ -83,12 +83,15 @@ export function cardLabel(issued) {
 export async function getAuto(env, user, nowMs = Date.now()) {
   const w = await walletOf(env, user);
   if (w.scope === 'company' && !w.owner) return { scope: w.scope, can_set: false, setting: null };
+  // 기준 크레딧 · 한 달 상한도 여기서 준다 — 화면 파일에 숫자를 적지 않는다
   const row = await settingOf(env, user, w);
   return {
     scope: w.scope,
     can_set: true,
     customer_key: `dadam-${user.id}`,
     client_key: env.TOSS_CLIENT_KEY || '', // 카드 등록창(requestBillingAuth)용 — 공개 키
+    thresholds: [...AUTO_THRESHOLDS],
+    month_limit: AUTO_MONTH_LIMIT,
     setting: publicAuto(row, nowMs),
   };
 }
