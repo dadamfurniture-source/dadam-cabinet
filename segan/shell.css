@@ -7333,9 +7333,15 @@ a.ch-row:focus-visible .ch-label {
   text-align: right;
 }
 
-.pv-make {
+.pv-make,
+.pv-consult {
   width: 100%;
   margin-top: 4px;
+}
+
+/* 「이 스타일로 연출컷」 아래에 「상담 신청」이 오면 사이를 조금 (2026-12-03) */
+.pv-make + .pv-consult {
+  margin-top: 10px;
 }
 
 .pv-login .sg-btn {

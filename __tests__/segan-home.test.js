@@ -133,6 +133,8 @@ describe('홈 화면 (segan/index.html)', () => {
     const cta = $$('.hm-hero a');
     expect(cta.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
       ['방 사진 올리기', 'make.html'],
+      // 2026-12-03 대표님 ①「자리마다」 — 연출컷 없이도 상담으로 (consult.html 일반 상담)
+      ['상담 신청', 'consult.html'],
     ]);
     expect($$('.hm-hero img')).toHaveLength(1);
     expect($$('.hm-hero img')[0].getAttribute('alt')).toBe('');

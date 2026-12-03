@@ -109,6 +109,25 @@
   transition-duration: 100ms;
 }
 
+/* 방 사진 올리기 옆 「상담 신청」 — 어두운 사진 위 가는 선 단추 (2026-12-03) */
+.hm-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.hm-cta--line {
+  background: transparent;
+  color: var(--v5-invert);
+  border: 1px solid var(--v5-invert);
+}
+
+.hm-cta--line:hover,
+.hm-cta--line:focus-visible {
+  background: var(--v5-invert);
+  color: var(--v5-ink);
+}
+
 /* ── 세 걸음 ── */
 .hm-steps {
   margin: 0;
