@@ -357,10 +357,12 @@ describe('분석 JSON 파싱', () => {
 describe('견적', () => {
   test('싱크대 3000mm — 이전 buildSinkQuote 와 같은 합계', () => {
     const q = Q.buildQuote('sink', 3000);
-    // 하부 480,000 + 상부(70%) 294,000 + 상판 450,000 + 수전 40,000 + 싱크볼 80,000 + 후드 65,000 + 시공 200,000 + 철거 90,000
-    expect(q.subtotal).toBe(1699000);
-    expect(q.total).toBe(1699000 + 169900);
-    expect(q.range.min).toBe(Math.round(q.total * 0.95));
+    // 하부 480,000 + 상부(70%) 294,000 + 상판 450,000 + 수전 40,000 + 싱크볼 80,000 + 후드 65,000 + 시공 200,000
+    //   — 기존 철거 줄 없음 (2026-12-03 대표님 「철거를 고려하지 않음」)
+    expect(q.subtotal).toBe(1609000);
+    expect(q.total).toBe(1609000 + 160900);
+    expect(q.items.some((i) => /철거/.test(i.name))).toBe(false);
+    expect(q.range).toEqual({ min: Math.round(q.total * 0.9), max: Math.round(q.total * 1.5) });
   });
 
   test('붙박이장은 300mm 단위 올림', () => {
