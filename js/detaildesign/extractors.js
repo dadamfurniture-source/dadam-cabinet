@@ -2783,10 +2783,14 @@
           //   쿡탑장(type cook)은 몸통을 안 내지만 상판은 그 위를 지나가므로 폭에 넣는다 (걸레받이 effectiveW 는 예전대로 뺀다).
           //   2026-11-03 사장님 (하부장 위 수납장 「몸통 위에 바로」): 위에 수납장이 올라간 하부장 칸은 상판이 없다 — 폭에서 뺀다.
           //   2026-12-02 대표님 「띄움 폭을 더하기」: 하부 멍장의 코너 벽 띄움도 더한다 — 상판은 띄움 위를 지나 벽까지 (bomBlindTopGapOf).
+          //   2026-12-03 대표님 「냉장고장 상판 없음」: 냉장고장 품목(냉장고 자리 · 위장 · 키큰장 — 플래너 모듈)에는 상판이 없다.
+          //   하부 모듈이 없는 줄의 「품목 폭 − 120」 떨어짐(옛 저장 설계)이 냉장고장에서는 상판 한 장(예: 1070 자리 → 950)을 냈다 —
+          //   냉장고장은 떨어지지 않는다. 냉장고장에 하부장(pos lower)을 놓았으면 그 하부장 위 상판은 그대로 (전용 화면 extractFridge 도 상판 없음).
+          const noTopFallback = (item.categoryId || item.category) === 'fridge';
           const topLineW = (item.modules || [])
             .filter((m) => m.pos === 'lower' && !bomTallTierOf(m) && !bomCabinetOnTop(m))
             .reduce((sum, m) => sum + (parseFloat(m.w) || 0) + bomBlindTopGapOf(m), 0)
-            || (lowerModules.length ? 0 : effectiveW);
+            || (lowerModules.length || noTopFallback ? 0 : effectiveW);
           if (topLineW > 0) {
             const topT = parseFloat(specs.topThickness) || 12;
             const topD = parseFloat(item.d) || 650;

@@ -7,10 +7,11 @@
  *       boards 의 kind (body 몸통 · back 우라 · door 도어) · color (몸통 · 우라는 색 이름, 도어는 색 코드) 는 자재 가격표와 맞춰 볼 때만 쓴다 — 없어도 된다
  *     → 대표 · 실장(· 관리자): { money: true, company { id, name }, settings_missing,
  *          boards   [{ material, thickness, unit_price, unit, source }],     보낸 차례 그대로
- *          hardware [{ category, item, unit_price, unit, source }],
+ *          hardware [{ category, item, unit_price, unit, source, part_id?, part_name? }],   part_* = 카탈로그에서 고른 상품 (source 'catalog')
  *          edge     [{ t, unit_price, unit: 'm', source }],
  *          tops     [{ material, thickness, unit_price, unit: 'm', source }] }
- *        source = 'list' (자재 가격표 — 색까지 맞은 값) | 'stock' (구매 · 재고에 적은 단가) | 'settings' (생산 설정 단가) | null (단가 없음 — unit_price 도 null)
+ *        source = 'list' (자재 가격표 — 색까지 맞은 값) | 'stock' (구매 · 재고에 적은 단가) | 'catalog' (철물 · 부속 카탈로그 「견적에 사용」 상품 — 3단계)
+ *               | 'settings' (생산 설정 단가) | null (단가 없음 — unit_price 도 null)
  *     → 직원: { money: false, company } — 금액은 대표 · 실장에게만 (재고 단가 · 생산 설정과 같은 규칙)
  *
  *   단가를 고르는 차례 — 색까지 맞는 가격표 값이 있으면 그것, 없으면 재고 단가가 먼저다:
@@ -18,6 +19,8 @@
  *              용도 · 색(몸통 · 우라는 「색상명 코드」 이름, 도어는 코드)과 맞고 값이 하나로 정해질 때. 색을 안 정한 줄 · 가격표에 없는 색은 다음으로.
  *     1) 재고  자재 잇기(stock_links — 판재 `B|재질|두께` · 철물 `H|분류|이름`, stock-needs.js 의 키 그대로)로 이어진 품목의 unit_price.
  *              이어진 품목이 없거나 단가를 안 적었으면 다음으로. 색은 키에 없다 — 같은 재질 · 두께면 색이 달라도 같은 단가다.
+ *     1½) 철물 · 부속 카탈로그 (철물만 — 2026-12-03 대표님 「부자재 값은 철물 · 부속 카탈로그에서」, DB 0091) 그 분류에 「견적에 사용」으로 고른 상품의
+ *              매입가 → 참고가 (catalog-prices.js). 0091 전이면 건너뛴다.
  *     2) 생산 설정 (company_settings.settings.quote — 견적이 쓰는 원가 기준, 값이 없으면 기본값)
  *              판재: 견적이 원판을 가르는 조건 그대로 (quote-sheet.js boardPriceKeyOf — PB · MDF 뒷판 · MDF 도어)
  *              철물: 견적이 값을 매기는 다섯 분류 (HARDWARE_PRICE_KEYS — 경첩 · 레일 · 다리발 · 브라켓 · 옷봉)
@@ -39,6 +42,7 @@ import { hardwareKey } from './stock-needs.js';
 import { canonicalMatchKey, hardwareSuppliersOf, noMaker } from './hardware-names.js';
 import { canHoldStock } from './stock.js';
 import { currentPriceItems, priceColorsOf } from './price-lists.js';
+import { catalogDefaultsOf } from './catalog-prices.js';
 import { priceOf, resolveBoardPrice, resolveEdgePrice, resolveHardwarePrice, resolveTopPrice } from './price-resolve.js';
 import { topCatalogFor } from './top-catalog.js';
 
@@ -96,8 +100,8 @@ export async function stockPricesOf(env, company) {
  *   단가 고르기는 price-resolve.js (고객 견적 snapshots.js 와 같은 함수 — 2026-12-03 「고객 견적 자재 = BOM 요약과 같게」).
  * @returns {{boards:object[], hardware:object[], edge:object[], tops:object[]}}
  */
-export function priceLines(body, stock, quote, listItems = [], topCatalog = null) {
-  const ctx = { stock, quote: quote || {}, listItems, topCatalog };
+export function priceLines(body, stock, quote, listItems = [], topCatalog = null, catalog = new Map()) {
+  const ctx = { stock, quote: quote || {}, listItems, topCatalog, catalog };
   const boards = linesOf(body, 'boards').map((r) => {
     const material = text(r.material);
     const thickness = Number(r.thickness);
@@ -139,8 +143,8 @@ export async function plannerPrices(env, { user, body }) {
     const k = noMaker(h) ? hardwareKey(text(h.category), text(h.item, 200)) : null;
     return (k && sup.get(k.key)) || null;
   });
-  const [stock, settings, listItems, topCatalog] = await Promise.all([stockPricesOf(env, company), companySettings(env, company.id), currentPriceItems(env, company.id), topCatalogFor(env)]);
-  return { money: true, company: who, settings_missing: settings.missing, suppliers, ...priceLines(body, stock, settings.settings.quote, listItems, topCatalog) };
+  const [stock, settings, listItems, topCatalog, catalog] = await Promise.all([stockPricesOf(env, company), companySettings(env, company.id), currentPriceItems(env, company.id), topCatalogFor(env), catalogDefaultsOf(env, company.id)]);
+  return { money: true, company: who, settings_missing: settings.missing, suppliers, ...priceLines(body, stock, settings.settings.quote, listItems, topCatalog, catalog.map) };
 }
 
 /**
