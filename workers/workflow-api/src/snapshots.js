@@ -38,6 +38,7 @@ import { quotePricesOf } from './price-resolve.js';
 import { topCatalogFor } from './top-catalog.js';
 import { stockPricesOf } from './planner-prices.js';
 import { currentPriceItems } from './price-lists.js';
+import { catalogDefaultsOf, fixturePartsByIds, fixturePicksOf, fixturePriceOf } from './catalog-prices.js';
 
 const VALID_GRADES = ['basic', 'mid', 'premium'];
 
@@ -86,6 +87,8 @@ async function vendorCodesOf(env, codes) {
 /**
  * 고객 견적에 박을 단가 — 간편 플래너 BOM 요약과 같은 차례 (가격표 → 재고 → 생산 설정, price-resolve.js) (2026-12-03 대표님 「BOM 요약과 같게」).
  *   재고 · 가격표 표가 아직 없으면(0059 · 0070 전) 그 칸은 건너뛴다. 그 밖에 못 읽으면 생산 설정만으로 고르고 read_error 를 남긴다 — 스냅샷 저장을 막지 않는다.
+ *   부자재 (2026-12-03 「철물 · 부속 카탈로그에서」 — 3단계, catalog-prices.js): 철물은 카탈로그 「견적에 사용」 상품, 설비는 설계에서 고른 상품의 값.
+ *   DB 0091 전이면 철물 카탈로그는 비어 있다 (예전 차례 그대로 — catalog_pending 을 남긴다).
  */
 async function quotePricesFor(env, { companyId, settings, bom, cutPlan, design }) {
   const quote = { ...DEFAULT_QUOTE, ...((settings && settings.quote) || {}) };
@@ -104,8 +107,12 @@ async function quotePricesFor(env, { companyId, settings, bom, cutPlan, design }
   if (colors.length) vendor = await vendorCodesOf(env, colors);
   // 상판 조사 참고가 (2026-12-03) — BOM 에 상판 줄이 있을 때만 읽는다
   const topCatalog = bomTopMaterials(bom).size ? await topCatalogFor(env) : null;
-  const prices = quotePricesOf({ stock, quote, listItems, topCatalog }, { bom, cutPlan, design, vendorCodeOf: (code) => vendor.get(code) || '' });
-  return readError ? { ...prices, read_error: true } : prices;
+  const picks = fixturePicksOf(design);
+  const [catalog, parts] = await Promise.all([catalogDefaultsOf(env, companyId), fixturePartsByIds(env, companyId, picks.map((p) => p.id))]);
+  if (catalog.readError || parts.readError) readError = true;
+  const fixtures = picks.map((pk) => fixturePriceOf(pk, parts.map, companyId));
+  const prices = quotePricesOf({ stock, quote, listItems, topCatalog, catalog: catalog.map }, { bom, cutPlan, design, vendorCodeOf: (code) => vendor.get(code) || '', fixtures });
+  return { ...prices, ...(readError ? { read_error: true } : {}), ...(catalog.pending ? { catalog_pending: true } : {}) };
 }
 
 /**

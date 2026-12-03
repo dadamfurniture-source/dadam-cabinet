@@ -14,7 +14,12 @@
                                                매입가 · 숨긴 상품은 대표 · 실장에게만 온다. 사진은 서명 주소(한 시간)
                POST  /parts/import             카탈로그 파일의 한 묶음 { vendor, seen_on, items[≤30] } → { added, updated, same, ids }
                POST  /parts/items/:id/photo    사진 바이트
-               PATCH /parts/items/:id          { buy_price?(원 | null), active?, rail_type?(under | ball | null — 레일 상품의 「레일 종류」) }
+               PATCH /parts/items/:id          { buy_price?(원 | null), active?, rail_type?(under | ball | null — 레일 상품의 「레일 종류」),
+                                                 engine_kind?(엔진 철물 종류 | null), quote_default?(참 · 거짓) } → { item, cleared[] }
+               (2026-12-03 대표님 「부자재 값은 철물 · 부속 카탈로그에서」 — 견적 정확도 3단계, DB 0091):
+                 「엔진 철물 종류」 = 이 상품이 엔진 BOM 의 어느 철물인지, 「견적에 사용」 = 그 종류의 견적 단가로 쓰는 상품
+                 (종류마다 하나 — 켜면 같은 종류의 다른 상품이 꺼진다 · cleared). 견적은 매입가 → 참고가.
+                 서버가 quote_kinds false(0091 적용 전)를 주면 두 칸을 그리지 않는다.
                GET   /parts/ledger-suppliers   회계장부 사진에서 읽힌 파는 곳들 { suppliers[{ key, name, biz_no, docs, items }] }
                POST  /parts/from-ledger        { supplier_key } → { vendor, added, updated, same, left } (left 가 남으면 다시 부른다)
    화면      공급 회사 고르기 → 분류 · 찾기 → 상품 줄(사진 · 이름 · 브랜드 · 분류 · 참고가 · 매입가) → 펼치면 옵션 · 추가상품 · 사양.
@@ -64,6 +69,10 @@
     railNone: '고르기 전',
     railUnder: '언더레일',
     railBall: '볼레일',
+    engineKind: '엔진 철물 종류',
+    engineNone: '견적과 잇지 않음',
+    useInQuote: '견적에 사용',
+    useInQuoteOn: '견적에 사용 중',
     source: '원래 상품 쪽',
     soldout: '품절',
     saved: '저장했습니다.',
@@ -98,6 +107,8 @@
     companies: [], // 본사 구성원 · 관리자가 고를 팩토리들 (그 밖에는 빈 목록)
     pick: '', // 고른 팩토리 id ('' = 내 카탈로그)
     viewing: false, // 다른 팩토리 것을 보기만 하는 중
+    quoteKinds: false, // 엔진 철물 종류 · 견적에 사용 칸 (DB 0091 적용 뒤 서버가 true)
+    engineKinds: [], // 고를 수 있는 엔진 철물 종류 (서버가 준다)
   };
 
   function $(id) {
@@ -175,6 +186,8 @@
       photo_url: httpsOf(r.photo_url),
       has_photo: r.has_photo === true,
       active: r.active !== false,
+      engine_kind: str(r.engine_kind).trim() || null,
+      quote_default: r.quote_default === true,
     };
   }
 
@@ -197,6 +210,10 @@
         return { id: str(v.id), name: str(v.name), site_url: httpsOf(v.site_url), count: intOrNull(v.count) || 0 };
       }),
       items: d.items.map(itemOf).filter(Boolean),
+      quoteKinds: d.quote_kinds === true,
+      engineKinds: (Array.isArray(d.engine_kinds) ? d.engine_kinds : []).map(function (k) {
+        return str(k).trim();
+      }).filter(Boolean),
     };
   }
 
@@ -413,6 +430,20 @@
             return '<option value="' + o[0] + '"' + (rt === (o[0] || null) ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
           }).join('') + '</select></label>';
       }
+      // 2026-12-03 견적 정확도 3단계 — 엔진 철물 종류 · 견적에 사용 (DB 0091 적용 뒤에만)
+      if (J.quoteKinds && J.engineKinds.length) {
+        var kinds = J.engineKinds.slice();
+        if (it.engine_kind && kinds.indexOf(it.engine_kind) < 0) kinds.push(it.engine_kind);
+        h += '<label class="pc-buy"><span class="pc-k">' + esc(TEXT.engineKind) + '</span> <select data-pc-kind="' + esc(it.id) + '" aria-label="' + esc(it.name + ' ' + TEXT.engineKind) + '"' + (J.busy ? ' disabled' : '') + '>'
+          + '<option value="">' + esc(TEXT.engineNone) + '</option>'
+          + kinds.map(function (k) {
+            return '<option value="' + esc(k) + '"' + (it.engine_kind === k ? ' selected' : '') + '>' + esc(k) + '</option>';
+          }).join('') + '</select></label>';
+        if (it.engine_kind) {
+          h += '<label class="pc-quote"><input type="checkbox" data-pc-quote="' + esc(it.id) + '"' + (it.quote_default ? ' checked' : '') + (J.busy || !it.active ? ' disabled' : '') + '> '
+            + esc(it.quote_default ? TEXT.useInQuoteOn : TEXT.useInQuote) + '</label>';
+        }
+      }
     }
     return h + '</div></li>';
   }
@@ -550,6 +581,8 @@
     J.companies = c.companies;
     J.vendors = c.vendors;
     J.items = c.items;
+    J.quoteKinds = c.quoteKinds;
+    J.engineKinds = c.engineKinds;
     if (J.vendor && !vendorName(J.vendor)) J.vendor = '';
     return true;
   }
@@ -614,9 +647,15 @@
     J.msg = '';
     var r = await call('PATCH', '/parts/items/' + encodeURIComponent(id), body);
     J.busy = false;
-    var next = r.ok ? itemOf(obj(r.body.data).item) : null;
+    var data = r.ok ? obj(r.body.data) : {};
+    var next = r.ok ? itemOf(data.item) : null;
     if (next) {
       J.items[J.items.indexOf(it)] = next;
+      // 같은 종류의 다른 「견적에 사용」은 서버가 껐다 (종류마다 하나)
+      (Array.isArray(data.cleared) ? data.cleared : []).forEach(function (cid) {
+        var other = itemById(str(cid));
+        if (other && other !== next) other.quote_default = false;
+      });
       J.msg = TEXT.saved;
     } else J.err = errText(r);
     render();
@@ -772,6 +811,13 @@
         var ri = itemById(t.getAttribute('data-pc-rail'));
         var next = t.value === 'under' || t.value === 'ball' ? t.value : null;
         if (ri && next !== railTypeOf(ri)) patch(ri.id, { rail_type: next });
+      } else if (t.getAttribute && t.getAttribute('data-pc-kind')) {
+        var ki = itemById(t.getAttribute('data-pc-kind'));
+        var kind = J.engineKinds.indexOf(t.value) >= 0 ? t.value : null;
+        if (ki && kind !== ki.engine_kind) patch(ki.id, { engine_kind: kind });
+      } else if (t.getAttribute && t.getAttribute('data-pc-quote')) {
+        var qi = itemById(t.getAttribute('data-pc-quote'));
+        if (qi && (t.checked === true) !== qi.quote_default) patch(qi.id, { quote_default: t.checked === true });
       }
     });
   }
