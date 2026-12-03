@@ -47,6 +47,7 @@ import {
   later,
   loadRequest,
   notifyActors,
+  expiresAtOf,
   offerHistory,
   offerState,
   projectsById,
@@ -122,6 +123,8 @@ export async function listRequestsAdmin(env, { user, query = {} }) {
               ...estimateOf(x),
               chosen: x.chosen === true,
               state: offerState(x, r),
+              // 고른 줄의 답 기한 — 관리 홈 「답이 늦은 제작 의뢰」가 센다 (2026-12-03 2차)
+              expires_at: x.chosen === true ? expiresAtOf(x) : null,
             })),
             offers: offerHistory(r, recs, companies, { withReason: true }),
             tried: [...tried].map((id) => ({

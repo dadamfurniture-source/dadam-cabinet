@@ -1387,6 +1387,11 @@ test('본사 Slack — 영업 사원이 팩토리를 고르면 한 줄, 답 기�
     assert.deepEqual(posts, [`제작 의뢰 팩토리 고름 — ${mName} · 싱크대 · 서울특별시 강남구 → ${eName}. 24시간 안에 팩토리가 받기 · 못 받음을 고릅니다.`]);
     const rec = fake.db.production_recommendations.find((r) => r.request_id === id && r.chosen);
     const exp = Date.parse(rec.expires_at || new Date(Date.parse(rec.chosen_at) + 24 * 3600000).toISOString());
+    // 본사 「기다림」 목록 — 고른 줄에 답 기한 (관리 홈 「답이 늦은 제작 의뢰」가 센다)
+    const waiting = (await call(fake, '/admin/production-requests?state=waiting', ADMIN)).json.data.items;
+    const picked = waiting.find((i) => i.id === id).recommendations.find((x) => x.chosen);
+    assert.equal(Date.parse(picked.expires_at), exp);
+    assert.ok(waiting.find((i) => i.id === id).recommendations.filter((x) => !x.chosen).every((x) => x.expires_at === null));
     const at = (ms) => runProductionOfferReminder(env, { nowMs: ms });
     // 그 1분 전 · 뒤에는 보내지 않는다
     assert.deepEqual(await at(exp - REMIND_LEFT_HOURS * 3600000 - 61000), { reminded: 0, failed: 0 });
