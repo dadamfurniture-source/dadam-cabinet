@@ -30,11 +30,12 @@ import {
 import { snapshotHash, cutDigestOf } from './util/hash.js';
 import { designMeasureOf, measureUsedOf, pinnedDemolitionOf } from './company-project-measure.js';
 import { getActivePricebook, getPricebookById } from './pricing.js';
-import { calculateSheetQuote } from './quote-sheet.js';
+import { bomTopMaterials, calculateSheetQuote } from './quote-sheet.js';
 import { companySettings, mergeSettings } from './production/service.js';
 import { bomWithHardware } from './production/workload.js';
 import { DEFAULT_QUOTE } from './production/standards.js';
 import { quotePricesOf } from './price-resolve.js';
+import { topCatalogFor } from './top-catalog.js';
 import { stockPricesOf } from './planner-prices.js';
 import { currentPriceItems } from './price-lists.js';
 
@@ -86,7 +87,7 @@ async function vendorCodesOf(env, codes) {
  * 고객 견적에 박을 단가 — 간편 플래너 BOM 요약과 같은 차례 (가격표 → 재고 → 생산 설정, price-resolve.js) (2026-12-03 대표님 「BOM 요약과 같게」).
  *   재고 · 가격표 표가 아직 없으면(0059 · 0070 전) 그 칸은 건너뛴다. 그 밖에 못 읽으면 생산 설정만으로 고르고 read_error 를 남긴다 — 스냅샷 저장을 막지 않는다.
  */
-async function quotePricesFor(env, { companyId, settings, bom, cutPlan }) {
+async function quotePricesFor(env, { companyId, settings, bom, cutPlan, design }) {
   const quote = { ...DEFAULT_QUOTE, ...((settings && settings.quote) || {}) };
   let stock = new Map();
   let listItems = [];
@@ -101,7 +102,9 @@ async function quotePricesFor(env, { companyId, settings, bom, cutPlan }) {
   }
   const colors = ((cutPlan && Array.isArray(cutPlan.sheets)) ? cutPlan.sheets : []).map((sh) => sh && sh.color).filter(Boolean);
   if (colors.length) vendor = await vendorCodesOf(env, colors);
-  const prices = quotePricesOf({ stock, quote, listItems }, { bom, cutPlan, vendorCodeOf: (code) => vendor.get(code) || '' });
+  // 상판 조사 참고가 (2026-12-03) — BOM 에 상판 줄이 있을 때만 읽는다
+  const topCatalog = bomTopMaterials(bom).size ? await topCatalogFor(env) : null;
+  const prices = quotePricesOf({ stock, quote, listItems, topCatalog }, { bom, cutPlan, design, vendorCodeOf: (code) => vendor.get(code) || '' });
   return readError ? { ...prices, read_error: true } : prices;
 }
 
@@ -122,7 +125,7 @@ async function buildCustomerQuote(env, { companyId, designPayload, bom, hardware
   const isHq = companyId === (await hqCompanyId(env));
   const { settings, missing } = pinned || (await quoteSettingsOf(env, companyId));
   const fullBom = bomWithHardware(bom, hardware);
-  const prices = pricesUsed === undefined ? await quotePricesFor(env, { companyId, settings, bom: fullBom, cutPlan }) : pricesUsed;
+  const prices = pricesUsed === undefined ? await quotePricesFor(env, { companyId, settings, bom: fullBom, cutPlan, design: designPayload }) : pricesUsed;
   const minMult = pricebook.rangeMin();
   const maxMult = pricebook.rangeMax();
   const sheet = calculateSheetQuote({

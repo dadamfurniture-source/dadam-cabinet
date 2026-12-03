@@ -166,7 +166,7 @@ test('보관함 상태 — 외주 발주만 ordered/received/cancelled, 다른 �
 });
 
 test('설정 — 업체 이름 기본값 · 저장 검증', () => {
-  assert.deepEqual(mergeSettings(null).vendors, { door: '상일', cutEdge: '일성합판', topMarble: '', topStone: '', topCeramic: '' });
+  assert.deepEqual(mergeSettings(null).vendors, { door: '상일', cutEdge: '일성합판', topMarble: '', topStone: '', topCeramic: '', topPt: '' });
   assert.equal(mergeSettings({ vendors: { door: '우드원', gone: 'x' } }).vendors.door, '우드원');
   assert.deepEqual(sanitizeSettings({ vendors: { door: ' 우드원 ' } }), { vendors: { door: '우드원' } });
   assert.throws(() => sanitizeSettings({ vendors: { door: '' } }), /1~40자/);

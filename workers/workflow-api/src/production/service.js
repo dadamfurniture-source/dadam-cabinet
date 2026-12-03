@@ -75,9 +75,23 @@ export const COLOR_NAMES_MAX = 100;
 export const COLOR_NAME_MAX = 40;
 
 /**
+ * 색상 탭의 기본값 가운데 이름 목록이 아니라 코드인 것 (2026-12-03 대표님 「색상 단계의 도어, 상판, 몸통, 우라 설정은 생산 설정에 기본으로 지정된 값으로」):
+ *   door = 도어 색 코드 (간편 플래너 model.js DOOR_CODE_RE — 엔진 카탈로그 · 공급사 코드), top = 상판 색 코드 (TOP_CODE_RE — 앱 materials 상판 줄),
+ *   topMaterial = 상판 재질 (엔진 data-constants.js TOP_MATERIALS 의 이름 — 두께는 플래너 배치 · 구조 단계 값이 최종이다).
+ *   모양만 본다 — 카탈로그에 있는지는 플래너가 고를 때 본다 (없으면 채우지 않는다).
+ */
+export const TOP_MATERIAL_NAMES = Object.freeze(['인조대리석', '엔지니어드 스톤', '세라믹', 'PT', 'MDF', 'PB']);
+export const CODE_DEFAULTS = Object.freeze({
+  door: (v) => /^[A-Z][A-Z0-9-]{1,39}$/.test(v),
+  top: (v) => /^TOP-[A-Z0-9-]{1,20}$/.test(v),
+  topMaterial: (v) => TOP_MATERIAL_NAMES.includes(v),
+});
+
+/**
  * 저장된 색 목록 → { body: [이름…], back: [이름…], defaults?: { body?, back? } } (글자가 아닌 것 · 빈 글은 버린다).
  *   defaults = 묶음마다 기본 이름 하나 (2026-12-02 사장님 「몸통 · 우라 기본값 = 생산 설정에 기본 표시 칸」) — 그 묶음 목록에 있는 이름만,
  *   하나도 없으면 칸째 없다. 플래너가 몸통 · 우라 색이 빈 설계(새 설계 · 열 때)에만 채운다 (planner-prices.js GET /planner/colors).
+ *   2026-12-03 도어 색 · 상판 재질 · 상판 색 기본값도 같은 칸 (CODE_DEFAULTS — 모양이 맞는 코드만).
  */
 function colorsOf(saved) {
   const out = {};
@@ -88,6 +102,7 @@ function colorsOf(saved) {
   const d = saved && saved.defaults && typeof saved.defaults === 'object' && !Array.isArray(saved.defaults) ? saved.defaults : null;
   const defaults = {};
   if (d) for (const g of COLOR_GROUPS) if (typeof d[g] === 'string' && out[g].includes(d[g].trim())) defaults[g] = d[g].trim();
+  if (d) for (const [k, ok] of Object.entries(CODE_DEFAULTS)) if (typeof d[k] === 'string' && ok(d[k].trim())) defaults[k] = d[k].trim();
   if (Object.keys(defaults).length) out.defaults = defaults;
   return out;
 }
@@ -198,6 +213,13 @@ export function sanitizeSettings(body) {
       if (typeof defaults !== 'object' || Array.isArray(defaults)) throw new ValidationError('colors.defaults 는 객체여야 합니다');
       const picked = {};
       for (const [g, v] of Object.entries(defaults)) {
+        if (CODE_DEFAULTS[g]) {
+          if (v == null || v === '') continue;
+          const code = typeof v === 'string' ? v.trim() : '';
+          if (!CODE_DEFAULTS[g](code)) throw new ValidationError(`colors.defaults.${g} 값이 맞지 않습니다`);
+          picked[g] = code;
+          continue;
+        }
         if (!COLOR_GROUPS.includes(g)) throw new ValidationError(`알 수 없는 설정: colors.defaults.${g}`);
         if (v == null || v === '') continue;
         const name = typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '';

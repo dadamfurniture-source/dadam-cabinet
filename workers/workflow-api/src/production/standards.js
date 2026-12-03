@@ -60,6 +60,7 @@ export const DEFAULT_VENDORS = Object.freeze({
   topMarble: '',
   topStone: '',
   topCeramic: '',
+  topPt: '',   // PT 상판 (2026-12-03)
 });
 
 /**

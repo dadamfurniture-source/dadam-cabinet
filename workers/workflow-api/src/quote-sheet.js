@@ -231,6 +231,20 @@ export function bomTopLengths(bom) {
   return new Map([...by].filter(([, v]) => v.w > 0).map(([k, v]) => [k, topOrderLengthOf(Math.round(v.w), v.material)]));
 }
 
+/** BOM 상판 줄의 재질 — 품목마다 (bomTopLengths 와 같은 묶음 · 그 품목 첫 상판 줄의 재질). 길이가 0 인 품목은 없다 */
+export function bomTopMaterials(bom) {
+  const rows = ((bom && bom.materials) || []).filter((m) => m && (m.slot === 'top' || m.part === '상판'));
+  const by = new Map();
+  for (const row of rows) {
+    const idx = parseInt(String(row.partId || '').replace(/^line\|/, ''), 10);
+    if (!Number.isInteger(idx)) continue;
+    const cur = by.get(idx) || { w: 0, material: String(row.material || '').trim() };
+    cur.w += num(row.w);
+    by.set(idx, cur);
+  }
+  return new Map([...by].filter(([, v]) => v.w > 0 && v.material).map(([k, v]) => [k, v.material]));
+}
+
 /**
  * 설비를 골랐나 — 앱으로 보낸 품목 사양에 그 자리의 상품이 있을 때만 (2026-12-02 대표님 「싱크볼, 수전, 선택 되지 않았는데 견적에 들어가 있음」).
  *   상판 발주에서 고른 모델(sinkModelId · faucetModelId) 또는 설비장에서 고른 상품(fixtureParts 의 그 자리).
@@ -269,9 +283,11 @@ export function demolitionMmOf(demolition) {
  * 상판 길이는 BOM 상판 줄이 있으면 그것(상판 발주서와 같은 길이), 없으면 하부장 폭 합(+ 멍장 띄움).
  * 싱크볼 · 수전 · 후드는 그 설비장이 있고 상품을 골랐을 때만 (생산 설정 단가).
  */
-export function extraCostLines(design, Q, bom = null, demolition = undefined) {
+export function extraCostLines(design, Q, bom = null, demolition = undefined, tops = null) {
   const items = (design && Array.isArray(design.items)) ? design.items : [];
   const topLen = bomTopLengths(bom);
+  // 동결 때 고른 상판 단가 (price-resolve.js quotePricesOf tops — 2026-12-03 조사 참고가). 없거나 단가가 없으면 예전 셈(생산 설정 인조대리석 단가)
+  const topPrice = new Map((Array.isArray(tops) ? tops : []).filter((t) => t && Number.isInteger(t.index) && Number(t.unit_price) > 0).map((t) => [t.index, t]));
   const lines = [];
   let demolitionMm = 0;
   let cabinets = false;
@@ -283,7 +299,9 @@ export function extraCostLines(design, Q, bom = null, demolition = undefined) {
     if (input.category !== 'door' && demolition === undefined) demolitionMm += a.lower_cabinets.reduce((s, c) => s + c.width_mm, 0) + a.upper_cabinets.reduce((s, c) => s + c.width_mm, 0);
     const specs = (items[input.index] && items[input.index].specs) || {};
     const ct = (a.countertop_length_mm > 0 && topLen.has(input.index) ? topLen.get(input.index) : num(a.countertop_length_mm)) / 1000;
-    if (ct > 0) lines.push({ name: `${label} 상판 (인조대리석)`, qty: Math.round(ct * 100) / 100, unit: 'm', cost: ct * Q.countertopPerMeter, key: 'countertop' });
+    const tp = topPrice.get(input.index);
+    if (ct > 0 && tp) lines.push({ name: `${label} 상판 (${tp.material})`, qty: Math.round(ct * 100) / 100, unit: 'm', cost: ct * Number(tp.unit_price), key: 'countertop', source: tp.source });
+    else if (ct > 0) lines.push({ name: `${label} 상판 (인조대리석)`, qty: Math.round(ct * 100) / 100, unit: 'm', cost: ct * Q.countertopPerMeter, key: 'countertop' });
     if (a.has_sink && pickedFixture(specs, 'sink')) lines.push({ name: `${label} 싱크볼`, qty: 1, unit: '개', cost: Q.sinkBowl, key: 'sinkBowl' });
     if (a.has_sink && pickedFixture(specs, 'faucet')) lines.push({ name: `${label} 수전`, qty: 1, unit: '개', cost: Q.faucet, key: 'faucet' });
     if (a.has_hood && pickedFixture(specs, 'hood')) lines.push({ name: `${label} 후드`, qty: 1, unit: '개', cost: Q.hood, key: 'hood' });
@@ -396,9 +414,9 @@ export function calculateSheetQuote({ design, bom, cutPlan, settings = {}, extra
   const extraCost = {};
   // 금액이 아직 없는 줄 (철거 미확정) — 이름만 적고 합계에 넣지 않는다
   const pendingItems = [];
-  for (const x of extraCostLines(design, Q, bom, demolition)) {
+  for (const x of extraCostLines(design, Q, bom, demolition, P && prices ? prices.tops : null)) {
     if (x.pending) { pendingItems.push({ name: x.name, quantity: '-', unit_price: null, total: 0, pending: true }); continue; }
-    if (x.qty > 0 && x.cost > 0) { add(x.name, x.qty, x.unit, x.cost, x.key, P ? EXTRA_SOURCE[x.key] || 'settings' : undefined); extraCost[x.key] = (extraCost[x.key] || 0) + x.cost; }
+    if (x.qty > 0 && x.cost > 0) { add(x.name, x.qty, x.unit, x.cost, x.key, P ? x.source || EXTRA_SOURCE[x.key] || 'settings' : undefined); extraCost[x.key] = (extraCost[x.key] || 0) + x.cost; }
   }
 
   const priceWith = (rate) => {

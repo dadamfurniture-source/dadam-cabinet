@@ -121,8 +121,9 @@ export function partClassOfRow(row) {
 /**
  * 상판 업체에 발주하는 석재 상판 — 사내 재단 · 라벨에서 뺀다 (엔진 nesting-engine.js isOutsourcedTop 과 같은 규칙,
  * 2026-11-05 사장님 「석재 상판은 사내 재단 원장에서 뺀다」). MDF · PB 상판은 사내 재단 그대로. 발주는 상판 발주 요청서.
+ * 2026-12-03 대표님: PT 상판(포스트포밍 30T)도 상판 업체 발주 (엔진 #1857).
  */
-export const OUTSOURCED_TOP_MATERIALS = Object.freeze(['인조대리석', '엔지니어드 스톤', '세라믹']);
+export const OUTSOURCED_TOP_MATERIALS = Object.freeze(['인조대리석', '엔지니어드 스톤', '세라믹', 'PT']);
 export function isOutsourcedTopRow(row) {
   if (!row) return false;
   const isTop = row.slot === 'top' || String(row.part || '') === '상판';

@@ -13,7 +13,7 @@ import { ForbiddenError, ValidationError, clearHqCompanyCache } from '../src/sup
 import { clearAdminCache } from '../src/reports/admin.js';
 import fs from 'node:fs';
 import { PRICE_LINES_MAX, SETTINGS_EDGE_T, SETTINGS_TOP_MATERIAL, plannerColors, plannerCut, plannerPrices, priceLines, stockPricesOf } from '../src/planner-prices.js';
-import { COLOR_NAMES_MAX, COLOR_NAME_MAX, bandOf, mergeSettings, sanitizeSettings, writeCompanySettings } from '../src/production/service.js';
+import { COLOR_NAMES_MAX, COLOR_NAME_MAX, TOP_MATERIAL_NAMES, bandOf, mergeSettings, sanitizeSettings, writeCompanySettings } from '../src/production/service.js';
 import { BAND_MODES, CUT_LIMITS, DEFAULT_BAND, DEFAULT_CUT, DEFAULT_QUOTE } from '../src/production/standards.js';
 import { HARDWARE_PRICE_KEYS, areaSheets, boardPriceKeyOf, hardwareCounts } from '../src/quote-sheet.js';
 
@@ -286,7 +286,8 @@ test('색 기본 이름 (2026-12-02 사장님 「몸통 · 우라 기본값 = �
   assert.deepEqual(sanitizeSettings({ colors: { body: ['화이트'], defaults: {} } }).colors, { body: ['화이트'] });
   assert.deepEqual(sanitizeSettings({ colors: { body: ['화이트'], defaults: null } }).colors, { body: ['화이트'] });
   assert.throws(() => sanitizeSettings({ colors: { body: ['화이트'], defaults: { body: '그레이' } } }), /colors\.defaults\.body 는 그 목록에 있는 이름이어야 합니다/);
-  assert.throws(() => sanitizeSettings({ colors: { body: ['화이트'], defaults: { door: '화이트' } } }), /알 수 없는 설정: colors\.defaults\.door/);
+  assert.throws(() => sanitizeSettings({ colors: { body: ['화이트'], defaults: { door: '화이트' } } }), /colors\.defaults\.door 값이 맞지 않습니다/);
+  assert.throws(() => sanitizeSettings({ colors: { body: ['화이트'], defaults: { wall: '화이트' } } }), /알 수 없는 설정: colors\.defaults\.wall/);
   assert.throws(() => sanitizeSettings({ colors: { body: ['화이트'], defaults: ['화이트'] } }), ValidationError);
   // 읽기 — 목록에서 빠진 기본은 버린다 (목록만 고친 옛 화면)
   assert.deepEqual(mergeSettings({ colors: { body: ['화이트'], back: [], defaults: { body: '화이트', back: '오크' } } }).colors, { body: ['화이트'], back: [], defaults: { body: '화이트' } });
@@ -301,6 +302,26 @@ test('색 기본 이름 (2026-12-02 사장님 「몸통 · 우라 기본값 = �
     assert.deepEqual((await plannerColors(ENV, { user: u(STAFF) })).defaults, { body: '오크', back: '백색' });
     await writeCompanySettings(ENV, { companyId: P1, user: u(OWNER), body: { colors: { body: ['화이트', '오크'], back: ['백색'] } } });
     assert.equal('defaults' in (await plannerColors(ENV, { user: u(STAFF) })), false);
+  });
+});
+
+test('도어 색 · 상판 재질 · 상판 색 기본값 (2026-12-03 대표님 「색상 단계의 도어, 상판, 몸통, 우라는 생산 설정 기본값으로」) — 모양이 맞는 코드만', async () => {
+  assert.deepEqual(sanitizeSettings({ colors: { defaults: { door: 'YR-LX101', topMaterial: 'PT', top: 'TOP-HM-S028' } } }).colors,
+    { defaults: { door: 'YR-LX101', topMaterial: 'PT', top: 'TOP-HM-S028' } });
+  assert.deepEqual(sanitizeSettings({ colors: { defaults: { door: '', top: null, topMaterial: '' } } }).colors, {});
+  assert.throws(() => sanitizeSettings({ colors: { defaults: { top: 'HM-S028' } } }), /colors\.defaults\.top 값이 맞지 않습니다/);
+  assert.throws(() => sanitizeSettings({ colors: { defaults: { topMaterial: '대리석' } } }), /colors\.defaults\.topMaterial 값이 맞지 않습니다/);
+  // 읽기 — 모양이 깨진 값은 버린다
+  assert.deepEqual(mergeSettings({ colors: { defaults: { door: 'yr', top: 'TOP-CHC', topMaterial: '세라믹' } } }).colors,
+    { body: [], back: [], defaults: { top: 'TOP-CHC', topMaterial: '세라믹' } });
+  // 엔진 상판 재질 목록과 같은 이름 · 차례 (엔진 data-constants.js TOP_MATERIALS)
+  const src = fs.readFileSync(new URL('../../../js/detaildesign/data-constants.js', import.meta.url), 'utf8');
+  const m = src.match(/const TOP_MATERIALS = (\{[^}]*\});/);
+  assert.deepEqual(Object.keys(Function(`return ${m[1]}`)()), [...TOP_MATERIAL_NAMES]);
+  const db = makeDb();
+  await withDb(db, async () => {
+    await writeCompanySettings(ENV, { companyId: P1, user: u(OWNER), body: { colors: { body: ['화이트'], back: [], defaults: { body: '화이트', door: 'YR-LX101', topMaterial: 'PT', top: 'TOP-CHC' } } } });
+    assert.deepEqual((await plannerColors(ENV, { user: u(STAFF) })).defaults, { body: '화이트', door: 'YR-LX101', topMaterial: 'PT', top: 'TOP-CHC' });
   });
 });
 

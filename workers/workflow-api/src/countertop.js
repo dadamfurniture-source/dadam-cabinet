@@ -38,6 +38,7 @@ export const TOP_VENDOR_KEY = Object.freeze({
   '인조대리석': 'topMarble',
   '엔지니어드 스톤': 'topStone',
   '세라믹': 'topCeramic',
+  'PT': 'topPt',   // 2026-12-03 대표님 「PT 상판 30T · 상판 업체 발주」
 });
 
 const num = (v) => {
