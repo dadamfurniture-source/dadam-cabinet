@@ -10,11 +10,18 @@
    금액 없이 표만 두고 「가격을 불러오지 못했습니다」를 알린다. 크레딧을 못 읽으면 그 줄만 비운다.
    Standard 는 결제 대상이 아니라 /plans 에 없다 — 「무료」는 plans.html 에 적혀 있다.
 
+   크레딧 충전 (2026-12-03 충전 계획 4단계 — 약관 초안 제7조의2)
+     payments-api GET /credit-topups/packs (공개) · GET /credit-topups (로그인) — 둘 다 읽혀야 칸을 연다.
+     고객에게 열기 전(packs.open=false)에는 서버가 관리자에게만 내역을 준다 → 관리자에게만 보인다 (「본사 확인용」 표시)
+     금액 고르기 → 결제 전 확인 글 · 동의 칸 → POST /credit-topups/checkout { amount_krw, agreed: true } → 토스 결제창(CARD)
+     → 돌아오면 segan/pay.html 이 승인한다 (pay.js). 7일 안 · 미사용 충전분은 내역에서 「결제 취소」 (POST /credit-topups/cancel)
+     금액 · 크레딧 · 환불 비율은 서버 값 그대로 — 이 파일에 적지 않는다
+
    가입 단추: Manager · Expert 「결제하고 시작」, Agent 「신청하기」 — 모두 me.html#partner
    (결제 · 신청 흐름은 마이페이지 팩토리 칸 segan/partner.js. 로그인이 없으면 그 화면의 로그인 안내가
    돌아올 곳에 #partner 를 붙인다 — me.js keepHashOnGate).
    ============================================================ */
-/* global window, document, fetch */
+/* global window, document, fetch, location, URL */
 (function () {
   'use strict';
 
@@ -136,10 +143,286 @@
     return { missing: missing };
   }
 
+  // ── 크레딧 충전 ─────────────────────────────────────────
+  var TOPUP = {
+    agree: '위 내용을 확인했고 결제에 동의합니다',
+    minor: '미성년자가 법정대리인의 동의 없이 결제하면 취소할 수 있습니다.',
+    notOwner: '팩토리 충전은 팩토리 대표만 할 수 있습니다. 충전한 크레딧은 팩토리 구성원이 함께 씁니다.',
+    failed: '결제를 시작하지 못했습니다. 잠시 뒤 다시 시도해 주세요.',
+    module: '결제창을 불러오지 못했습니다. 잠시 뒤 다시 열어 주세요.',
+    empty: '아직 충전한 내역이 없습니다.',
+    cancelAsk: '{won} 결제를 취소합니다. {cr} 크레딧이 빠집니다.',
+    cancelled: '결제를 취소했습니다.',
+    cancelFail: '취소하지 못했습니다. 잠시 뒤 다시 시도해 주세요.',
+    status: { paid: '사용 중', cancelled: '결제 취소', refunded: '환불', expired: '기간 끝' },
+  };
+  var ts = { packs: [], pick: null, session: null, base: '', cost: null, data: null, busy: false };
+
+  function won(n) {
+    var v = Number(n) || 0;
+    return v % 10000 === 0 ? num(v / 10000) + '만 원' : num(v) + '원';
+  }
+  function pct(rate) {
+    return Math.round(Number(rate) * 100) + ' %';
+  }
+  function day(iso) {
+    var t = Date.parse(iso || '');
+    if (!t) return '';
+    var d = new Date(t + 9 * 3600 * 1000); // 한국 날짜
+    return d.getUTCFullYear() + '. ' + (d.getUTCMonth() + 1) + '. ' + d.getUTCDate() + '.';
+  }
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  async function topupFetch(method, path, body) {
+    var headers = { 'Content-Type': 'application/json' };
+    if (ts.session) headers.Authorization = 'Bearer ' + ts.session.access_token;
+    var res = await fetch(ts.base + path, {
+      method: method,
+      headers: headers,
+      body: method === 'GET' ? undefined : JSON.stringify(body || {}),
+    });
+    var data = null;
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+    return { status: res.status, ok: res.ok && !!(data && data.success), body: data || {} };
+  }
+
+  /** 결제 바로 전 확인 글 — 고른 금액의 크레딧 · 기간 · 환불 기준 (약관 초안 「충전 결제 바로 전」) */
+  function termsLines(p) {
+    if (!p) return [];
+    return [
+      won(p.amount_krw) + '(VAT 포함) · ' + num(p.credits) + ' 크레딧 · 충전한 날부터 5년 동안 씁니다.',
+      '결제 후 7일 안에 이 충전분을 쓰지 않았으면 전액 취소됩니다. 그 뒤에는 남은 크레딧의 ' +
+        pct(p.refund_rate) +
+        '를 돌려드립니다.',
+      TOPUP.minor,
+    ];
+  }
+
+  function renderPacks() {
+    var box = $('plPacks');
+    box.textContent = '';
+    ts.packs.forEach(function (p) {
+      var b = el('button', 'pl-pack');
+      b.type = 'button';
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', String(ts.pick === p.amount_krw));
+      b.setAttribute('data-amount', String(p.amount_krw));
+      b.appendChild(el('span', 'pl-pack-won', won(p.amount_krw)));
+      b.appendChild(el('span', 'pl-pack-cr', num(p.credits) + ' 크레딧'));
+      if (ts.cost > 0) {
+        var times = Math.floor(p.credits / ts.cost);
+        b.appendChild(el('span', 'pl-pack-sub', '연출컷 ' + num(times) + '회'));
+      }
+      b.addEventListener('click', function () {
+        ts.pick = p.amount_krw;
+        renderPacks();
+        renderTerms();
+      });
+      box.appendChild(b);
+    });
+  }
+
+  function picked() {
+    return ts.packs.filter(function (p) {
+      return p.amount_krw === ts.pick;
+    })[0];
+  }
+
+  function renderTerms() {
+    var ul = $('plTopupTerms');
+    ul.textContent = '';
+    termsLines(picked()).forEach(function (line) {
+      ul.appendChild(el('li', '', line));
+    });
+    $('plTopupBuy').disabled = ts.busy || !picked() || !$('plTopupAgree').checked;
+  }
+
+  function renderList() {
+    var ul = $('plTopupList');
+    ul.textContent = '';
+    var items = (ts.data && ts.data.items) || [];
+    if (!items.length) {
+      ul.appendChild(el('li', 'pl-tu-sub', TOPUP.empty));
+      return;
+    }
+    items.forEach(function (t) {
+      var li = el('li');
+      li.appendChild(el('span', '', won(t.amount_krw) + ' · ' + num(t.credits) + ' 크레딧'));
+      li.appendChild(el('span', '', TOPUP.status[t.status] || t.status));
+      if (t.status === 'paid') li.appendChild(el('span', '', '남은 ' + num(t.remaining)));
+      if (t.cancellable && ts.data.can_buy) {
+        var btn = el('button', 'in-btn', '결제 취소');
+        btn.type = 'button';
+        btn.addEventListener('click', function () {
+          askCancel(li, t);
+        });
+        li.appendChild(btn);
+      }
+      var sub = day(t.paid_at) + (t.expires_at && t.status === 'paid' ? ' · ' + day(t.expires_at) + '까지' : '');
+      if (t.refund_amount_krw != null) sub += ' · 돌려받은 금액 ' + num(t.refund_amount_krw) + '원';
+      li.appendChild(el('span', 'pl-tu-sub', sub));
+      ul.appendChild(li);
+    });
+  }
+
+  /** 결제 취소 — 화면 안에서 한 번 더 묻는다 (알림창을 쓰지 않는다) */
+  function askCancel(li, t) {
+    if (li.querySelector('.pl-tu-ask')) return;
+    var ask = el('div', 'pl-tu-sub pl-tu-ask');
+    ask.appendChild(
+      el('span', '', TOPUP.cancelAsk.replace('{won}', won(t.amount_krw)).replace('{cr}', num(t.credits)) + ' ')
+    );
+    var yes = el('button', 'in-btn', '취소하기');
+    yes.type = 'button';
+    yes.addEventListener('click', async function () {
+      yes.disabled = true;
+      var msg = $('plTopupMsg');
+      try {
+        var r = await topupFetch('POST', '/credit-topups/cancel', { id: t.id });
+        msg.textContent = r.ok ? TOPUP.cancelled : r.body.message || TOPUP.cancelFail;
+      } catch {
+        msg.textContent = TOPUP.cancelFail;
+      }
+      await reloadTopups();
+    });
+    ask.appendChild(yes);
+    li.appendChild(ask);
+  }
+
+  function renderWallet(w) {
+    var line = '';
+    if (w && typeof w.topup === 'number') {
+      line = '쓸 수 있는 충전 크레딧 ' + num(w.topup);
+      if (w.topup > 0 && w.topup_expires) line += ' · 가장 먼저 끝나는 날 ' + day(w.topup_expires);
+    }
+    $('plTopupWallet').textContent = line;
+  }
+
+  async function loadWallet() {
+    var sb = client();
+    if (!sb || !ts.session) return null;
+    try {
+      var r = await sb.rpc('my_credit_wallet');
+      return Array.isArray(r && r.data) ? r.data[0] : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function reloadTopups() {
+    var r = await topupFetch('GET', '/credit-topups');
+    if (!r.ok) return false;
+    ts.data = r.body.data || { items: [], can_buy: false };
+    renderList();
+    renderWallet(await loadWallet());
+    return true;
+  }
+
+  async function buy() {
+    var p = picked();
+    var msg = $('plTopupMsg');
+    if (!p || !$('plTopupAgree').checked) return;
+    ts.busy = true;
+    renderTerms();
+    msg.textContent = '';
+    try {
+      var r = await topupFetch('POST', '/credit-topups/checkout', { amount_krw: p.amount_krw, agreed: true });
+      if (!r.ok) {
+        msg.textContent = r.body.message || TOPUP.failed;
+        return;
+      }
+      var d = r.body.data || {};
+      if (!d.client_key || typeof window.TossPayments !== 'function') {
+        msg.textContent = TOPUP.module;
+        return;
+      }
+      // 돌아올 곳 — 수금 결제와 같은 결과 화면 (pay.js 가 주문번호로 충전 승인을 고른다)
+      await window.TossPayments(d.client_key).requestPayment('CARD', {
+        amount: d.amount,
+        orderId: d.order_id,
+        orderName: d.order_name,
+        successUrl: new URL('pay.html', location.href).href,
+        failUrl: new URL('pay.html?result=fail&kind=topup', location.href).href,
+      });
+    } catch (e) {
+      // 결제창을 닫으면(USER_CANCEL) 아무 말 없이
+      if (!(e && e.code === 'USER_CANCEL')) msg.textContent = (e && e.message) || TOPUP.failed;
+    } finally {
+      ts.busy = false;
+      renderTerms();
+    }
+  }
+
+  /** 충전 칸 열기 — 충전 값을 읽고, 로그인한 사람의 내역을 서버가 주면(열었거나 관리자) 보인다 */
+  async function startTopup(cost) {
+    var box = $('plTopup');
+    ts.base = (config().paymentsApi && config().paymentsApi.url) || '';
+    if (!box || !ts.base) return false;
+    ts.cost = cost;
+    var shell = window.SeganShell;
+    var ready = shell && shell.ready ? await shell.ready.catch(function () { return null; }) : null;
+    ts.session = ready && ready.session;
+    if (!ts.session) {
+      // 셸이 세션을 못 넘겨주면 직접 (pay.js 와 같다)
+      try {
+        var sb = client();
+        var got = sb && (await sb.auth.getSession());
+        ts.session = got && got.data ? got.data.session : null;
+      } catch {
+        ts.session = null;
+      }
+    }
+    if (!ts.session) return false;
+    var packs;
+    try {
+      packs = await topupFetch('GET', '/credit-topups/packs');
+    } catch {
+      return false;
+    }
+    if (!packs.ok || !Array.isArray(packs.body.data && packs.body.data.packs) || !packs.body.data.packs.length) return false;
+    ts.packs = packs.body.data.packs;
+    var ok = false;
+    try {
+      ok = await reloadTopups();
+    } catch {
+      ok = false;
+    }
+    if (!ok) return false; // 열기 전 · 관리자가 아님 (403 topup_closed) — 칸을 숨긴 채로
+    $('plTopupAdmin').hidden = packs.body.data.open === true;
+    renderPacks();
+    renderTerms();
+    var buyBtn = $('plTopupBuy');
+    var agree = $('plTopupAgree');
+    if (!ts.data.can_buy) {
+      $('plPacks').hidden = true;
+      agree.closest('label').hidden = true;
+      buyBtn.hidden = true;
+      $('plTopupMsg').textContent = TOPUP.notOwner;
+    }
+    agree.addEventListener('change', renderTerms);
+    buyBtn.addEventListener('click', buy);
+    box.hidden = false;
+    if (location.hash === '#topup') box.scrollIntoView();
+    return true;
+  }
+
   async function start() {
     if (!$('plTiers')) return null;
     var got = await Promise.all([loadPlans(), loadCredits()]);
-    return render(got[0], got[1]);
+    var out = render(got[0], got[1]);
+    // 충전 칸은 따로 — 등급 표는 기다리지 않는다 (SeganPlans.topupReady → 칸을 열었는지)
+    api.topupReady = startTopup(got[1].cost).catch(function () {
+      return false;
+    });
+    return out;
   }
 
   var api = {
@@ -149,6 +432,8 @@
     priceText: priceText,
     creditText: creditText,
     render: render,
+    TOPUP: TOPUP,
+    termsLines: termsLines,
   };
   window.SeganPlans = api;
   api.ready = new Promise(function (resolve) {

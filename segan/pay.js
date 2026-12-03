@@ -7,6 +7,8 @@
                POST /order-payments/checkout { payment_id } → { order_id, amount, order_name, client_key }
                     409 waiting_deposit → { transaction: { virtual_account } }
                POST /order-payments/confirm  { paymentKey, orderId, amount } → { transaction }
+   충전      주문번호가 dadamtopup- 이면 크레딧 충전 (2026-12-03 · 구독 화면 segan/plans.js 가 결제창을 연다)
+               POST /credit-topups/confirm { paymentKey, orderId, amount } → { topup } — 결과는 「크레딧 N 을 충전했습니다」
    결제창    토스 결제창 v1 (segan/me.html 이 https://js.tosspayments.com/v1/payment 를 싣는다)
                카드 · 간편결제 = CARD, 가상계좌 = VIRTUAL_ACCOUNT. 돌아올 곳 pay.html (실패면 ?result=fail)
    보이는 것  워커 /me/projects 의 수금 일정 한 줄 { id, payable, online }
@@ -59,7 +61,11 @@
     payFail: '결제하지 못했습니다',
     noInfo: '결제 정보가 없습니다. 마이페이지에서 다시 결제해 주세요.',
     login: '로그인이 끝났습니다. 다시 로그인한 뒤 마이페이지에서 확인해 주세요.',
+    topupDone: '크레딧 {cr} 을 충전했습니다',
+    topupNote: '충전한 날부터 5년 동안 씁니다. 충전 내역은 구독 화면에서 봅니다.',
+    topupFail: '충전하지 못했습니다',
   };
+  var TOPUP_PREFIX = 'dadamtopup-'; // payments-api src/topup.js TOPUP_PREFIX
 
   function esc(v) {
     if (v === null || v === undefined) return '';
@@ -249,6 +255,20 @@
     return { kind: 'none' };
   }
 
+  /** 충전 승인 응답 → 결과 화면 */
+  function topupResultHtml(t) {
+    if (t && t.status === 'paid') {
+      return (
+        '<p class="sg-title">' +
+        esc(TEXT.topupDone.replace('{cr}', Number(t.credits).toLocaleString('ko-KR'))) +
+        '</p><p class="sg-note">' +
+        esc(TEXT.topupNote) +
+        '</p><p class="sg-note"><a href="plans.html#topup">구독 화면으로</a></p>'
+      );
+    }
+    return '<p class="sg-title">' + esc(TEXT.topupFail) + '</p><p class="sg-note">' + esc(TEXT.failed) + '</p>';
+  }
+
   /** 승인 응답의 결제 한 줄 → 결과 화면 */
   function resultHtml(tx) {
     if (tx && tx.status === 'paid') {
@@ -327,9 +347,10 @@
       show(box, '<p class="sg-note">' + esc(TEXT.login) + '</p>');
       return;
     }
+    var topup = String(r.orderId).indexOf(TOPUP_PREFIX) === 0;
     var res;
     try {
-      res = await post('/order-payments/confirm', session, {
+      res = await post(topup ? '/credit-topups/confirm' : '/order-payments/confirm', session, {
         paymentKey: r.paymentKey,
         orderId: r.orderId,
         amount: r.amount,
@@ -356,6 +377,10 @@
       );
       return;
     }
+    if (topup) {
+      show(box, topupResultHtml((res.body.data || {}).topup));
+      return;
+    }
     show(box, resultHtml((res.body.data || {}).transaction));
   }
 
@@ -370,6 +395,8 @@
     start: start,
     readResult: readResult,
     resultHtml: resultHtml,
+    topupResultHtml: topupResultHtml,
+    TOPUP_PREFIX: TOPUP_PREFIX,
     initPage: initPage,
   };
 
