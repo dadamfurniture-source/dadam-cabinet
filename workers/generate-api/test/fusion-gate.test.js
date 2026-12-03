@@ -189,7 +189,9 @@ test('목록 — 회차마다 사진 수 · 조합 수 · 판정 수, 공간 →
     { ...j.runs[0], params: undefined },
     { id: RUN, round: 1, kind: 'fusion', label: '첫 회차', params: undefined, created_at: '2026-12-02T01:00:00.000Z', closed_at: null, sites: 2, refs: 1, items: 3, ok: 1, bad: 1 }
   );
-  assert.deepEqual(Object.keys(j.spaces), ['kitchen', 'dressroom', 'bedroom_main', 'bedroom_small', 'study', 'entrance']);
+  // 2026-12-03 대표님 — 거실 · 아이방 · 세탁실 · 기타를 더했다 (기타는 미리 켜는 품목이 없다)
+  assert.deepEqual(Object.keys(j.spaces), ['kitchen', 'living', 'bedroom_main', 'bedroom_small', 'kids', 'dressroom', 'study', 'laundry', 'entrance', 'other']);
+  assert.deepEqual(GATE_SPACES.other.categories, []);
   assert.deepEqual(j.spaces, GATE_SPACES);
   // 공간의 품목 후보는 모두 지금 있는 품목 열 가지 안이다 (새 품목을 만들지 않는다)
   for (const s of Object.values(GATE_SPACES)) assert.ok(s.categories.every((k) => k in CATEGORIES));
