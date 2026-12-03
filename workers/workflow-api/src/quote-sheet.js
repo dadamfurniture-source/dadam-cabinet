@@ -162,22 +162,45 @@ function pickedFixture(specs, slot) {
   return Array.isArray(s.fixtureParts) && s.fixtureParts.some((p) => p && p.slot === slot && p.name);
 }
 
+/** 철거를 아직 확정하지 않은 견적의 줄 이름 — 금액 없이 적는다 (합계에 들지 않는다) */
+export const DEMOLITION_PENDING_NAME = '기존 철거 — 실측 전 미확정';
+/** 철거 길이를 적는 부위 (mm) — 실측 칸 · 철거 지시서와 같은 차례 */
+export const DEMOLITION_PARTS = Object.freeze([
+  ['upper_mm', '상부장'],
+  ['lower_mm', '하부장'],
+  ['tall_mm', '키큰장'],
+  ['wardrobe_mm', '붙박이장'],
+]);
+
+/** 확정한 철거 길이 합 (mm) — state yes 일 때만, 그 밖은 0 */
+export function demolitionMmOf(demolition) {
+  if (!demolition || demolition.state !== 'yes') return 0;
+  return DEMOLITION_PARTS.reduce((s, [k]) => s + Math.max(0, num(demolition[k])), 0);
+}
+
 /**
  * 상판·설비·철거 원가 줄 — 설계 품목마다 (adapters.buildQuoteInputs 의 분석을 그대로 쓴다).
- * 철거는 단가표 견적과 같이 상·하부 길이 합으로 견적당 한 줄.
+ * 철거는 견적당 한 줄 (2026-12-03 대표 「철거는 실측 때 확정」 — demolition 인자):
+ *   undefined          예전 그대로 — 새 장 상·하부 길이 합 (실측 표가 없는 DB · 실측을 박기 전 동결본의 다시 계산)
+ *   null               실측 전 미확정 — 금액 없는 줄 { pending: true } 하나 (합계에 들지 않는다)
+ *   { state: 'none' }  철거 없음 — 줄 없음
+ *   { state: 'yes', upper_mm, lower_mm, tall_mm, wardrobe_mm }  실측에서 적은 길이 합 × m당 단가
+ *   도어교체만인 설계는 어느 경우든 철거 줄이 없다 (몸통을 그대로 둔다).
  * 상판 길이는 BOM 상판 줄이 있으면 그것(상판 발주서와 같은 길이), 없으면 하부장 폭 합(+ 멍장 띄움).
  * 싱크볼 · 수전 · 후드는 그 설비장이 있고 상품을 골랐을 때만 (생산 설정 단가).
  */
-export function extraCostLines(design, Q, bom = null) {
+export function extraCostLines(design, Q, bom = null, demolition = undefined) {
   const items = (design && Array.isArray(design.items)) ? design.items : [];
   const topLen = bomTopLengths(bom);
   const lines = [];
   let demolitionMm = 0;
+  let cabinets = false;
   for (const input of buildQuoteInputs(design)) {
     const a = input.analysis;
     const label = input.label;
     // 도어교체는 몸통을 그대로 두므로 철거할 캐비닛이 없다 (2026-10-20 사장님 카드 「철거 빼기」). 시공 줄은 그대로.
-    if (input.category !== 'door') demolitionMm += a.lower_cabinets.reduce((s, c) => s + c.width_mm, 0) + a.upper_cabinets.reduce((s, c) => s + c.width_mm, 0);
+    if (input.category !== 'door') cabinets = true;
+    if (input.category !== 'door' && demolition === undefined) demolitionMm += a.lower_cabinets.reduce((s, c) => s + c.width_mm, 0) + a.upper_cabinets.reduce((s, c) => s + c.width_mm, 0);
     const specs = (items[input.index] && items[input.index].specs) || {};
     const ct = (a.countertop_length_mm > 0 && topLen.has(input.index) ? topLen.get(input.index) : num(a.countertop_length_mm)) / 1000;
     if (ct > 0) lines.push({ name: `${label} 상판 (인조대리석)`, qty: Math.round(ct * 100) / 100, unit: 'm', cost: ct * Q.countertopPerMeter, key: 'countertop' });
@@ -185,6 +208,8 @@ export function extraCostLines(design, Q, bom = null) {
     if (a.has_sink && pickedFixture(specs, 'faucet')) lines.push({ name: `${label} 수전`, qty: 1, unit: '개', cost: Q.faucet, key: 'faucet' });
     if (a.has_hood && pickedFixture(specs, 'hood')) lines.push({ name: `${label} 후드`, qty: 1, unit: '개', cost: Q.hood, key: 'hood' });
   }
+  if (demolition !== undefined) demolitionMm = cabinets ? demolitionMmOf(demolition) : 0;
+  if (cabinets && demolition === null) lines.push({ name: DEMOLITION_PENDING_NAME, qty: 0, unit: 'm', cost: 0, key: 'demolition', pending: true });
   const dm = demolitionMm / 1000;
   if (dm > 0 && Q.demolitionPerMeter > 0) lines.push({ name: '기존 철거', qty: Math.round(dm * 100) / 100, unit: 'm', cost: dm * Q.demolitionPerMeter, key: 'demolition' });
   return lines;
@@ -199,8 +224,9 @@ export function extraCostLines(design, Q, bom = null) {
  * @param {Array}  [input.extraItems]  금액이 이미 정해진 줄 (마진을 다시 붙이지 않는다). 기본은 없음
  * @param {Object} [input.range]  {min,max} 배수 — 확인서의 "최종 금액 범위" 문구
  * @param {boolean} [input.partnerPrice]  거래처 금액(본사 → 거래처)도 낼지. 본사 견적만 true
+ * @param {Object|null} [input.demolition]  실측에서 확정한 철거 (extraCostLines 의 demolition — undefined 면 예전 셈)
  */
-export function calculateSheetQuote({ design, bom, cutPlan, settings = {}, extraItems = [], range = null, partnerPrice = true }) {
+export function calculateSheetQuote({ design, bom, cutPlan, settings = {}, extraItems = [], range = null, partnerPrice = true, demolition = undefined }) {
   const S = { ...DEFAULT_STANDARDS, ...(settings.standards || {}) };
   const crew = { ...DEFAULT_CREW, ...(settings.crew || {}) };
   const costs = { ...DEFAULT_COSTS, ...(settings.costs || {}) };
@@ -271,7 +297,10 @@ export function calculateSheetQuote({ design, bom, cutPlan, settings = {}, extra
   if (!(c.sheetsPB > 0) && sum(body) > 0) add('몸통 부자재·작업 (일식)', 1, '식', sum(body), 'body');
   // 상판·설비·철거
   const extraCost = {};
-  for (const x of extraCostLines(design, Q, bom)) {
+  // 금액이 아직 없는 줄 (철거 미확정) — 이름만 적고 합계에 넣지 않는다
+  const pendingItems = [];
+  for (const x of extraCostLines(design, Q, bom, demolition)) {
+    if (x.pending) { pendingItems.push({ name: x.name, quantity: '-', unit_price: null, total: 0, pending: true }); continue; }
     if (x.qty > 0 && x.cost > 0) { add(x.name, x.qty, x.unit, x.cost, x.key); extraCost[x.key] = (extraCost[x.key] || 0) + x.cost; }
   }
 
@@ -280,7 +309,7 @@ export function calculateSheetQuote({ design, bom, cutPlan, settings = {}, extra
       const unitPrice = r100((l.cost * (1 + rate)) / l.qty);
       return { name: l.name, quantity: `${Math.round(l.qty * 100) / 100}${l.unit}`, unit_price: unitPrice, total: Math.round(unitPrice * l.qty) };
     });
-    const all = lines.concat(extraItems);
+    const all = lines.concat(extraItems, pendingItems);
     const sub = all.reduce((t, i) => t + i.total, 0);
     const v = Math.round(sub * 0.1);
     return { items: all, priced: lines.reduce((t, i) => t + i.total, 0), subtotal: sub, vat: v, total: sub + v };
@@ -301,6 +330,8 @@ export function calculateSheetQuote({ design, bom, cutPlan, settings = {}, extra
     total,
     range: range && range.min && range.max ? { min: Math.round(total * range.min), max: Math.round(total * range.max) } : null,
     skipped: [],
+    // 철거를 어떻게 셌나 — legacy(예전 셈) · unconfirmed(실측 전 미확정) · none(없음) · yes(실측 길이). 도어교체만이면 none
+    demolition: demolitionStateOf(design, demolition),
     margin_rate: Q.marginRate,
     // 거래처(인테리어 업체) 금액 — 같은 원가 줄에 거래처 마진율. 본사 견적이 아니면 null
     partner: partner && { items: partner.items, subtotal: partner.subtotal, vat: partner.vat, total: partner.total, margin_rate: Q.partnerMarginRate },
@@ -326,6 +357,13 @@ export function calculateSheetQuote({ design, bom, cutPlan, settings = {}, extra
       area_m2: areaInfo ? areaInfo.areaM2 : null,
     },
   };
+}
+
+function demolitionStateOf(design, demolition) {
+  if (demolition === undefined) return 'legacy';
+  const cabinets = buildQuoteInputs(design).some((i) => i.category !== 'door');
+  if (!cabinets) return 'none';
+  return demolition === null ? 'unconfirmed' : demolition.state;
 }
 
 function roundAll(o) {

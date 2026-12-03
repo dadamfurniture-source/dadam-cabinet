@@ -24,6 +24,7 @@ import { siteBlock, moduleSheet, scheduleSheet, itemLabel, isLineRow, SITE_CSS, 
 import { elevationBlock, renderBoxes, drawingTitle, LAYOUT2_ELEV_SCALE } from './work-order.js';
 import { materialsOf, isOutsourcedTopRow } from '../work-order-data.js';
 import { checkListOfDoc, itemsFor, itemApplies } from '../work/check-items.js';
+import { DEMOLITION_PARTS, demolitionMmOf } from '../quote-sheet.js';
 
 /** 문서 종류 → 이름 · 확인 역할 · 확인 칸 제목 */
 export const SITE_ORDERS = Object.freeze({
@@ -86,6 +87,24 @@ function drawingSheet(doc, snapshot, renderUrls) {
 </div>`;
 }
 
+/**
+ * 철거 범위 (철거 지시서) — 실측에서 확정해 발행 때 고정한 것 (documents.js render_payload.demolition — 2026-12-03 대표님 「철거는 실측 때 확정」).
+ *   yes = 부위마다 길이 · 합 · 메모, unconfirmed = 「실측 전 — 현장에서 확인」. 칸이 없는 옛 문서는 그리지 않는다
+ */
+export function demolitionBlock(d) {
+  if (!d || typeof d !== 'object') return '';
+  if (d.state !== 'yes') return `<h2>철거 범위</h2><div class="freetext">실측 전 — 철거할 가구 길이를 현장에서 확인해 주세요</div>`;
+  const rows = DEMOLITION_PARTS.filter(([k]) => Number(d[k]) > 0)
+    .map(([k, label]) => tr([esc(label), num(d[k])], ['', 'num']))
+    .join('');
+  return `<h2>철거 범위 <span class="hint">실측에서 확정한 길이 (mm)</span></h2>
+  <table>
+    ${thead(['부위', '길이 (mm)'])}
+    <tbody>${rows}${tr(['<b>합계</b>', `<b>${num(demolitionMmOf(d))}</b>`], ['', 'num'])}</tbody>
+  </table>
+  ${typeof d.note === 'string' && d.note ? `<div class="freetext">${esc(d.note)}</div>` : ''}`;
+}
+
 /** 확인 칸 — 그 역할의 항목 (필수 · 사진 표시). 목록이 없는 문서면 그리지 않는다 */
 function checksBlock(doc, snapshot, kind) {
   const list = itemsFor(checkListOfDoc(doc), kind.role, 'order').filter((x) => x.paper !== 'sign' && itemApplies(x, null, snapshot));
@@ -115,6 +134,8 @@ function coverSheet(doc, snapshot, site, worker, kind, memo, photos) {
   ${text ? `<h2>사무실 메모</h2><div class="freetext">${esc(text)}</div>` : ''}
 
   ${siteBlock(s, worker)}
+
+  ${doc.doc_type === 'demolition_order' ? demolitionBlock((doc.render_payload || {}).demolition) : ''}
 
   ${s.notes ? `<h2>특기 사항</h2><div class="freetext">${esc(s.notes)}</div>` : ''}
 

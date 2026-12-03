@@ -5,11 +5,12 @@
  *   POST /designs/:designId/work-sheets/issue   { doc_type, snapshot_id? }
  *     doc_type     work_order(작업지시서) · installation_order(시공 지시서) · demolition_order(철거 지시서) · delivery_order(납품 지시서) 가운데 하나
  *     snapshot_id  맞출 동결본 (플래너가 마지막으로 보낸 것). 없으면 그 설계의 가장 새 동결본
- *   → { doc_type, action: 'issued' | 'kept', reason: 'none' | 'stale' | 'site_stale' | null,
+ *   → { doc_type, action: 'issued' | 'kept' | 'skipped', reason: 'none' | 'stale' | 'site_stale' | 'no_demolition' | null,
  *       document { id, doc_no, rev, created_at }, early, carried_notes, superseded_count }
  *
  *   한 번에 문서 한 종류다 — 네 종류를 한 요청에 내면 바깥 호출 수가 요청 한도를 넘는다. 부르는 쪽(플래너 서버)이 종류마다 부른다.
  *   kept    지금 문서가 그 동결본으로 낸 것이고 현장 정보 · 일정도 그대로면 새로 내지 않는다 (판이 쓸데없이 오르지 않는다).
+ *   skipped 철거 지시서인데 실측에서 철거 없음으로 확정한 프로젝트 (2026-12-03 대표님 「철거는 실측 때 확정」 — DB 0089). document 는 null
  *   issued  지금 문서가 없거나(none) · 다른 동결본으로 낸 것이거나(stale) · 현장 문서의 현장 정보 · 일정이 바뀌었으면(site_stale) 새 판을 낸다.
  *     작업지시서 — 고객이 확인서를 승인하기 전이면 사유를 「수주 전 작업」으로 적는다 (documents.js earlyWorkOrderReason — 승인 뒤에는 사유가 없다).
  *     앞 판에 사무실이 적은 특별 지시 · 특기사항은 새 판에 그대로 잇는다 (자동으로 뽑는 지시는 새 동결본에서 다시 뽑힌다).
@@ -29,6 +30,7 @@ import { officeNotesOfDoc } from './special-notes.js';
 import { siteChanged } from './job-sheet.js';
 import { assertUuid } from './validate.js';
 import { projectCover, projectDesignIds } from './job-links.js';
+import { designMeasureOf } from '../company-project-measure.js';
 
 /** 이 길로 내는 문서 — 작업마다의 지시서 넷 (고객 확인서는 발행 창에서) */
 export const SHEET_DOC_TYPES = Object.freeze(['work_order', 'installation_order', 'demolition_order', 'delivery_order']);
@@ -91,6 +93,12 @@ export async function issueDesignSheet(env, { user, params, body, ctx }) {
   const design = await selectOne(env, 'designs', { id: `eq.${designId}`, select: 'id,project_id,company_id' });
   if (!design) throw new NotFoundError('설계를 찾을 수 없습니다');
   if (!design.project_id) throw conflict('설계를 프로젝트에 먼저 이어 주세요', 'no_project');
+  if (docType === 'demolition_order') {
+    const { measure } = await designMeasureOf(env, design);
+    if (measure && measure.demolition && measure.demolition.state === 'none') {
+      return { doc_type: docType, action: 'skipped', reason: 'no_demolition', document: null, early: false, carried_notes: 0, superseded_count: 0 };
+    }
+  }
 
   const base = pinnedId
     ? await selectOne(env, 'design_snapshots', { id: `eq.${pinnedId}`, design_id: `eq.${designId}`, select: 'id,rev' })

@@ -102,6 +102,38 @@
     visitDone: '끝낸 때',
     visitWho: '갈 사람',
     visitBtn: '실측 일정',
+    // 실측 치수 · 철거 확정 (2026-12-03 대표님 「철거는 실측 때 확정」 · 「실측과 설계가 어긋나면 확인서 발행을 막는다」 — DB 0089)
+    size: '실측 치수 · 철거',
+    sizeNone: '아직 적은 치수가 없습니다. 실측에서 벽 길이 · 천장 · 깊이와 철거할 가구 길이를 적어 주세요.',
+    sizeAdd: '실측 적기',
+    sizeEdit: '실측 고치기',
+    sizeAt: '적은 때',
+    sizeSave: '저장 (확정)',
+    sizeCancel: '그만',
+    sizeSaved: '저장했습니다. 플래너가 이 치수로 설계를 시작합니다.',
+    sizeFail: '저장하지 못했습니다. 잠시 뒤 다시 해 주세요.',
+    sizeLead:
+      '벽마다 길이(꼭) · 천장 높이 · 깊이를 mm 로 적습니다. 설계와 이 값이 허용 차이보다 어긋나면 고객 확인서를 낼 수 없습니다.',
+    sizeTol: '허용 차이 ',
+    wall: '벽',
+    wallName: '이름 (A · B …)',
+    wallLength: '길이 (mm)',
+    wallCeiling: '천장 높이 (mm)',
+    wallDepth: '깊이 (mm)',
+    wallAdd: '+ 벽',
+    wallDel: '이 벽 빼기',
+    demoHead: '철거',
+    demoPending: '미확정',
+    demoNone: '없음',
+    demoYes: '있음',
+    demoPendingText: '미확정 — 견적에 금액 없이 「실측 전 미확정」으로 적힙니다',
+    demoNoneText: '없음 — 견적 · 철거 지시서에서 뺍니다',
+    demoSum: '합 ',
+    demoNote: '철거 메모',
+    upper_mm: '상부장',
+    lower_mm: '하부장',
+    tall_mm: '키큰장',
+    wardrobe_mm: '붙박이장',
     planned: '예정',
     memo: '메모',
     modules: '모듈',
@@ -185,6 +217,234 @@
   }
   function PP() {
     return window.SeganPartnerProjects || null;
+  }
+
+  // ── 실측 치수 · 철거 (DB 0089 — 서버 company-project-measure.js) ─────────
+  var MS_WALLS_MAX = 12; // 서버 MEASURE_WALLS_MAX 와 같다
+  var DEMO_PARTS = ['upper_mm', 'lower_mm', 'tall_mm', 'wardrobe_mm']; // 서버 DEMOLITION_PARTS 차례
+  /** 1234.4 → 「1,234」 */
+  function mmText(v) {
+    var n = Math.round(Number(v));
+    return isFinite(n) ? String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',') : '';
+  }
+  /** 벽 한 줄 — 「길이 3,200 · 천장 2,400 · 깊이 600」 */
+  function wallText(w) {
+    var x = obj(w);
+    return [
+      x.length ? '길이 ' + mmText(x.length) : '',
+      x.ceiling ? '천장 ' + mmText(x.ceiling) : '',
+      x.depth ? '깊이 ' + mmText(x.depth) : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  }
+  /** 철거 한 줄 — null 미확정 · none 없음 · yes 부위 길이 · 합 · 메모 */
+  function demolitionText(d) {
+    var x = d && typeof d === 'object' ? d : null;
+    if (!x) return TEXT.demoPendingText;
+    if (x.state === 'none') return TEXT.demoNoneText;
+    var sum = 0;
+    var parts = DEMO_PARTS.filter(function (k) {
+      return Number(x[k]) > 0;
+    }).map(function (k) {
+      sum += Number(x[k]);
+      return TEXT[k] + ' ' + mmText(x[k]);
+    });
+    return (
+      TEXT.demoYes +
+      ' — ' +
+      parts.join(' · ') +
+      ' (' +
+      TEXT.demoSum +
+      mmText(sum) +
+      'mm)' +
+      (typeof x.note === 'string' && x.note ? ' · ' + x.note : '')
+    );
+  }
+  /** 고칠 거리 — 지금 값으로 (벽이 없으면 빈 벽 하나) */
+  function measureDraftOf(m) {
+    var x = obj(m);
+    var walls = arr(x.walls).map(function (w) {
+      var o = obj(w);
+      return {
+        name: o.name || '',
+        length: o.length || '',
+        ceiling: o.ceiling || '',
+        depth: o.depth || '',
+      };
+    });
+    if (!walls.length) walls.push({ name: '', length: '', ceiling: '', depth: '' });
+    var d = x.demolition && typeof x.demolition === 'object' ? x.demolition : null;
+    var demo = { note: d && d.note ? d.note : '' };
+    DEMO_PARTS.forEach(function (k) {
+      demo[k] = d && d[k] ? d[k] : '';
+    });
+    return { walls: walls, state: d ? d.state : '', demo: demo };
+  }
+  /** 보낼 본문 — 빈 벽 줄은 뺀다, 숫자 칸은 숫자로 (빈 칸 = null) */
+  function measureBodyOf(draft) {
+    var n = function (v) {
+      var t = String(v === null || v === undefined ? '' : v).trim();
+      return t === '' ? null : Number(t);
+    };
+    var walls = arr(draft.walls)
+      .filter(function (w) {
+        return ['name', 'length', 'ceiling', 'depth'].some(function (k) {
+          return String(w[k] || '').trim() !== '';
+        });
+      })
+      .map(function (w) {
+        return {
+          name: String(w.name || '').trim() || null,
+          length: n(w.length),
+          ceiling: n(w.ceiling),
+          depth: n(w.depth),
+        };
+      });
+    var demolition = null;
+    if (draft.state === 'none') demolition = { state: 'none' };
+    else if (draft.state === 'yes') {
+      demolition = { state: 'yes' };
+      DEMO_PARTS.forEach(function (k) {
+        var v = n(draft.demo[k]);
+        if (v !== null) demolition[k] = v;
+      });
+      var note = String(draft.demo.note || '').trim();
+      if (note) demolition.note = note;
+    }
+    return { walls: walls, demolition: demolition };
+  }
+  function msInput(group, i, f, label, v, type, extra) {
+    return (
+      '<label class="mk-input ps-field"><span>' +
+      esc(label) +
+      '</span><input type="' +
+      type +
+      '"' +
+      (type === 'number' ? ' inputmode="numeric" min="0" step="1"' : '') +
+      ' data-ms="' +
+      group +
+      '" data-i="' +
+      i +
+      '" data-f="' +
+      f +
+      '" value="' +
+      esc(v === null || v === undefined ? '' : String(v)) +
+      '"' +
+      (extra || '') +
+      ' /></label>'
+    );
+  }
+  /** 실측 적기 칸 — ms = { draft, busy, err } */
+  function measureFormHtml(ms, tolerance) {
+    var dr = ms.draft;
+    var walls = dr.walls
+      .map(function (w, i) {
+        return (
+          '<div data-ps="ms-wall"><p class="mk-note">' +
+          esc(TEXT.wall + ' ' + (i + 1)) +
+          '</p><div class="ps-grid">' +
+          msInput('wall', i, 'name', TEXT.wallName, w.name, 'text', ' maxlength="20"') +
+          msInput('wall', i, 'length', TEXT.wallLength, w.length, 'number') +
+          msInput('wall', i, 'ceiling', TEXT.wallCeiling, w.ceiling, 'number') +
+          msInput('wall', i, 'depth', TEXT.wallDepth, w.depth, 'number') +
+          '</div>' +
+          (dr.walls.length > 1
+            ? '<div class="rd-acts"><button type="button" class="mk-btn" data-act="ms-del" data-i="' +
+              i +
+              '">' +
+              esc(TEXT.wallDel) +
+              '</button></div>'
+            : '') +
+          '</div>'
+        );
+      })
+      .join('');
+    var pick = function (v, label) {
+      var on = dr.state === v;
+      return (
+        '<button type="button" class="mk-btn' +
+        (on ? ' mk-btn--solid' : '') +
+        '" data-act="ms-demo" data-v="' +
+        v +
+        '" aria-pressed="' +
+        (on ? 'true' : 'false') +
+        '">' +
+        esc(label) +
+        '</button>'
+      );
+    };
+    var parts =
+      dr.state === 'yes'
+        ? '<div class="ps-grid">' +
+          DEMO_PARTS.map(function (k) {
+            return msInput('demo', 0, k, TEXT[k] + ' (mm)', dr.demo[k], 'number');
+          }).join('') +
+          msInput('demo', 0, 'note', TEXT.demoNote, dr.demo.note, 'text', ' maxlength="200"') +
+          '</div>'
+        : '';
+    return (
+      '<div class="me-pt-form" data-ps="ms-form"><p class="mk-note">' +
+      esc(TEXT.sizeLead + (tolerance ? ' (' + TEXT.sizeTol + mmText(tolerance) + 'mm)' : '')) +
+      '</p>' +
+      walls +
+      (dr.walls.length < MS_WALLS_MAX
+        ? '<div class="rd-acts"><button type="button" class="mk-btn" data-act="ms-add">' +
+          esc(TEXT.wallAdd) +
+          '</button></div>'
+        : '') +
+      '<p class="mk-note">' +
+      esc(TEXT.demoHead) +
+      '</p><div class="rd-acts" role="group" aria-label="' +
+      esc(TEXT.demoHead) +
+      '">' +
+      pick('', TEXT.demoPending) +
+      pick('none', TEXT.demoNone) +
+      pick('yes', TEXT.demoYes) +
+      '</div>' +
+      parts +
+      (ms.err ? '<p class="mk-error" role="alert">' + esc(ms.err) + '</p>' : '') +
+      '<div class="rd-acts"><button type="button" class="mk-btn mk-btn--solid" data-act="ms-save"' +
+      (ms.busy ? ' disabled' : '') +
+      '>' +
+      esc(TEXT.sizeSave) +
+      '</button><button type="button" class="mk-btn" data-act="ms-cancel"' +
+      (ms.busy ? ' disabled' : '') +
+      '>' +
+      esc(TEXT.sizeCancel) +
+      '</button></div></div>'
+    );
+  }
+  /** 실측 단계의 치수 · 철거 칸 — size = 단계 자료의 size { ready, measure, tolerance }, ms = 이 창의 적기 상태 */
+  function sizeHtml(size, p, ms) {
+    var sz = obj(size);
+    if (sz.ready !== true) return '';
+    var pp = PP();
+    var can =
+      !!pp &&
+      typeof pp.canMeasure === 'function' &&
+      typeof pp.saveMeasure === 'function' &&
+      !!p.id &&
+      pp.canMeasure(p);
+    var m = sz.measure && typeof sz.measure === 'object' ? sz.measure : null;
+    var st = obj(ms);
+    if (st.edit && can) return headHtml(TEXT.size) + measureFormHtml(st, sz.tolerance);
+    var rows = arr(m && m.walls).map(function (w, i) {
+      return [obj(w).name || TEXT.wall + ' ' + (i + 1), wallText(w)];
+    });
+    rows.push([TEXT.demoHead, demolitionText(m ? m.demolition : null)]);
+    if (m && m.confirmed_at) rows.push([TEXT.sizeAt, whenText(m.confirmed_at)]);
+    return (
+      headHtml(TEXT.size) +
+      (m && arr(m.walls).length ? '' : '<p class="pg-empty">' + esc(TEXT.sizeNone) + '</p>') +
+      kvHtml(rows) +
+      (st.msg ? '<p class="mk-note" role="status">' + esc(st.msg) + '</p>' : '') +
+      (can
+        ? '<div class="rd-acts"><button type="button" class="mk-btn" data-act="ms-edit">' +
+          esc(m ? TEXT.sizeEdit : TEXT.sizeAdd) +
+          '</button></div>'
+        : '')
+    );
   }
 
   // ── 글 (순수 — 시험이 직접 부른다) ───────────────────────
@@ -753,9 +1013,11 @@
           '</button></div>'
         : '';
       var photos = photosHtml(d.photos);
-      if (!info && !photos && !act) return '';
+      var size = sizeHtml(d.size, p, S.open && S.open.id === p.id ? S.open.ms : null);
+      if (!info && !photos && !act && !size) return '';
       return (
         (info || act ? headHtml(TEXT.info) + info + act : '') +
+        size +
         (photos ? headHtml(TEXT.media) + photos : '')
       );
     },
@@ -1314,6 +1576,53 @@
     } else up.err = r.message || TEXT.photoDelFail;
     paint();
   }
+  /** 실측 적기 칸의 글 — 고칠 거리에 바로 적는다 (다시 그려도 남게) */
+  function onInput(e) {
+    var O = S.open;
+    var el = e.target;
+    if (!O || !O.ms || !O.ms.draft || !el || !el.getAttribute) return;
+    var group = el.getAttribute('data-ms');
+    var f = el.getAttribute('data-f');
+    var dr = O.ms.draft;
+    if (group === 'wall') {
+      var w = dr.walls[Number(el.getAttribute('data-i'))];
+      if (w && /^(name|length|ceiling|depth)$/.test(f)) w[f] = el.value;
+    } else if (group === 'demo' && (DEMO_PARTS.indexOf(f) >= 0 || f === 'note')) dr.demo[f] = el.value;
+  }
+  /** 실측 적기 단추 — 열기 · 벽 더하기 · 빼기 · 철거 고르기 · 저장 · 그만 */
+  async function measureAct(O, act, btn) {
+    var got = O.got.measure && O.got.measure.data;
+    var size = got ? obj(got.size) : {};
+    var ms = O.ms;
+    if (act === 'ms-edit') {
+      O.ms = { edit: true, busy: false, err: '', msg: '', draft: measureDraftOf(size.measure) };
+      paint();
+      var first = O.node.querySelector('[data-ms="wall"]');
+      if (first && first.focus) first.focus();
+      return;
+    }
+    if (!ms || !ms.edit || ms.busy) return;
+    if (act === 'ms-cancel') O.ms = null;
+    else if (act === 'ms-add' && ms.draft.walls.length < MS_WALLS_MAX)
+      ms.draft.walls.push({ name: '', length: '', ceiling: '', depth: '' });
+    else if (act === 'ms-del') ms.draft.walls.splice(Number(btn.getAttribute('data-i')), 1);
+    else if (act === 'ms-demo') ms.draft.state = btn.getAttribute('data-v') || '';
+    else if (act === 'ms-save') {
+      var pp = PP();
+      if (!pp || typeof pp.saveMeasure !== 'function' || !got) return;
+      ms.busy = true;
+      ms.err = '';
+      paint();
+      var r = await pp.saveMeasure(O.id, measureBodyOf(ms.draft));
+      if (S.open !== O || O.ms !== ms) return;
+      ms.busy = false;
+      if (r && r.ok && r.data) {
+        got.size = { ready: true, measure: r.data.measure, tolerance: r.data.tolerance };
+        O.ms = { edit: false, msg: TEXT.sizeSaved };
+      } else ms.err = (r && r.message) || TEXT.sizeFail;
+    }
+    paint();
+  }
   function onChange(e) {
     var O = S.open;
     var el = e.target;
@@ -1403,6 +1712,10 @@
       var act = btn.getAttribute('data-act');
       var id = btn.getAttribute('data-id') || '';
       var pp = PP();
+      if (act.indexOf('ms-') === 0) {
+        measureAct(O, act, btn);
+        return;
+      }
       if (act === 'stage') {
         var key = btn.getAttribute('data-key') || '';
         // 못 읽은 단계는 다시 누르면 다시 읽는다
@@ -1509,6 +1822,7 @@
       '<p class="me-pt-msg" role="status" data-ps="note"></p><div data-ps="body"></div>';
     node.addEventListener('click', onClick);
     node.addEventListener('change', onChange);
+    node.addEventListener('input', onInput);
     var O = {
       id: id,
       node: node,
@@ -1519,6 +1833,7 @@
       got: {}, // 단계 → { loading | failed | data }
       shots: {}, // 상담 id → 연출컷 blob 주소 ('' = 못 받음)
       up: null, // 사진 올리기 · 지우기 상태 { key, busy, msg, err, ask }
+      ms: null, // 실측 치수 · 철거 적기 상태 { edit, busy, err, msg, draft } (DB 0089)
       manage: document.createElement('div'), // 「관리」 칸 자리 — 다시 그려도 같은 마디를 끼운다
     };
     S.open = O;
@@ -1559,6 +1874,10 @@
     panelHtml: panelHtml,
     itemsHtml: itemsHtml,
     uploadsHtml: uploadsHtml,
+    sizeHtml: sizeHtml,
+    demolitionText: demolitionText,
+    measureDraftOf: measureDraftOf,
+    measureBodyOf: measureBodyOf,
     bodyHtml: bodyHtml,
     canOpen: canOpen,
     open: open,

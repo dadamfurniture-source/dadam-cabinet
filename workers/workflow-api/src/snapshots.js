@@ -28,6 +28,7 @@ import {
   selectMany,
 } from './supabase.js';
 import { snapshotHash, cutDigestOf } from './util/hash.js';
+import { designMeasureOf, measureUsedOf, pinnedDemolitionOf } from './company-project-measure.js';
 import { getActivePricebook, getPricebookById } from './pricing.js';
 import { calculateSheetQuote } from './quote-sheet.js';
 import { companySettings, mergeSettings } from './production/service.js';
@@ -65,8 +66,10 @@ async function quoteSettingsOf(env, companyId) {
  *
  * pinned: 동결된 스냅샷에 박힌 설정 { settings, missing } — 있으면 지금 설정 대신 그것으로 계산한다.
  * 쓴 설정은 settings_used 로, 설정 줄이 없었는지는 settings_missing 으로 견적에 남긴다.
+ * measureUsed: 그 설계 프로젝트의 실측에서 쓴 철거 { demolition, confirmed_at } (company-project-measure.js measureUsedOf) —
+ *   undefined 면 예전 셈 (DB 0089 전 · 박기 전 동결본). 견적에 measure_used 로 남아 다시 계산할 때도 그 값이다.
  */
-async function buildCustomerQuote(env, { companyId, designPayload, bom, hardware, cutPlan, pricebook, grade, pinned = null }) {
+async function buildCustomerQuote(env, { companyId, designPayload, bom, hardware, cutPlan, pricebook, grade, pinned = null, measureUsed = undefined }) {
   const isHq = companyId === (await hqCompanyId(env));
   const { settings, missing } = pinned || (await quoteSettingsOf(env, companyId));
   const minMult = pricebook.rangeMin();
@@ -79,9 +82,11 @@ async function buildCustomerQuote(env, { companyId, designPayload, bom, hardware
     settings,
     range: minMult !== null && maxMult !== null ? { min: minMult, max: maxMult } : null,
     partnerPrice: isHq,
+    demolition: measureUsed === undefined ? undefined : measureUsed.demolition,
   });
   return {
     ...sheet,
+    ...(measureUsed === undefined ? {} : { measure_used: measureUsed }),
     grade,
     pricing_version: pricebook.version,
     pricing_rule_set_id: pricebook.ruleSetId,
@@ -586,9 +591,12 @@ export async function createSnapshot(env, { designId, user, body }) {
   // PR10: 조립 명세 — 선택 사항. 있으면 BOM 과 맞는지 본다. bom_payload 에 그대로 실려 content_hash 에 든다.
   validateAssembly(bom.assembly, bom);
 
+  // 실측에서 확정한 철거 (2026-12-03 대표님 「철거는 실측 때 확정」) — 견적 금액이 바뀌므로 판정에도 넣는다 (DB 0089 전이면 넣지 않는다 — 예전 값)
+  const measureUsed = measureUsedOf(await designMeasureOf(env, design));
+
   // 재단 방식을 고른 배치(cutPlan.strategy)는 판정에 넣는다 — 같은 설계 · BOM 이어도 방식이나 배치가 바뀌면 새 리비전.
   //   재단 방식이 없는 배치(상세설계 CNC 탭)는 예전처럼 설계 · BOM 만으로 판정한다
-  const contentHash = await snapshotHash(designPayload, bom, cut ? cutDigestOf(cut.cutPlan) : null);
+  const contentHash = await snapshotHash(designPayload, bom, cut ? cutDigestOf(cut.cutPlan) : null, measureUsed === undefined ? null : { demolition: measureUsed.demolition });
 
   // 이미 같은 내용의 스냅샷이 있으면 재사용
   const existing = await findByHash(env, designId, contentHash);
@@ -607,6 +615,7 @@ export async function createSnapshot(env, { designId, user, body }) {
     cutPlan: cut ? cut.cutPlan : null,
     pricebook,
     grade: resolveGrade(env, body.grade),
+    measureUsed,
   });
 
   const row = {
@@ -741,6 +750,8 @@ export async function previewQuote(env, { snapshotId, user, grade, useActiveRule
       : await getPricebookById(env, snapshot.pricing_rule_set_id);
 
   const pinned = pinnedSettingsOf(snapshot.quote_payload);
+  // 철거도 동결 때 박힌 값으로 (박기 전 동결본이면 예전 셈)
+  const pinnedDemolition = pinnedDemolitionOf(snapshot.quote_payload);
   const quote = await buildCustomerQuote(env, {
     companyId: design.company_id,
     designPayload: snapshot.design_payload,
@@ -750,6 +761,7 @@ export async function previewQuote(env, { snapshotId, user, grade, useActiveRule
     pricebook,
     grade: resolveGrade(env, grade),
     pinned,
+    measureUsed: pinnedDemolition === undefined ? undefined : snapshot.quote_payload.measure_used,
   });
 
   return {

@@ -46,6 +46,7 @@ import { hardwareSuppliersOf, hardwareMatchKey, noMaker } from './hardware-names
 import { frozenCheckList } from './work/check-items.js';
 import { specialNotesOf, withNoteChecks } from './work/special-notes.js';
 import { createSignedUrls, RENDERS_BUCKET, SIGNED_URL_TTL_SEC } from './storage.js';
+import { designMeasureOf, measureMismatches, toleranceOf } from './company-project-measure.js';
 import { recordDocumentIssued } from './reports/service.js';
 
 // CD-4: 설치 작업지시서 추가. 여기만 고치면 안 된다 —
@@ -277,6 +278,29 @@ export async function issueDocument(env, { user, body }) {
   // 협력업체 등급 — 확인서 Manager 이상, 작업지시서 · 설치 지시서 Expert 이상 (DOC_PLANS). 아무것도 쓰기 전에
   await assertDocPlan(env, design, docType);
 
+  // 실측 (2026-12-03 대표님 「실측과 설계가 어긋나면 확인서 발행을 막는다」 · 「철거는 실측 때 확정」 — DB 0089).
+  //   실측이 없으면 지금처럼 낸다 (확인서의 「실측 결과에 따라 조정」 문구). 이미 나간 문서는 그대로다
+  const measured = docType === 'customer_confirmation' || docType === 'demolition_order' ? await designMeasureOf(env, design) : null;
+  if (docType === 'customer_confirmation' && measured && measured.measure) {
+    const tolerance = await toleranceOf(env, design.company_id);
+    const mismatches = measureMismatches(snapshot.design_payload, measured.measure, tolerance);
+    if (mismatches.length) {
+      const first = mismatches[0];
+      const err = new ValidationError(
+        `실측과 설계가 어긋납니다 — ${first.wall} ${first.field === 'length' ? '길이' : '천장 높이'} 설계 ${first.design} · 실측 ${first.measured} (차이 ${first.diff}mm, 허용 ${tolerance}mm). 설계를 실측에 맞춘 뒤 다시 보내 주세요`,
+        { mismatches, tolerance },
+      );
+      err.code = 'measure_mismatch';
+      throw err;
+    }
+  }
+  const demolition = measured && measured.measure ? measured.measure.demolition : null;
+  if (docType === 'demolition_order' && demolition && demolition.state === 'none') {
+    const err = new ConflictError('실측에서 철거 없음으로 확정한 프로젝트입니다 — 철거 지시서를 내지 않습니다');
+    err.code = 'no_demolition';
+    throw err;
+  }
+
   // 제작 작업지시서는 고객이 확인서를 승인한 뒤가 기본이다. 그 전이면 사유를 받아 기록하고 특기사항에 남긴다
   const earlyReason = docType === 'work_order' ? await earlyWorkOrderReason(env, { designId, body }) : null;
 
@@ -316,6 +340,11 @@ export async function issueDocument(env, { user, body }) {
   };
 
   Object.assign(renderPayload, await docPayloadOf(env, { docType, snapshot, designId, body }));
+  // 철거 지시서 — 실측에서 확정한 철거 범위를 고정한다 (부위 길이 · 메모). 미확정이면 { state: 'unconfirmed' } (지시서에 「실측 전」).
+  //   DB 0089 전이면 칸이 없다 (옛 문서와 같다)
+  if (docType === 'demolition_order' && measured && measured.ready) {
+    renderPayload.demolition = demolition && demolition.state === 'yes' ? demolition : { state: 'unconfirmed' };
+  }
 
   const totals = quoteForDoc
     ? {
