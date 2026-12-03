@@ -471,7 +471,7 @@ export async function listCompanySchedules(env, { user, query }, nowMs = Date.no
     })) || []
     : [];
   const titleOf = new Map(projects.map((p) => [p.id, p.title || null]));
-  // 휴지통 프로젝트의 일정은 달력에서 뺀다 (DB 0095 — 위 읽기가 휴지통 줄을 돌려주지 않는다)
+  // 휴지통 프로젝트의 일정은 달력에서 뺀다 (DB 0096 — 위 읽기가 휴지통 줄을 돌려주지 않는다)
   for (let i = items.length - 1; i >= 0; i--) if (items[i].project_id && !titleOf.has(items[i].project_id)) items.splice(i, 1);
 
   return {

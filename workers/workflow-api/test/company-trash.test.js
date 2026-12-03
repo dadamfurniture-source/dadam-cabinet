@@ -1,8 +1,8 @@
 /**
- * 휴지통 (src/company-trash.js · src/project-live.js, DB 0095 — 2026-12-03 대표님)
+ * 휴지통 (src/company-trash.js · src/project-live.js, DB 0096 — 2026-12-03 대표님)
  *   프로젝트 지우기(사유서는 수주 · 제작 의뢰가 있을 때) · 같이 간 설계 · 되살리기 · 30일 뒤 지우기 ·
  *   목록에서 빠짐 · 설계 버리기 = 휴지통.
- * DB 지킴이(지울 날 = 넣은 때 + 30일)는 가짜 DB 에 없다 — 시험이 지울 날을 줄에 직접 넣는다 (DB 쪽은 database/probes/0095-trash.json).
+ * DB 지킴이(지울 날 = 넣은 때 + 30일)는 가짜 DB 에 없다 — 시험이 지울 날을 줄에 직접 넣는다 (DB 쪽은 database/probes/0096-trash.json).
  */
 
 import { test, beforeEach } from 'node:test';
@@ -342,7 +342,7 @@ test('30일 뒤 지우기 — 기록 없는 프로젝트는 줄째 · 사진 파
   assert.equal((await post(fake, `/company/trash/projects/${P_ORDER}/restore`, OWNER)).status, 404);
 });
 
-test('DB 0095 전 — 목록은 예전 그대로(거르지 않음), 휴지통은 ready false, 지우기는 409 db_pending, 버리기는 예전처럼', async () => {
+test('DB 0096 전 — 목록은 예전 그대로(거르지 않음), 휴지통은 ready false, 지우기는 409 db_pending, 버리기는 예전처럼', async () => {
   const missing = () =>
     new Response(
       JSON.stringify({ code: '42703', message: 'column projects.trashed_at does not exist' }),

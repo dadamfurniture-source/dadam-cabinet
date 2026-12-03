@@ -207,7 +207,7 @@ export function projectRow(p, { customer, designCount, stage, flow, memberOf, st
 /** GET /company/projects */
 export async function listCompanyProjects(env, { user, nowMs = Date.now() }) {
   const { company, canAct, role } = await projectCompanyOf(env, user);
-  // 휴지통 프로젝트는 빼고 (DB 0095 — src/company-trash.js)
+  // 휴지통 프로젝트는 빼고 (DB 0096 — src/company-trash.js)
   const live = await liveProjects(env);
   const query = (cols) =>
     selectMany(env, 'projects', {

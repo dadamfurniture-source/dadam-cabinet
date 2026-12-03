@@ -1836,7 +1836,7 @@ const router = createRouter([
   { method: 'DELETE', path: '/company/projects/:id/photos/:fileId', auth: 'jwt', handler: rawRoute(removeProjectPhoto) },
   // 프로젝트 상태 — 보류 · 그만둠 · 다시 진행 (src/company-project-status.js, DB 0078)
   { method: 'PATCH', path: '/company/projects/:id/status',        auth: 'jwt', handler: workRoute((env, a) => setProjectStatus(env, a)) },
-  // 휴지통 — 지우면 30일 보관 뒤 지움 (src/company-trash.js, DB 0095)
+  // 휴지통 — 지우면 30일 보관 뒤 지움 (src/company-trash.js, DB 0096)
   { method: 'POST', path: '/company/projects/:id/trash',          auth: 'jwt', handler: workRoute((env, a) => trashProject(env, a)) },
   { method: 'GET',  path: '/company/trash',                       auth: 'jwt', handler: workRoute((env, a) => listTrash(env, a)) },
   { method: 'POST', path: '/company/trash/projects/:id/restore',  auth: 'jwt', handler: workRoute((env, a) => restoreProject(env, a)) },

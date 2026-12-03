@@ -427,8 +427,8 @@ export async function discardDraft(env, { user, params }) {
     const d = await draftOf(env, company.id, params.id);
     if (!d || d.discarded_at) return { discarded: false, count: await liveCount(env, company.id) };
     assertEditor(d, user, canManage);
-    // 버리기 = 휴지통 (DB 0095): 30일 동안 앱 「휴지통」에서 되살릴 수 있고, 그 뒤 지운다 (src/company-trash.js).
-    // 넣은 사람 칸(trashed_by)은 0095 뒤에만 — 전이면 예전처럼 버린 표시만
+    // 버리기 = 휴지통 (DB 0096): 30일 동안 앱 「휴지통」에서 되살릴 수 있고, 그 뒤 지운다 (src/company-trash.js).
+    // 넣은 사람 칸(trashed_by)은 0096 뒤에만 — 전이면 예전처럼 버린 표시만
     const where = { company_id: `eq.${company.id}`, id: `eq.${d.id}`, discarded_at: 'is.null' };
     const at = new Date().toISOString();
     try {

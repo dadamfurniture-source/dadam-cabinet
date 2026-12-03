@@ -80,7 +80,7 @@ export async function getCompanyProject(env, { user, projectId, nowMs = Date.now
     throw new ValidationError('프로젝트 번호가 올바르지 않습니다');
   const { company, canAct, role } = await projectCompanyOf(env, user);
   const co = `eq.${company.id}`;
-  // 휴지통 프로젝트는 없는 것으로 (DB 0095 — 휴지통 화면에서 되살린다)
+  // 휴지통 프로젝트는 없는 것으로 (DB 0096 — 휴지통 화면에서 되살린다)
   const live = await liveProjects(env);
   const one = (cols) =>
     selectOne(env, 'projects', { id: `eq.${projectId}`, company_id: co, ...live, select: cols });

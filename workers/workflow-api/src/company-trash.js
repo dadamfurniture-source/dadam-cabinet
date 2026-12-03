@@ -1,5 +1,5 @@
 /**
- * 휴지통 — 프로젝트 · 설계 지우기 → 30일 보관 → 지움 (2026-12-03 대표님, DB 0095).
+ * 휴지통 — 프로젝트 · 설계 지우기 → 30일 보관 → 지움 (2026-12-03 대표님, DB 0096).
  *
  *   GET  /company/trash                         내 업체 휴지통 (active 구성원) — 지운 프로젝트 · 설계, 지울 날 · 남은 날
  *        → { ready, role, items [{ kind: 'project' | 'design', id, title, item?, trashed_at, purge_after, days_left,
@@ -21,7 +21,7 @@
  *                수주 · 제작 의뢰가 걸린 설계는 내용도 그대로 두고 purged_at 만 (기록이 가리키는 설계).
  *
  * 휴지통에 있는 프로젝트는 프로젝트 목록 · 할 일 · 달력 · 고객 화면에서 빠진다 (각 목록이 trashed_at=is.null 로 거른다).
- * DB 0095 전이면 GET 은 ready false · 빈 목록, 쓰기는 409 db_pending.
+ * DB 0096 전이면 GET 은 ready false · 빈 목록, 쓰기는 409 db_pending.
  */
 
 import {
@@ -40,9 +40,9 @@ import { plannerCompanyOf, PHOTOS_BUCKET } from './planner-drafts.js';
 import { isMissingRelation } from './work-order-data.js';
 import { removeObjects, RENDERS_BUCKET } from './storage.js';
 
-/** 보관 날수 — DB 0095 지킴이가 정하는 값과 같다 (지울 날 = 넣은 때 + 30일) */
+/** 보관 날수 — DB 0096 지킴이가 정하는 값과 같다 (지울 날 = 넣은 때 + 30일) */
 export const TRASH_DAYS = 30;
-/** 사유서 글자 수 (DB 0095 projects_trash_check) */
+/** 사유서 글자 수 (DB 0096 projects_trash_check) */
 export const TRASH_REASON_MAX = 500;
 /** 한 번에 읽는 휴지통 줄 · cron 한 번에 지우는 줄 */
 const LIST_LIMIT = '200';
@@ -62,7 +62,7 @@ function conflict(message, code, extra) {
   return err;
 }
 const dbPending = () =>
-  conflict('DB 0095 적용 전입니다 — 휴지통은 적용 뒤에 쓸 수 있습니다', 'db_pending');
+  conflict('DB 0096 적용 전입니다 — 휴지통은 적용 뒤에 쓸 수 있습니다', 'db_pending');
 
 /** 지울 날까지 남은 날 (올림, 0 아래로 가지 않는다) */
 export function daysLeft(purgeAfter, nowMs = Date.now()) {
@@ -515,7 +515,7 @@ async function purgeProject(env, p) {
 
 /**
  * 하루 한 번 — 지울 날이 지난 휴지통 줄을 지운다. 설계 먼저(프로젝트와 같이 간 설계도), 그다음 프로젝트.
- * 한 번에 PURGE_BATCH 줄씩. DB 0095 전이면 조용히 건너뛴다. 던지지 않는다.
+ * 한 번에 PURGE_BATCH 줄씩. DB 0096 전이면 조용히 건너뛴다. 던지지 않는다.
  */
 export async function runTrashPurge(env, { nowMs = Date.now() } = {}) {
   const out = { designs: 0, projects: 0, kept: 0, failed: 0 };

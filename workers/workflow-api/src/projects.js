@@ -222,7 +222,7 @@ export async function listMyProjects(env, { user }) {
   const projects =
     (await selectMany(env, 'projects', {
       customer_id: `in.(${customers.map((c) => c.id).join(',')})`,
-      // 업체가 휴지통에 넣은 프로젝트는 고객에게도 보이지 않는다 (DB 0095)
+      // 업체가 휴지통에 넣은 프로젝트는 고객에게도 보이지 않는다 (DB 0096)
       ...(await liveProjects(env)),
       select: 'id,company_id,title,status,created_at',
       order: 'created_at.desc',

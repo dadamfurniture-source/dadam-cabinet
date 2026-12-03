@@ -189,7 +189,7 @@ export async function getCompanyInbox(env, { user, nowMs = Date.now() }) {
       })
     ),
     keys.length ? loadBrief(env, company.id, { nowMs, keys }) : {},
-    // 휴지통 프로젝트는 빼고 (DB 0095)
+    // 휴지통 프로젝트는 빼고 (DB 0096)
     liveProjects(env).then((live) =>
       selectMany(env, 'projects', { company_id: co, ...live, select: 'id,title', order: 'created_at.desc', limit: ROW_LIMIT })
     ),
