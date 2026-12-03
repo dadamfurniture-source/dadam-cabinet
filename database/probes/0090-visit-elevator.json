@@ -45,6 +45,8 @@
       "name": "예정 실측에 넣을 때 적는다 · 끝낸 실측은 미확인(null)으로 시작",
       "sql": "select (select has_elevator from public.project_visits where id = {{visit_open}})::text || '/' || coalesce((select has_elevator from public.project_visits where id = {{visit_done}})::text, 'null')",
       "expect": {
+        "anon": "deny",
+        "x_owner": "deny",
         "service_role": "true/null"
       }
     },
@@ -52,6 +54,7 @@
       "name": "끝낸 실측의 엘리베이터도 고친다 (현장 사실)",
       "sql": "update public.project_visits set has_elevator = false where id = {{visit_done}}",
       "expect": {
+        "anon": "deny",
         "x_owner": "deny",
         "service_role": "rows:1"
       }
@@ -60,6 +63,8 @@
       "name": "끝낸 실측의 다른 칸은 그대로 지킨다 (0079 지킴이)",
       "sql": "update public.project_visits set note = 'x' where id = {{visit_done}}",
       "expect": {
+        "anon": "deny",
+        "x_owner": "deny",
         "service_role": "err:22023"
       }
     },
@@ -67,6 +72,8 @@
       "name": "예정 실측은 미확인으로 되돌린다",
       "sql": "update public.project_visits set has_elevator = null where id = {{visit_open}}",
       "expect": {
+        "anon": "deny",
+        "x_owner": "deny",
         "service_role": "rows:1"
       }
     }
