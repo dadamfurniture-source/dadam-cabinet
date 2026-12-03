@@ -15,6 +15,8 @@
  *   consult   답을 기다리는 배정 상담 (팩토리 · 대표 · 실장) — due = 가장 이른 답 기한
  *   offer     답을 기다리는 제작 의뢰 (받는 팩토리 · 대표 · 실장) — due = 가장 이른 답 기한
  *   choose    본사 추천이 온 제작 의뢰 (Manager 업체 · 대표 · 실장)
+ *   start     팩토리가 미리 받았고(제작 대기) 계약금도 들어온 제작 의뢰 — 「제작 시작」을 누를 차례 (Manager 업체 · 대표 · 실장,
+ *             2026-12-03 전체 워크플로우 잇기 2차. 계약금을 못 읽으면 세지 않는다)
  *   approval  승인을 기다리는 수주 요청 (대표)
  *   as        아직 받지 않은 A/S 접수 (팩토리 · 대표 · 실장)
  *   due       받을 날이 오늘이거나 지난 수금 (대표 · 실장) — late = 지난 건수, total = 합계
@@ -44,6 +46,7 @@ import { projectCompanyOf } from './company-projects.js';
 import { isFactory } from './company-pipeline.js';
 import { briefKeysFor, loadBrief } from './brief.js';
 import { expiresAtOf, offerState } from './production-requests/common.js';
+import { depositsOf } from './production-requests/manager.js';
 import { isMissingRelation } from './work-order-data.js';
 import { membersOf } from './company-assignee.js';
 import { EVENT_LABEL, mergeEvents } from './project-history.js';
@@ -72,6 +75,7 @@ export const TODO_LABEL = Object.freeze({
   consult: '새 상담 받기',
   offer: '제작 의뢰 답하기',
   choose: '팩토리 고르기',
+  start: '제작 시작(계약금 완료)',
   approval: '수주 요청 승인 · 반려',
   as: 'A/S 접수 받기',
   due: '받을 돈 확인',
@@ -208,7 +212,7 @@ export async function getCompanyInbox(env, { user, nowMs = Date.now() }) {
           selectMany(env, 'production_requests', {
             company_id: co,
             status: 'neq.cancelled',
-            select: 'id,project_id,status,status_at',
+            select: 'id,company_id,project_id,design_id,draft_id,status,status_at',
             order: 'status_at.desc',
             limit: ROW_LIMIT,
           })
@@ -311,6 +315,11 @@ export async function getCompanyInbox(env, { user, nowMs = Date.now() }) {
   if (brief.consults) add('consult', brief.consults.count, 'p-consult', { due: brief.consults.next_deadline || null });
   if (openOffers.length) add('offer', openOffers.length, 'p-make', { due: openOffers.filter(Boolean).sort()[0] || null });
   if (manage) add('choose', (requests || []).filter((r) => r.status === 'recommended').length, 'p-make');
+  if (manage) {
+    // 제작 대기 + 계약금 들어옴 — 계약금은 의뢰의 설계 · 프로젝트에 이어진 수주에서 찾는다 (제작 시작이 보는 것과 같은 길)
+    const deposits = await depositsOf(env, requests || []);
+    add('start', [...deposits.values()].filter((paid) => paid === true).length, 'p-make');
+  }
   if (brief.requests) add('approval', brief.requests.count, 'p-contract');
   if (manage) add('as', (asRows || []).filter((a) => a.state === 'requested').length, 'p-as');
   if (brief.receivables)

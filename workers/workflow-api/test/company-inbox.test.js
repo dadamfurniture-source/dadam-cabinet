@@ -137,7 +137,7 @@ async function call(fake, token) {
 }
 
 test('이름 — 할 일 일곱 · 소식 글이 모두 있다, 14일 · 20줄', () => {
-  assert.deepEqual(Object.keys(TODO_LABEL), ['consult', 'offer', 'choose', 'approval', 'as', 'due', 'install_confirm', 'install_change']);
+  assert.deepEqual(Object.keys(TODO_LABEL), ['consult', 'offer', 'choose', 'start', 'approval', 'as', 'due', 'install_confirm', 'install_change']);
   assert.equal(TODO_LABEL.install_confirm, '설치 날 고객 확인');
   for (const v of Object.values(NEWS_LABEL)) assert.ok(typeof v === 'string' && v);
   assert.deepEqual([NEWS_DAYS, NEWS_LIMIT], [14, 20]);
@@ -226,6 +226,30 @@ test('영업 사원 업체(Manager 등급) 대표 — 팩토리 고르기 · 제
   );
   const asked = fake.calls.rest.map((c) => c.table);
   for (const no of ['consult_assignments', 'as_requests', 'production_recommendations']) assert.equal(asked.includes(no), false, no);
+});
+
+test('영업 사원 대표 — 제작 대기 + 계약금 들어옴이면 「제작 시작(계약금 완료)」, 계약금 전 · 직원은 세지 않는다 (2026-12-03 2차)', async () => {
+  const t = tables();
+  const HELD_PAID = id('06', 7);
+  const HELD_UNPAID = id('06', 8);
+  t.projects.push({ id: P(7), company_id: M, title: '영업 주방', created_at: ago(3) }, { id: P(8), company_id: M, title: '영업 욕실', created_at: ago(3) });
+  t.orders.push(
+    { id: O(7), company_id: M, project_id: P(7), status: 'confirmed', ordered_at: ago(1) },
+    { id: O(8), company_id: M, project_id: P(8), status: 'confirmed', ordered_at: ago(1) }
+  );
+  t.order_payments.push(
+    { id: id('01', 7), order_id: O(7), stage: 'deposit', amount: 1, due_on: '2026-11-20', paid_on: '2026-11-20' },
+    { id: id('01', 8), order_id: O(8), stage: 'deposit', amount: 1, due_on: '2026-12-30', paid_on: null }
+  );
+  t.production_requests.push(
+    { id: HELD_PAID, company_id: M, project_id: P(7), design_id: null, draft_id: null, status: 'held', round: 1, status_at: ago(0, 3), factory_company_id: F },
+    { id: HELD_UNPAID, company_id: M, project_id: P(8), design_id: null, draft_id: null, status: 'held', round: 1, status_at: ago(0, 2), factory_company_id: F }
+  );
+  const d = (await call(world(t), 't_m')).json.data;
+  assert.deepEqual(d.todo.map((x) => [x.kind, x.label, x.count, x.go]), [
+    ['choose', '팩토리 고르기', 1, 'p-make'],
+    ['start', '제작 시작(계약금 완료)', 1, 'p-make'],
+  ]);
 });
 
 test('구성원이 아니면 403 not_member · 토큰이 없으면 401, 쓰는 요청이 없다', async () => {

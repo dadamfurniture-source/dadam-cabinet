@@ -339,7 +339,13 @@ import {
 import { deleteSeed, listSeeds, panelOf, putSeed, rebuildPanel, runDailyPanelRebuild } from './planner-panel.js';
 import { createRequest, listMyRequests, getMyRequest, chooseFactory, startRequest, cancelMyRequest } from './production-requests/manager.js';
 import { listRequestsAdmin, reviewRequest, suggestionsFor, recommendFactories } from './production-requests/admin.js';
-import { listFactoryRequests, acceptFactoryRequest, declineFactoryRequest, runProductionOfferExpiry } from './production-requests/factory.js';
+import {
+  listFactoryRequests,
+  acceptFactoryRequest,
+  declineFactoryRequest,
+  runProductionOfferExpiry,
+  runProductionOfferReminder,
+} from './production-requests/factory.js';
 import { handlePushKey, handleSavePushSubscription, handleDeletePushSubscription } from './push/routes.js';
 import { listMyNotifications, readMyNotifications, myPushStatus, pushCoverage } from './push/inbox.js';
 import { runPushSender, runPushCleanup, isPushCleanupTime, PUSH_SEND_CRON } from './push/sender.js';
@@ -2124,6 +2130,7 @@ export default {
    *   PUSH_SEND_CRON   — 1분마다 앱 알림 보내기, 하루 한 번 그 1분에 끝난 알림 정리 (src/push/sender.js),
    *                      24시간 지난 상담 배정 되돌리기 (src/distribution/company.js runAssignmentExpiry),
    *                      24시간 지난 제작 의뢰 답 기다림 → 답 없음 (src/production-requests/factory.js runProductionOfferExpiry),
+   *                      답 기한 12시간 남은 그 1분 — 팩토리 다시 알림 · 본사 Slack 답 늦음 (runProductionOfferReminder),
    *                      장부 사진 읽기 다시 걸기 (src/ledger/extract.js runExtractDue) · 확인할 사진 알림
    *                      (src/push/ledger-hooks.js runLedgerPendingNotices),
    *                      분이 5의 배수면 새 상담 · 새 업체 신청 Slack 알림 (src/consult-notify.js),
@@ -2156,6 +2163,8 @@ export default {
       );
       // 24시간 지난 제작 의뢰 답 기다림 → 답 없음, 본사가 다시 추천 (src/production-requests/factory.js, 던지지 않는다)
       ctx.waitUntil(runProductionOfferExpiry(env, { nowMs: event.scheduledTime }));
+      // 답 기한 12시간 남음 — 팩토리 대표 · 실장 다시 알림 · 본사 Slack 「답 늦음」 (같은 파일, 던지지 않는다)
+      ctx.waitUntil(runProductionOfferReminder(env, { nowMs: event.scheduledTime }));
       if (isPushCleanupTime(event.scheduledTime)) {
         ctx.waitUntil(
           runPushCleanup(env, { nowMs: event.scheduledTime }).catch((e) => console.error('push cleanup failed:', e && e.statusCode ? e.statusCode : 'error')),

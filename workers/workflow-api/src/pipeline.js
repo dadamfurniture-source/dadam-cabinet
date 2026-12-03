@@ -38,7 +38,18 @@
  *   visit       지금의 실측 { id, status: scheduled | done, scheduled_at, done_at } | null (취소한 것은 없는 것)
  *   assignee_id 그 프로젝트의 담당자 (실측은 대표 · 실장 · 담당자가 잡고 끝낸다)
  * viewer { role: owner | manager | staff | null, user_id }
+ *
+ * 제작 의뢰 곁줄 request_note (2026-12-03 전체 워크플로우 잇기 2차)
+ *   영업 사원(Manager 업체)은 계약 전에도 제작 의뢰를 낸다 (2026-12-02 — 팩토리가 미리 받아 본다). 그동안 프로젝트 줄은
+ *   견적 · 계약 일만 보여 의뢰가 어디쯤인지 보이지 않았다. 이제
+ *     · 본사 추천이 왔으면(recommended) 수주가 없어도 「팩토리 고르기」가 다음 할 일이다 (답 기한이 있다)
+ *     · 그 밖에 의뢰가 남을 기다리면(본사 차례 · 팩토리 답 기다림 · 제작 대기) 다음 할 일은 내 일(견적 · 계약 · 계약금) 그대로 두고
+ *       next.request_note = { key, label, since, until } 로 곁에 한 줄 적는다 — 내 일을 가리지 않는다
+ *       (예전에는 계약금 전 「팩토리 답 기다림」이 「계약금 입금 적기」에 가려 보이지 않았다).
+ *   until 은 팩토리 답 기한 — 고른 때 + ASSIGNMENT_TTL_HOURS (production-requests/common.js OFFER_TTL_HOURS 와 같다)
  */
+
+import { ASSIGNMENT_TTL_HOURS } from './distribution/rules.js';
 
 /** 지금 단계 — 왼쪽 메뉴 줄 · 단계 띠가 쓰는 값 (done = 끝난 것, 세지 않는다) */
 export const STEPS = Object.freeze(['consult', 'measure', 'design', 'quote', 'contract', 'make', 'install', 'done']);
@@ -82,6 +93,7 @@ export const NEXT_LABEL = Object.freeze({
   balance: '잔금 입금 적기',
   hold_due: '보류 — 다시 볼 날입니다',
   as: 'A/S 접수 보기',
+  held: '팩토리가 미리 받음 — 계약금 뒤 제작 시작', // 곁줄만 (request_note)
 });
 
 const MONEY_ROLES = ['owner', 'manager']; // 대표 · 실장 (supabase.js MONEY_ROLES 와 같다 — 등급 Manager 와 다른 말이다)
@@ -130,8 +142,31 @@ function plannerGo(f) {
   return str(f.id) ? `planner?project=${f.id}` : 'p-design';
 }
 
+/** 제작 의뢰 곁줄 — 의뢰가 남을 기다리는 동안 (본사 차례 · 팩토리 답 기다림 · 제작 대기) | null */
+export function requestNote(facts) {
+  const f = obj(facts) || {};
+  if (f.factory) return null;
+  const request = obj(f.request);
+  if (!request) return null;
+  const order = obj(f.order);
+  // 생산이 시작된 뒤에는 곁줄이 없다 (수주 단계가 말해 준다)
+  if (order && order.status !== 'confirmed') return null;
+  const since = str(request.status_at);
+  if (REQUEST_HQ_TURN.includes(request.status)) return { key: 'hq', label: NEXT_LABEL.hq, since, until: null };
+  if (request.status === 'chosen') {
+    const at = Date.parse(since || '');
+    const until = Number.isFinite(at) ? new Date(at + ASSIGNMENT_TTL_HOURS * 3600000).toISOString() : null;
+    return { key: 'factory', label: NEXT_LABEL.factory, since, until };
+  }
+  if (request.status === 'held') return { key: 'held', label: NEXT_LABEL.held, since, until: null };
+  return null;
+}
+
+/** 다음 할 일이 의뢰 그 자체면 곁줄을 붙이지 않는다 */
+const REQUEST_KEYS = ['request', 'hq', 'choose', 'factory', 'start'];
+
 /**
- * 다음 할 일 — { key, label, go, act?, wait, since, allowed, views? } | null(할 일 없음 — 끝난 프로젝트).
+ * 다음 할 일 — { key, label, go, act?, wait, since, allowed, views?, request_note? } | null(할 일 없음 — 끝난 프로젝트).
  *   go      어디로 — 화면 이름(p-quote · p-make · p-contract · p-as · p-design) · planner?project=<id> · planner?draft=<id> · order:<수주 id> ·
  *           sheet(그 프로젝트의 창 — 보류를 다시 볼 날) · visit(그 프로젝트 줄의 실측 칸).
  *           주소는 화면이 만든다 (서버는 앱 주소를 모른다).
@@ -143,6 +178,13 @@ function plannerGo(f) {
  *   allowed 보는 사람이 할 수 있나 — 아니면 「대표 · 실장이 합니다」 (wait 이면 뜻 없음)
  */
 export function nextStep(facts, viewer, nowMs = Date.now()) {
+  const n = coreStep(facts, viewer, nowMs);
+  if (!n || REQUEST_KEYS.includes(n.key)) return n;
+  const note = requestNote(facts);
+  return note ? { ...n, request_note: note } : n;
+}
+
+function coreStep(facts, viewer, nowMs) {
   const f = obj(facts) || {};
   const v = obj(viewer) || {};
   const manage = MONEY_ROLES.includes(v.role);
@@ -205,6 +247,11 @@ export function nextStep(facts, viewer, nowMs = Date.now()) {
       return make('hq', 'p-make', { wait: true, since: str(request.status_at), allowed: false });
     return make('request', 'p-make', { allowed: manage });
   }
+
+  // 1-2) 영업 사원 — 계약 전에 낸 의뢰에 본사 추천이 왔다: 고르기가 먼저다 (답 기한이 있다, 2026-12-03)
+  const early = !f.factory ? obj(f.request) : null;
+  if (early && early.status === 'recommended')
+    return make('choose', 'p-make', { since: str(early.status_at), allowed: manage });
 
   // 2) 팩토리가 받은 제작 의뢰로 생긴 프로젝트 — 받은 설계를 열어 앱으로 보내고(지시서), 생산 화면으로
   if (f.born) {

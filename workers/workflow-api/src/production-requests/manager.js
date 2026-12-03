@@ -207,7 +207,7 @@ export async function requestDeposit(env, req) {
 }
 
 /** 제작 대기인 의뢰들의 계약금 — id → true | false (읽지 못하면 null: 화면은 단추를 그대로 두고 서버가 다시 본다) */
-async function depositsOf(env, rows) {
+export async function depositsOf(env, rows) {
   const held = (rows || []).filter((r) => r.status === 'held');
   const out = new Map();
   await Promise.all(
@@ -453,7 +453,7 @@ export async function chooseFactory(env, { user, params, body, ctx }) {
   if (!isUuid(raw)) throw new ValidationError('company_id 가 필요합니다', { field: 'company_id' });
   const companyId = raw.toLowerCase();
   return guard(async () => {
-    const { req } = await myRequestOf(env, user, params.id, { act: true });
+    const { req, company } = await myRequestOf(env, user, params.id, { act: true });
     if (req.status !== 'recommended')
       throw conflict('추천이 도착한 의뢰만 고를 수 있습니다', 'not_recommended', {
         status: req.status,
@@ -524,6 +524,8 @@ export async function chooseFactory(env, { user, params, body, ctx }) {
         refId: picked.id,
       })
     );
+    // 본사 Slack — 영업 사원이 팩토리를 골랐다 (답을 기다리는 동안 본사도 안다, 2026-12-03 2차)
+    await later(ctx, notifyHq(env, 'chosen', req, company, { factoryName: factory ? factory.name : '' }));
     await logProject(env, ctx, {
       companyId: req.company_id,
       projectId: req.project_id,
