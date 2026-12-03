@@ -123,6 +123,8 @@ export function createBackend({ nowMs = Date.now() } = {}) {
     payments: {}, // paymentKey → payment (조회용)
     ordersById: {}, // orderId → payment (주문번호 조회용)
     issueResult: { billingKey: 'bk_new', customerKey: null },
+    /** DB 함수 흉내 — { 이름: (body) => 값 | { error: { status, code, message } } } (rpc/is_admin 말고) */
+    rpc: {},
   };
 
   function rows(table) {
@@ -192,6 +194,16 @@ export function createBackend({ nowMs = Date.now() } = {}) {
       body: init.body ? JSON.parse(init.body) : undefined,
     });
 
+    if (path.startsWith('rpc/') && state.rpc[path.slice(4)]) {
+      const r = await state.rpc[path.slice(4)](init.body ? JSON.parse(init.body) : {});
+      if (r && r.error) {
+        return new Response(JSON.stringify({ code: r.error.code || 'P0001', message: r.error.message }), {
+          status: r.error.status || 400,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return jsonRes(r === undefined ? null : r);
+    }
     if (path === 'rpc/is_admin') {
       const token = (headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
       return jsonRes(state.admins.has(token));

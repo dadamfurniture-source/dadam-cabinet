@@ -153,6 +153,15 @@ export async function updateBy(env, table, filter, patch) {
   });
 }
 
+/** DB 함수 부르기 (service_role) — RETURNS TABLE 이면 배열, 값 하나면 그 값 */
+export async function rpc(env, fn, args) {
+  return restRequest(env, `/rpc/${fn}`, {
+    method: 'POST',
+    headers: restHeaders(env),
+    body: JSON.stringify(args || {}),
+  });
+}
+
 /** 필터에 맞는 행을 지운다. 필터 없이는 부르지 않는다 (표 전체가 지워진다). */
 export async function deleteBy(env, table, filter) {
   if (!filter || !Object.keys(filter).length) throw new Error('deleteBy: filter required');
