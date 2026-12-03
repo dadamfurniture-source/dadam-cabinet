@@ -56,6 +56,7 @@ const CURRENT = {
   'index.html': ['', 'home'], // 홈 — PC 는 워드마크가 홈이라 켜지는 메뉴가 없다
   'make.html': ['make', 'make'],
   'consult.html': ['make', 'make'],
+  'house.html': ['make', 'make'], // 공간 맵 (시안) — 연출컷 탭 안, 길은 걸지 않는다
   'collection.html': ['collection', 'collection'],
   'blog.html': ['blog', 'blog'],
   // 매거진 글 — 매거진 탭
