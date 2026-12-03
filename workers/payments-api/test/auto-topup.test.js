@@ -21,6 +21,7 @@ import {
   topupChargedMessage,
   topupAutoStoppedMessage,
   topupExpiringMessage,
+  kstDay,
 } from '../src/push-outbox.js';
 import { buildMessage, isValidMessage } from '../../workflow-api/src/push/messages.js';
 
@@ -211,7 +212,7 @@ test('cron — 기준 아래면 등록 카드로 결제(멱등키 = 주문번호
     sent.map((r) => [r.kind, r.company_id, r.user_id]),
     [['topup_charged', null, U_ME]]
   );
-  assert.equal(sent[0].body, topupChargedMessage(1).body);
+  assert.equal(sent[0].body, topupChargedMessage(40, 1).body);
 });
 
 test('한 달 3번 — 3번째 뒤 「멈춤(상한)」 알림 (켜 둔 채 — 다음 달에 다시), 그달에는 더 결제하지 않는다', async () => {
@@ -321,6 +322,14 @@ test('하루 cron — 29 ~ 30일 뒤 끝나는 충전분만 결제한 사람에�
     sent.map((r) => [r.kind, r.user_id, r.company_id, r.dedupe_key]),
     [['topup_expiring', U_ME, null, `topup_expiring:a1:${U_ME}`]]
   );
+  assert.equal(
+    sent[0].body,
+    topupExpiringMessage(10, kstDay(new Date(NOW + 29.5 * DAY).toISOString())).body
+  );
+  assert.match(
+    sent[0].body,
+    /^충전 크레딧 10 이 30일 뒤\(2027\. 1\. 2\.\) 쓸 수 있는 기간이 끝납니다\.$/
+  );
   // worker.scheduled — 10분 cron 은 자동충전만, 하루 cron 은 기간 안내도
   const waits = [];
   await worker.scheduled({ scheduledTime: NOW, cron: '*/10 * * * *' }, ENV, {
@@ -330,15 +339,23 @@ test('하루 cron — 29 ~ 30일 뒤 끝나는 충전분만 결제한 사람에�
 });
 
 test('알림 글은 workflow-api 의 정본(push/messages.js)과 같다', () => {
-  for (const n of [1, 2, 3])
-    assert.deepEqual(topupChargedMessage(n), buildMessage('topup_charged', { count: n }));
+  for (const t of [20, 40, 100])
+    for (const n of [1, 2, 3])
+      assert.deepEqual(
+        topupChargedMessage(t, n),
+        buildMessage('topup_charged', { threshold: t, count: n })
+      );
   for (const r of ['limit', 'failed', 'not_owner'])
     assert.deepEqual(topupAutoStoppedMessage(r), buildMessage('topup_auto_stopped', { reason: r }));
-  assert.deepEqual(topupExpiringMessage(), buildMessage('topup_expiring', {}));
+  assert.deepEqual(
+    topupExpiringMessage(1200, '2031. 12. 2.'),
+    buildMessage('topup_expiring', { credits: 1200, endsOn: '2031. 12. 2.' })
+  );
+  assert.equal(kstDay('2031-12-01T15:30:00Z'), '2031. 12. 2.');
   for (const m of [
-    topupChargedMessage(3),
+    topupChargedMessage(100, 3),
     topupAutoStoppedMessage('limit'),
-    topupExpiringMessage(),
+    topupExpiringMessage(5, '2031. 1. 9.'),
   ])
     assert.equal(isValidMessage(m), true);
 });

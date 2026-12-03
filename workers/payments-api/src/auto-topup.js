@@ -23,6 +23,7 @@ import {
   topupChargedMessage,
   topupAutoStoppedMessage,
   topupExpiringMessage,
+  kstDay,
   TOPUP_AUTO_LIMIT,
 } from './push-outbox.js';
 
@@ -87,6 +88,7 @@ export async function getAuto(env, user, nowMs = Date.now()) {
     scope: w.scope,
     can_set: true,
     customer_key: `dadam-${user.id}`,
+    client_key: env.TOSS_CLIENT_KEY || '', // 카드 등록창(requestBillingAuth)용 — 공개 키
     setting: publicAuto(row, nowMs),
   };
 }
@@ -196,7 +198,7 @@ async function counted(env, settingId, orderId, nowMs) {
     kind: 'topup_charged',
     refId: row.id,
     dedupe: orderId,
-    message: topupChargedMessage(Math.min(count, AUTO_MONTH_LIMIT)),
+    message: topupChargedMessage(row.threshold, Math.min(count, AUTO_MONTH_LIMIT)),
   });
   if (count >= AUTO_MONTH_LIMIT) await stop(env, row, 'limit', null, nowMs);
 }
@@ -329,7 +331,7 @@ export async function expiringNotices(env, nowMs = Date.now()) {
       status: 'eq.paid',
       remaining: 'gt.0',
       expires_at: `gte.${new Date(from).toISOString()}`,
-      select: 'id,user_id,expires_at',
+      select: 'id,user_id,remaining,expires_at',
       order: 'expires_at.asc',
       limit: '500',
     })) || [];
@@ -342,7 +344,7 @@ export async function expiringNotices(env, nowMs = Date.now()) {
       kind: 'topup_expiring',
       refId: t.id,
       dedupe: t.id,
-      message: topupExpiringMessage(),
+      message: topupExpiringMessage(t.remaining, kstDay(t.expires_at)),
     });
   }
   return n;
