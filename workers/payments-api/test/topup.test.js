@@ -1,0 +1,480 @@
+/**
+ * 크레딧 충전 (src/topup.js — DB 0093, 2026-12-03 충전 계획 3단계).
+ *
+ * 고정하는 것:
+ *   - 고객에게 열기 전(TOPUP_OPEN 이 'all' 이 아니면) 관리자만 — 아니면 403 topup_closed. 충전 값은 누구나 읽는다
+ *   - 결제창: 금액은 DB 충전 값에서만, 확인 칸(agreed)을 켜야 열린다, 팩토리 충전은 대표만
+ *   - 승인: 연 사람 본인 · 금액이 같을 때만 토스에 (멱등키 confirm-orderId), 다르면 422 · 토스는 부르지 않는다
+ *     승인되면 DB 함수가 크레딧을 채운다 — 승인 응답 · 웹훅이 겹쳐도 한 번만
+ *   - 7일 안 · 미사용 충전분만 전액 취소 (결제사 취소 → DB 적기), 그 밖은 409 not_cancellable
+ *   - 웹훅은 조회 API 로 다시 확인한 값만 — 승인 응답이 끊긴 결제를 채우고, 결제사 취소를 맞춘다
+ *   - 응답에 결제 키가 없다
+ *   - cron 이 기간 끝난 충전분을 닫는다
+ * DB 함수(topup_*)는 여기서 흉내 낸다 — 실제 규칙은 database/probes/0093-credit-topup.json 이 실DB 에서 본다.
+ * 사람 · 번호는 모두 지어낸 시험 값이다.
+ */
+import { test, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { createBackend, installFetch, quietConsole, ENV, DAY } from './helpers/fake-backend.js';
+import worker from '../src/worker.js';
+import { TOPUP_PREFIX, cancellable } from '../src/topup.js';
+
+const U_ADMIN = '11111111-1111-4111-8111-111111111111';
+const U_OTHER = '22222222-2222-4222-8222-222222222222';
+const U_OWNER = '33333333-3333-4333-8333-333333333333';
+const U_STAFF = '44444444-4444-4444-8444-444444444444';
+const FACTORY = 'f0000000-0000-4000-8000-0000000000bb';
+const NOW = Date.parse('2026-12-03T03:00:00Z');
+const OPEN = { ...ENV, TOPUP_OPEN: 'all' };
+
+let be;
+let restoreFetch;
+let quiet;
+
+const raise = (message, status = 400) => ({ error: { status, code: 'P0001', message } });
+
+/** DB 0093 의 topup_* 함수를 흉내 낸다 (규칙은 SQL 과 같게) */
+function installTopupDb() {
+  be.db.credit_topup_packs = [
+    { amount_krw: 10000, credits: 100, refund_rate: '0.900', active: true, sort: 1 },
+    { amount_krw: 30000, credits: 320, refund_rate: '0.900', active: true, sort: 2 },
+    { amount_krw: 50000, credits: 550, refund_rate: '0.900', active: true, sort: 3 },
+    { amount_krw: 100000, credits: 1200, refund_rate: '0.950', active: true, sort: 4 },
+  ];
+  be.db.credit_topups = [];
+  const rows = () => be.db.credit_topups;
+  const nowIso = () => new Date(be.state.nowMs).toISOString();
+  be.state.rpc = {
+    topup_open: (b) => {
+      const pack = be.db.credit_topup_packs.find((k) => k.amount_krw === b.p_amount && k.active);
+      if (!pack) return raise('unknown_pack');
+      if (b.p_company) {
+        const ok = be.db.company_members.some(
+          (m) =>
+            m.company_id === b.p_company &&
+            m.user_id === b.p_user &&
+            m.status === 'active' &&
+            m.role === 'owner'
+        );
+        if (!ok) return raise('not_owner');
+      }
+      const row = {
+        id: crypto.randomUUID(),
+        order_id: b.p_order_id,
+        user_id: b.p_user,
+        company_id: b.p_company,
+        amount_krw: pack.amount_krw,
+        credits: pack.credits,
+        refund_rate: pack.refund_rate,
+        remaining: 0,
+        status: 'ready',
+        auto: !!b.p_auto,
+        payment_key: null,
+        created_at: nowIso(),
+      };
+      rows().push(row);
+      return [{ id: row.id, amount_krw: row.amount_krw, credits: row.credits }];
+    },
+    topup_mark_paid: (b) => {
+      const t = rows().find((x) => x.order_id === b.p_order_id);
+      if (!t) return raise('unknown_order');
+      if (t.status === 'paid') return [{ id: t.id, credits: t.credits, first_time: false }];
+      if (t.status !== 'ready') return raise('not_ready');
+      if (b.p_amount !== t.amount_krw) return raise('amount_mismatch');
+      Object.assign(t, {
+        status: 'paid',
+        remaining: t.credits,
+        payment_key: b.p_payment_key,
+        method: b.p_method,
+        paid_at: nowIso(),
+        expires_at: new Date(be.state.nowMs + 5 * 365 * DAY).toISOString(),
+      });
+      be.db.credit_ledger.push({ topup_id: t.id, delta: t.credits, reason: 'topup' });
+      return [{ id: t.id, credits: t.credits, first_time: true }];
+    },
+    topup_mark_failed: (b) => {
+      const t = rows().find((x) => x.order_id === b.p_order_id && x.status === 'ready');
+      if (t) t.status = 'failed';
+      return !!t;
+    },
+    topup_refund_quote: (b) => {
+      const t = rows().find((x) => x.id === b.p_topup);
+      const full = t.remaining === t.credits && Date.parse(t.paid_at) > be.state.nowMs - 7 * DAY;
+      const amount =
+        t.status !== 'paid' || t.remaining <= 0
+          ? 0
+          : full
+            ? t.amount_krw
+            : Math.floor(((t.remaining * t.amount_krw) / t.credits) * Number(t.refund_rate));
+      return [
+        { full_cancel: full, amount_krw: amount, remaining: t.status === 'paid' ? t.remaining : 0 },
+      ];
+    },
+    topup_record_refund: (b) => {
+      const t = rows().find((x) => x.id === b.p_topup);
+      if (!t) return raise('unknown_topup');
+      if (t.status !== 'paid' || t.remaining <= 0) return raise('not_refundable');
+      const full =
+        t.remaining === t.credits &&
+        Date.parse(t.paid_at) > be.state.nowMs - 7 * DAY &&
+        b.p_amount === t.amount_krw;
+      const taken = t.remaining;
+      Object.assign(t, {
+        status: full ? 'cancelled' : 'refunded',
+        remaining: 0,
+        refund_amount_krw: b.p_amount,
+        refunded_at: nowIso(),
+        note: b.p_note,
+      });
+      be.db.credit_ledger.push({
+        topup_id: t.id,
+        delta: -taken,
+        reason: full ? 'topup_cancel' : 'topup_refund',
+      });
+      return taken;
+    },
+    topup_expire: () => {
+      let n = 0;
+      for (const t of rows()) {
+        if (t.status === 'paid' && Date.parse(t.expires_at) <= be.state.nowMs) {
+          t.status = 'expired';
+          t.remaining = 0;
+          n += 1;
+        }
+      }
+      return n;
+    },
+  };
+}
+
+function seed() {
+  be.db.companies.push({
+    id: FACTORY,
+    kind: 'partner',
+    name: '협력',
+    plan: 'manager',
+    status: 'active',
+  });
+  be.db.company_members.push(
+    { company_id: FACTORY, user_id: U_OWNER, role: 'owner', status: 'active' },
+    { company_id: FACTORY, user_id: U_STAFF, role: 'staff', status: 'active' }
+  );
+  be.state.users['tok-admin'] = { id: U_ADMIN, email: 'a@example.com' };
+  be.state.users['tok-other'] = { id: U_OTHER, email: 'o@example.com' };
+  be.state.users['tok-owner'] = { id: U_OWNER, email: 'w@example.com' };
+  be.state.users['tok-staff'] = { id: U_STAFF, email: 's@example.com' };
+  be.state.admins.add('tok-admin');
+  installTopupDb();
+}
+
+const req = (method, path, token, body, env = ENV) =>
+  worker.fetch(
+    new Request(`https://payments.example${path}`, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      ...(method === 'GET' ? {} : { body: JSON.stringify(body || {}) }),
+    }),
+    env,
+    {}
+  );
+const post = (path, token, body, env) => req('POST', path, token, body, env);
+const topups = () => be.db.credit_topups;
+
+/** 결제창 열기 → 승인까지 — 돌려주는 것: 승인 응답 본문 */
+async function buy(token, amount = 30000, env = ENV, confirmBody) {
+  const open = await (
+    await post('/credit-topups/checkout', token, { amount_krw: amount, agreed: true }, env)
+  ).json();
+  assert.equal(open.success, true, JSON.stringify(open));
+  const res = await post(
+    '/credit-topups/confirm',
+    token,
+    confirmBody || {
+      paymentKey: `pk_${open.data.order_id.slice(-6)}`,
+      orderId: open.data.order_id,
+      amount: open.data.amount,
+    },
+    env
+  );
+  return { open: open.data, res, body: await res.json() };
+}
+
+beforeEach(() => {
+  be = createBackend({ nowMs: NOW });
+  restoreFetch = installFetch(be);
+  quiet = quietConsole();
+  seed();
+});
+afterEach(() => {
+  restoreFetch();
+  quiet.restore();
+});
+
+test('충전 값은 누구나 읽는다 — 열었는지(open)도 같이', async () => {
+  const closed = await (await req('GET', '/credit-topups/packs')).json();
+  assert.deepEqual(
+    closed.data.packs.map((p) => [p.amount_krw, p.credits, p.refund_rate]),
+    [
+      [10000, 100, 0.9],
+      [30000, 320, 0.9],
+      [50000, 550, 0.9],
+      [100000, 1200, 0.95],
+    ]
+  );
+  assert.equal(closed.data.open, false);
+  assert.equal(
+    (await (await req('GET', '/credit-topups/packs', null, null, OPEN)).json()).data.open,
+    true
+  );
+});
+
+test('열기 전에는 관리자만 — 다른 사람은 403 topup_closed, 로그인 없으면 401 (열면 누구나)', async () => {
+  for (const path of [
+    '/credit-topups/checkout',
+    '/credit-topups/confirm',
+    '/credit-topups/cancel',
+  ]) {
+    const r = await post(path, 'tok-other', { amount_krw: 10000, agreed: true });
+    assert.equal(r.status, 403, path);
+    assert.equal((await r.json()).code, 'topup_closed');
+    assert.equal((await post(path, null, {})).status, 401, path);
+  }
+  assert.equal((await req('GET', '/credit-topups', 'tok-other')).status, 403);
+  assert.equal(topups().length, 0);
+  // 열면 누구나
+  assert.equal(
+    (await post('/credit-topups/checkout', 'tok-other', { amount_krw: 10000, agreed: true }, OPEN))
+      .status,
+    200
+  );
+});
+
+test('결제창 — 금액은 DB 충전 값에서, 주문번호 dadamtopup-, 확인 칸을 켜야 열린다, 없는 금액 422', async () => {
+  const r = await (
+    await post('/credit-topups/checkout', 'tok-admin', { amount_krw: 30000, agreed: true })
+  ).json();
+  assert.ok(r.data.order_id.startsWith(TOPUP_PREFIX));
+  assert.ok(r.data.order_id.length <= 64);
+  assert.deepEqual(
+    [r.data.amount, r.data.credits, r.data.order_name, r.data.customer_key, r.data.client_key],
+    [30000, 320, 'SEGAN 크레딧 320', `dadam-${U_ADMIN}`, ENV.TOSS_CLIENT_KEY]
+  );
+  assert.deepEqual(
+    [topups()[0].status, topups()[0].user_id, topups()[0].company_id],
+    ['ready', U_ADMIN, null]
+  );
+
+  const noAgree = await post('/credit-topups/checkout', 'tok-admin', { amount_krw: 30000 });
+  assert.equal((await noAgree.json()).code, 'agree_required');
+  const odd = await post('/credit-topups/checkout', 'tok-admin', {
+    amount_krw: 20000,
+    agreed: true,
+  });
+  assert.equal(odd.status, 422);
+  assert.equal((await odd.json()).code, 'unknown_pack');
+  assert.equal(topups().length, 1);
+});
+
+test('팩토리 충전은 대표만 — 직원 403 not_owner, 대표는 팩토리 줄', async () => {
+  const staff = await post(
+    '/credit-topups/checkout',
+    'tok-staff',
+    { amount_krw: 10000, agreed: true },
+    OPEN
+  );
+  assert.equal(staff.status, 403);
+  assert.equal((await staff.json()).code, 'not_owner');
+  const owner = await (
+    await post('/credit-topups/checkout', 'tok-owner', { amount_krw: 10000, agreed: true }, OPEN)
+  ).json();
+  assert.equal(owner.success, true);
+  assert.deepEqual([topups()[0].company_id, topups()[0].user_id], [FACTORY, U_OWNER]);
+});
+
+test('승인 — 토스 승인(멱등키 confirm-orderId) → 크레딧 채움, 응답에 결제 키 없음, 다시 보내도 한 번만', async () => {
+  const { open, res, body } = await buy('tok-admin');
+  assert.equal(res.status, 200);
+  const confirm = be.tossCalls('/v1/payments/confirm');
+  assert.equal(confirm.length, 1);
+  assert.equal(confirm[0].idempotencyKey, `confirm-${open.order_id}`);
+  assert.deepEqual(
+    [
+      body.data.topup.status,
+      body.data.topup.credits,
+      body.data.topup.remaining,
+      body.data.topup.cancellable,
+    ],
+    ['paid', 320, 320, true]
+  );
+  assert.ok(!('payment_key' in body.data.topup));
+  assert.ok(
+    !JSON.stringify(body).includes(`pk_${open.order_id.slice(-6)}`),
+    '결제 키가 응답에 없다'
+  );
+  assert.equal(be.db.credit_ledger.filter((l) => l.reason === 'topup').length, 1);
+  // 같은 결제창을 다시 승인해도 토스를 또 부르지 않고 그대로
+  const again = await post('/credit-topups/confirm', 'tok-admin', {
+    paymentKey: `pk_${open.order_id.slice(-6)}`,
+    orderId: open.order_id,
+    amount: 30000,
+  });
+  assert.equal((await again.json()).data.topup.status, 'paid');
+  assert.equal(be.tossCalls('/v1/payments/confirm').length, 1);
+  assert.equal(be.db.credit_ledger.filter((l) => l.reason === 'topup').length, 1);
+});
+
+test('승인 — 금액이 다르면 422 · 토스를 부르지 않고 실패로, 남의 주문은 404', async () => {
+  const open = await (
+    await post('/credit-topups/checkout', 'tok-admin', { amount_krw: 10000, agreed: true })
+  ).json();
+  const bad = await post('/credit-topups/confirm', 'tok-admin', {
+    paymentKey: 'pk_x',
+    orderId: open.data.order_id,
+    amount: 1000,
+  });
+  assert.equal(bad.status, 422);
+  assert.equal((await bad.json()).code, 'amount_mismatch');
+  assert.equal(be.tossCalls('/v1/payments/confirm').length, 0);
+  assert.equal(topups()[0].status, 'failed');
+
+  const open2 = await (
+    await post('/credit-topups/checkout', 'tok-admin', { amount_krw: 10000, agreed: true })
+  ).json();
+  const other = await post(
+    '/credit-topups/confirm',
+    'tok-other',
+    { paymentKey: 'pk_y', orderId: open2.data.order_id, amount: 10000 },
+    OPEN
+  );
+  assert.equal(other.status, 404);
+  assert.equal(be.tossCalls('/v1/payments/confirm').length, 0);
+});
+
+test('승인 — 토스가 거절하면(4xx) 실패로 적고 그 오류를 그대로', async () => {
+  be.state.confirmResult = {
+    error: { status: 400, code: 'REJECT_CARD_PAYMENT', message: '한도 초과' },
+  };
+  const { res, body } = await buy('tok-admin', 10000);
+  assert.equal(res.status, 400);
+  assert.equal(body.code, 'REJECT_CARD_PAYMENT');
+  assert.equal(topups()[0].status, 'failed');
+});
+
+test('7일 안 · 미사용 — 결제사 전액 취소(멱등키) 뒤 cancelled, 크레딧 0', async () => {
+  const { open } = await buy('tok-admin', 30000);
+  const id = topups()[0].id;
+  const r = await post('/credit-topups/cancel', 'tok-admin', { id });
+  assert.equal(r.status, 200);
+  const cancels = be.cancels();
+  assert.equal(cancels.length, 1);
+  assert.ok(cancels[0].path.includes(encodeURIComponent(`pk_${open.order_id.slice(-6)}`)));
+  assert.equal(cancels[0].idempotencyKey, `topup-cancel-${id}`);
+  assert.ok(!('cancelAmount' in (cancels[0].body || {})), '전액 취소');
+  assert.deepEqual(
+    [topups()[0].status, topups()[0].remaining, topups()[0].refund_amount_krw],
+    ['cancelled', 0, 30000]
+  );
+  assert.equal((await r.json()).data.topup.status, 'cancelled');
+});
+
+test('바로 취소할 수 없는 것 — 7일 지남 · 일부 씀은 409 not_cancellable (결제사를 부르지 않는다), 남의 충전 404', async () => {
+  await buy('tok-admin', 10000);
+  const t = topups()[0];
+  be.state.nowMs = NOW + 8 * DAY;
+  const late = await post('/credit-topups/cancel', 'tok-admin', { id: t.id });
+  assert.equal(late.status, 409);
+  assert.equal((await late.json()).code, 'not_cancellable');
+  be.state.nowMs = NOW + DAY;
+  t.remaining = 80; // 20 을 썼다
+  assert.equal((await post('/credit-topups/cancel', 'tok-admin', { id: t.id })).status, 409);
+  assert.equal(be.cancels().length, 0);
+  t.remaining = 100;
+  assert.equal((await post('/credit-topups/cancel', 'tok-other', { id: t.id }, OPEN)).status, 404);
+  assert.equal((await post('/credit-topups/cancel', 'tok-admin', { id: 'nope' })).status, 404);
+  assert.equal(be.cancels().length, 0);
+});
+
+test('팩토리 충전의 취소는 대표만 — 직원 404', async () => {
+  await buy('tok-owner', 10000, OPEN);
+  const id = topups()[0].id;
+  assert.equal((await post('/credit-topups/cancel', 'tok-staff', { id }, OPEN)).status, 404);
+  assert.equal((await post('/credit-topups/cancel', 'tok-owner', { id }, OPEN)).status, 200);
+});
+
+test('내 충전 내역 — 개인은 내 것, 팩토리 구성원은 팩토리 것 (살 수 있는지 can_buy), ready · failed 는 빼고', async () => {
+  await buy('tok-admin', 10000);
+  await post('/credit-topups/checkout', 'tok-admin', { amount_krw: 30000, agreed: true }); // ready 로 남는다
+  await buy('tok-owner', 50000, OPEN);
+  const mine = (await (await req('GET', '/credit-topups', 'tok-admin')).json()).data;
+  assert.deepEqual(
+    [mine.scope, mine.can_buy, mine.items.map((i) => i.amount_krw)],
+    ['personal', true, [10000]]
+  );
+  const staff = (await (await req('GET', '/credit-topups', 'tok-staff', null, OPEN)).json()).data;
+  assert.deepEqual(
+    [staff.scope, staff.can_buy, staff.items.map((i) => i.amount_krw)],
+    ['company', false, [50000]]
+  );
+  assert.ok(!JSON.stringify(staff).includes('payment_key'));
+});
+
+test('웹훅 — 승인 응답이 끊긴 결제(DONE)는 웹훅이 채우고, 결제사 취소(CANCELED)는 충전분을 닫는다', async () => {
+  const open = await (
+    await post('/credit-topups/checkout', 'tok-admin', { amount_krw: 10000, agreed: true })
+  ).json();
+  const orderId = open.data.order_id;
+  const payment = {
+    paymentKey: 'pk_hook',
+    orderId,
+    totalAmount: 10000,
+    status: 'DONE',
+    method: '카드',
+  };
+  be.state.payments.pk_hook = payment;
+  const hook = (p) =>
+    post('/webhook', null, {
+      eventType: 'PAYMENT_STATUS_CHANGED',
+      data: { paymentKey: p.paymentKey, orderId: p.orderId, totalAmount: p.totalAmount },
+    });
+  assert.equal((await hook(payment)).status, 200);
+  assert.deepEqual([topups()[0].status, topups()[0].remaining], ['paid', 100]);
+  // 같은 웹훅이 다시 와도 한 번만
+  await hook(payment);
+  assert.equal(be.db.credit_ledger.filter((l) => l.reason === 'topup').length, 1);
+  // 결제사에서 취소
+  Object.assign(payment, {
+    status: 'CANCELED',
+    cancels: [{ cancelAmount: 10000 }],
+    lastTransactionKey: 'tx2',
+  });
+  await hook(payment);
+  assert.deepEqual(
+    [topups()[0].status, topups()[0].remaining, topups()[0].refund_amount_krw],
+    ['cancelled', 0, 10000]
+  );
+});
+
+test('cron — 기간 끝난 충전분을 닫는다', async () => {
+  await buy('tok-admin', 10000);
+  topups()[0].expires_at = new Date(NOW - DAY).toISOString();
+  const waits = [];
+  await worker.scheduled({ scheduledTime: NOW }, ENV, { waitUntil: (p) => waits.push(p) });
+  await Promise.all(waits);
+  assert.deepEqual([topups()[0].status, topups()[0].remaining], ['expired', 0]);
+});
+
+test('cancellable — 7일 안 · 하나도 안 씀 · paid 만', () => {
+  const row = {
+    status: 'paid',
+    credits: 100,
+    remaining: 100,
+    paid_at: new Date(NOW - 6 * DAY).toISOString(),
+  };
+  assert.equal(cancellable(row, NOW), true);
+  assert.equal(cancellable({ ...row, remaining: 99 }, NOW), false);
+  assert.equal(cancellable({ ...row, paid_at: new Date(NOW - 8 * DAY).toISOString() }, NOW), false);
+  assert.equal(cancellable({ ...row, status: 'cancelled' }, NOW), false);
+});

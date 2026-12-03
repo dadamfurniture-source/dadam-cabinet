@@ -14,6 +14,12 @@
  *   POST /order-payments/checkout — 수주 수금 일정 결제창 열기 (인증, 그 수주의 고객 본인 · 다담 공장 수주만 — src/order-pay.js)
  *   POST /order-payments/confirm  — 결제창이 돌아오면 토스 승인 (인증)
  *   POST /webhook                — Toss 웹훅 (공개, 결제 조회 API 로 재확인). 수주 결제는 PAYMENT_STATUS_CHANGED · DEPOSIT_CALLBACK
+ *   GET  /credit-topups/packs    — 크레딧 충전 값 (공개) — src/topup.js (DB 0093)
+ *   GET  /credit-topups          — 내 충전 내역 (인증)
+ *   POST /credit-topups/checkout — 충전 결제창 열기 (인증)
+ *   POST /credit-topups/confirm  — 충전 결제창이 돌아오면 토스 승인 → 크레딧 채움 (인증)
+ *   POST /credit-topups/cancel   — 7일 안 · 미사용 충전분 전액 취소 (인증)
+ *   충전은 고객에게 열기 전(env.TOPUP_OPEN 이 'all' 이 아니면) 관리자만 쓴다.
  *   업체 구독의 결제 · 카드 · 해지는 업체 대표(owner)만 한다.
  *
  * cron (wrangler.toml [triggers]) — 하루 한 번 src/lifecycle.js:
@@ -52,6 +58,17 @@ import {
   deleteBy,
 } from './supabase.js';
 import { PLAN_NAMES, PLAN_LABELS, PAID_PLANS, APPROVAL_PLANS, priceFor } from './plans.js';
+import {
+  TopupError,
+  topupOpen,
+  listPacks,
+  listTopups,
+  startTopup,
+  confirmTopup,
+  cancelTopup,
+  applyTopupWebhook,
+  expireTopups,
+} from './topup.js';
 import { TRIAL_DAYS, resolveTrial, isTrialTaken } from './trial.js';
 import {
   runDailyLifecycle,
@@ -1125,6 +1142,8 @@ async function handleWebhook(request, env) {
   // 수주 결제면 결제 기록 · 수금 줄을 고친다 — 같은 상태가 다시 와도 그대로라, 기록(아래)보다 먼저 한다
   // (반영이 실패하면 2xx 가 아니게 되어 토스가 다시 보낸다)
   await applyOrderPaymentWebhook(env, payment);
+  // 크레딧 충전이면 충전 줄을 맞춘다 (승인 응답이 끊긴 결제 · 결제사에서 한 취소) — 같은 상태는 다시 와도 그대로
+  await applyTopupWebhook(env, payment);
 
   // 같은 결제의 같은 상태는 한 번만 남긴다. 조회한 값으로 만든다 (본문 값이 아니라).
   const eventId = `${payment.paymentKey}:${payment.status}:${payment.lastTransactionKey || '-'}`;
@@ -1192,6 +1211,48 @@ async function handleOrderConfirm(request, env) {
   });
 }
 
+// ===== 크레딧 충전 (src/topup.js) =====
+
+/** 로그인 + (고객에게 열기 전이면) 관리자만 */
+async function topupUser(request, env) {
+  if (topupOpen(env)) return verifyJwt(request, env);
+  try {
+    return await verifyAdmin(request, env);
+  } catch (e) {
+    if (e instanceof AuthError && e.statusCode === 403) {
+      throw new TopupError(403, 'topup_closed', '크레딧 충전은 준비 중입니다.');
+    }
+    throw e;
+  }
+}
+
+async function handleTopupPacks(request, env) {
+  return jsonResponse(request, env, { success: true, data: { packs: await listPacks(env), open: topupOpen(env) } });
+}
+
+async function handleTopupList(request, env) {
+  const user = await topupUser(request, env);
+  return jsonResponse(request, env, { success: true, data: await listTopups(env, user) });
+}
+
+async function handleTopupCheckout(request, env) {
+  const user = await topupUser(request, env);
+  const body = (await readJson(request)) || {};
+  return jsonResponse(request, env, { success: true, data: await startTopup(env, { user, body }) });
+}
+
+async function handleTopupConfirm(request, env) {
+  const user = await topupUser(request, env);
+  const body = (await readJson(request)) || {};
+  return jsonResponse(request, env, { success: true, data: await confirmTopup(env, { user, body }) });
+}
+
+async function handleTopupCancel(request, env) {
+  const user = await topupUser(request, env);
+  const body = (await readJson(request)) || {};
+  return jsonResponse(request, env, { success: true, data: await cancelTopup(env, { user, body }) });
+}
+
 // ===== 라우터 =====
 
 const ROUTES = [
@@ -1213,6 +1274,11 @@ const ROUTES = [
   { method: 'POST', path: '/order-payments/checkout', handler: handleOrderCheckout },
   { method: 'POST', path: '/order-payments/confirm', handler: handleOrderConfirm },
   { method: 'POST', path: '/webhook', handler: handleWebhook },
+  { method: 'GET', path: '/credit-topups/packs', handler: handleTopupPacks },
+  { method: 'GET', path: '/credit-topups', handler: handleTopupList },
+  { method: 'POST', path: '/credit-topups/checkout', handler: handleTopupCheckout },
+  { method: 'POST', path: '/credit-topups/confirm', handler: handleTopupConfirm },
+  { method: 'POST', path: '/credit-topups/cancel', handler: handleTopupCancel },
 ];
 
 export default {
@@ -1237,6 +1303,14 @@ export default {
         );
       }
       if (err instanceof OrderPayError) {
+        return jsonResponse(
+          request,
+          env,
+          { success: false, code: err.code, message: err.message, ...err.extra },
+          err.statusCode
+        );
+      }
+      if (err instanceof TopupError) {
         return jsonResponse(
           request,
           env,
@@ -1278,6 +1352,12 @@ export default {
     ctx.waitUntil(
       runDailyLifecycle(env, nowMs).catch((e) => {
         console.error('[payments] lifecycle failed:', e && e.message ? e.message : String(e));
+      })
+    );
+    // 크레딧 충전 — 쓸 수 있는 기간(5년)이 끝난 충전분을 닫는다 (DB 0093 topup_expire)
+    ctx.waitUntil(
+      expireTopups(env).catch((e) => {
+        console.error('[payments] topup expire failed:', e && e.message ? e.message : String(e));
       })
     );
   },

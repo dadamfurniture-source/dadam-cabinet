@@ -154,6 +154,16 @@ curl https://dadam-payments-api.dadamfurniture.workers.dev/plans
 
 `/issue-billing-key` 는 토스 결제 뒤 DB 저장(결제 기록 → 업체 → 대표 구성원 → 신청 · 업체 status → 구독 행)이 실패하면 그 결제를 토스에서 취소하고(멱등키 `dadam-undo-{orderId}`) 만든 행을 지운다 (구독 → 신청 되돌림 → 업체 status 되돌림 → 구성원 → 업체). 업체 이력은 지울 수 없어 저장이 다 끝난 뒤에 넣는다. 취소마저 실패하면 `AUTO-CANCEL FAILED — manual refund needed` 로그가 남는다 — 토스 대시보드에서 직접 취소할 것.
 
+## 크레딧 충전 (DB 0093 · 2026-12-03)
+
+- 주소: `GET /credit-topups/packs`(공개) · `GET /credit-topups` · `POST /credit-topups/checkout` · `/confirm` · `/cancel` — `src/topup.js`.
+- **고객에게 열기 전에는 관리자(is_admin)만 쓴다.** 열 때는 vars 에 `TOPUP_OPEN = "all"` 을 넣고 배포한다(지금은 넣지 않았다). 끄려면 그 줄을 지운다.
+- 금액 · 크레딧은 DB `credit_topup_packs` 에서만 정한다. 크레딧은 DB 함수(`topup_mark_paid`)만 채운다 — 같은 주문은 한 번만.
+- 주문번호 머리 `dadamtopup-` — 웹훅이 구독 · 수주 결제와 가른다. 승인 응답이 끊겨도 웹훅(DONE)이 채우고, 결제사에서 한 취소(CANCELED)도 맞춘다.
+- 7일 안 · 미사용 충전분은 화면에서 전액 취소(결제사 취소 멱등키 `topup-cancel-<id>` → DB 적기). 그 밖의 환불은 5단계(신청 · 본사 처리).
+- cron(하루 한 번)이 쓸 수 있는 기간(5년)이 끝난 충전분을 닫는다(`topup_expire`).
+- 토스 키는 구독과 같은 `TOSS_CLIENT_KEY` · `TOSS_SECRET_KEY` 를 쓴다 (2026-12-03 기준 시험 키).
+
 ## 토스 웹훅 등록
 
 토스 대시보드 → 개발 연동 → 웹훅 → URL 등록:
