@@ -66,6 +66,14 @@
           <ul class="sg-rows" id="adTodayRows"></ul>
         </section>
 
+        <!-- 알림 켠 기기가 없는 업체 — 대표 · 실장 누구도 알림을 켜지 않은 활동 업체, 다담 공장이 맨 앞
+             (segan/admin.js — workflow-api GET /admin/push/coverage, 2026-12-03). 못 읽으면 칸째 감춘다 -->
+        <section class="sg-section" id="adPush" aria-labelledby="adPushTitle" hidden>
+          <h2 id="adPushTitle">알림 켠 기기가 없는 업체</h2>
+          <p class="sg-note" id="adPushNote"></p>
+          <ul class="sg-rows" id="adPushRows"></ul>
+        </section>
+
         <!-- 새 업체 신청 — admin.html#applications (segan/admin-applications.js) -->
         <section class="sg-section ad-view" id="adApplications" aria-labelledby="adApplicationsTitle" hidden>
           <a class="mk-link mk-back" href="#">‹ 관리</a>

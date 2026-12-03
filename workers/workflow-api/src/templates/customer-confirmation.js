@@ -36,7 +36,10 @@ function specSheet(doc, snapshot) {
   const rows = items
     .map((item, i) => {
       const specs = item.specs || {};
-      const finish = [specs.doorFinishLower, specs.doorColorLower].filter(Boolean).join(' · ');
+      // 하부 · 상부 도어 마감 · 색 (간편 플래너가 색상 탭 값의 이름을 보낸다 — 2026-12-03 견적 정확도 4단계). 상부가 다르면 둘 다
+      const lower = [specs.doorFinishLower, specs.doorColorLower].filter(Boolean).join(' · ');
+      const upper = [specs.doorFinishUpper, specs.doorColorUpper].filter(Boolean).join(' · ');
+      const finish = upper && lower && upper !== lower ? `하부 ${lower} / 상부 ${upper}` : lower || upper;
       return tr(
         [
           esc(item.labelName || CATEGORY_NAMES[item.categoryId] || `품목 ${i + 1}`),

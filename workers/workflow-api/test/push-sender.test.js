@@ -458,28 +458,53 @@ test('잡을 줄이 없으면 아무것도 보내지 않고 로그도 없다', a
 
 // ── 정리 ──────────────────────────────────────────────
 
-test('정리 — 30일 지난 끝난 줄(sent · skipped · failed)만 지우고, 5번 잡혀 1시간 넘게 멈춘 줄은 failed', async () => {
+test('정리 — 끝난 줄(sent · skipped · failed) 중 읽은 것은 30일, 안 읽은 것은 90일 지나면 지우고, 5번 잡혀 1시간 넘게 멈춘 줄은 failed', async () => {
   const t = baseTables();
   const old = NOW - 31 * 86_400_000;
+  const older = NOW - 91 * 86_400_000;
   const recent = NOW - 29 * 86_400_000;
+  const read = iso(NOW - 20 * 86_400_000);
   t.notification_outbox = [
-    outbox(U.owner, CO.partner, 'order_request', { id: 'old-sent', state: 'sent', sent_at: iso(old), created_at: iso(old) }),
-    outbox(U.owner, CO.partner, 'order_request', { id: 'old-skipped', state: 'skipped', created_at: iso(old) }),
-    outbox(U.owner, CO.partner, 'order_request', { id: 'old-failed', state: 'failed', created_at: iso(old) }),
+    outbox(U.owner, CO.partner, 'order_request', { id: 'old-sent', state: 'sent', sent_at: iso(old), created_at: iso(old), read_at: read }),
+    outbox(U.owner, CO.partner, 'order_request', { id: 'old-skipped', state: 'skipped', created_at: iso(old), read_at: read }),
+    outbox(U.owner, CO.partner, 'order_request', { id: 'old-failed', state: 'failed', created_at: iso(old), read_at: read }),
+    // 안 읽은 줄 — 90일까지 알림함에 남는다
+    outbox(U.owner, CO.partner, 'order_request', { id: 'old-unread', state: 'skipped', created_at: iso(old) }),
+    outbox(U.owner, CO.partner, 'order_request', { id: 'older-unread', state: 'skipped', created_at: iso(older) }),
     outbox(U.owner, CO.partner, 'order_request', { id: 'old-queued', state: 'queued', created_at: iso(old) }),
-    outbox(U.owner, CO.partner, 'order_request', { id: 'recent-sent', state: 'sent', sent_at: iso(recent), created_at: iso(recent) }),
+    outbox(U.owner, CO.partner, 'order_request', { id: 'recent-sent', state: 'sent', sent_at: iso(recent), created_at: iso(recent), read_at: read }),
     outbox(U.owner, CO.partner, 'order_request', { id: 'stuck', attempts: 5, claimed_at: iso(NOW - 2 * 3_600_000) }),
     outbox(U.owner, CO.partner, 'order_request', { id: 'busy', attempts: 5, claimed_at: iso(NOW - 60_000) }),
   ];
   const fake = createFake({ tables: t, nowMs: NOW });
   const { out, lines } = await withFake(fake, async (lines) => ({ out: await runPushCleanup(VAPID_ENV || { SUPABASE_URL: SB, SUPABASE_SERVICE_ROLE_KEY: 'service' }, { nowMs: NOW }), lines }));
-  assert.deepEqual(fake.db.notification_outbox.map((r) => r.id).sort(), ['busy', 'old-queued', 'recent-sent', 'stuck']);
+  assert.deepEqual(fake.db.notification_outbox.map((r) => r.id).sort(), ['busy', 'old-queued', 'old-unread', 'recent-sent', 'stuck']);
   assert.equal(row(fake, 'stuck').state, 'failed');
   assert.equal(row(fake, 'stuck').last_error, 'stuck');
   assert.equal(row(fake, 'busy').state, 'queued');
   assert.deepEqual(out, { stuck: 1 });
   assert.match(fake.calls.rest[0].prefer, /return=minimal/);
   assert.deepEqual(lines, ['log: [push] cleanup {"stuck":1}']);
+});
+
+test('정리 — 읽음 칸이 아직 없으면(DB 0094 전) 예전처럼 끝난 줄을 모두 30일에 지운다', async () => {
+  const t = baseTables();
+  const old = NOW - 31 * 86_400_000;
+  t.notification_outbox = [
+    outbox(U.owner, CO.partner, 'order_request', { id: 'old-unread', state: 'skipped', created_at: iso(old) }),
+    outbox(U.owner, CO.partner, 'order_request', { id: 'recent', state: 'skipped', created_at: iso(NOW - 86_400_000) }),
+  ];
+  const fake = createFake({ tables: t, nowMs: NOW });
+  const plain = fake.fetch;
+  fake.fetch = async (input, init = {}) => {
+    const url = String(input);
+    if (url.includes('read_at=')) {
+      return new Response(JSON.stringify({ code: '42703', message: 'column notification_outbox.read_at does not exist' }), { status: 400 });
+    }
+    return plain(input, init);
+  };
+  await withFake(fake, async () => runPushCleanup(VAPID_ENV || { SUPABASE_URL: SB, SUPABASE_SERVICE_ROLE_KEY: 'service' }, { nowMs: NOW }));
+  assert.deepEqual(fake.db.notification_outbox.map((r) => r.id), ['recent']);
 });
 
 test('정리 시각 — 하루 한 번 UTC 18:17 (KST 03:17) 의 그 1분', () => {

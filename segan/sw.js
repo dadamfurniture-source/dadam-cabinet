@@ -85,6 +85,7 @@ const SHELL = [
   versioned(SCOPE + 'collection-view.js'),
   versioned(SCOPE + 'consult-notes.js'),
   versioned(SCOPE + 'consent.js'),
+  versioned(SCOPE + 'notifications.js'), // 위 막대의 종 · 앱 안 알림함 (셸이 로그인한 화면에서 늦게 싣는다)
   versioned(SCOPE + 'collection.js'),
   versioned(SCOPE + 'renders.js'),
   versioned(SCOPE + 'me.js'),

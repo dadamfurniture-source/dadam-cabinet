@@ -42,8 +42,6 @@
     <!-- SEGAN 비서 — 위 막대 「비서」 · PC 아래 입력 줄 (안내 모드, 로그인 전에는 자주 묻는 것) -->
     <script src="guide.js?v=2026120311" defer></script>
     <script src="plans.js?v=2026120311" defer></script>
-    <!-- 크레딧 충전 결제창 (토스 결제창 v1 — segan/pay.js 와 같은 것). 충전 칸이 열릴 때만 쓴다 -->
-    <script src="https://js.tosspayments.com/v1/payment" defer></script>
     <!-- 방문 수 — Cloudflare 웹 분석(쿠키 없음). 공개 13쪽에만 붙인다 — 로그인 뒤 화면에는 붙이지 않는다(처리방침 10항) -->
     <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "441a47f8277b4e9e87d5eeac2b017997"}'></script>
   </head>
@@ -138,25 +136,6 @@
           <p class="in-note pl-after">신청 → 현장 미팅 → 본사 승인 뒤 시작합니다.</p>
         </article>
       </div>
-
-      <!-- 크레딧 충전 (2026-12-03 충전 계획 4단계 · payments-api /credit-topups) — 숨겨 두고 plans.js 가 연다.
-           고객에게 열기 전에는 관리자 계정에만 보인다 (서버가 403 topup_closed 로 거른다) -->
-      <section class="pl-topup" id="plTopup" aria-labelledby="plTopupTitle" hidden>
-        <h2 class="pl-topup-title" id="plTopupTitle">크레딧 충전</h2>
-        <p class="pl-topup-admin" id="plTopupAdmin" hidden>본사 확인용 — 고객에게는 아직 보이지 않습니다.</p>
-        <p class="in-note">구독 없이도 필요한 만큼 충전해 씁니다. 충전한 크레딧은 충전한 날부터 5년 동안 씁니다.</p>
-        <p class="pl-topup-wallet" id="plTopupWallet"></p>
-        <div class="pl-packs" id="plPacks" role="radiogroup" aria-label="충전 금액"></div>
-        <ul class="pl-topup-terms" id="plTopupTerms"></ul>
-        <label class="cs-agree pl-topup-agree">
-          <input type="checkbox" id="plTopupAgree" />
-          <span>위 내용을 확인했고 결제에 동의합니다</span>
-        </label>
-        <button type="button" class="in-btn in-btn--solid" id="plTopupBuy" disabled>충전하기</button>
-        <p class="pl-state" id="plTopupMsg" role="status"></p>
-        <h3 class="pl-topup-sub">충전 내역</h3>
-        <ul class="pl-topup-list" id="plTopupList"></ul>
-      </section>
 
       <ul class="pl-notes">
         <li>Manager · Expert · Agent 는 팩토리(업체) 구독입니다. 결제 · 신청은 마이페이지 › 팩토리에서 합니다.</li>

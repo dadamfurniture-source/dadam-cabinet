@@ -39,6 +39,13 @@ async function load(options = {}) {
         items: many(1),
       }),
       [WORK + '/reports/summary']: ok({ pendingProposals: 0, scope: 'all' }),
+      [WORK + '/admin/push/coverage']: ok({
+        companies: [
+          { id: 'c-hq', name: '다담 공장', kind: 'hq', plan: 'agent', managers: 1, devices: 0 },
+          { id: 'c-m', name: '황 영업 <공간>', kind: 'partner', plan: 'manager', managers: 2, devices: 0 },
+        ],
+        total: 2,
+      }),
     },
     ...options,
   };
@@ -152,7 +159,36 @@ describe('오늘 할 일', () => {
       ['production', '추천할 제작 의뢰', '1건', true, '#production'],
       ['proposals', '결정할 생산 제안', '0건', false, '#reports'],
     ]);
-    expect(calls.fetch.map((f) => f.auth)).toEqual(Array(5).fill('Bearer tok-1'));
+    expect(calls.fetch.map((f) => f.auth)).toEqual(Array(6).fill('Bearer tok-1'));
+  });
+
+  test('알림 켠 기기가 없는 업체 — 오늘 할 일 아래, 다담 공장 먼저 · 종류 · 대표 · 실장 수, 이름은 글로만 (2026-12-03)', async () => {
+    await load();
+    expect($('adPush').hidden).toBe(false);
+    expect($('adPushNote').textContent).toBe(window.SeganAdmin.PUSH_TEXT.lead);
+    expect(
+      [...$('adPushRows').querySelectorAll('li')].map((li) => [
+        li.getAttribute('data-push-company'),
+        li.querySelector('.ad-row').firstChild.textContent,
+        li.querySelector('.ad-count').textContent,
+      ])
+    ).toEqual([
+      ['c-hq', '다담 공장', '다담 공장 · 대표 · 실장 1명'],
+      ['c-m', '황 영업 <공간>', 'Manager · 대표 · 실장 2명'],
+    ]);
+    expect($('adPushRows').querySelector('script, b')).toBeNull();
+  });
+
+  test('알림 켠 기기가 없는 업체 — 0 이면 「모두 켰습니다」, 못 읽으면(옛 서버) 칸째 감춘다', async () => {
+    await load({
+      replies: { [WORK + '/admin/push/coverage']: ok({ companies: [], total: 0 }) },
+    });
+    expect($('adPush').hidden).toBe(false);
+    expect($('adPushNote').textContent).toBe('모든 업체의 대표 · 실장이 알림을 켰습니다.');
+    expect($('adPushRows').children).toHaveLength(0);
+    await load({ replies: {} });
+    expect($('adPush').hidden).toBe(true);
+    expect(window.SeganAdmin.coverageOf({ success: true, data: { companies: 'x' } })).toBeNull();
   });
 
   test('못 읽은 줄은 「불러오지 못함」 (0 으로 채우지 않는다), 다른 줄은 그대로', async () => {

@@ -19,7 +19,8 @@
  *        받을 기기가 없거나 받을 사람이 아니면 → skipped
  *        모두 실패 → queued 그대로 (5분 뒤 다시 잡힌다). 5번째에도 실패면 failed (짧은 last_error — 주소 없음)
  *      기기 등록의 last_sent_at · fail_count 를 고친다.
- * 하루 한 번(PUSH_CLEANUP_UTC — 이 cron 의 그 1분): 끝난 줄(sent · skipped · failed) 중 30일 지난 것을 지우고,
+ * 하루 한 번(PUSH_CLEANUP_UTC — 이 cron 의 그 1분): 끝난 줄(sent · skipped · failed) 중 읽은 것은 30일, 읽지 않은 것은
+ *   90일 지나면 지우고(앱 안 알림함 — push/inbox.js, 읽음 칸 read_at 은 DB 0094. 칸이 없으면 예전처럼 30일),
  *   5번 다 잡히고 1시간 넘게 멈춘 줄을 failed 로 닫는다.
  *
  * VAPID 설정이 없거나 틀리면 잡지 않는다 (줄은 queued 그대로).
@@ -45,8 +46,10 @@ export const MONEY_KINDS = Object.freeze(['ledger_pending', 'ledger_notice', 'st
 export const OWNER_ACTIVE_KINDS = Object.freeze(['trial_ending']);
 /** 이 종류는 보낼 때도 그 업체(다담 본사)의 대표 · 실장이어야 한다 — 검토할 사업자등록증 (0077) */
 export const REVIEWER_KINDS = Object.freeze(['biz_cert_review']);
-/** 끝난 줄을 남겨 두는 기간 */
+/** 끝난 줄을 남겨 두는 기간 — 읽은 줄 (읽음 칸이 없으면 모든 줄) */
 export const RETAIN_DAYS = 30;
+/** 읽지 않은 끝난 줄을 남겨 두는 기간 — 앱 안 알림함에서 놓친 알림을 볼 수 있게 (DB 0094) */
+export const UNREAD_RETAIN_DAYS = 90;
 /** 하루 한 번 정리하는 시각 (UTC 18:17 = KST 03:17) */
 export const PUSH_CLEANUP_UTC = Object.freeze({ hour: 18, minute: 17 });
 /** in.(…) 한 번에 싣는 id 수 */
@@ -297,14 +300,10 @@ export function isPushCleanupTime(scheduledTime) {
   return t.getUTCHours() === PUSH_CLEANUP_UTC.hour && t.getUTCMinutes() === PUSH_CLEANUP_UTC.minute;
 }
 
-/**
- * 하루 한 번 — 끝난 줄(sent · skipped · failed) 중 30일 지난 것 지우기,
- * 5번 다 잡히고 1시간 넘게 멈춘 queued 줄은 failed 로 닫기 (DB 함수가 더는 잡지 않는다).
- */
-export async function runPushCleanup(env, { nowMs = Date.now() } = {}) {
-  const cutoff = iso(nowMs - RETAIN_DAYS * 86_400_000);
-  const res = await fetch(
-    `${env.SUPABASE_URL}/rest/v1/notification_outbox?state=in.(sent,skipped,failed)&created_at=lt.${encodeURIComponent(cutoff)}`,
+/** 끝난 줄 지우기 한 번 — 더 거를 칸(extra)은 PostgREST 필터 문자열 */
+function deleteDone(env, cutoffIso, extra = '') {
+  return fetch(
+    `${env.SUPABASE_URL}/rest/v1/notification_outbox?state=in.(sent,skipped,failed)&created_at=lt.${encodeURIComponent(cutoffIso)}${extra}`,
     {
       method: 'DELETE',
       headers: {
@@ -314,6 +313,23 @@ export async function runPushCleanup(env, { nowMs = Date.now() } = {}) {
       },
     },
   );
+}
+
+/**
+ * 하루 한 번 — 끝난 줄(sent · skipped · failed) 중 읽은 것은 30일, 읽지 않은 것은 90일 지난 것 지우기
+ * (읽음 칸이 없으면 — DB 0094 전 — 예전처럼 모두 30일),
+ * 5번 다 잡히고 1시간 넘게 멈춘 queued 줄은 failed 로 닫기 (DB 함수가 더는 잡지 않는다).
+ */
+export async function runPushCleanup(env, { nowMs = Date.now() } = {}) {
+  const cutoff = iso(nowMs - RETAIN_DAYS * 86_400_000);
+  let res = await deleteDone(env, cutoff, '&read_at=not.is.null');
+  if (res.status === 400) {
+    // 읽음 칸이 아직 없다 (42703) — 예전처럼 모두 30일
+    const text = await res.text().catch(() => '');
+    if (/42703|read_at/.test(text)) res = await deleteDone(env, cutoff);
+  } else if (res.ok) {
+    res = await deleteDone(env, iso(nowMs - UNREAD_RETAIN_DAYS * 86_400_000));
+  }
   if (!res.ok) throw Object.assign(new Error('push cleanup'), { statusCode: res.status });
   const stuck =
     (await updateBy(

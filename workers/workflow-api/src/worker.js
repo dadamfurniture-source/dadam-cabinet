@@ -341,6 +341,7 @@ import { createRequest, listMyRequests, getMyRequest, chooseFactory, startReques
 import { listRequestsAdmin, reviewRequest, suggestionsFor, recommendFactories } from './production-requests/admin.js';
 import { listFactoryRequests, acceptFactoryRequest, declineFactoryRequest, runProductionOfferExpiry } from './production-requests/factory.js';
 import { handlePushKey, handleSavePushSubscription, handleDeletePushSubscription } from './push/routes.js';
+import { listMyNotifications, readMyNotifications, myPushStatus, pushCoverage } from './push/inbox.js';
 import { runPushSender, runPushCleanup, isPushCleanupTime, PUSH_SEND_CRON } from './push/sender.js';
 import { notifyOrderRequest, notifyOrderRequestDecided, notifyConfirmationDecided } from './push/hooks.js';
 
@@ -1663,6 +1664,11 @@ const router = createRouter([
   { method: 'GET',    path: '/push/key',           auth: 'none', handler: handlePushKey },
   { method: 'POST',   path: '/push/subscriptions', auth: 'jwt',  handler: handleSavePushSubscription },
   { method: 'DELETE', path: '/push/subscriptions', auth: 'jwt',  handler: handleDeletePushSubscription },
+  // 앱 안 알림함 · 알림 켬 상태 · 관리자 「알림 켠 기기가 없는 업체」 (src/push/inbox.js, 읽음 칸은 DB 0094)
+  { method: 'GET',    path: '/me/notifications',      auth: 'jwt', handler: workRoute(listMyNotifications) },
+  { method: 'POST',   path: '/me/notifications/read', auth: 'jwt', handler: workRoute(readMyNotifications) },
+  { method: 'GET',    path: '/push/status',           auth: 'jwt', handler: workRoute(myPushStatus) },
+  { method: 'GET',    path: '/admin/push/coverage',   auth: 'jwt', handler: workRoute(pushCoverage) },
 
   { method: 'POST', path: '/designs/:designId/snapshots', auth: 'jwt', handler: handleCreateSnapshot },
   { method: 'POST', path: '/planner/designs', auth: 'jwt', handler: workRoute(async (env, a) => {

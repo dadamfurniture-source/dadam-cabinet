@@ -1285,8 +1285,24 @@
     });
   }
 
+  // 위 막대의 종 · 앱 안 알림함 · 「알림 꺼짐」 띠 (segan/notifications.js — 2026-12-03 전체 워크플로우 잇기 1차).
+  // 로그인한 화면에서만, 셸 주소의 ?v= 를 그대로 붙여 늦게 싣는다. 실리면 스스로 SeganShell.ready 를 기다려 읽는다
+  function loadNotify() {
+    if (window.SeganNotify || document.getElementById('sgNotifyJs')) return;
+    var s = document.createElement('script');
+    s.id = 'sgNotifyJs';
+    s.src = /shell\.js(\?[^#]*)?$/.test(SHELL_SRC)
+      ? SHELL_SRC.replace(/shell\.js(\?[^#]*)?$/, 'notifications.js$1')
+      : 'notifications.js';
+    s.async = true;
+    document.head.appendChild(s);
+  }
+
   ready.then(function (r) {
-    if (r && r.session) loadConsent();
+    if (r && r.session) {
+      loadConsent();
+      loadNotify();
+    }
   });
 
   registerServiceWorker();

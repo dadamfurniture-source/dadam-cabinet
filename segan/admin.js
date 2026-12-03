@@ -16,6 +16,9 @@
              아직 없으면 PC 관리자 화면(admin/*.html).
    앱 화면    주소의 # 로 고른다 (VIEWS). 화면을 열면 오늘 할 일을 감추고, 「‹ 관리」로 돌아오면
              수를 다시 읽는다 (그 화면에서 처리했을 수 있다).
+   알림 켠 기기가 없는 업체  workflow-api GET /admin/push/coverage (data.companies · total — 2026-12-03 전체 워크플로우 잇기 1차)
+             대표 · 실장 누구도 알림을 켜지 않은 활동 업체(다담 공장 · Manager · Expert · Agent). 알림이 조용히 사라지는
+             곳이라 오늘 할 일 아래에 이름까지 적는다. 못 읽으면(옛 서버 · 오류) 칸째 감춘다, 0 이면 「모두 켰습니다」.
    회원(#members) · PC 관리자 화면(admin/*.html) 줄은 여기 두지 않는다 — 마이페이지 본사 메뉴
    (계정관리 · 업체관리 · DB관리 · 인력관리, segan/me.html)가 같은 곳을 연다
    ============================================================ */
@@ -33,6 +36,14 @@
     { key: 'proposals', label: '결정할 생산 제안', href: '#reports' },
   ];
   var FAIL = '불러오지 못함';
+  var PLAN_NAME = { manager: 'Manager', expert: 'Expert', agent: 'Agent' };
+  var PUSH_TEXT = {
+    lead: '대표 · 실장 누구도 알림을 켜지 않아 새 상담 · 제작 의뢰가 와도 휴대폰으로 모르는 업체입니다. 앱 위 종에는 남습니다.',
+    none: '모든 업체의 대표 · 실장이 알림을 켰습니다.',
+    hq: '다담 공장',
+    managers: '대표 · 실장 ',
+    noName: '이름 없는 업체',
+  };
   // 앱 화면 — 주소 # 이름 → [칸 id, 채우는 모듈 이름]
   var VIEWS = {
     applications: ['adApplications', 'SeganAdminApplications'],
@@ -137,7 +148,43 @@
     };
   }
 
+  /** GET /admin/push/coverage 본문 → { companies, total } | null */
+  function coverageOf(body) {
+    var d = body && body.success === true ? body.data : null;
+    if (!d || !Array.isArray(d.companies)) return null;
+    return { companies: d.companies, total: Number(d.total) || d.companies.length };
+  }
+
   // ── 그리기 ─────────────────────────────────────────────
+  function pushHtml(cov) {
+    return cov.companies
+      .map(function (c) {
+        var kind = c.kind === 'hq' ? PUSH_TEXT.hq : PLAN_NAME[c.plan] || '';
+        return (
+          '<li data-push-company="' +
+          esc(c.id) +
+          '"><span class="sg-row ad-row">' +
+          esc(c.name || PUSH_TEXT.noName) +
+          '<span class="ad-count is-on">' +
+          esc((kind ? kind + ' · ' : '') + PUSH_TEXT.managers + (Number(c.managers) || 0) + '명') +
+          '</span></span></li>'
+        );
+      })
+      .join('');
+  }
+
+  function paintPush(cov) {
+    var box = $('adPush');
+    if (!box) return;
+    if (!cov) {
+      box.hidden = true;
+      return;
+    }
+    $('adPushNote').textContent = cov.companies.length ? PUSH_TEXT.lead : PUSH_TEXT.none;
+    $('adPushRows').innerHTML = pushHtml(cov);
+    box.hidden = false;
+  }
+
   function todayHtml(counts) {
     return TODAY.map(function (t) {
       var n = counts[t.key];
@@ -165,9 +212,15 @@
   }
 
   async function showHome() {
-    A.counts = await loadCounts();
+    var cfg = window.DADAM_CONFIG || {};
+    var got = await Promise.all([
+      loadCounts(),
+      getJson((cfg.workflowApi && cfg.workflowApi.url) || '', '/admin/push/coverage'),
+    ]);
+    A.counts = got[0];
     $('adTodayRows').innerHTML = todayHtml(A.counts);
     $('adToday').hidden = false;
+    paintPush(coverageOf(got[1]));
   }
 
   /** 주소의 # 로 화면을 고른다 — '이름' 또는 '이름-값'(값은 그 화면에 넘긴다), 모르는 # 는 첫 화면 */
@@ -184,6 +237,7 @@
     var mod = view ? window[view[1]] : null;
     if (view && mod && mod.load) {
       $('adToday').hidden = true;
+      if ($('adPush')) $('adPush').hidden = true;
       A.view = name;
       await mod.load(A.sb, A.session, arg);
       return;
@@ -221,6 +275,8 @@
     inboxOf: inboxOf,
     productionOf: productionOf,
     proposalsOf: proposalsOf,
+    coverageOf: coverageOf,
+    PUSH_TEXT: PUSH_TEXT,
   };
   window.SeganAdmin = api;
   api.ready = (

@@ -248,6 +248,163 @@ button.sg-row:active {
   color: var(--v5-ink);
 }
 
+/* ── 위 막대의 종 · 앱 안 알림함 (segan/notifications.js — 2026-12-03) ──
+   종은 막대 맨 오른쪽(「비서」 단추 오른쪽 — order), 안 읽은 수는 작은 사각 딱지, 꺼짐은 점 하나 */
+.sg-bell {
+  position: relative;
+  order: 2;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--v5-ink);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform var(--sg-spring-ms) var(--sg-spring);
+}
+
+.sg-header:has(.sg-ai-btn) .sg-bell {
+  margin-left: -24px; /* 막대 칸 사이(34px)를 「비서」 단추 곁 10px 로 */
+}
+
+.sg-header .sg-ai-btn {
+  order: 1;
+}
+
+.sg-bell:active {
+  transform: scale(0.97);
+  transition-duration: 0.1s;
+}
+
+.sg-bell:focus-visible {
+  outline: 1px solid var(--v5-ink);
+  outline-offset: -4px;
+}
+
+.sg-bell-badge {
+  position: absolute;
+  top: 6px;
+  right: 4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  background: var(--v5-ink);
+  color: var(--v5-invert);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.sg-bell-off {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 6px;
+  height: 6px;
+  background: #c0392b;
+}
+
+.sg-notes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--v5-line);
+}
+
+.sg-notes li {
+  border-bottom: 1px solid var(--v5-line);
+}
+
+.sg-notes-row {
+  display: grid;
+  gap: 4px;
+  padding: 14px 0;
+  color: var(--v5-ink);
+  text-decoration: none;
+}
+
+a.sg-notes-row:hover,
+a.sg-notes-row:active {
+  background: var(--v5-work);
+}
+
+.sg-notes-top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 15px;
+}
+
+.sg-notes-top strong {
+  font-weight: 500;
+}
+
+.sg-notes-new {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--v5-ink);
+  font-size: 11px;
+  font-style: normal;
+  line-height: 18px;
+}
+
+.sg-notes-body {
+  color: var(--v5-ink-62);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.sg-notes-meta {
+  color: var(--v5-ink-45);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sg-notes-empty {
+  margin: 8px 0;
+  color: var(--v5-ink-55);
+  font-size: 14px;
+}
+
+/* 「알림 꺼짐」 띠 — 알림함 맨 위 · 마이페이지 TODAY WORK 맨 위 */
+.sg-notify-off {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid #c0392b;
+  background: var(--v5-paper);
+}
+
+.sg-notify-off p {
+  flex: 1 1 220px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.sg-notify-off strong {
+  display: block;
+  font-weight: 500;
+}
+
+.sg-notify-off .sg-btn {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 0;
+  text-decoration: none;
+}
+
 /* ── 아래 탭 (폰) ── */
 .sg-tabbar {
   position: fixed;
