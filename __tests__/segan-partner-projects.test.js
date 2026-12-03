@@ -534,6 +534,40 @@ describe('프로젝트 관리 — 단계로 거른 보기 (segan/me.js 가 setVi
     expect(rowOf(P4).querySelector('[data-pj="items"]')).toBeNull();
   });
 
+  test('제작 의뢰 곁줄 — 내 일 아래 「제작 의뢰 · 팩토리 답 기다림 · N시간 남음」, 모르는 key 는 그리지 않는다 (2026-12-03 2차)', async () => {
+    const until = new Date(Date.now() + 9.5 * 3600000).toISOString();
+    await load({
+      list: flowed([
+        item(P1, '기다림', {
+          step: 'contract',
+          next: {
+            key: 'deposit', label: '계약금 입금 적기', go: 'order:' + ORD, wait: false, since: null, allowed: true,
+            request_note: { key: 'factory', label: '팩토리 답 기다림', since: null, until },
+          },
+        }),
+        item(P3, '대기', {
+          step: 'contract',
+          next: {
+            key: 'customer', label: '고객 답 기다림', go: 'p-quote', wait: true, since: null, allowed: true,
+            request_note: { key: 'held', label: '팩토리가 미리 받음 — 계약금 뒤 제작 시작', since: null, until: null },
+          },
+        }),
+        item(P4, '이상한 값', {
+          step: 'quote',
+          next: {
+            key: 'customer', label: '고객 답 기다림', go: 'p-quote', wait: true, since: null, allowed: true,
+            request_note: { key: '<b>', label: '<b>x</b>' },
+          },
+        }),
+      ]),
+    });
+    await flush();
+    await openScreen('partner-projects');
+    expect(rowOf(P1).querySelector('.pj-req').textContent).toBe('제작 의뢰 · 팩토리 답 기다림 · 10시간 남음');
+    expect(rowOf(P3).querySelector('.pj-req').textContent).toBe('제작 의뢰 · 팩토리가 미리 받음 — 계약금 뒤 제작 시작');
+    expect(rowOf(P4).querySelector('.pj-req')).toBeNull();
+  });
+
   test('품목마다의 다음 할 일 — 한 건 화면의 「품목」 칸이 쓰는 값 (itemFlowsOf · addItemUrl)', async () => {
     const items = twoItems();
     await load({ list: flowed([item(P1, '예시 주방', { step: 'design', items, next: { ...items[1].next, item: items[1].label } })]) });
