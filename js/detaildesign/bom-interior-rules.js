@@ -25,6 +25,11 @@
  *     처짐방지목은 속서랍 상판 위부터 천판까지 (「처짐방지목을 속서랍 위부터」) — 서랍이 앞 가운데 목대에 걸리지 않는다.
  *     레일(여유 30)이 들어가지 않는 깊이 · 박스가 들어가지 않는 전면 · 몸통에 안 들어가는 단수는 막는다 (errors).
  *   일반 서랍은 이 파일 몫이 아니다 — 구조 doorTopDrawerBottom · drawerCount (bom-drawer-rules.js) 그대로.
+ *   정한 자리 (2026-12-03 대표님 「선반이나 서랍 등의 옵션도 … 드래그시 위치 변경」 · 질문 창 「추천대로」 — 선반 끌기 최소 200 · 신발장 150,
+ *     빼면 나머지 제자리, 세로칸막이 끌어 칸 폭 · 칸 폭 최소 200):
+ *     ys  칸마다 선반 **밑면** 자리 (그 칸 바닥 = 지판 · 속서랍 상판 윗면에서, 붙박이장 cellShelfYs 와 같은 뜻) — 있으면 그 칸 장수 = 목록 길이.
+ *         칸 간격 = 이웃 판 중심 사이 (칸 바닥 · 천장은 지판 · 천판 중심으로 본다 — 판 사이 빈 높이 + 판 두께) 가 위 최소(일반 200 · 신발장 150)보다 좁으면 막는다.
+ *     xs  세로칸막이 왼쪽 면 자리 (몸통 왼쪽 겉면부터, 왼 → 오른) — 있으면 칸 균등 대신 그 자리. 칸 폭이 MIN_COL_W(붙박이장 MIN_CELL_W 200) 보다 좁으면 막는다.
  *
  * 순수 값 · 함수만 있다 — DOM·전역 상태 없음. 브라우저는 전역 `DadamInteriorRules`, Node(Jest)는 module.exports.
  * bom-wardrobe-rules.js 다음에 싣는다. BOM(extractors.js) · 브리지(ui-step1.js) · 조립 명세(bom-assembly.js) · 모듈 라이브러리가 같은 이 파일을 읽는다.
@@ -69,7 +74,30 @@
     if (!raw || typeof raw !== 'object') return null;
     const mids = Array.isArray(raw.mids) ? raw.mids.filter((v) => Number.isFinite(Number(v))).length : int0(raw.mids);
     const cols = mids > 0 && Array.isArray(raw.cols) ? Array.from({ length: mids + 1 }, (_, i) => (raw.cols[i] == null ? null : int0(raw.cols[i]))) : null;
-    return { mids, cols, inner: int0(raw.inner) };
+    const out = { mids, cols, inner: int0(raw.inner) };
+    const xs = xsOf(raw.xs, mids);
+    if (xs) out.xs = xs;
+    const ys = ysOf(raw.ys, mids);
+    if (ys) out.ys = ys;
+    return out;
+  }
+
+  const finite = (v) => v != null && v !== '' && Number.isFinite(Number(v));
+  /** 세로칸막이 자리 — 장수만큼 숫자면 작은 것부터 (아니면 null) */
+  function xsOf(v, mids) {
+    if (!Array.isArray(v) || !(mids > 0) || v.length !== mids || !v.every(finite)) return null;
+    return v.map((x) => Math.round(Number(x))).sort((a, b) => a - b);
+  }
+  /** 칸마다 선반 밑면 자리 — [칸 0, 칸 1 …] 각 칸은 숫자 목록 또는 null (모두 null 이면 null) */
+  function ysOf(v, mids) {
+    if (!Array.isArray(v)) return null;
+    const n = int0(mids) + 1;
+    const out = Array.from({ length: n }, (_, i) => {
+      const c = v[i];
+      if (!Array.isArray(c) || c.length > 12 || !c.every(finite)) return null;
+      return c.map((y) => Math.round(Number(y))).sort((a, b) => a - b);
+    });
+    return out.some(Boolean) ? out : null;
   }
 
   /** 붙박이장 최소 칸 폭 (사장님 「붙박이장과 같은 200」 — bom-wardrobe-rules.js MIN_CELL_W) */
@@ -83,14 +111,23 @@
    * @returns {{cols:{x0:number,w:number}[], divs:{x0:number}[], colW:number, braceOff:boolean}}
    *   divs[i].x0 = i 번째 칸막이 왼쪽 면, braceOff = 칸막이가 모듈 가운데를 덮는다 (처짐방지목을 뺀다)
    */
-  function columnsOf(W, T, n) {
+  function columnsOf(W, T, n, xs) {
     const Wi = num(W, 0) - 2 * T;
     const m = int0(n);
-    const colW = Math.floor((Wi - m * T) / (m + 1));
-    const cols = Array.from({ length: m + 1 }, (_, i) => ({ x0: T + i * (colW + T), w: i === m ? Wi - m * (colW + T) : colW }));
+    const at = xsOf(xs, m);
+    let cols, colW;
+    if (at) {
+      // 정한 자리 (2026-12-03) — 칸막이 왼쪽 면 그대로, 칸 = 앞 판 오른쪽 면 ~ 다음 판 왼쪽 면
+      const edges = [0].concat(at, [num(W, 0) - T]);
+      cols = edges.slice(0, -1).map((e, i) => ({ x0: e + T, w: edges[i + 1] - (e + T) }));
+      colW = Math.min(...cols.map((c) => c.w));
+    } else {
+      colW = Math.floor((Wi - m * T) / (m + 1));
+      cols = Array.from({ length: m + 1 }, (_, i) => ({ x0: T + i * (colW + T), w: i === m ? Wi - m * (colW + T) : colW }));
+    }
     const divs = cols.slice(0, m).map((c) => ({ x0: c.x0 + c.w }));
     const mid = num(W, 0) / 2;
-    return { cols, divs, colW, braceOff: divs.some((d) => d.x0 <= mid && mid <= d.x0 + T) };
+    return { cols, divs, colW, braceOff: divs.some((d) => d.x0 <= mid && mid <= d.x0 + T), custom: !!at };
   }
 
   /**
@@ -126,7 +163,8 @@
 
   /**
    * 몸통 속 배치 — 속서랍 (지판 위) · 세로칸막이 (좌우 칸 균등) · 선반 (칸마다 균등).
-   * @param {{H:number, W:number, D:number, T?:number, shelves?:number, mids?:number, cols?:(number|null)[], inner?:number, shoe?:boolean, topCut?:number}} o
+   * @param {{H:number, W:number, D:number, T?:number, shelves?:number, mids?:number, cols?:(number|null)[], inner?:number, shoe?:boolean, topCut?:number,
+   *   xs?:number[], ys?:(number[]|null)[]}} o  xs 세로칸막이 왼쪽 면 자리 · ys 칸마다 선반 밑면 자리 (칸 바닥에서 — 위 머리말 「정한 자리」)
    *   H 몸통 높이 · W 몸통 폭 · D 몸통 깊이 (측판) · mids 세로칸막이 장수 · cols 나뉜 칸마다 선반 (없는 칸은 shelves) · shoe 신발장 칸 간격 (150)
    *   · topCut 칸막이 윗단을 내릴 높이 (목찬넬 하부장 상단 따내기 — 앞 밴드 밑, 처짐방지목과 같다)
    * @returns {{shelves:number[], cols:{x0:number,w:number,shelves:number,ys:number[]}[], divs:{x0:number}[], divY0:number, divH:number,
@@ -153,21 +191,34 @@
       }
     }
     const span = Math.max(0, hi - a);
-    const C = columnsOf(opt.W, T, m);
+    const C = columnsOf(opt.W, T, m, opt.xs);
     const colMin = minColW();
-    if (m > 0 && colMin != null && C.colW < colMin) errors.push(`세로칸막이 ${m}장이면 칸 폭 ${C.colW} 이 최소 ${colMin} 보다 좁습니다`);
+    if (m > 0 && colMin != null && C.custom) {
+      C.cols.forEach((c, i) => { if (c.w < colMin) errors.push(`${i + 1}번째 칸 폭 ${c.w} 이 최소 ${colMin} 보다 좁습니다`); });
+    } else if (m > 0 && colMin != null && C.colW < colMin) errors.push(`세로칸막이 ${m}장이면 칸 폭 ${C.colW} 이 최소 ${colMin} 보다 좁습니다`);
     const want = Array.isArray(opt.cols) ? opt.cols : [];
+    const at = ysOf(opt.ys, m);
     const cols = C.cols.map((c, i) => {
+      const set = at && at[i];
+      if (set) return Object.assign({}, c, { shelves: set.length, ys: set.map((y) => Math.round(a + y + T / 2)), set: true });
       const s = m > 0 && want[i] != null ? int0(want[i]) : k;
       return Object.assign({}, c, { shelves: s, ys: shelvesInCell(a, hi, s, T) });
     });
     cols.forEach((c, i) => {
+      const where = cols.length > 1 ? `${i + 1}번째 칸 ` : '';
+      if (c.set) {
+        // 정한 자리 — 이웃 판 중심 사이 (칸 바닥 · 천장은 지판 · 천판 중심 a − T/2 · hi + T/2)
+        const marks = [a - T / 2].concat(c.ys, [hi + T / 2]);
+        const gap = Math.min(...marks.slice(1).map((y, j) => Math.round(y - marks[j])));
+        if (gap < spaceMin) errors.push(`${where}칸 간격 ${gap} 이 최소 ${spaceMin} 보다 좁습니다 (판 중심 사이)`);
+        return;
+      }
       const gap = Math.floor(span / (c.shelves + 1));
-      if (gap < spaceMin) errors.push(`${cols.length > 1 ? `${i + 1}번째 칸 ` : ''}칸 간격 ${gap} 이 최소 ${spaceMin} 보다 좁습니다`);
+      if (gap < spaceMin) errors.push(`${where}칸 간격 ${gap} 이 최소 ${spaceMin} 보다 좁습니다`);
     });
     const shelves = [].concat(...cols.map((c) => c.ys));
     const divH = Math.max(0, span - Math.max(0, Number(opt.topCut) || 0));
-    return { shelves, cols, divs: C.divs, divY0: a, divH, braceOff: m > 0 && C.braceOff, inner, innerTop: a, spaceMin, errors, warnings };
+    return { shelves, cols, divs: C.divs, divY0: a, divH, braceOff: m > 0 && C.braceOff, inner, innerTop: a, spaceMin, colMin, span, T, custom: C.custom, errors, warnings };
   }
 
   /**
