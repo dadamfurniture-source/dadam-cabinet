@@ -159,7 +159,11 @@ export function elevationModel(item) {
   const floorTop = Math.max(0, ...entries.filter((e) => e.line !== 'upper').map((e) => e.y0 + e.total));
   const upperTotal = Math.max(0, ...entries.filter((e) => e.line === 'upper').map((e) => e.total));
   const H = pos0(item && item.h) || Math.max(DEFAULT_CEILING, floorTop + upperTotal);
-  entries.filter((e) => e.line === 'upper').forEach((e) => { e.y0 = H - e.total; });
+  // 밑 높이(baseY — 간편 플래너가 천장 띄움 · 상몰딩까지 센 자리, 2026-12-03)가 있고 천장 안이면 그 자리, 없으면 천장에 붙인다
+  entries.filter((e) => e.line === 'upper').forEach((e) => {
+    const b = n(e.m && e.m.baseY);   // _place.z0 (상세설계)는 보지 않는다 — 예전 그대로
+    e.y0 = b !== null && b > 0 && b + e.total <= H + 1 ? b : H - e.total;
+  });
 
   const lowers = entries.filter((e) => e.kind === 'lower' || e.line === 'counter');
   const uppers = entries.filter((e) => e.line === 'upper');
