@@ -158,10 +158,10 @@ describe('0077 — 서버가 넣는 알림 종류', () => {
 
   test('코드 목록 = 0077 목록 (차례만 다름) · 맨 끝 셋이 이 차례', () => {
     const after = kindsIn(/notification_outbox_kind_check CHECK \(([^;]+)\);/.exec(f)[1]);
-    // 뒤 번호 0082 가 A/S 팩토리 · 설치 날 변경 요청 둘을 맨 끝에 더한다 (db-migration-0082 시험이 본다)
-    const LATER = ['as_factory', 'install_change'];
+    // 뒤 번호 0082 가 A/S 팩토리 · 설치 날 변경 요청 둘을, 0095 가 크레딧 충전 셋을 맨 끝에 더한다 (db-migration-0082 · 0095 시험이 본다)
+    const LATER = ['as_factory', 'install_change', 'topup_charged', 'topup_auto_stopped', 'topup_expiring'];
     const all = listOf(messages, 'NOTIFICATION_KINDS');
-    expect(all.slice(-2)).toEqual(LATER);
+    expect(all.slice(-LATER.length)).toEqual(LATER);
     const inCode = all.filter((k) => !LATER.includes(k));
     expect(inCode).toHaveLength(28);
     expect([...inCode].sort()).toEqual([...after].sort());
@@ -171,12 +171,11 @@ describe('0077 — 서버가 넣는 알림 종류', () => {
 
   test('업체 없이 넣는 종류 — 서버 목록(업체 신청 · 작업자 넷 · 검토 결과)이 0077 의 company_check 와 같다', () => {
     const inDb = kindsIn(/notification_outbox_company_check CHECK \(([^;]+)\);/.exec(f)[1]);
-    expect(listOf(messages, 'PERSON_NOTIFICATION_KINDS')).toEqual(['biz_cert_decided']);
-    expect([
-      'partner_application',
-      ...listOf(messages, 'WORK_NOTIFICATION_KINDS'),
-      ...listOf(messages, 'PERSON_NOTIFICATION_KINDS'),
-    ]).toEqual(inDb);
+    // 0095 가 크레딧 충전 셋을 더한다 (db-migration-0095 시험이 본다) — 0077 몫은 검토 결과 하나
+    const TOPUP = ['topup_charged', 'topup_auto_stopped', 'topup_expiring'];
+    const person = listOf(messages, 'PERSON_NOTIFICATION_KINDS').filter((k) => !TOPUP.includes(k));
+    expect(person).toEqual(['biz_cert_decided']);
+    expect(['partner_application', ...listOf(messages, 'WORK_NOTIFICATION_KINDS'), ...person]).toEqual(inDb);
   });
 
   test('보낼 때 규칙 — 무료 종료는 활동 중인 업체의 대표 · 검토 알림은 대표 · 실장, 정지돼도 가는 종류는 그대로', () => {
