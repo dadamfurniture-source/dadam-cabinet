@@ -35,6 +35,7 @@ import { projectStage } from './projects.js';
 import { currentDoc, checkRows, roleChecks } from './work/check-state.js';
 import { checkListOfDoc } from './work/check-items.js';
 import { isMissingRelation } from './work-order-data.js';
+import { liveProjects } from './project-live.js';
 
 /** 매분 cron — 한국 시간 BRIEF_HOUR 시 0분부터 BRIEF_MINUTES 분 동안, 업체마다 한 분 */
 export const BRIEF_HOUR = 8;
@@ -212,6 +213,7 @@ async function projectRows(env, companyId) {
   const projects = (await selectMany(env, 'projects', {
     company_id: `eq.${companyId}`,
     status: 'eq.active',
+    ...(await liveProjects(env)),
     select: 'id',
     order: 'created_at.desc',
     limit: PROJECT_FETCH,

@@ -50,6 +50,7 @@ import { depositsOf } from './production-requests/manager.js';
 import { isMissingRelation } from './work-order-data.js';
 import { membersOf } from './company-assignee.js';
 import { EVENT_LABEL, mergeEvents } from './project-history.js';
+import { liveProjects } from './project-live.js';
 
 /** 소식에 따로 내지 않는 일지 (자주 일어나거나 프로젝트 창에서 보면 되는 것) */
 const NEWS_SKIP = Object.freeze([
@@ -188,7 +189,10 @@ export async function getCompanyInbox(env, { user, nowMs = Date.now() }) {
       })
     ),
     keys.length ? loadBrief(env, company.id, { nowMs, keys }) : {},
-    selectMany(env, 'projects', { company_id: co, select: 'id,title', order: 'created_at.desc', limit: ROW_LIMIT }),
+    // 휴지통 프로젝트는 빼고 (DB 0096)
+    liveProjects(env).then((live) =>
+      selectMany(env, 'projects', { company_id: co, ...live, select: 'id,title', order: 'created_at.desc', limit: ROW_LIMIT })
+    ),
     selectMany(env, 'designs', { company_id: co, select: 'id,project_id', order: 'updated_at.desc', limit: ROW_LIMIT }),
     selectMany(env, 'orders', {
       company_id: co,

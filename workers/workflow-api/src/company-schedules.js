@@ -41,6 +41,7 @@ import { isMissingRelation } from './work-order-data.js';
 import { ACTIVE_STATUSES } from './work/reveal.js';
 import { assigneeNameOf } from './work/schedule-names.js';
 import { KIND_LABEL as WORK_KIND_LABEL } from './work/validate.js';
+import { liveProjects } from './project-live.js';
 
 const KST_MS = 9 * 3600 * 1000;
 const DAY_MS = 24 * 3600 * 1000;
@@ -465,10 +466,13 @@ export async function listCompanySchedules(env, { user, query }, nowMs = Date.no
     ? (await selectMany(env, 'projects', {
       id: `in.(${projectIds.join(',')})`,
       company_id: co,
+      ...(await liveProjects(env)),
       select: 'id,title',
     })) || []
     : [];
   const titleOf = new Map(projects.map((p) => [p.id, p.title || null]));
+  // 휴지통 프로젝트의 일정은 달력에서 뺀다 (DB 0096 — 위 읽기가 휴지통 줄을 돌려주지 않는다)
+  for (let i = items.length - 1; i >= 0; i--) if (items[i].project_id && !titleOf.has(items[i].project_id)) items.splice(i, 1);
 
   return {
     company: { id: company.id, name: company.name || null },

@@ -25,6 +25,7 @@ import {
   selectOne,
 } from './supabase.js';
 import { COMPANY_PROJECTS_LIMIT, stagesOf } from './company-projects.js';
+import { liveProjects } from './project-live.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** 목록에 드는 업체 종류 — 다담 공장 · 협력업체 (다담 본사 자신은 빼고) */
@@ -85,7 +86,7 @@ export async function listHqCompanies(env, { user }) {
       select: 'company_id',
       limit: ROW_LIMIT,
     }),
-    selectMany(env, 'projects', { company_id: ids, select: 'company_id', limit: ROW_LIMIT }),
+    liveProjects(env).then((live) => selectMany(env, 'projects', { company_id: ids, ...live, select: 'company_id', limit: ROW_LIMIT })),
     Promise.all(companies.map((c) => ledgerLevel(env, c.id))),
   ]);
   const memberCount = countBy(members, 'company_id');
@@ -137,6 +138,7 @@ export async function listHqCompanyProjects(env, { user, companyId }) {
   const projects =
     (await selectMany(env, 'projects', {
       company_id: `eq.${company.id}`,
+      ...(await liveProjects(env)),
       select: 'id,title,status,created_at,closed_at,assignee_id',
       order: 'created_at.desc',
       limit: String(COMPANY_PROJECTS_LIMIT),

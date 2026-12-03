@@ -21,6 +21,7 @@
 
 import { NotFoundError, ValidationError, DbError, selectMany, selectOne, updateBy } from './supabase.js';
 import { projectCompanyOf, CUSTOMER_NAME_MAX, PHONE_RE } from './company-projects.js';
+import { liveProjects } from './project-live.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (v) => typeof v === 'string' && UUID_RE.test(v);
@@ -47,6 +48,7 @@ export async function listCompanyCustomers(env, { user }) {
     ? (await selectMany(env, 'projects', {
         customer_id: `in.(${ids.join(',')})`,
         company_id: `eq.${company.id}`,
+        ...(await liveProjects(env)),
         select: 'id,customer_id,title,status,created_at',
         order: 'created_at.desc',
         limit: PROJECT_ROW_LIMIT,

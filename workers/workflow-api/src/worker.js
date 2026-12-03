@@ -300,6 +300,7 @@ import { listCompanyQuotes } from './company-quotes.js';
 import { getCompanyInbox, markInboxSeen } from './company-inbox.js';
 import { getCompanyProject } from './company-project.js';
 import { setProjectStatus } from './company-project-status.js';
+import { listTrash, trashProject, restoreProject, restoreDesign, runTrashPurge } from './company-trash.js';
 import { changeProjectVisit, setProjectVisit } from './company-project-visits.js';
 import { getProjectMeasure, putProjectMeasure } from './company-project-measure.js';
 import { logAt } from './project-log.js';
@@ -1835,6 +1836,11 @@ const router = createRouter([
   { method: 'DELETE', path: '/company/projects/:id/photos/:fileId', auth: 'jwt', handler: rawRoute(removeProjectPhoto) },
   // 프로젝트 상태 — 보류 · 그만둠 · 다시 진행 (src/company-project-status.js, DB 0078)
   { method: 'PATCH', path: '/company/projects/:id/status',        auth: 'jwt', handler: workRoute((env, a) => setProjectStatus(env, a)) },
+  // 휴지통 — 지우면 30일 보관 뒤 지움 (src/company-trash.js, DB 0096)
+  { method: 'POST', path: '/company/projects/:id/trash',          auth: 'jwt', handler: workRoute((env, a) => trashProject(env, a)) },
+  { method: 'GET',  path: '/company/trash',                       auth: 'jwt', handler: workRoute((env, a) => listTrash(env, a)) },
+  { method: 'POST', path: '/company/trash/projects/:id/restore',  auth: 'jwt', handler: workRoute((env, a) => restoreProject(env, a)) },
+  { method: 'POST', path: '/company/trash/designs/:id/restore',   auth: 'jwt', handler: workRoute((env, a) => restoreDesign(env, a)) },
   { method: 'PUT',   path: '/company/projects/:id/visit',         auth: 'jwt', handler: workRoute((env, a) => setProjectVisit(env, a)) },
   { method: 'PATCH', path: '/company/projects/:id/visit',         auth: 'jwt', handler: workRoute((env, a) => changeProjectVisit(env, a)) },
   { method: 'GET',   path: '/company/projects/:id/measure',       auth: 'jwt', handler: workRoute((env, a) => getProjectMeasure(env, a)) },
@@ -2131,6 +2137,7 @@ export default {
    *                      24시간 지난 상담 배정 되돌리기 (src/distribution/company.js runAssignmentExpiry),
    *                      24시간 지난 제작 의뢰 답 기다림 → 답 없음 (src/production-requests/factory.js runProductionOfferExpiry),
    *                      답 기한 12시간 남은 그 1분 — 팩토리 다시 알림 · 본사 Slack 답 늦음 (runProductionOfferReminder),
+   *                      하루 한 번(알림 정리와 같은 1분) 휴지통 30일 지난 줄 지우기 (src/company-trash.js runTrashPurge),
    *                      장부 사진 읽기 다시 걸기 (src/ledger/extract.js runExtractDue) · 확인할 사진 알림
    *                      (src/push/ledger-hooks.js runLedgerPendingNotices),
    *                      분이 5의 배수면 새 상담 · 새 업체 신청 Slack 알림 (src/consult-notify.js),
@@ -2169,6 +2176,8 @@ export default {
         ctx.waitUntil(
           runPushCleanup(env, { nowMs: event.scheduledTime }).catch((e) => console.error('push cleanup failed:', e && e.statusCode ? e.statusCode : 'error')),
         );
+        // 휴지통 — 보관 30일이 지난 프로젝트 · 설계를 지운다 (src/company-trash.js, 던지지 않는다)
+        ctx.waitUntil(runTrashPurge(env, { nowMs: event.scheduledTime }));
       }
       if (isConsultNoticeMinute(event.scheduledTime)) {
         ctx.waitUntil(

@@ -46,6 +46,7 @@ import { EVENT_LABEL, mergeEvents } from './project-history.js';
 import { timelineOf } from './company-project-stage.js';
 import { lateOf } from './project-stay.js';
 import { kstDate } from './production/service.js';
+import { liveProjects } from './project-live.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** 한 프로젝트에서 읽는 행 수 */
@@ -79,8 +80,10 @@ export async function getCompanyProject(env, { user, projectId, nowMs = Date.now
     throw new ValidationError('프로젝트 번호가 올바르지 않습니다');
   const { company, canAct, role } = await projectCompanyOf(env, user);
   const co = `eq.${company.id}`;
+  // 휴지통 프로젝트는 없는 것으로 (DB 0096 — 휴지통 화면에서 되살린다)
+  const live = await liveProjects(env);
   const one = (cols) =>
-    selectOne(env, 'projects', { id: `eq.${projectId}`, company_id: co, select: cols });
+    selectOne(env, 'projects', { id: `eq.${projectId}`, company_id: co, ...live, select: cols });
   // 보류 칸(DB 0078) · 담당자 칸(DB 0042) — 적용 전이면 그 칸 없이
   let project;
   let holdReady = true;

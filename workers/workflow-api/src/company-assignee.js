@@ -19,6 +19,7 @@ import { ConflictError, NotFoundError, ValidationError, selectMany, selectOne, u
 import { companyOf } from './distribution/company.js';
 import { isMissingRelation } from './work-order-data.js';
 import { logProject } from './project-log.js';
+import { liveProjects } from './project-live.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (v) => typeof v === 'string' && UUID_RE.test(v);
@@ -122,6 +123,7 @@ export async function assigneeCandidates(env, { user, projectId, nowMs = Date.no
     (await selectMany(env, 'projects', {
       company_id: `eq.${companyId}`,
       status: 'eq.active',
+      ...(await liveProjects(env)),
       assignee_id: 'not.is.null',
       select: 'id,assignee_id',
       limit: FETCH,

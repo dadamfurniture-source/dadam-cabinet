@@ -52,6 +52,7 @@ import { lateOf, stayRow } from './project-stay.js';
 import { kstDate } from './production/service.js';
 import { logProject } from './project-log.js';
 import { invitesReady } from './customer-invites.js';
+import { liveProjects } from './project-live.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (v) => typeof v === 'string' && UUID_RE.test(v);
@@ -206,9 +207,12 @@ export function projectRow(p, { customer, designCount, stage, flow, memberOf, st
 /** GET /company/projects */
 export async function listCompanyProjects(env, { user, nowMs = Date.now() }) {
   const { company, canAct, role } = await projectCompanyOf(env, user);
+  // 휴지통 프로젝트는 빼고 (DB 0096 — src/company-trash.js)
+  const live = await liveProjects(env);
   const query = (cols) =>
     selectMany(env, 'projects', {
       company_id: `eq.${company.id}`,
+      ...live,
       select: cols,
       order: 'created_at.desc',
       limit: String(COMPANY_PROJECTS_LIMIT),

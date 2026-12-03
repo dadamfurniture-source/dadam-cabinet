@@ -427,12 +427,16 @@ export async function discardDraft(env, { user, params }) {
     const d = await draftOf(env, company.id, params.id);
     if (!d || d.discarded_at) return { discarded: false, count: await liveCount(env, company.id) };
     assertEditor(d, user, canManage);
-    await updateBy(
-      env,
-      'planner_drafts',
-      { company_id: `eq.${company.id}`, id: `eq.${d.id}`, discarded_at: 'is.null' },
-      { discarded_at: new Date().toISOString(), updated_by: user.id }
-    );
+    // 버리기 = 휴지통 (DB 0096): 30일 동안 앱 「휴지통」에서 되살릴 수 있고, 그 뒤 지운다 (src/company-trash.js).
+    // 넣은 사람 칸(trashed_by)은 0096 뒤에만 — 전이면 예전처럼 버린 표시만
+    const where = { company_id: `eq.${company.id}`, id: `eq.${d.id}`, discarded_at: 'is.null' };
+    const at = new Date().toISOString();
+    try {
+      await updateBy(env, 'planner_drafts', where, { discarded_at: at, updated_by: user.id, trashed_by: user.id });
+    } catch (e) {
+      if (!isMissingRelation(e)) throw e;
+      await updateBy(env, 'planner_drafts', where, { discarded_at: at, updated_by: user.id });
+    }
     return { discarded: true, count: await liveCount(env, company.id) };
   });
 }

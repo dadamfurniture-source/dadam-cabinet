@@ -500,7 +500,8 @@ test('me/projects — data 는 프로젝트 배열, 내 고객 행(회사 무관
   assert.deepEqual(items.map((p) => p.id), ['p-8', 'p-7', 'p-6', 'p-5', 'p-4', 'p-3', 'p-2', 'p-1']);
   const customerRead = fake.calls.find((c) => c.path === '/rest/v1/customers');
   assert.equal(customerRead.q.get('user_id'), `eq.${MEMBER}`);
-  const projectRead = fake.calls.find((c) => c.path === '/rest/v1/projects');
+  // 휴지통 칸 묻기(project-live.js — select id,trashed_at)는 빼고 목록 읽기
+  const projectRead = fake.calls.find((c) => c.path === '/rest/v1/projects' && c.q.get('select') !== 'id,trashed_at');
   assert.equal(projectRead.q.get('customer_id'), 'in.(cust-me-hq,cust-me-partner)');
   assert.equal(projectRead.q.get('order'), 'created_at.desc');
   assert.equal(projectRead.q.get('limit'), '50');

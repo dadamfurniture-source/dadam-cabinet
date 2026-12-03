@@ -202,7 +202,8 @@ test('목록 — 내 업체 프로젝트만 최신 순, 고객 이름 · 전화 
   );
   assert.deepEqual(d.items[0].customer, { id: CUS_A1, name: '김고객', phone: '010-1111-2222', app: false });
   assert.equal(d.items[0].closed_at, at(25));
-  const list = fake.calls.find((c) => c.method === 'GET' && c.table === 'projects');
+  // 휴지통 칸 묻기(project-live.js — select id,trashed_at)는 빼고 목록 읽기
+  const list = fake.calls.find((c) => c.method === 'GET' && c.table === 'projects' && c.params.get('select') !== 'id,trashed_at');
   assert.equal(list.params.get('limit'), String(COMPANY_PROJECTS_LIMIT));
   const owner = await call(fake, '/company/projects', OWNER_A);
   assert.equal(owner.json.data.can_manage, true);
