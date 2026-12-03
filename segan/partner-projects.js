@@ -1620,6 +1620,32 @@
     };
   }
 
+  /**
+   * 실측 치수 · 철거를 적을 수 있나 (2026-12-03 대표님 「철거는 실측 때 확정」 — DB 0089) — 대표 · 실장 · 담당자, 진행 중인 프로젝트.
+   * 실측 일정과 달리 단계를 보지 않는다 (설계 뒤에 다시 재도 고친다). 서버 company-project-measure.js 와 같은 판정
+   */
+  function canMeasure(p) {
+    var d = J.data || {};
+    if (!p) return false;
+    var mine = !!myId() && !!p.assignee && p.assignee.user_id === myId();
+    if (!d.manage && !mine) return false;
+    return !p.status || p.status === 'active';
+  }
+
+  /** PUT /company/projects/:id/measure { walls?, demolition? } → { ok, status, code, message, data } */
+  async function saveMeasure(id, body) {
+    if (!J.base || typeof id !== 'string' || !UUID_RE.test(id) || !body || typeof body !== 'object')
+      return { ok: false, status: 0, code: '', message: '', data: null };
+    var r = await call('PUT', '/company/projects/' + id + '/measure', body);
+    return {
+      ok: r.ok,
+      status: r.status,
+      code: typeof r.body.code === 'string' ? r.body.code : '',
+      message: r.ok ? '' : errText(r),
+      data: r.ok && r.body.data && typeof r.body.data === 'object' ? r.body.data : null,
+    };
+  }
+
   /** 오늘 (한국 날짜) — 다시 볼 날의 가장 이른 값 */
   function todayKst() {
     return new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
@@ -2104,6 +2130,8 @@
     visitText: visitText,
     openVisit: openVisit,
     setVisit: setVisit,
+    canMeasure: canMeasure,
+    saveMeasure: saveMeasure,
     onChange: null, // 목록이 바뀌면 부를 것 (me.js 가 건다)
   };
 })();

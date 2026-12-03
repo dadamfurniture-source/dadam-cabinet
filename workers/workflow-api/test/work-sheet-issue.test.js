@@ -420,3 +420,63 @@ test('작업 배정 — 줄마다 그 프로젝트의 설계 모두(먼저 만�
   d.rows.forEach((x) => assert.equal('design_id' in x, false));
   assert.doesNotMatch(JSON.stringify(d), /render_payload|site_info|김고객 주방 설계|010-9999|시험로/);
 });
+
+// ── 실측 (2026-12-03 대표님 「철거는 실측 때 확정」 · 「실측과 설계가 어긋나면 확인서 발행을 막는다」 — DB 0089) ──
+
+const measureRow = (over = {}) => ({ id: id('0a', 1), company_id: A, project_id: P(1), walls: [], demolition: null, confirmed_at: iso('2026-11-18T10:00:00'), confirmed_by: OWNER_A, updated_at: iso('2026-11-18T10:00:00'), ...over });
+
+test('실측 — 철거 없음으로 확정했으면 철거 지시서를 내지 않는다 (skipped · 문서 없음)', async () => {
+  const fake = world({ ...tables(), project_measures: [measureRow({ demolition: { state: 'none' } })] });
+  const r = await issue(fake, 't_owner', D(1), { doc_type: 'demolition_order', snapshot_id: SNAP(1) });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual([r.json.data.action, r.json.data.reason, r.json.data.document], ['skipped', 'no_demolition', null]);
+  assert.equal(liveDocs(fake, 'demolition_order').length, 0);
+  // 발행 길로 바로 내도 막는다
+  const direct = await call(fake, 't_owner', `/snapshots/${SNAP(1)}/documents`, { method: 'POST', body: { doc_type: 'demolition_order' } });
+  assert.deepEqual([direct.status, direct.json.code], [409, 'no_demolition']);
+  // 납품 지시서는 그대로
+  assert.equal((await issue(fake, 't_owner', D(1), { doc_type: 'delivery_order', snapshot_id: SNAP(1) })).json.data.action, 'issued');
+});
+
+test('실측 — 철거 있음이면 철거 지시서에 범위를 고정해 싣는다 · 미확정이면 「실측 전」', async () => {
+  const fake = world({ ...tables(), project_measures: [measureRow({ demolition: { state: 'yes', upper_mm: 2400, lower_mm: 3000, note: '타일 보존' } })] });
+  const r = await issue(fake, 't_owner', D(1), { doc_type: 'demolition_order', snapshot_id: SNAP(1) });
+  assert.equal(r.json.data.action, 'issued');
+  const doc = liveDocs(fake, 'demolition_order')[0];
+  assert.deepEqual(doc.render_payload.demolition, { state: 'yes', upper_mm: 2400, lower_mm: 3000, note: '타일 보존' });
+  const html = await call(fake, 't_owner', `/documents/${doc.id}/print`);
+  assert.equal(html.status, 200);
+  assert.match(html.text, /철거 범위/);
+  assert.match(html.text, /타일 보존/);
+
+  const pending = world({ ...tables(), project_measures: [] });
+  await issue(pending, 't_owner', D(1), { doc_type: 'demolition_order', snapshot_id: SNAP(1) });
+  assert.deepEqual(liveDocs(pending, 'demolition_order')[0].render_payload.demolition, { state: 'unconfirmed' });
+  // DB 0089 전 — 칸이 없다 (옛 문서와 같다)
+  const before = world();
+  await issue(before, 't_owner', D(1), { doc_type: 'demolition_order', snapshot_id: SNAP(1) });
+  assert.equal(liveDocs(before, 'demolition_order')[0].render_payload.demolition, undefined);
+});
+
+test('실측 — 고객 확인서: 실측으로 시작한 벽이 허용 차이(생산 설정, 기본 10mm)보다 어긋나면 422 measure_mismatch', async () => {
+  const walls = [{ name: 'A', length: 3200, ceiling: 2400, depth: 600 }];
+  const mk = (wall, extra = {}) => {
+    const t = { ...tables(), project_measures: [measureRow({ walls })], ...extra };
+    t.design_snapshots = t.design_snapshots.map((s) => (s.id === SNAP(1) ? { ...s, design_payload: { items: [{ ...s.design_payload.items[0], wall }] } } : s));
+    return world(t);
+  };
+  const send = (fake) => call(fake, 't_owner', `/snapshots/${SNAP(1)}/documents`, { method: 'POST', body: { doc_type: 'customer_confirmation' } });
+
+  const off = await send(mk({ length: 3230, ceiling: 2400, measure: 0 }));
+  assert.equal(off.status, 422, JSON.stringify(off.json));
+  assert.equal(off.json.code, 'measure_mismatch');
+  assert.deepEqual(off.json.details, { mismatches: [{ wall: 'A', item: 0, field: 'length', design: 3230, measured: 3200, diff: 30 }], tolerance: 10 });
+  assert.match(off.json.message, /실측과 설계가 어긋납니다/);
+  // 허용 차이 안 · 실측에 잇지 않은 벽 · 실측 없음은 낸다
+  assert.equal((await send(mk({ length: 3210, ceiling: 2405, measure: 0 }))).status, 201);
+  assert.equal((await send(mk({ length: 5000, ceiling: 2400 }))).status, 201);
+  assert.equal((await send(world({ ...tables(), project_measures: [] }))).status, 201);
+  // 생산 설정의 허용 차이를 따른다
+  const wide = mk({ length: 3230, ceiling: 2400, measure: 0 }, { company_settings: [{ company_id: A, settings: { quote: { measureTolerance: 40 } }, updated_at: iso('2026-11-01T00:00:00') }] });
+  assert.equal((await send(wide)).status, 201);
+});

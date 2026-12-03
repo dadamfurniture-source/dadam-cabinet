@@ -146,10 +146,13 @@ export function cutDigestOf(cutPlan) {
  * 설계와 BOM 을 함께 해싱한다 — BOM 산출 로직이 바뀌면 같은 설계라도
  * 다른 자재 목록이 나오므로 새 리비전이어야 한다.
  * cutDigest (cutDigestOf — 재단 방식을 고른 배치) 가 있으면 그것도 함께. 없으면 예전과 같은 값이다.
+ * measureDigest (실측에서 쓴 철거 { demolition } — 2026-12-03) 가 있으면 그것도 함께: 철거를 확정하면 같은 설계라도 새 리비전.
+ *   DB 0089 전이면 null — 예전과 같은 값이다.
  */
-export async function snapshotHash(designPayload, bomPayload, cutDigest = null) {
+export async function snapshotHash(designPayload, bomPayload, cutDigest = null, measureDigest = null) {
   const body = { design: designPayload, bom: bomPayload };
   if (cutDigest) body.cut = cutDigest;
+  if (measureDigest) body.measure = measureDigest;
   return sha256Hex(canonicalJson(body));
 }
 

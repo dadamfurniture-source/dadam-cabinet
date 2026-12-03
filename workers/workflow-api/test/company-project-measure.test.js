@@ -1,0 +1,317 @@
+/**
+ * 프로젝트 실측 치수 · 철거 확정 (src/company-project-measure.js · DB 0089 · 2026-12-03 대표님 「견적 정확도 높이기」 1단계).
+ *
+ * 고정하는 것
+ *   1) 철거 줄 — 실측 전(미확정) 금액 없는 줄 · 없음 줄 없음 · 있음 = 부위 길이 합 × m당 · 실측 표가 없으면 예전 셈 · 도어교체만은 늘 없음
+ *   2) 검사 — 벽 12개 · 길이 꼭 · 범위 · 철거 상태 · 있음이면 길이 하나 이상 · 메모 200자
+ *   3) 어긋남 — 플래너가 실측으로 시작한 벽(items[].wall.measure)만, 길이 · 천장 차이 > 허용 차이(기본 10mm)
+ *   4) 길 — DB 0089 전 GET ready false · PUT 409 db_pending, 누가(대표 · 실장 · 담당자), 진행 중만, 남의 업체 404, 보낸 칸만 바꾼다
+ * 가짜 Supabase 는 test/helpers/distribution-fake.js. 시험 데이터는 모두 가짜다.
+ */
+import { test, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import worker from '../src/worker.js';
+import { clearHqCompanyCache } from '../src/supabase.js';
+import { clearAdminCache } from '../src/reports/admin.js';
+import {
+  MEASURE_WALLS_MAX,
+  cleanDemolition,
+  cleanWalls,
+  measureMismatches,
+  measureUsedOf,
+  pinnedDemolitionOf,
+} from '../src/company-project-measure.js';
+import { DEMOLITION_PENDING_NAME, calculateSheetQuote, extraCostLines } from '../src/quote-sheet.js';
+import { DEFAULT_QUOTE } from '../src/production/standards.js';
+import { demolitionBlock } from '../src/templates/site-order.js';
+import { createFake, callWorker } from './helpers/distribution-fake.js';
+
+const require = createRequire(import.meta.url);
+const { FIXTURES, designOf } = require('../../../test-utils/bom-golden/fixtures.js');
+
+beforeEach(() => {
+  clearHqCompanyCache();
+  clearAdminCache();
+});
+
+const SINK = designOf(FIXTURES.sink15);
+const Q = { ...DEFAULT_QUOTE };
+const demolitionLines = (demolition) => extraCostLines(SINK, Q, null, demolition).filter((l) => l.key === 'demolition');
+
+test('철거 줄 — 예전 셈 · 미확정 · 없음 · 있음', () => {
+  // 예전 셈 (실측 표가 없다) — 새 장 상 · 하부 폭 합 7.6m
+  const legacy = demolitionLines(undefined);
+  assert.equal(legacy.length, 1);
+  assert.equal(legacy[0].qty, 7.6);
+  // 미확정 — 금액 없는 줄 하나
+  const pending = demolitionLines(null);
+  assert.deepEqual(pending.map((l) => [l.name, l.cost, l.pending]), [[DEMOLITION_PENDING_NAME, 0, true]]);
+  // 없음 — 줄 없음
+  assert.deepEqual(demolitionLines({ state: 'none' }), []);
+  // 있음 — 실측 길이 합 (상부 2400 + 하부 3000 + 키큰장 600 = 6m)
+  const yes = demolitionLines({ state: 'yes', upper_mm: 2400, lower_mm: 3000, tall_mm: 600 });
+  assert.equal(yes.length, 1);
+  assert.equal(yes[0].qty, 6);
+  assert.equal(yes[0].cost, 6 * Q.demolitionPerMeter);
+});
+
+test('철거 줄 — 도어교체만인 설계는 실측이 있음이어도 줄이 없다', () => {
+  const door = { items: SINK.items.map((it) => ({ ...it, categoryId: 'door', category: 'door' })) };
+  assert.deepEqual(extraCostLines(door, Q, null, { state: 'yes', upper_mm: 1000 }).filter((l) => l.key === 'demolition'), []);
+  assert.deepEqual(extraCostLines(door, Q, null, null).filter((l) => l.key === 'demolition'), []);
+});
+
+test('견적 — 미확정 철거는 0원 줄로 적고 합계에 넣지 않는다 · 있음은 합계에 든다', () => {
+  const base = { design: SINK, bom: { materials: [], hardware: [] }, cutPlan: null };
+  const none = calculateSheetQuote({ ...base, demolition: { state: 'none' } });
+  const pending = calculateSheetQuote({ ...base, demolition: null });
+  const yes = calculateSheetQuote({ ...base, demolition: { state: 'yes', lower_mm: 1000 } });
+  assert.equal(pending.total, none.total);
+  const row = pending.items.find((i) => i.name === DEMOLITION_PENDING_NAME);
+  assert.deepEqual([row.total, row.unit_price, row.pending], [0, null, true]);
+  assert.equal(pending.cost.extras.demolition, undefined);
+  assert.ok(yes.total > none.total);
+  assert.deepEqual([none.demolition, pending.demolition, yes.demolition], ['none', 'unconfirmed', 'yes']);
+  assert.equal(calculateSheetQuote(base).demolition, 'legacy');
+  // 거래처 금액에도 같은 줄
+  assert.ok(pending.partner.items.some((i) => i.name === DEMOLITION_PENDING_NAME));
+});
+
+test('동결본에 박는 실측 — 표가 없으면 undefined(예전 셈), 있으면 철거만', () => {
+  assert.equal(measureUsedOf({ ready: false, measure: null }), undefined);
+  assert.deepEqual(measureUsedOf({ ready: true, measure: null }), { demolition: null, confirmed_at: null });
+  const m = { walls: [{ length: 3000 }], demolition: { state: 'none' }, confirmed_at: '2026-12-03T00:00:00Z' };
+  assert.deepEqual(measureUsedOf({ ready: true, measure: m }), { demolition: { state: 'none' }, confirmed_at: '2026-12-03T00:00:00Z' });
+  assert.equal(pinnedDemolitionOf({}), undefined);
+  assert.equal(pinnedDemolitionOf({ measure_used: { demolition: null } }), null);
+  assert.deepEqual(pinnedDemolitionOf({ measure_used: { demolition: { state: 'none' } } }), { state: 'none' });
+});
+
+test('벽 검사 — 12개 · 길이 꼭 · 범위 · 이름 자르기', () => {
+  assert.deepEqual(cleanWalls([{ name: ' A 벽 ', length: '3200.4', ceiling: 2400, depth: null }]), [
+    { name: 'A 벽', length: 3200, ceiling: 2400, depth: null },
+  ]);
+  assert.throws(() => cleanWalls({}), /목록/);
+  assert.throws(() => cleanWalls(Array.from({ length: MEASURE_WALLS_MAX + 1 }, () => ({ length: 1000 }))), /12개/);
+  assert.throws(() => cleanWalls([{ ceiling: 2400 }]), /길이을\(를\) 적어|길이/);
+  assert.throws(() => cleanWalls([{ length: 50 }]), /100 ~ 30000/);
+  assert.throws(() => cleanWalls([{ length: 'abc' }]), /숫자/);
+});
+
+test('철거 검사 — 상태 · 있음이면 길이 하나 이상 · 메모', () => {
+  assert.equal(cleanDemolition(null), null);
+  assert.deepEqual(cleanDemolition({ state: 'none', upper_mm: 900 }), { state: 'none' });
+  assert.deepEqual(cleanDemolition({ state: 'yes', upper_mm: 2400, lower_mm: 0, note: ' 타일 보존 ' }), { state: 'yes', upper_mm: 2400, note: '타일 보존' });
+  assert.throws(() => cleanDemolition({ state: 'maybe' }), /미확정/);
+  assert.throws(() => cleanDemolition({ state: 'yes' }), /하나 이상/);
+  assert.throws(() => cleanDemolition({ state: 'yes', upper_mm: 100, note: '가'.repeat(201) }), /200자/);
+});
+
+test('어긋남 — 실측으로 시작한 벽만, 허용 차이보다 클 때', () => {
+  const measure = { walls: [{ name: 'A', length: 3200, ceiling: 2400 }, { name: null, length: 1800, ceiling: 2400 }] };
+  const design = {
+    items: [
+      { wall: { length: 3210, ceiling: 2400, measure: 0 } }, // 10mm — 허용
+      { wall: { length: 1800, ceiling: 2380, measure: 1 } }, // 천장 20mm — 어긋남
+      { wall: { length: 5000, ceiling: 2400 } }, // 실측에 잇지 않은 벽 — 보지 않는다
+      { w: 2000 }, // 벽 칸이 없는 옛 설계 — 보지 않는다
+    ],
+  };
+  assert.deepEqual(measureMismatches(design, measure, 10), [{ wall: '벽 2', item: 1, field: 'ceiling', design: 2380, measured: 2400, diff: 20 }]);
+  assert.equal(measureMismatches(design, measure, 30).length, 0);
+  assert.equal(measureMismatches(design, measure, 5).length, 2);
+  assert.deepEqual(measureMismatches(design, null, 10), []);
+});
+
+test('철거 지시서의 철거 범위 칸 — 있음 = 부위 · 합계 · 메모, 미확정 = 현장 확인, 옛 문서 = 없음', () => {
+  const html = demolitionBlock({ state: 'yes', upper_mm: 2400, lower_mm: 3000, note: '<b>타일</b>' });
+  assert.match(html, /상부장/);
+  assert.match(html, /5,400|5400/);
+  assert.match(html, /&lt;b&gt;타일/);
+  assert.doesNotMatch(html, /키큰장/);
+  assert.match(demolitionBlock({ state: 'unconfirmed' }), /실측 전/);
+  assert.equal(demolitionBlock(undefined), '');
+});
+
+// ── 길 ──
+const uid = (n) => `e0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const cid = (n) => `c0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const rid = (n) => `a0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const A = cid(1);
+const B = cid(2);
+const OWNER = uid(11);
+const STAFF = uid(13); // P1 담당
+const STAFF2 = uid(14);
+const OWNER_B = uid(21);
+const CUS = rid(1);
+const P1 = rid(11);
+const P3 = rid(13); // 보류
+const PB = rid(15); // 남의 업체
+
+function tables({ measures = true, settings = [] } = {}) {
+  const project = (id, extra = {}) => ({ id, company_id: A, customer_id: CUS, title: '예시', status: 'active', created_at: '2026-11-01T00:00:00Z', assignee_id: null, ...extra });
+  return {
+    companies: [
+      { id: A, kind: 'partner', name: '가나 팩토리', plan: 'agent', status: 'active' },
+      { id: B, kind: 'partner', name: '다라 가구', plan: 'expert', status: 'active' },
+    ],
+    company_members: [
+      { company_id: A, user_id: OWNER, role: 'owner', status: 'active' },
+      { company_id: A, user_id: STAFF, role: 'staff', status: 'active' },
+      { company_id: A, user_id: STAFF2, role: 'staff', status: 'active' },
+      { company_id: B, user_id: OWNER_B, role: 'owner', status: 'active' },
+    ],
+    customers: [{ id: CUS, company_id: A, name: '김고객' }],
+    projects: [project(P1, { assignee_id: STAFF }), project(P3, { status: 'on_hold' }), project(PB, { company_id: B })],
+    company_settings: settings,
+    ...(measures ? { project_measures: [] } : {}),
+  };
+}
+const call = (fake, path, token, opts) => callWorker(worker, fake, path, token, opts);
+const get = (fake, id, token = OWNER) => call(fake, `/company/projects/${id}/measure`, token);
+const put = (fake, id, body, token = OWNER) => call(fake, `/company/projects/${id}/measure`, token, { method: 'PUT', body });
+
+test('길 — DB 0089 전: GET ready false · PUT 409 db_pending', async () => {
+  const fake = createFake({ tables: tables({ measures: false }) });
+  const g = await get(fake, P1);
+  assert.equal(g.status, 200, JSON.stringify(g.json));
+  assert.deepEqual(g.json.data, { project_id: P1, ready: false, measure: null, tolerance: 10 });
+  const p = await put(fake, P1, { demolition: { state: 'none' } });
+  assert.equal(p.status, 409);
+  assert.equal(p.json.code, 'db_pending');
+});
+
+test('길 — 적고 읽기 · 보낸 칸만 바꾼다 · 허용 차이는 생산 설정', async () => {
+  const fake = createFake({ tables: tables({ settings: [{ company_id: A, settings: { quote: { measureTolerance: 15 } } }] }) });
+  const empty = await get(fake, P1);
+  assert.deepEqual(empty.json.data, { project_id: P1, ready: true, measure: null, tolerance: 15 });
+
+  const a = await put(fake, P1, { walls: [{ name: 'A', length: 3200, ceiling: 2400, depth: 600 }] }, STAFF);
+  assert.equal(a.status, 200, JSON.stringify(a.json));
+  assert.deepEqual(a.json.data.measure.walls, [{ name: 'A', length: 3200, ceiling: 2400, depth: 600 }]);
+  assert.equal(a.json.data.measure.demolition, null);
+  assert.ok(a.json.data.measure.confirmed_at);
+
+  const b = await put(fake, P1, { demolition: { state: 'yes', upper_mm: 2400 } });
+  assert.equal(b.status, 200, JSON.stringify(b.json));
+  assert.equal(b.json.data.measure.walls.length, 1, '벽은 그대로');
+  assert.deepEqual(b.json.data.measure.demolition, { state: 'yes', upper_mm: 2400 });
+  assert.equal(fake.db.project_measures.length, 1, '프로젝트에 한 줄');
+  assert.equal(fake.db.project_measures[0].confirmed_by, OWNER);
+  assert.equal(fake.db.project_measures[0].company_id, A);
+
+  // 구성원이면 누구나 읽는다 (플래너)
+  const r = await get(fake, P1, STAFF2);
+  assert.equal(r.status, 200);
+  assert.equal(r.json.data.measure.demolition.state, 'yes');
+});
+
+test('길 — 누가 · 어느 프로젝트 · 검사', async () => {
+  const fake = createFake({ tables: tables() });
+  const other = await put(fake, P1, { demolition: { state: 'none' } }, STAFF2);
+  assert.equal(other.status, 403);
+  assert.equal(other.json.code, 'not_allowed');
+  const held = await put(fake, P3, { demolition: { state: 'none' } });
+  assert.equal(held.status, 409);
+  assert.equal(held.json.code, 'not_active');
+  assert.equal((await put(fake, PB, { demolition: { state: 'none' } })).status, 404);
+  assert.equal((await get(fake, PB)).status, 404);
+  assert.equal((await put(fake, P1, {})).status, 422);
+  assert.equal((await put(fake, P1, { demolition: { state: 'yes' } })).status, 422);
+  assert.equal(fake.db.project_measures.length, 0);
+});
+
+// ── 동결 — 견적에 실측 철거를 박는다 (snapshots.js createSnapshot · previewQuote) ──
+import { createSnapshot, previewQuote } from '../src/snapshots.js';
+import { HQ, companyRoute } from './fixtures/company.js';
+
+const specRequire = createRequire(import.meta.url);
+const { specOf } = specRequire('../../../test-utils/assembly-fixtures.js');
+
+/** PostgREST 가짜 — 동결본 · 실측 줄을 기억한다. measures = null 이면 실측 표가 없다 (DB 0089 전) */
+async function withSnapshots(measures, fn) {
+  const original = globalThis.fetch;
+  const rows = [];
+  const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  globalThis.fetch = async (url, init = {}) => {
+    const u = new URL(String(url));
+    const method = init.method || 'GET';
+    if (u.pathname.endsWith('/design_snapshots')) {
+      if (method === 'POST') {
+        const row = { id: `S${rows.length + 1}`, created_at: '2026-12-03T00:00:00Z', ...JSON.parse(init.body) };
+        rows.push(row);
+        return json([row], 201);
+      }
+      const hash = u.searchParams.get('content_hash');
+      const sid = u.searchParams.get('id');
+      if (sid) return json(rows.filter((r) => `eq.${r.id}` === sid));
+      if (hash) return json(rows.filter((r) => `eq.${r.content_hash}` === hash).slice(0, 1));
+      return json(rows.slice().sort((a, b) => b.rev - a.rev).slice(0, 1));
+    }
+    if (u.pathname.endsWith('/project_measures')) {
+      if (!measures) return json({ code: '42P01', message: 'relation "public.project_measures" does not exist' }, 404);
+      return json(measures.filter((m) => `eq.${m.project_id}` === u.searchParams.get('project_id')));
+    }
+    if (companyRoute(u)) return companyRoute(u);
+    if (u.pathname.endsWith('/designs')) return json([{ id: 'D1', user_id: 'U1', title: '시험 설계', company_id: HQ, project_id: 'P1' }]);
+    if (u.pathname.endsWith('/pricing_rule_sets')) return json([{ id: 'RS1', name: 'seed', is_active: true }]);
+    if (u.pathname.endsWith('/pricing_rules')) return json([]);
+    throw new Error('unexpected fetch ' + method + ' ' + u);
+  };
+  const error = console.error;
+  console.error = () => {};
+  try {
+    return await fn(rows);
+  } finally {
+    globalThis.fetch = original;
+    console.error = error;
+  }
+}
+const SENV = { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k' };
+const SUSER = { id: 'U1' };
+globalThis.dlog = globalThis.dlog || (() => {});
+const sinkBody = () => {
+  const { design, materials } = specOf('sink15');
+  return { design, bom: { materials } };
+};
+const demolitionRow = (q) => q.items.find((i) => /철거/.test(i.name));
+
+test('동결 — DB 0089 전이면 예전 셈 그대로 (measure_used 없음)', async () => {
+  await withSnapshots(null, async (rows) => {
+    await createSnapshot(SENV, { designId: 'D1', user: SUSER, body: sinkBody() });
+    const q = rows[0].quote_payload;
+    assert.equal(q.measure_used, undefined);
+    assert.equal(q.demolition, 'legacy');
+    assert.equal(demolitionRow(q).name, '기존 철거');
+  });
+});
+
+test('동결 — 실측 전이면 0원 미확정 줄 · 철거를 확정하면 같은 설계라도 새 판 · 다시 계산해도 박힌 값', async () => {
+  const measures = [];
+  await withSnapshots(measures, async (rows) => {
+    const a = await createSnapshot(SENV, { designId: 'D1', user: SUSER, body: sinkBody() });
+    const qa = rows[0].quote_payload;
+    assert.deepEqual(qa.measure_used, { demolition: null, confirmed_at: null });
+    assert.deepEqual([demolitionRow(qa).name, demolitionRow(qa).total], [DEMOLITION_PENDING_NAME, 0]);
+    assert.equal(qa.demolition, 'unconfirmed');
+
+    // 같은 설계를 다시 보내면 그 판
+    assert.equal((await createSnapshot(SENV, { designId: 'D1', user: SUSER, body: sinkBody() })).reused, true);
+
+    // 실측에서 철거 있음 (하부 3000) → 새 판, 철거 3m
+    measures.push({ id: 'M1', project_id: 'P1', walls: [], demolition: { state: 'yes', lower_mm: 3000 }, confirmed_at: '2026-12-03T01:00:00Z' });
+    const b = await createSnapshot(SENV, { designId: 'D1', user: SUSER, body: sinkBody() });
+    assert.equal(b.reused, false);
+    assert.notEqual(rows[1].content_hash, rows[0].content_hash);
+    const qb = rows[1].quote_payload;
+    assert.equal(demolitionRow(qb).quantity, '3m');
+    assert.ok(qb.total > qa.total);
+
+    // 실측이 다시 바뀌어도 첫 판을 다시 계산하면 박힌 값(미확정)
+    measures[0].demolition = { state: 'none' };
+    const again = await previewQuote(SENV, { snapshotId: a.snapshot.id, user: SUSER });
+    assert.equal(again.quote.total, qa.total);
+    assert.equal(demolitionRow(again.quote).name, DEMOLITION_PENDING_NAME);
+  });
+});

@@ -113,6 +113,7 @@
       faucet: '수전 원가',
       hood: '후드 원가',
       demolitionPerMeter: '철거 원가 (m당)',
+      measureTolerance: '실측 허용 차이 (mm — 넘게 어긋나면 확인서 발행을 막음)',
     },
   };
   var SHEET_BASIS = ['area', 'nested']; // quote.sheetBasis — 이 화면에 칸이 없다 (저장된 값을 지킨다)
