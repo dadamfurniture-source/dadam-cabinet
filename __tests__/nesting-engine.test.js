@@ -269,7 +269,8 @@ describe('NestingEngine.plan — 옵션', () => {
     expect(plan.summary.skippedCount).toBe(3);
     expect(plan.unallocated).toEqual([]);
     expect(plan.sheets.flatMap((s) => s.parts.map((p) => p.partId))).toEqual(['top-m#0']);
-    expect(NestingEngine.isOutsourcedTop({ part: '측판', material: '인조대리석' })).toBe(false);
+    expect(NestingEngine.isOutsourcedTop({ part: '측판', material: '인조대리석' })).toBe(false);    // 2026-12-03 대표님: PT 상판(포스트포밍 30T)도 상판 업체 발주
+    expect(NestingEngine.isOutsourcedTop({ slot: 'top', part: '상판', material: 'PT', thickness: 30 })).toBe(true);
   });
 
   test('5T 이상 뒷판은 같은 두께 몸통 판과 한 원장 — 얇은 뒷판 · 서랍밑판은 그대로 따로 (2026-11-05)', () => {
