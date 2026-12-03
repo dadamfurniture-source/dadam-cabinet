@@ -13,10 +13,12 @@ import { clearHqCompanyCache } from '../src/supabase.js';
 import { clearAdminCache } from '../src/reports/admin.js';
 import {
   runProductionOfferExpiry,
+  runProductionOfferReminder,
+  REMIND_LEFT_HOURS,
   factoryDraftIdOf,
   factoryProjectTitle,
 } from '../src/production-requests/factory.js';
-import { parseRequest, createRequest } from '../src/production-requests/manager.js';
+import { parseRequest, createRequest, chooseFactory } from '../src/production-requests/manager.js';
 import {
   parseRecommend,
   parseEstimate,
@@ -1362,6 +1364,53 @@ test('본사 Slack — 새 의뢰 · 못 받음 · 답 없음 (업체 이름 · 
   assert.equal(buildHqSlack('other', {}), null);
   assert.equal(slackName(''), '이름 없는 업체');
   assert.equal([...slackName('가'.repeat(80))].length, 40);
+});
+
+test('본사 Slack — 영업 사원이 팩토리를 고르면 한 줄, 답 기한 12시간 남은 그 1분에 「답 늦음」 + 팩토리 다시 알림 (2026-12-03 2차)', async () => {
+  const fake = fresh();
+  const id = await recommended(fake);
+  const posts = [];
+  const env = { ...ENV, SLACK_WEBHOOK_URL: 'https://hooks.slack.test/T/B/x', PUBLIC_BASE_URL: 'https://dadamfurniture.com' };
+  const original = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (url.startsWith('https://hooks.slack.test/')) {
+      posts.push(JSON.parse(init.body).text.split(String.fromCharCode(10))[0]);
+      return new Response('ok', { status: 200 });
+    }
+    return fake.fetch(input, init);
+  };
+  const eName = fake.db.companies.find((c) => c.id === E).name;
+  const mName = fake.db.companies.find((c) => c.id === M).name;
+  try {
+    await chooseFactory(env, { user: { id: M_OWNER }, params: { id }, body: { company_id: E } });
+    assert.deepEqual(posts, [`제작 의뢰 팩토리 고름 — ${mName} · 싱크대 · 서울특별시 강남구 → ${eName}. 24시간 안에 팩토리가 받기 · 못 받음을 고릅니다.`]);
+    const rec = fake.db.production_recommendations.find((r) => r.request_id === id && r.chosen);
+    const exp = Date.parse(rec.expires_at || new Date(Date.parse(rec.chosen_at) + 24 * 3600000).toISOString());
+    // 본사 「기다림」 목록 — 고른 줄에 답 기한 (관리 홈 「답이 늦은 제작 의뢰」가 센다)
+    const waiting = (await call(fake, '/admin/production-requests?state=waiting', ADMIN)).json.data.items;
+    const picked = waiting.find((i) => i.id === id).recommendations.find((x) => x.chosen);
+    assert.equal(Date.parse(picked.expires_at), exp);
+    assert.ok(waiting.find((i) => i.id === id).recommendations.filter((x) => !x.chosen).every((x) => x.expires_at === null));
+    const at = (ms) => runProductionOfferReminder(env, { nowMs: ms });
+    // 그 1분 전 · 뒤에는 보내지 않는다
+    assert.deepEqual(await at(exp - REMIND_LEFT_HOURS * 3600000 - 61000), { reminded: 0, failed: 0 });
+    assert.deepEqual(await at(exp - REMIND_LEFT_HOURS * 3600000 + 60000), { reminded: 0, failed: 0 });
+    assert.equal(posts.length, 1);
+    // 그 1분 — 본사 Slack 「답 늦음」 · 팩토리 대표 · 실장 앱 알림 (같은 차례에 한 번)
+    assert.deepEqual(await at(exp - REMIND_LEFT_HOURS * 3600000), { reminded: 1, failed: 0 });
+    await at(exp - REMIND_LEFT_HOURS * 3600000);
+    assert.equal(posts[1], `제작 의뢰 답 늦음 — ${mName} · 싱크대 · 서울특별시 강남구 → ${eName}: 아직 답이 없습니다. 12시간 남았습니다. 팩토리에 연락해 주세요.`);
+    const remind = kindsOf(fake, 'production_offered').filter((n) => n.title === '제작 의뢰 답 기한');
+    assert.deepEqual(remind.map((n) => n.user_id).sort(), [E_OWNER, E_CHIEF].sort(), '대표 · 실장에게 한 번씩 (같은 차례 다시 넣어도 한 줄)');
+    assert.equal(remind[0].body, '싱크대 제작 의뢰에 아직 답하지 않았습니다. 12시간 안에 받기 · 못 받음을 골라 주세요.');
+    // 이미 답했으면 보내지 않는다
+    rec.response = 'accepted';
+    assert.deepEqual(await at(exp - REMIND_LEFT_HOURS * 3600000), { reminded: 0, failed: 0 });
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.equal(buildHqSlack('late', { managerName: '가나', item: 'sink', factoryName: '다', hoursLeft: 0 }), null);
 });
 
 test('알림 글 — 제작 의뢰 넷 (이름 · 메모 없음, DB 글자 수 안, 앱 안 주소)', () => {

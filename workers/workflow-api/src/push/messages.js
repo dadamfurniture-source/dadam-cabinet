@@ -452,8 +452,15 @@ const productionItem = (item) =>
  * 새 제작 의뢰 — Manager 가 고른 팩토리 대표 · 실장에게. { item } (품목 키 — 목록 밖이면 뺀다). 업체 이름 · 메모 · 설계 이름 없음.
  * { started: true } 면 제작 시작 — 미리 받은 의뢰(제작 대기)에 계약금이 들어와 영업 사원이 시동을 걸었다 (DB 0088 — 알림 종류는 그대로)
  */
-function productionOffered({ item, started } = {}) {
+function productionOffered({ item, started, hoursLeft } = {}) {
   const label = productionItem(item);
+  // 답 기한이 다가옴 — 고른 지 12시간이 지나도 답이 없을 때 한 번 더 (2026-12-03 전체 워크플로우 잇기 2차)
+  if (Number.isInteger(hoursLeft) && hoursLeft > 0)
+    return {
+      title: '제작 의뢰 답 기한',
+      body: `${label ? `${label} ` : ''}제작 의뢰에 아직 답하지 않았습니다. ${hoursLeft}시간 안에 받기 · 못 받음을 골라 주세요.`,
+      url: FACTORY_REQUESTS_URL,
+    };
   if (started === true)
     return {
       title: '제작 시작',
