@@ -21,6 +21,8 @@
  *   POST /credit-topups/cancel   — 7일 안 · 미사용 충전분 전액 취소 (인증)
  *   POST /credit-topups/refund-request — 그 밖의 충전분 환불 신청 (인증)
  *   GET  /admin/credit-topups · POST /admin/credit-topups/refund — 본사 환불 처리 (관리자)
+ *   GET  /credit-topups/auto · POST /credit-topups/auto · POST /credit-topups/auto/card — 자동충전 (src/auto-topup.js, DB 0095)
+ *   cron 10분마다 자동충전 결제 · 하루 한 번 충전 크레딧 끝나기 30일 전 알림
  *   충전은 고객에게 열기 전(env.TOPUP_OPEN 이 'all' 이 아니면) 관리자만 쓴다.
  *   업체 구독의 결제 · 카드 · 해지는 업체 대표(owner)만 한다.
  *
@@ -74,6 +76,10 @@ import {
   applyTopupWebhook,
   expireTopups,
 } from './topup.js';
+import { getAuto, saveAuto, saveCard, runAutoTopups, expiringNotices } from './auto-topup.js';
+
+/** 자동충전 결제 cron — wrangler.toml [triggers] 의 둘째 줄과 같다 */
+export const AUTO_TOPUP_CRON = '*/10 * * * *';
 import { TRIAL_DAYS, resolveTrial, isTrialTaken } from './trial.js';
 import {
   runDailyLifecycle,
@@ -1275,6 +1281,23 @@ async function handleAdminTopupRefund(request, env) {
   return jsonResponse(request, env, { success: true, data: await adminRefund(env, { admin, body }) });
 }
 
+async function handleAutoGet(request, env) {
+  const user = await topupUser(request, env);
+  return jsonResponse(request, env, { success: true, data: await getAuto(env, user) });
+}
+
+async function handleAutoSave(request, env) {
+  const user = await topupUser(request, env);
+  const body = (await readJson(request)) || {};
+  return jsonResponse(request, env, { success: true, data: await saveAuto(env, { user, body }) });
+}
+
+async function handleAutoCard(request, env) {
+  const user = await topupUser(request, env);
+  const body = (await readJson(request)) || {};
+  return jsonResponse(request, env, { success: true, data: await saveCard(env, { user, body }) });
+}
+
 // ===== 라우터 =====
 
 const ROUTES = [
@@ -1302,6 +1325,9 @@ const ROUTES = [
   { method: 'POST', path: '/credit-topups/confirm', handler: handleTopupConfirm },
   { method: 'POST', path: '/credit-topups/cancel', handler: handleTopupCancel },
   { method: 'POST', path: '/credit-topups/refund-request', handler: handleTopupRefundRequest },
+  { method: 'GET', path: '/credit-topups/auto', handler: handleAutoGet },
+  { method: 'POST', path: '/credit-topups/auto', handler: handleAutoSave },
+  { method: 'POST', path: '/credit-topups/auto/card', handler: handleAutoCard },
   { method: 'GET', path: '/admin/credit-topups', handler: handleAdminTopups },
   { method: 'POST', path: '/admin/credit-topups/refund', handler: handleAdminTopupRefund },
 ];
@@ -1374,6 +1400,21 @@ export default {
    */
   async scheduled(controller, env, ctx) {
     const nowMs = Number(controller && controller.scheduledTime) || Date.now();
+    // 10분마다 — 크레딧 자동충전만 (DB 0095)
+    if (controller && controller.cron === AUTO_TOPUP_CRON) {
+      ctx.waitUntil(
+        runAutoTopups(env, nowMs).catch((e) => {
+          console.error('[payments] auto topup failed:', e && e.message ? e.message : String(e));
+        })
+      );
+      return;
+    }
+    // 충전 크레딧이 30일 뒤 끝나면 알림 (약관 제7조의2 3호)
+    ctx.waitUntil(
+      expiringNotices(env, nowMs).catch((e) => {
+        console.error('[payments] topup expiring notice failed:', e && e.message ? e.message : String(e));
+      })
+    );
     ctx.waitUntil(
       runDailyLifecycle(env, nowMs).catch((e) => {
         console.error('[payments] lifecycle failed:', e && e.message ? e.message : String(e));

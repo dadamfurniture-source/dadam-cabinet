@@ -576,12 +576,13 @@ function bizCertDecided({ approved } = {}) {
     : { title: '사업자등록증 확인', body: '사업자등록증을 확인하지 못했습니다. 다시 올리거나 바로 시작할 수 있습니다.', url: PARTNER_URL };
 }
 
-/** 자동충전했다 — { count } = 이번 달 몇 번째 (1 ~ 3). 금액 · 카드는 싣지 않는다 */
-function topupCharged({ count } = {}) {
+/** 자동충전했다 — { threshold } = 기준 크레딧(20 · 40 · 100), { count } = 이번 달 몇 번째 (1 ~ 3). 금액 · 카드는 싣지 않는다 */
+function topupCharged({ threshold, count } = {}) {
   if (!Number.isInteger(count) || count < 1 || count > TOPUP_AUTO_LIMIT) return null;
+  if (![20, 40, 100].includes(threshold)) return null;
   return {
     title: '크레딧 자동충전',
-    body: `크레딧이 기준 아래로 내려가 자동충전했습니다. 이번 달 ${count} / ${TOPUP_AUTO_LIMIT}번. 충전 내역은 구독 화면에서 봅니다.`,
+    body: `크레딧이 ${threshold} 아래로 내려가 자동충전했습니다. 이번 달 ${count} / ${TOPUP_AUTO_LIMIT}번.`,
     url: TOPUP_URL,
   };
 }
@@ -589,18 +590,20 @@ function topupCharged({ count } = {}) {
 /** 자동충전을 멈췄다 — { reason } limit = 한 달 상한, failed = 결제 실패(자동충전을 껐다), not_owner = 팩토리 대표가 아니다 */
 function topupAutoStopped({ reason } = {}) {
   const body = {
-    limit: `이번 달 자동충전 ${TOPUP_AUTO_LIMIT}번을 다 써서 더 충전하지 않습니다. 필요하면 구독 화면에서 직접 충전해 주세요.`,
-    failed: '자동충전 결제에 실패해 자동충전을 껐습니다. 구독 화면에서 카드를 확인해 주세요.',
+    limit: `이번 달 자동충전 ${TOPUP_AUTO_LIMIT}번을 다 써서 더 충전하지 않습니다.`,
+    failed: '자동충전 결제에 실패해 자동충전을 껐습니다. 카드를 확인해 주세요.',
     not_owner: '팩토리 대표가 아니어서 팩토리 자동충전을 껐습니다.',
   }[reason];
   return body ? { title: '크레딧 자동충전 멈춤', body, url: TOPUP_URL } : null;
 }
 
-/** 충전 크레딧이 30일 뒤 끝난다 (약관 초안 제7조의2 3호) — 크레딧 수 · 날짜는 싣지 않는다 (화면에서 본다) */
-function topupExpiring() {
+/** 충전 크레딧이 30일 뒤 끝난다 (약관 제7조의2 3호) — { credits } 남은 크레딧, { endsOn } 끝나는 날 「2031. 12. 2.」 */
+function topupExpiring({ credits, endsOn } = {}) {
+  if (!Number.isInteger(credits) || credits < 1) return null;
+  if (typeof endsOn !== 'string' || !/^\d{4}\. \d{1,2}\. \d{1,2}\.$/.test(endsOn)) return null;
   return {
     title: '충전 크레딧 기간 안내',
-    body: '충전한 크레딧 일부를 쓸 수 있는 기간이 30일 뒤 끝납니다. 구독 화면에서 남은 크레딧을 확인해 주세요.',
+    body: `충전 크레딧 ${credits.toLocaleString('ko-KR')} 이 30일 뒤(${endsOn}) 쓸 수 있는 기간이 끝납니다.`,
     url: TOPUP_URL,
   };
 }
