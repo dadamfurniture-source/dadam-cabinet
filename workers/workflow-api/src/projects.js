@@ -41,6 +41,7 @@ import {
 } from './supabase.js';
 import { isAdmin } from './reports/admin.js';
 import { isMissingRelation } from './work-order-data.js';
+import { liveProjects } from './project-live.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -221,6 +222,8 @@ export async function listMyProjects(env, { user }) {
   const projects =
     (await selectMany(env, 'projects', {
       customer_id: `in.(${customers.map((c) => c.id).join(',')})`,
+      // 업체가 휴지통에 넣은 프로젝트는 고객에게도 보이지 않는다 (DB 0095)
+      ...(await liveProjects(env)),
       select: 'id,company_id,title,status,created_at',
       order: 'created_at.desc',
       limit: String(MY_PROJECTS_LIMIT),

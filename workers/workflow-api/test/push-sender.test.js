@@ -537,8 +537,9 @@ test('scheduled(): 1분 cron 은 앱 알림 보내기, 정리 시각이면 정�
   assert.equal(r.fake.db.notification_outbox[0].state, 'sent');
   assert.ok(!r.fake.calls.rest.some((c) => c.method === 'DELETE' && c.path === 'notification_outbox'));
 
+  // 정리 시각 — 알림 정리 + 휴지통 30일 지우기(company-trash.js)도 (+2)
   r = await scheduled(PUSH_SEND_CRON, Date.parse('2026-10-29T18:17:00Z'));
-  assert.equal(r.waits, 7);
+  assert.equal(r.waits, 8);
   assert.ok(r.fake.calls.rest.some((c) => c.method === 'DELETE' && c.path === 'notification_outbox'));
 
   // 5의 배수 분 — 앱 알림 + 새 상담 + 새 팩토리 신청 (상담 쪽 실패는 그 안에서 잡힌다)
