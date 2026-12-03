@@ -73,6 +73,9 @@
   var VISIT_NOTE_MAX = 200; // 워커 VISIT_NOTE_MAX
 
   var TEXT = {
+    requestNote: '제작 의뢰',
+    hoursLeft: '시간 남음',
+    overdue: '답 기한 지남',
     lead: '상담에서 받은 고객과 전화 · 방문 고객의 프로젝트입니다. 설계는 프로젝트에 이어 저장합니다.',
     empty: '아직 프로젝트가 없습니다.',
     stageEmpty: '이 단계의 프로젝트가 없습니다.',
@@ -627,7 +630,30 @@
   }
 
   /** 줄 하나의 { strip 단계 띠, note 기다림 · 못 하는 일 글, act 다음 단추 } — 진행 중 프로젝트만. quiet = 「n일째」를 적지 않는다 (줄이 머문 날을 따로 적을 때) */
+  // 제작 의뢰 곁줄 (서버 next.request_note — 2026-12-03 전체 워크플로우 잇기 2차). 계약 전에 낸 의뢰가 남을 기다리는 동안
+  // 내 일(견적 · 계약 · 계약금) 단추 아래에 한 줄: 「제작 의뢰 · 팩토리 답 기다림 · 9시간 남음」. 글은 서버 것 그대로
+  var REQUEST_NOTE_KEYS = { hq: 1, factory: 1, held: 1 };
+
+  function requestNoteHtml(n) {
+    var rn = n && n.request_note && typeof n.request_note === 'object' ? n.request_note : null;
+    if (!rn || !own(REQUEST_NOTE_KEYS, rn.key) || typeof rn.label !== 'string' || !rn.label) return '';
+    var bits = [TEXT.requestNote, rn.label];
+    var until = Date.parse(rn.until || '');
+    if (isFinite(until)) {
+      var left = until - Date.now();
+      bits.push(left > 0 ? Math.ceil(left / 3600000) + TEXT.hoursLeft : TEXT.overdue);
+    }
+    return '<p class="pj-req" data-req="' + esc(rn.key) + '">' + esc(bits.join(' · ')) + '</p>';
+  }
+
   function flowOf(p, quiet) {
+    var r = flowCore(p, quiet);
+    var line = p && p.next ? requestNoteHtml(p.next) : '';
+    if (line) r.note = (r.note || '') + line;
+    return r;
+  }
+
+  function flowCore(p, quiet) {
     var none = { strip: '', note: '', act: '', tail: '' };
     // 보류는 단계 띠를 그대로 보인다 (어디서 멈췄는지) — 다음 할 일은 다시 볼 날이 됐을 때만 서버가 준다
     if (p.status && p.status !== 'active' && p.status !== 'on_hold') return none;
