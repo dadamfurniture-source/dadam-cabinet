@@ -40,6 +40,7 @@ import { canonicalMatchKey, hardwareSuppliersOf, noMaker } from './hardware-name
 import { canHoldStock } from './stock.js';
 import { currentPriceItems, priceColorsOf } from './price-lists.js';
 import { priceOf, resolveBoardPrice, resolveEdgePrice, resolveHardwarePrice, resolveTopPrice } from './price-resolve.js';
+import { topCatalogFor } from './top-catalog.js';
 
 /** 한 묶음에 받는 줄 수 */
 export const PRICE_LINES_MAX = 200;
@@ -95,8 +96,8 @@ export async function stockPricesOf(env, company) {
  *   단가 고르기는 price-resolve.js (고객 견적 snapshots.js 와 같은 함수 — 2026-12-03 「고객 견적 자재 = BOM 요약과 같게」).
  * @returns {{boards:object[], hardware:object[], edge:object[], tops:object[]}}
  */
-export function priceLines(body, stock, quote, listItems = []) {
-  const ctx = { stock, quote: quote || {}, listItems };
+export function priceLines(body, stock, quote, listItems = [], topCatalog = null) {
+  const ctx = { stock, quote: quote || {}, listItems, topCatalog };
   const boards = linesOf(body, 'boards').map((r) => {
     const material = text(r.material);
     const thickness = Number(r.thickness);
@@ -115,7 +116,9 @@ export function priceLines(body, stock, quote, listItems = []) {
   const tops = linesOf(body, 'tops').map((r) => {
     const material = text(r.material);
     const thickness = Number(r.thickness);
-    return { material, thickness, ...resolveTopPrice(ctx, { material }) };
+    // 상판 색 (2026-12-03 — 고른 색의 조사 참고가 먼저, price-resolve.js resolveTopPrice). 색 코드 모양이 아니면 없는 것으로
+    const color = /^TOP-[A-Z0-9-]{1,20}$/.test(text(r.color)) ? text(r.color) : null;
+    return { material, thickness, ...(color ? { color } : {}), ...resolveTopPrice(ctx, { material, color }) };
   });
   return { boards, hardware, edge, tops };
 }
@@ -136,8 +139,8 @@ export async function plannerPrices(env, { user, body }) {
     const k = noMaker(h) ? hardwareKey(text(h.category), text(h.item, 200)) : null;
     return (k && sup.get(k.key)) || null;
   });
-  const [stock, settings, listItems] = await Promise.all([stockPricesOf(env, company), companySettings(env, company.id), currentPriceItems(env, company.id)]);
-  return { money: true, company: who, settings_missing: settings.missing, suppliers, ...priceLines(body, stock, settings.settings.quote, listItems) };
+  const [stock, settings, listItems, topCatalog] = await Promise.all([stockPricesOf(env, company), companySettings(env, company.id), currentPriceItems(env, company.id), topCatalogFor(env)]);
+  return { money: true, company: who, settings_missing: settings.missing, suppliers, ...priceLines(body, stock, settings.settings.quote, listItems, topCatalog) };
 }
 
 /**
