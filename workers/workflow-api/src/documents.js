@@ -167,6 +167,20 @@ function withEarlyLine(instructions, reason) {
   return rest ? `${line}\n${rest}` : line;
 }
 
+/**
+ * 고객 확인서 외관 입체도가 빠진 품목 (2026-12-03 견적 정확도 4단계 「ISO 가 빠지면 서버 그림으로 조용히 바뀐다」) —
+ *   간편 플래너가 보낸 설계(design.source planner-lite)만 본다. 발행 때 고정한 iso_renders 에 그 품목의 그림이 없으면 한 줄
+ *   [{ item_index, name, stale }] (stale = 다른 판의 그림만 있다). 확인서는 막지 않는다 — 정면도로 낸다. 플래너가 아니면 null.
+ */
+export function drawingMissingOf(design, isoRenders) {
+  if (!design || design.source !== 'planner-lite' || !Array.isArray(design.items)) return null;
+  const list = Array.isArray(isoRenders) ? isoRenders : [];
+  return design.items
+    .map((it, i) => ({ it: it || {}, i, r: list.find((x) => x && x.item_index === i) || null }))
+    .filter(({ r }) => !(r && r.path))
+    .map(({ it, i, r }) => ({ item_index: i, name: String(it.labelName || it.name || `품목 ${i + 1}`).slice(0, 60), stale: !!(r && r.stale) }));
+}
+
 /** 지시서 틀 판 — 2 = 원장 그림 중심 재단 · 도어재 발주 (templates/work-order-layout2.js) */
 export const SHEET_LAYOUT = 2;
 
@@ -430,9 +444,12 @@ export async function issueDocument(env, { user, body }) {
 
   // 단가 없는 줄 (2026-12-03 견적 정확도 2단계 — 합계에 들지 않았다) — 확인서 발행 답에 「단가 없음 n줄」로 알린다. 예전 동결본이면 칸 없음
   const missingPrices = docType === 'customer_confirmation' ? missingPricesOf(baseQuote) : null;
+  // 외관 입체도가 빠진 품목 (2026-12-03 견적 정확도 4단계) — 정면도로 냈다고 플래너 발행 답에 「도면 빠짐」으로 알린다
+  const drawingMissing = docType === 'customer_confirmation' ? drawingMissingOf(snapshot.design_payload, renderPayload.iso_renders) : null;
   return {
     document: finalDoc,
     ...(missingPrices ? { missing_prices: missingPrices } : {}),
+    ...(drawingMissing && drawingMissing.length ? { drawing_missing: drawingMissing } : {}),
     superseded_count: superseded.total,
     // 그중 공유 링크가 실제로 닫힌 수 (승인·반려된 문서는 열람 가능하게 남는다)
     superseded_closed_count: superseded.closed,
