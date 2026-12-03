@@ -53,13 +53,22 @@ import {
  * 공간 → 그릴 품목 후보 (잠정 — 대표님 2026-12-02 「확실한 공간은 기본적으로」의 여섯 공간. 품목 대응은 확정 전이라
  * 관문 화면에서 사진마다 고쳐 넣을 수 있다). 차례가 우선순위다 — 참고 사진에 목록 안의 품목이 없으면 첫 품목을 그린다.
  */
+/**
+ * 공간 → 미리 켜는 품목 후보 (잠정 — 정본에 없다. 관문 화면에서 사진마다 고칠 수 있다).
+ * 2026-12-03 대표님 「아이방, 거실, 세탁실, 기타 까지 추가해서 하도록 해줘」 — 넷을 더했다. 새 품목은 만들지 않고
+ * 지금 연출컷 품목 열 가지 안에서만 고른다. 기타는 미리 켜는 것이 없다 (사진마다 고른다).
+ */
 export const GATE_SPACES = Object.freeze({
   kitchen: { label: '주방', categories: ['sink', 'island', 'fridge'] },
-  dressroom: { label: '드레스룸', categories: ['wardrobe', 'vanity'] },
+  living: { label: '거실', categories: ['storage', 'study'] },
   bedroom_main: { label: '큰방', categories: ['wardrobe', 'bedroom', 'vanity'] },
   bedroom_small: { label: '작은방', categories: ['wardrobe', 'bedroom', 'vanity'] },
+  kids: { label: '아이방', categories: ['wardrobe', 'study', 'storage'] },
+  dressroom: { label: '드레스룸', categories: ['wardrobe', 'vanity'] },
   study: { label: '서재', categories: ['study', 'office'] },
+  laundry: { label: '세탁실', categories: ['storage'] },
   entrance: { label: '현관', categories: ['shoe'] },
+  other: { label: '기타', categories: [] },
 });
 
 export const GATE_MAX_SITES = 40;
