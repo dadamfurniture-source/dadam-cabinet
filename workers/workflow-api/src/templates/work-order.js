@@ -393,7 +393,7 @@ export function edgeTotals(rows) {
   return [...map.values()].sort((a, b) => b.edgeT - a.edgeT || String(a.code).localeCompare(String(b.code)));
 }
 
-function edgeText(m) {
+export function edgeText(m) {
   const sides = edgeSidesText(m);
   if (sides === '없음') return '<span class="muted">없음</span>';
   return `${fmtEdgeT(m.edgeT)} · ${esc(sides)}${m.edgeCode ? ` · <span class="mono">${esc(m.edgeCode)}</span>` : ''}`;
