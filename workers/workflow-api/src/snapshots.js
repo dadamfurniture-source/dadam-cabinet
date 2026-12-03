@@ -33,6 +33,10 @@ import { getActivePricebook, getPricebookById } from './pricing.js';
 import { calculateSheetQuote } from './quote-sheet.js';
 import { companySettings, mergeSettings } from './production/service.js';
 import { bomWithHardware } from './production/workload.js';
+import { DEFAULT_QUOTE } from './production/standards.js';
+import { quotePricesOf } from './price-resolve.js';
+import { stockPricesOf } from './planner-prices.js';
+import { currentPriceItems } from './price-lists.js';
 
 const VALID_GRADES = ['basic', 'mid', 'premium'];
 
@@ -59,6 +63,49 @@ async function quoteSettingsOf(env, companyId) {
 }
 
 /**
+ * 설계 도어 색 코드 → 공급사 코드 (앱 자재 카탈로그 materials.vendor_code — 간편 플래너 supplierCodeOf 와 같은 값).
+ *   공급사 줄이 아니거나 못 읽으면 빈 Map (설계 코드 그대로 묻는다).
+ */
+async function vendorCodesOf(env, codes) {
+  const list = [...new Set(codes.filter((c) => typeof c === 'string' && /^[A-Z][A-Z0-9-]{1,39}$/.test(c)))];
+  if (!list.length) return new Map();
+  try {
+    const rows = await selectMany(env, 'materials', {
+      code: `in.(${list.map((c) => `"${c}"`).join(',')})`,
+      select: 'code,vendor,vendor_code',
+      limit: String(Math.max(50, list.length)),
+    });
+    return new Map((rows || []).filter((r) => r && r.vendor && typeof r.vendor_code === 'string' && r.vendor_code).map((r) => [String(r.code), r.vendor_code]));
+  } catch (e) {
+    console.error('materials vendor codes unavailable:', e && e.message);
+    return new Map();
+  }
+}
+
+/**
+ * 고객 견적에 박을 단가 — 간편 플래너 BOM 요약과 같은 차례 (가격표 → 재고 → 생산 설정, price-resolve.js) (2026-12-03 대표님 「BOM 요약과 같게」).
+ *   재고 · 가격표 표가 아직 없으면(0059 · 0070 전) 그 칸은 건너뛴다. 그 밖에 못 읽으면 생산 설정만으로 고르고 read_error 를 남긴다 — 스냅샷 저장을 막지 않는다.
+ */
+async function quotePricesFor(env, { companyId, settings, bom, cutPlan }) {
+  const quote = { ...DEFAULT_QUOTE, ...((settings && settings.quote) || {}) };
+  let stock = new Map();
+  let listItems = [];
+  let readError = false;
+  let vendor = new Map();
+  try {
+    const company = await selectOne(env, 'companies', { id: `eq.${companyId}`, select: 'id,kind,plan,status' });
+    [stock, listItems] = await Promise.all([stockPricesOf(env, company), currentPriceItems(env, companyId)]);
+  } catch (e) {
+    console.error('quote prices unavailable, using settings only:', e && e.message);
+    readError = true;
+  }
+  const colors = ((cutPlan && Array.isArray(cutPlan.sheets)) ? cutPlan.sheets : []).map((sh) => sh && sh.color).filter(Boolean);
+  if (colors.length) vendor = await vendorCodesOf(env, colors);
+  const prices = quotePricesOf({ stock, quote, listItems }, { bom, cutPlan, vendorCodeOf: (code) => vendor.get(code) || '' });
+  return readError ? { ...prices, read_error: true } : prices;
+}
+
+/**
  * 고객 견적 = 장당 견적 (2026-10-13 대표 결정).
  * 캐비닛은 BOM 원판 장수, 상판·설비·철거는 설계 품목으로 세고, 전부 실제 원가 × (1 + 마진율).
  * 원가 · 마진율은 설계가 속한 업체의 설정이다 (본사 설계 → 본사, 협력업체 설계 → 그 업체).
@@ -68,24 +115,30 @@ async function quoteSettingsOf(env, companyId) {
  * 쓴 설정은 settings_used 로, 설정 줄이 없었는지는 settings_missing 으로 견적에 남긴다.
  * measureUsed: 그 설계 프로젝트의 실측에서 쓴 철거 { demolition, confirmed_at } (company-project-measure.js measureUsedOf) —
  *   undefined 면 예전 셈 (DB 0089 전 · 박기 전 동결본). 견적에 measure_used 로 남아 다시 계산할 때도 그 값이다.
+ * pricesUsed: 자재 단가 (2026-12-03 「BOM 요약과 같게」) — undefined 면 지금 고른다 (새 동결본), 객체면 동결 때 박힌 값,
+ *   null 이면 예전 셈 (이 값을 박기 전 동결본 — 이미 나간 견적 금액이 바뀌지 않는다). 견적에 prices_used 로 남는다.
  */
-async function buildCustomerQuote(env, { companyId, designPayload, bom, hardware, cutPlan, pricebook, grade, pinned = null, measureUsed = undefined }) {
+async function buildCustomerQuote(env, { companyId, designPayload, bom, hardware, cutPlan, pricebook, grade, pinned = null, measureUsed = undefined, pricesUsed = undefined }) {
   const isHq = companyId === (await hqCompanyId(env));
   const { settings, missing } = pinned || (await quoteSettingsOf(env, companyId));
+  const fullBom = bomWithHardware(bom, hardware);
+  const prices = pricesUsed === undefined ? await quotePricesFor(env, { companyId, settings, bom: fullBom, cutPlan }) : pricesUsed;
   const minMult = pricebook.rangeMin();
   const maxMult = pricebook.rangeMax();
   const sheet = calculateSheetQuote({
     design: designPayload,
     // 철물(경첩·레일·다리발·브라켓·옷봉)은 hardware 에 따로 온다 — 합쳐야 몸통 줄에 철물 값이 든다
-    bom: bomWithHardware(bom, hardware),
+    bom: fullBom,
     cutPlan,
     settings,
     range: minMult !== null && maxMult !== null ? { min: minMult, max: maxMult } : null,
     partnerPrice: isHq,
     demolition: measureUsed === undefined ? undefined : measureUsed.demolition,
+    prices,
   });
   return {
     ...sheet,
+    ...(prices ? { prices_used: prices } : {}),
     ...(measureUsed === undefined ? {} : { measure_used: measureUsed }),
     grade,
     pricing_version: pricebook.version,
@@ -93,6 +146,12 @@ async function buildCustomerQuote(env, { companyId, designPayload, bom, hardware
     settings_missing: missing,
     settings_used: settingsUsedOf(settings),
   };
+}
+
+/** 동결된 견적에 박힌 자재 단가 — 없으면(단가를 박기 전 스냅샷) null (예전 셈) */
+export function pinnedPricesOf(quote) {
+  const p = quote && quote.prices_used;
+  return p && typeof p === 'object' && !Array.isArray(p) && Array.isArray(p.boards) ? p : null;
 }
 
 /** 동결된 견적에 박힌 설정 — 없으면(설정을 박기 전 스냅샷) null */
@@ -690,7 +749,7 @@ export async function listSnapshots(env, { designId, user, limit = 20 }) {
  * 견적에서 원가 · 마진 칸을 뺀다 — 원가 · 수금 권한이 없는 구성원에게 돌려줄 때.
  * 고객 금액(items · subtotal · vat · total · range · 거래처 금액 · 옛 스냅샷의 legacy 합계)은 그대로 둔다.
  *   cost (원가 내역 — 원가 · 마진액 · 고정비 회수분 · 수량 · 작업 초) · margin_rate · partner.margin_rate
- *   settings_used (동결 때 쓴 원가 설정)
+ *   settings_used (동결 때 쓴 원가 설정) · prices_used (동결 때 고른 자재 단가)
  */
 export function quoteForViewer(quote, money) {
   if (money || !quote || typeof quote !== 'object') return quote;
@@ -698,6 +757,7 @@ export function quoteForViewer(quote, money) {
   delete out.cost;
   delete out.margin_rate;
   delete out.settings_used;
+  delete out.prices_used;
   if (out.partner && typeof out.partner === 'object') {
     out.partner = { ...out.partner };
     delete out.partner.margin_rate;
@@ -762,6 +822,8 @@ export async function previewQuote(env, { snapshotId, user, grade, useActiveRule
     grade: resolveGrade(env, grade),
     pinned,
     measureUsed: pinnedDemolition === undefined ? undefined : snapshot.quote_payload.measure_used,
+    // 자재 단가도 동결 때 박힌 값 (박기 전 동결본이면 예전 셈)
+    pricesUsed: pinnedPricesOf(snapshot.quote_payload),
   });
 
   return {

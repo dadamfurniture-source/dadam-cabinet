@@ -112,6 +112,86 @@ export function hardwareCounts(bom) {
 }
 
 /**
+ * 재단 배치 부재 구분 → 견적 줄 (간편 플래너 bom-summary.js BOARD_KINDS 와 같다 — 도어 = 도어재 · 본체 = 몸통 · 뒷판 = 우라).
+ *   엔진 partClassOf 는 MDF 18T 이상 몸통 판(오픈장 · 밥솥장 · 홈카페장 상자 · MDF 상판 · 두꺼운 뒷판)을 도어재로 묶는다 (2026-11-20 사장님).
+ */
+const CLASS_KIND = Object.freeze({ 도어: 'door', 본체: 'body', 뒷판: 'back' });
+const PRICE_KEY_KIND = Object.freeze({ pbSheet: 'body', backSheet: 'back', doorSheet: 'door' });
+export const BOARD_KIND_LABEL = Object.freeze({ body: '몸통', back: '우라', door: '도어재' });
+
+/** 부재 구분 → body · back · door (모르는 구분은 몸통 — 플래너 kindOfClass 와 같다) */
+export function kindOfPartClass(partClass) {
+  return CLASS_KIND[partClass] || 'body';
+}
+
+/** 원장 묶음 키 — 재질 | 두께 | 줄 종류 | 색 */
+export const boardGroupKeyOf = (g) => `${g.material}|${g.thickness}|${g.kind}|${g.color || ''}`;
+
+/**
+ * 동결된 재단 배치의 원장 → 묶음 (재질 · 두께 · 부재 구분 · 색)마다 장수 — 플래너 BOM 요약의 원장 줄과 같은 수.
+ *   원장(sheets[])을 하나씩 센다 (겹침 재단도 낱장 — validateCutPlan 의 sheet_count 와 같다).
+ *   부재 구분이 없는 옛 원판은 견적이 원판을 가르던 조건(boardPriceKeyOf)으로 줄을 정한다.
+ * @returns {null | {key, material, thickness, kind, color, sheets}[]}  재단 배치가 없으면 null
+ */
+export function boardGroupsOf(cutPlan) {
+  const sheets = cutPlan && Array.isArray(cutPlan.sheets) ? cutPlan.sheets : null;
+  if (!sheets) return null;
+  const by = new Map();
+  for (const s of sheets) {
+    if (!s || typeof s !== 'object') continue;
+    const material = String(s.material || '');
+    const thickness = num(s.thickness);
+    const kind = s.partClass ? kindOfPartClass(String(s.partClass)) : PRICE_KEY_KIND[boardPriceKeyOf(material, thickness)] || 'body';
+    const color = s.color == null ? '' : String(s.color).trim();
+    const g = { material, thickness, kind, color };
+    const key = boardGroupKeyOf(g);
+    if (!by.has(key)) by.set(key, { key, ...g, sheets: 0 });
+    by.get(key).sheets += 1;
+  }
+  return [...by.values()];
+}
+
+/**
+ * 원장 묶음을 단가로 물을 때의 모양 — 플래너 bom-summary.js boardAskOf 와 같다:
+ *   도어재 줄, 그리고 색을 정한 MDF 몸통 판(pricedAsDoor)은 도어재(kind door)로 · 색 = 공급사 코드 (vendorCodeOf — 공급사 색이 아니면 설계 코드 그대로).
+ *   몸통 · 우라의 색 = 고른 색 이름 그대로. 색을 안 정한 묶음은 색 없이.
+ */
+export function boardAskOf(g, vendorCodeOf) {
+  const door = g.kind === 'door' || (g.kind === 'body' && !!g.color && /^MDF/.test(String(g.material || '')));
+  const color = g.color && door && typeof vendorCodeOf === 'function' ? vendorCodeOf(g.color) || g.color : g.color;
+  return { material: g.material, thickness: g.thickness, kind: door ? 'door' : g.kind, ...(color ? { color } : {}) };
+}
+
+/** 철물 줄 — 분류 · 품목마다 수량 합 (플래너 요약 · 단가 묻기와 같은 묶음) */
+export function hardwareLinesOf(bom) {
+  const by = new Map();
+  for (const h of (bom && bom.hardware) || []) {
+    if (!h || !h.category) continue;
+    const category = String(h.category).trim();
+    const item = String(h.item || '').trim();
+    const key = `${category}|${item}`;
+    if (!by.has(key)) by.set(key, { category, item, qty: 0 });
+    by.get(key).qty += num(h.qty);
+  }
+  return [...by.values()].filter((h) => h.qty > 0);
+}
+
+/**
+ * 엣지 줄 — 엣지 두께마다 길이(m, 0.1 단위) — 플래너 요약과 같다 (모든 판재 행의 edgeT · edgeLen × 수량).
+ *   엣지 두께가 적힌 행이 하나도 없으면(옛 BOM) 빈 목록 — 견적은 예전처럼 PB 행 길이를 0.6T 로 센다.
+ */
+export function edgeLinesOf(bom) {
+  const by = new Map();
+  for (const r of (bom && bom.materials) || []) {
+    if (!r || r.edgeT === null || r.edgeT === undefined || r.edgeT === '' || !num(r.edgeLen)) continue;
+    const t = Number(r.edgeT);
+    if (!Number.isFinite(t)) continue;
+    by.set(t, (by.get(t) || 0) + num(r.edgeLen) * num(r.qty));
+  }
+  return [...by.entries()].sort((a, b) => b[0] - a[0]).map(([t, mm]) => ({ t, m: Math.round(mm / 100) / 10 }));
+}
+
+/**
  * 시공 길이 (m) — 통마다 폭 × (높이 1500 이상이면 2, 아니면 1).
  * 싱크대 3m 상·하부 = 6m, 키큰장·붙박이장 1m = 2m (대표 확정 규칙).
  * 냉장고 자리(type fridge)는 가구가 아니라 빼고, 높이가 없으면 붙박이장만 2배로 본다.
@@ -225,8 +305,14 @@ export function extraCostLines(design, Q, bom = null, demolition = undefined) {
  * @param {Object} [input.range]  {min,max} 배수 — 확인서의 "최종 금액 범위" 문구
  * @param {boolean} [input.partnerPrice]  거래처 금액(본사 → 거래처)도 낼지. 본사 견적만 true
  * @param {Object|null} [input.demolition]  실측에서 확정한 철거 (extraCostLines 의 demolition — undefined 면 예전 셈)
+ * @param {Object|null} [input.prices]  동결 때 고른 단가 (price-resolve.js quotePricesOf — quote_payload.prices_used).
+ *   있으면 「BOM 요약과 같게」 셈 (2026-12-03 대표님 — 견적 정확도 2단계):
+ *     원판 장수 = 재단 배치의 원장 수 (묶음마다 — 재질 · 두께 · 부재 구분 · 색). 재단 배치가 없을 때만 면적 ÷ 수율 (sheets_source 'area')
+ *     원판 · 철물 · 엣지 단가 = 동결 때 고른 값 (가격표 → 재고 → 생산 설정). 단가가 없는 줄은 missing_prices 로 남기고 합계에 넣지 않는다
+ *     줄마다 price_source (price_list · stock · settings · flat · 묶음마다 다르면 mixed)
+ *   없으면(이 값을 박기 전 동결본) 예전 셈 그대로 — 이미 나간 견적 금액이 바뀌지 않는다.
  */
-export function calculateSheetQuote({ design, bom, cutPlan, settings = {}, extraItems = [], range = null, partnerPrice = true, demolition = undefined }) {
+export function calculateSheetQuote({ design, bom, cutPlan, settings = {}, extraItems = [], range = null, partnerPrice = true, demolition = undefined, prices = null }) {
   const S = { ...DEFAULT_STANDARDS, ...(settings.standards || {}) };
   const crew = { ...DEFAULT_CREW, ...(settings.crew || {}) };
   const costs = { ...DEFAULT_COSTS, ...(settings.costs || {}) };
@@ -235,7 +321,13 @@ export function calculateSheetQuote({ design, bom, cutPlan, settings = {}, extra
   const c = countWork(bom, cutPlan);
   let doors = doorSheets(bom, cutPlan);
   let areaInfo = null;
-  if (Q.sheetBasis !== 'nested') {
+  const P = prices && typeof prices === 'object' && Array.isArray(prices.boards) ? pricedCabinet(bom, cutPlan, prices) : null;
+  if (P && P.sheetsSource === 'cut_plan') {
+    c.sheetsPB = P.sheets.body;
+    c.sheetsBack = P.sheets.back;
+    c.sheetSource = 'cutPlan';
+    doors = P.sheets.door;
+  } else if (P || Q.sheetBasis !== 'nested') {
     // 면적 기준 — 재료비와 재단·엣지 시간 모두 이 장수로 (자투리를 다음 현장에 쓰므로)
     areaInfo = areaSheets(bom, Q);
     c.sheetsPB = areaInfo.pb;
@@ -244,7 +336,7 @@ export function calculateSheetQuote({ design, bom, cutPlan, settings = {}, extra
     doors = areaInfo.door;
   }
   const w = workloadFromCounts(c, S);
-  const edgeM = edgeMeters(bom);
+  const edgeM = P && P.edgeM !== null ? P.edgeM : edgeMeters(bom);
   const hw = hardwareCounts(bom);
   const installM = installMeters(design);
 
@@ -261,22 +353,25 @@ export function calculateSheetQuote({ design, bom, cutPlan, settings = {}, extra
   const doorHangSec = c.doors * S.asmPerDoor;
   const bodyAsmSec = w.asmMain + c.boxes * S.packPerBox;
 
-  const hardwareCost = hw.hinge * Q.hinge + hw.rail * Q.rail + hw.leg * Q.leg + hw.shelfPin * Q.shelfPin + hw.rod * Q.rod + c.boxes * Q.fastenerPerBox;
+  const hardwareCost = P
+    ? P.hardwareCost + c.boxes * Q.fastenerPerBox
+    : hw.hinge * Q.hinge + hw.rail * Q.rail + hw.leg * Q.leg + hw.shelfPin * Q.shelfPin + hw.rod * Q.rod + c.boxes * Q.fastenerPerBox;
+  const byCut = Boolean(P && P.sheetsSource === 'cut_plan');
   const body = {
-    material: c.sheetsPB * Q.pbSheet,
-    edge: edgeM * (Q.edgeRoll / Q.edgeRollMeters),
+    material: byCut ? P.material.body : c.sheetsPB * Q.pbSheet,
+    edge: P && P.edgeCost !== null ? P.edgeCost : edgeM * (Q.edgeRoll / Q.edgeRollMeters),
     hardware: hardwareCost,
     labor: bodyCutSec * rateCut + w.edge * ratePart + bodyAsmSec * rateAsm,
     overhead: (bodyCutSec + w.edge + bodyAsmSec) * ohSec,
-    fixed: c.sheetsPB * (Q.fixedPerPbSheet || 0), // 고정비 회수 (장당)
+    fixed: (byCut ? P.sheets.pbBody : c.sheetsPB) * (Q.fixedPerPbSheet || 0), // 고정비 회수 (몸통 PB 장당)
   };
   const back = {
-    material: c.sheetsBack * Q.backSheet,
+    material: byCut ? P.material.back : c.sheetsBack * Q.backSheet,
     labor: backCutSec * rateCut,
     overhead: backCutSec * ohSec,
   };
   const door = {
-    outsourcing: doors * Q.doorSheet,
+    outsourcing: byCut ? P.material.door : doors * Q.doorSheet,
     labor: doorHangSec * rateAsm,
     overhead: doorHangSec * ohSec,
   };
@@ -287,27 +382,31 @@ export function calculateSheetQuote({ design, bom, cutPlan, settings = {}, extra
 
   // 원가 줄 — 이름·수량·단위·원가. 가격은 마진율을 바꿔 두 벌로 낸다.
   const costLines = [];
-  const add = (name, qty, unit, cost, key) => { if (qty > 0 && cost > 0) costLines.push({ name, qty, unit, cost, key }); };
-  add('몸통 제작 (PB 15T · 재단·엣지·조립·철물 포함)', c.sheetsPB, '장', sum(body), 'body');
-  add('뒷판 (MDF 2.7T)', c.sheetsBack, '장', sum(back), 'back');
-  add('도어 (MDF 18T · 마감·달기 포함)', doors, '장', sum(door), 'door');
-  add('서랍 박스', c.drawers, '개', drawerBoxCost, 'drawerBox');
-  add('시공 (설치 길이 기준)', installM, 'm', sum(install), 'install');
+  // 단가 출처 — 「BOM 요약과 같게」 셈(P)일 때만 줄에 남긴다 (예전 동결본의 줄 모양은 그대로)
+  const src = (key) => (P ? P.sources[key] || 'settings' : undefined);
+  const add = (name, qty, unit, cost, key, source) => { if (qty > 0 && cost > 0) costLines.push({ name, qty, unit, cost, key, source }); };
+  add('몸통 제작 (PB 15T · 재단·엣지·조립·철물 포함)', c.sheetsPB, '장', sum(body), 'body', src('body'));
+  add('뒷판 (MDF 2.7T)', c.sheetsBack, '장', sum(back), 'back', src('back'));
+  add('도어 (MDF 18T · 마감·달기 포함)', doors, '장', sum(door), 'door', src('door'));
+  add('서랍 박스', c.drawers, '개', drawerBoxCost, 'drawerBox', src('drawerBox'));
+  add('시공 (설치 길이 기준)', installM, 'm', sum(install), 'install', src('install'));
   // 몸통 장수가 0 인데 몸통 원가가 있으면(PB 없이 철물만 등) 일식으로 남긴다 — 금액을 조용히 버리지 않는다
-  if (!(c.sheetsPB > 0) && sum(body) > 0) add('몸통 부자재·작업 (일식)', 1, '식', sum(body), 'body');
+  if (!(c.sheetsPB > 0) && sum(body) > 0) add('몸통 부자재·작업 (일식)', 1, '식', sum(body), 'body', src('body'));
   // 상판·설비·철거
   const extraCost = {};
   // 금액이 아직 없는 줄 (철거 미확정) — 이름만 적고 합계에 넣지 않는다
   const pendingItems = [];
   for (const x of extraCostLines(design, Q, bom, demolition)) {
     if (x.pending) { pendingItems.push({ name: x.name, quantity: '-', unit_price: null, total: 0, pending: true }); continue; }
-    if (x.qty > 0 && x.cost > 0) { add(x.name, x.qty, x.unit, x.cost, x.key); extraCost[x.key] = (extraCost[x.key] || 0) + x.cost; }
+    if (x.qty > 0 && x.cost > 0) { add(x.name, x.qty, x.unit, x.cost, x.key, P ? EXTRA_SOURCE[x.key] || 'settings' : undefined); extraCost[x.key] = (extraCost[x.key] || 0) + x.cost; }
   }
 
   const priceWith = (rate) => {
     const lines = costLines.map((l) => {
       const unitPrice = r100((l.cost * (1 + rate)) / l.qty);
-      return { name: l.name, quantity: `${Math.round(l.qty * 100) / 100}${l.unit}`, unit_price: unitPrice, total: Math.round(unitPrice * l.qty) };
+      const line = { name: l.name, quantity: `${Math.round(l.qty * 100) / 100}${l.unit}`, unit_price: unitPrice, total: Math.round(unitPrice * l.qty) };
+      if (l.source) line.price_source = l.source;
+      return line;
     });
     const all = lines.concat(extraItems, pendingItems);
     const sub = all.reduce((t, i) => t + i.total, 0);
@@ -332,6 +431,8 @@ export function calculateSheetQuote({ design, bom, cutPlan, settings = {}, extra
     skipped: [],
     // 철거를 어떻게 셌나 — legacy(예전 셈) · unconfirmed(실측 전 미확정) · none(없음) · yes(실측 길이). 도어교체만이면 none
     demolition: demolitionStateOf(design, demolition),
+    // 「BOM 요약과 같게」 셈일 때만 — 원판 장수 출처(cut_plan · area)와 단가 없는 줄 (합계에 들지 않았다)
+    ...(P ? { sheets_source: P.sheetsSource, missing_prices: P.missing } : {}),
     margin_rate: Q.marginRate,
     // 거래처(인테리어 업체) 금액 — 같은 원가 줄에 거래처 마진율. 본사 견적이 아니면 null
     partner: partner && { items: partner.items, subtotal: partner.subtotal, vat: partner.vat, total: partner.total, margin_rate: Q.partnerMarginRate },
@@ -355,8 +456,95 @@ export function calculateSheetQuote({ design, bom, cutPlan, settings = {}, extra
       seconds: { cutter: Math.round(w.cutter), edge: Math.round(w.edge), asm: Math.round(w.asm) },
       sheet_source: c.sheetSource,
       area_m2: areaInfo ? areaInfo.areaM2 : null,
+      ...(P ? { boards: P.boards, hardware_lines: P.hardware, edge_lines: P.edge } : {}),
     },
   };
+}
+
+/**
+ * 단가 없는 줄 (견적 합계에 들지 않은 것) — 발행 응답 · 플래너 보내기 답에 싣는 모양. 예전 동결본(칸 없음)이면 null.
+ *   이름 · 수량 · 단위뿐 (금액 없음 — 직원 계정이 받아도 된다)
+ */
+export function missingPricesOf(quote) {
+  const list = quote && Array.isArray(quote.missing_prices) ? quote.missing_prices : null;
+  return list && list.map((m) => ({ kind: m.kind, name: m.name, qty: m.qty, unit: m.unit }));
+}
+
+/** 상판 · 설비 · 철거 줄의 단가 출처 — 설비(싱크볼 · 수전 · 후드)는 생산 설정의 정액 (3단계에서 철물 · 부속 카탈로그로 바꿀 자리) */
+const EXTRA_SOURCE = Object.freeze({ countertop: 'settings', demolition: 'settings', sinkBowl: 'flat', faucet: 'flat', hood: 'flat' });
+
+/** price-resolve 출처 → 견적 줄 출처 이름 */
+const SOURCE_NAME = Object.freeze({ list: 'price_list', stock: 'stock', settings: 'settings' });
+const hasPrice = (p) => Boolean(p) && typeof p.unit_price === 'number' && Number.isFinite(p.unit_price) && p.unit_price >= 0;
+const sourceName = (p) => SOURCE_NAME[p.source] || 'settings';
+/** 여러 묶음의 출처를 줄 하나로 — 같으면 그 값, 섞이면 mixed (묶음마다는 cost.boards) */
+function oneSource(list) {
+  const set = [...new Set(list)];
+  return set.length === 1 ? set[0] : set.length ? 'mixed' : null;
+}
+
+/**
+ * 「BOM 요약과 같게」 캐비닛 자재 — 원장 묶음 · 철물 · 엣지에 동결된 단가(prices)를 곱한다 (순수).
+ *   원장 묶음 = 재단 배치(boardGroupsOf). 재단 배치가 없으면 sheetsSource 'area' — 장수 · 원판 단가는 예전 면적 셈 (생산 설정).
+ * @returns {{sheetsSource:'cut_plan'|'area', sheets:{body,back,door,pbBody}, material:{body,back,door}, edgeM:number|null, edgeCost:number|null,
+ *   hardwareCost:number, sources:object, missing:object[], boards:object[], hardware:object[], edge:object[]}}
+ */
+export function pricedCabinet(bom, cutPlan, prices) {
+  const groups = boardGroupsOf(cutPlan);
+  const missing = [];
+  const sheets = { body: 0, back: 0, door: 0, pbBody: 0 };
+  const material = { body: 0, back: 0, door: 0 };
+  const kindSources = { body: [], back: [], door: [] };
+  const boards = [];
+  const boardPrice = new Map((prices.boards || []).map((b) => [b.key, b]));
+  for (const g of groups || []) {
+    const p = boardPrice.get(g.key) || null;
+    sheets[g.kind] += g.sheets;
+    if (g.kind === 'body' && /^PB/i.test(g.material)) sheets.pbBody += g.sheets;
+    const ok = hasPrice(p);
+    if (ok) {
+      material[g.kind] += g.sheets * p.unit_price;
+      kindSources[g.kind].push(sourceName(p));
+    } else {
+      missing.push({ kind: 'board', name: `${BOARD_KIND_LABEL[g.kind]} ${g.material} ${g.thickness}T${g.color ? ` ${g.color}` : ''}`, qty: g.sheets, unit: '장' });
+    }
+    boards.push({ material: g.material, thickness: g.thickness, kind: g.kind, color: g.color || null, sheets: g.sheets,
+      unit_price: ok ? p.unit_price : null, price_source: ok ? sourceName(p) : null, amount: ok ? Math.round(g.sheets * p.unit_price) : null });
+  }
+  const hwPrice = new Map((prices.hardware || []).map((h) => [`${h.category}|${h.item}`, h]));
+  let hardwareCost = 0;
+  const hardware = hardwareLinesOf(bom).map((h) => {
+    const p = hwPrice.get(`${h.category}|${h.item}`) || null;
+    const ok = hasPrice(p);
+    if (ok) hardwareCost += h.qty * p.unit_price;
+    else missing.push({ kind: 'hardware', name: `${h.category} ${h.item}`.trim(), qty: h.qty, unit: '개' });
+    return { category: h.category, item: h.item, qty: h.qty, unit_price: ok ? p.unit_price : null, price_source: ok ? sourceName(p) : null };
+  });
+  const lines = edgeLinesOf(bom);
+  const edgePrice = new Map((prices.edge || []).map((e) => [Number(e.t), e]));
+  // 엣지 두께가 적힌 BOM 이면 두께마다 (단가 없는 두께는 0 + 단가 없음), 옛 BOM 이면 null — 예전 셈(PB 행 길이 × 0.6T)
+  let edgeM = lines.length ? 0 : null;
+  let edgeCost = lines.length ? 0 : null;
+  const edge = lines.map((e) => {
+    const p = edgePrice.get(e.t) || null;
+    const ok = hasPrice(p);
+    if (ok) {
+      edgeM += e.m;
+      edgeCost += e.m * p.unit_price;
+    } else {
+      missing.push({ kind: 'edge', name: `엣지 ${e.t}T`, qty: e.m, unit: 'm' });
+    }
+    return { t: e.t, m: e.m, unit_price: ok ? p.unit_price : null, price_source: ok ? sourceName(p) : null };
+  });
+  const cut = Boolean(groups);
+  const sources = {
+    body: (cut && oneSource(kindSources.body)) || 'settings',
+    back: (cut && oneSource(kindSources.back)) || 'settings',
+    door: (cut && oneSource(kindSources.door)) || 'settings',
+    drawerBox: 'settings',
+    install: 'settings',
+  };
+  return { sheetsSource: cut ? 'cut_plan' : 'area', sheets, material, edgeM, edgeCost, hardwareCost, sources, missing, boards, hardware, edge };
 }
 
 function demolitionStateOf(design, demolition) {

@@ -35,26 +35,20 @@
 import { DbError, ValidationError, selectMany } from './supabase.js';
 import { assertPlannerBom, plannerCompanyOf } from './planner-drafts.js';
 import { companySettings } from './production/service.js';
-import { boardPriceKeyOf, HARDWARE_PRICE_KEYS } from './quote-sheet.js';
-import { boardKey, hardwareKey } from './stock-needs.js';
+import { hardwareKey } from './stock-needs.js';
 import { canonicalMatchKey, hardwareSuppliersOf, noMaker } from './hardware-names.js';
 import { canHoldStock } from './stock.js';
-import { currentPriceItems, listBoardPrice, priceColorsOf } from './price-lists.js';
+import { currentPriceItems, priceColorsOf } from './price-lists.js';
+import { priceOf, resolveBoardPrice, resolveEdgePrice, resolveHardwarePrice, resolveTopPrice } from './price-resolve.js';
 
 /** 한 묶음에 받는 줄 수 */
 export const PRICE_LINES_MAX = 200;
-/** 생산 설정의 엣지 단가가 가리키는 엣지 두께 (standards.js DEFAULT_QUOTE.edgeRoll — 0.6T PVC) */
-export const SETTINGS_EDGE_T = 0.6;
-/** 생산 설정의 상판 단가가 가리키는 재질 (standards.js DEFAULT_QUOTE.countertopPerMeter — 인조대리석 매입 + 시공) */
-export const SETTINGS_TOP_MATERIAL = '인조대리석';
+/** 엣지 · 상판 단가가 가리키는 두께 · 재질 — 단가 고르기는 price-resolve.js 한 곳 (고객 견적과 같이 쓴다) */
+export { SETTINGS_EDGE_T, SETTINGS_TOP_MATERIAL } from './price-resolve.js';
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isMissing = (e) => e instanceof DbError && /PGRST20[245]|42P01|42703|42883/.test(String(e.message || ''));
 const text = (v, max = 80) => String(v == null ? '' : v).trim().slice(0, max);
-const priceOf = (v) => {
-  const n = Number(v);
-  return v !== null && v !== undefined && v !== '' && Number.isFinite(n) && n >= 0 ? n : null;
-};
 
 /** 본문 묶음 하나 — 배열 · 줄마다 객체 · PRICE_LINES_MAX 까지 */
 function linesOf(body, key) {
@@ -96,49 +90,32 @@ export async function stockPricesOf(env, company) {
   return out;
 }
 
-/** 줄 하나의 단가 — 재고가 먼저, 없으면 생산 설정, 둘 다 없으면 단가 없음 */
-function pick(stock, settings) {
-  if (stock) return { unit_price: stock.unit_price, unit: stock.unit, source: 'stock' };
-  if (settings && settings.unit_price !== null) return { unit_price: settings.unit_price, unit: settings.unit, source: 'settings' };
-  return { unit_price: null, unit: null, source: null };
-}
-
 /**
  * 보낸 줄마다 단가를 붙인다 (순수) — stock: stockPricesOf 의 Map, quote: 합친 생산 설정 quote, listItems: 지금 자재 가격표의 줄 (없으면 빈 목록).
+ *   단가 고르기는 price-resolve.js (고객 견적 snapshots.js 와 같은 함수 — 2026-12-03 「고객 견적 자재 = BOM 요약과 같게」).
  * @returns {{boards:object[], hardware:object[], edge:object[], tops:object[]}}
  */
 export function priceLines(body, stock, quote, listItems = []) {
-  const Q = quote || {};
-  const setting = (key, unit) => {
-    const p = key ? priceOf(Q[key]) : null;
-    return p === null ? null : { unit_price: p, unit };
-  };
+  const ctx = { stock, quote: quote || {}, listItems };
   const boards = linesOf(body, 'boards').map((r) => {
     const material = text(r.material);
     const thickness = Number(r.thickness);
-    const key = boardKey(material, thickness);
     // 자재 가격표 — 용도 · 색까지 맞는 값이 하나일 때만 (색이 없는 줄은 예전 그대로 재고 → 생산 설정)
-    const listed = listBoardPrice(listItems, { kind: text(r.kind, 8), thickness, color: text(r.color) });
-    if (listed) return { material, thickness, unit_price: listed.unit_price, unit: listed.unit, source: 'list' };
-    return { material, thickness, ...pick(key ? stock.get(key.key) : null, setting(boardPriceKeyOf(material, thickness), '장')) };
+    return { material, thickness, ...resolveBoardPrice(ctx, { material, thickness, kind: text(r.kind, 8), color: text(r.color) }) };
   });
   const hardware = linesOf(body, 'hardware').map((r) => {
     const category = text(r.category);
     const item = text(r.item, 200);
-    const key = hardwareKey(category, item);
-    return { category, item, ...pick(key ? stock.get(key.key) : null, setting(HARDWARE_PRICE_KEYS[category], '개')) };
+    return { category, item, ...resolveHardwarePrice(ctx, { category, item }) };
   });
-  const rollMeters = priceOf(Q.edgeRollMeters);
-  const rollPrice = priceOf(Q.edgeRoll);
-  const edgePerMeter = rollMeters && rollPrice !== null ? { unit_price: Math.round((rollPrice / rollMeters) * 100) / 100, unit: 'm' } : null;
   const edge = linesOf(body, 'edge').map((r) => {
     const t = Number(r.t);
-    return { t, ...pick(null, t === SETTINGS_EDGE_T ? edgePerMeter : null) };
+    return { t, ...resolveEdgePrice(ctx, { t }) };
   });
   const tops = linesOf(body, 'tops').map((r) => {
     const material = text(r.material);
     const thickness = Number(r.thickness);
-    return { material, thickness, ...pick(null, material === SETTINGS_TOP_MATERIAL ? setting('countertopPerMeter', 'm') : null) };
+    return { material, thickness, ...resolveTopPrice(ctx, { material }) };
   });
   return { boards, hardware, edge, tops };
 }

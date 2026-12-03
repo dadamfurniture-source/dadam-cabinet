@@ -504,6 +504,8 @@ async function handleIssueDocument(request, env, { params, user, ctx }) {
         // ★ 평문 토큰은 이 응답에서만 볼 수 있다. DB 에는 해시만 남는다.
         share_token: result.share_token,
         share_url: result.share_url,
+        // 확인서 — 단가 없는 줄 (합계에 들지 않았다, 2026-12-03). 예전 동결본 · 다른 문서는 칸 없음
+        ...(result.missing_prices ? { missing_prices: result.missing_prices } : {}),
       },
     },
     201,
