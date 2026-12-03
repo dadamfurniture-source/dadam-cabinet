@@ -1203,6 +1203,8 @@
             if (f && f.inner && Number(f.inner.h) > 0) {
               x.inner = { h: Number(f.inner.h), sakuri: !!f.inner.sakuri, rail: f.inner.rail === 'ball' ? 'ball' : 'under' };
             }
+            // 2026-12-03 대표님: 칸 레일 높이 (측판 밑단 → 레일 밑단 mm) — 0 이상 정수만
+            if (f && f.railY != null && Number.isFinite(Number(f.railY)) && Number(f.railY) >= 0) x.railY = Math.round(Number(f.railY));
             return x;
           });
         }

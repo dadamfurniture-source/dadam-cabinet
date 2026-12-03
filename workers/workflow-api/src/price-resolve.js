@@ -8,21 +8,36 @@
  *     1½) 철물만 — 철물 · 부속 카탈로그에서 그 분류에 「견적에 사용」으로 고른 상품 (매입가 → 참고가, catalog-prices.js) (source 'catalog')
  *         (2026-12-03 대표님 「부자재 값은 철물 · 부속 카탈로그에서」 — 견적 정확도 3단계, DB 0091)
  *     2) 생산 설정 quote — 판재 boardPriceKeyOf · 철물 HARDWARE_PRICE_KEYS · 엣지 0.6T · 상판 인조대리석 (source 'settings')
- *     상판은 따로 — 생산 설정(인조대리석) → 고른 상판 색의 조사 참고가 → 그 재질 조사 참고가의 가운데 값 (source 'catalog', resolveTopPrice)
+ *     상판은 따로 — 생산 설정(재질마다 — 세라믹은 원장 1장) → 고른 상판 색의 조사 참고가 → 그 재질 조사 참고가의 가운데 값 (source 'catalog', resolveTopPrice)
  *     3) 단가 없음 — { unit_price: null, unit: null, source: null } (값을 지어내지 않는다)
  *
  * 순수 함수 — DB 를 읽지 않는다. 재고 Map · 가격표 줄 · 생산 설정 quote 는 부르는 쪽이 읽어 넘긴다.
  * 카탈로그 「견적에 사용」 Map(분류 → { part_id, part_name, unit_price }) 도 부르는 쪽이 읽어 ctx.catalog 로 넘긴다 (없으면 빈 것).
  */
 
-import { boardAskOf, boardGroupsOf, boardPriceKeyOf, bomTopMaterials, edgeLinesOf, hardwareLinesOf, HARDWARE_PRICE_KEYS } from './quote-sheet.js';
+import { boardAskOf, boardGroupsOf, boardPriceKeyOf, bomTopMaterials, bomTopPieces, edgeLinesOf, hardwareLinesOf, HARDWARE_PRICE_KEYS } from './quote-sheet.js';
 import { boardKey, hardwareKey } from './stock-needs.js';
 import { listBoardPrice } from './price-lists.js';
+import { topSheetsOf } from './top-sheets.js';
 
 /** 생산 설정의 엣지 단가가 가리키는 엣지 두께 (standards.js DEFAULT_QUOTE.edgeRoll — 0.6T PVC) */
 export const SETTINGS_EDGE_T = 0.6;
 /** 생산 설정의 상판 단가가 가리키는 재질 (standards.js DEFAULT_QUOTE.countertopPerMeter — 인조대리석 매입 + 시공) */
 export const SETTINGS_TOP_MATERIAL = '인조대리석';
+/**
+ * 상판 재질 → 생산 설정 칸 · 단위 (2026-12-03 대표님 「세라믹은 1장당 가격으로 책정하고 나머지 상판은 m당 책정」).
+ *   인조대리석 밖의 칸은 0 이면 아직 안 적은 것 (조사 참고가로 넘어간다). 세라믹은 원장 1장 값 — 장수는 top-sheets.js 로 센다.
+ */
+export const TOP_SETTING_KEYS = Object.freeze({
+  '인조대리석': 'countertopPerMeter',
+  '엔지니어드 스톤': 'stoneTopPerMeter',
+  '세라믹': 'ceramicSlab',
+  'PT': 'ptTopPerMeter',
+  'MDF': 'mdfTopPerMeter',
+  'PB': 'pbTopPerMeter',
+});
+/** 장 단위로 셈하는 상판 재질 */
+export const TOP_SLAB_MATERIAL = '세라믹';
 
 export const priceOf = (v) => {
   const n = Number(v);
@@ -103,13 +118,24 @@ export function topCatalogOf(rows) {
 }
 
 /**
- * 상판 한 줄 (m당) — 생산 설정(인조대리석 — 팩토리가 적은 매입 + 시공 값) → 고른 색의 조사 참고가 → 그 재질 조사 참고가의 가운데 값 → 단가 없음.
- *   조사 참고가는 시중 값이라 팩토리 값이 있는 인조대리석은 팩토리 값이 먼저다 (2026-12-03 — 엔지니어드 스톤 · 세라믹 · PT · MDF · PB 는 생산 설정 칸이 없다).
- *   조사 표(ctx.topCatalog)가 없으면 예전 그대로 (생산 설정 인조대리석만). 색의 재질이 설계 재질과 다르면 그 색 값은 쓰지 않는다.
+ * 상판 한 줄 — 생산 설정(그 재질 칸 — 팩토리가 공급처에서 받은 값) → 고른 색의 조사 참고가 → 그 재질 조사 참고가의 가운데 값 → 단가 없음.
+ *   조사 참고가는 시중 값(m당)이라 팩토리가 적은 값이 먼저다. 인조대리석은 예전처럼 칸 값 그대로(0 도), 다른 재질은 0 이면 안 적은 것.
+ *   세라믹 (원장 1장 값): pieces(상판 조각 [길이, 깊이] mm)를 생산 설정 원장(ceramicSlabLength × ceramicSlabWidth)에 놓아 장수를 센다 →
+ *     { unit_price, unit: '장', qty: 장수, slab }. 조각이 없거나 셀 수 없으면 생산 설정 값을 쓰지 않고 조사 참고가(m당)로 넘어간다.
+ *   조사 표(ctx.topCatalog)가 없으면 생산 설정만. 색의 재질이 설계 재질과 다르면 그 색 값은 쓰지 않는다.
  */
-export function resolveTopPrice(ctx, { material, color }) {
-  const set = material === SETTINGS_TOP_MATERIAL ? settingOf(ctx.quote, 'countertopPerMeter', 'm') : null;
-  if (set) return { ...set, source: 'settings' };
+export function resolveTopPrice(ctx, { material, color, pieces }) {
+  const key = TOP_SETTING_KEYS[material];
+  const Q = ctx.quote || {};
+  if (material === TOP_SLAB_MATERIAL) {
+    const p = priceOf(Q[key]);
+    const slab = { length: Number(Q.ceramicSlabLength), width: Number(Q.ceramicSlabWidth) };
+    const qty = p !== null && p > 0 ? topSheetsOf(pieces, slab) : null;
+    if (qty) return { unit_price: p, unit: '장', qty, slab, source: 'settings' };
+  } else if (key) {
+    const set = settingOf(Q, key, 'm');
+    if (set && (material === SETTINGS_TOP_MATERIAL || set.unit_price > 0)) return { ...set, source: 'settings' };
+  }
   const cat = ctx.topCatalog || null;
   const row = cat && color ? cat.byCode.get(color) : null;
   if (row && (!row.material || row.material === material)) return { unit_price: row.price, unit: 'm', source: 'catalog' };
@@ -121,8 +147,9 @@ export function resolveTopPrice(ctx, { material, color }) {
 /**
  * 동결 단가 모양 판 — quote_payload.prices_used.v
  *   1 (12-03 2단계) 판재 · 철물 · 엣지. 2 (12-03 3단계) + 철물 카탈로그 출처 · fixtures (설비 상품 단가 — 이 칸이 있어야 설비를 상품 값으로 센다)
+ *   3 (12-03 상판 재질마다 원가) tops 에 단가가 없는 품목은 「단가 없음」 줄 (2 까지는 예전처럼 인조대리석 단가) · 세라믹은 장 단위(qty)
  */
-export const QUOTE_PRICES_VERSION = 2;
+export const QUOTE_PRICES_VERSION = 3;
 
 /**
  * 고객 견적에 박을 단가 (순수) — 재단 배치 원장 묶음 · 철물 줄 · 엣지 두께마다 위 차례로 고른 값.
@@ -135,6 +162,7 @@ export const QUOTE_PRICES_VERSION = 2;
  */
 export function quotePricesOf(ctx, { bom, cutPlan, vendorCodeOf, design, fixtures = [] }) {
   const groups = boardGroupsOf(cutPlan) || [];
+  const pieces = bomTopPieces(bom);
   return {
     v: QUOTE_PRICES_VERSION,
     boards: groups.map((g) => {
@@ -145,9 +173,10 @@ export function quotePricesOf(ctx, { bom, cutPlan, vendorCodeOf, design, fixture
     hardware: hardwareLinesOf(bom).map((h) => ({ category: h.category, item: h.item, ...resolveHardwarePrice(ctx, h) })),
     edge: edgeLinesOf(bom).map((e) => ({ t: e.t, ...resolveEdgePrice(ctx, e) })),
     tops: [...bomTopMaterials(bom)].map(([index, material]) => {
+      // 세라믹 장수를 셀 상판 조각 (품목마다)
       const item = design && Array.isArray(design.items) ? design.items[index] : null;
       const c = item && item.specs && typeof item.specs.topColor === 'string' ? item.specs.topColor : null;
-      return { index, material, color: c, ...resolveTopPrice(ctx, { material, color: c }) };
+      return { index, material, color: c, ...resolveTopPrice(ctx, { material, color: c, pieces: pieces.get(index) }) };
     }),
     fixtures: Array.isArray(fixtures) ? fixtures : [],
   };

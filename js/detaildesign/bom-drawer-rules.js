@@ -42,6 +42,11 @@
  *       box   박스 크기 고정 (BOX_H 키 — 없으면 들어가는 가장 큰 박스)
  *       inner 그 칸 맨 위 속서랍 {h, sakuri, rail} — 앞판이 없고, 칸 위에서 레일 위 여유만큼 내려와 선다.
  *             그 칸의 박스(앞판이 달리는 것)는 속서랍 + 레일 여유 아래 남는 자리에 든다.
+ *       railY 그 칸 레일 높이 — 측판 밑단에서 레일 밑단까지 mm (2026-12-03 대표님 「플래너에서 서랍이 들어가면 레일 높이 설정할 수 있는 옵션」 ·
+ *             질문 창: 박스 크기는 지금 기준 그대로 · 넘치면 경고 · 선 = 지금 칸 위 · 높이 = 측판 밑단 → 레일 밑단).
+ *             비우면 예전처럼 칸 바닥 (언더레일 밑단 = 칸 바닥, 볼레일 밑단 = 칸 바닥 + 아래 여유). 박스 밑 = 언더레일 + 아래 여유 · 볼레일 그대로.
+ *             박스 위 + 위 여유가 칸 위(위 목찬넬 따내기 밑 · 맨 위는 앞 밴드 밑)를 넘으면 warnings 「서랍 k: … 목찬넬 자리보다 N 높습니다」.
+ *             박스 항목에 railY · railYAuto · over (넘친 mm, 0 이면 들어감)가 붙는다 — railY 를 준 칸만.
  *       frontSpecs 가 없는 모듈은 예전과 같은 답이다 (박스 항목에 새 필드가 붙지 않는다).
  */
 (function (root, factory) {
@@ -299,7 +304,7 @@
    *   rail     'under' | 'ball'
    *   frontGap 목찬넬 없는 경계의 갭 (기본 FRONT_GAP 4). 배분식 경로(layoutByGrades)는 0 —
    *            식이 30 × 목찬넬 개수만 빼므로 갭을 또 빼면 전면 합이 영역을 넘는다.
-   *   frontSpecs [{rail?, box?, inner?}] 서랍 칸마다 (위 → 아래, 도어 칸은 세지 않는다) — 머리말 "칸마다 다른 서랍"
+   *   frontSpecs [{rail?, box?, inner?, railY?}] 서랍 칸마다 (위 → 아래, 도어 칸은 세지 않는다) — 머리말 "칸마다 다른 서랍"
    * @returns {{fronts, channels, midCount, boxes, warnings}}
    *   fronts[i]   {kind, h, y0, y1, channelAbove:'top'|'mid'|null, channelBelow:'mid'|null, zone?, box?}
    *   channels    [{kind:'top'|'mid', y, notchH, notchD, faceH, baseW}]
@@ -440,10 +445,39 @@
       f.box = box;
       if (!box.fits) warnings.push(`전면 ${i + 1}: 존 ${zoneH}${inner ? ` (속서랍 아래 ${room})` : ''} 에 ${R.BOX_LABEL[box.size]} 박스(${box.h}+${c.below + c.above})가 안 들어간다`);
       if (inner) boxes.push(inner);
-      boxes.push({ frontIndex: i, size: box.size, h: box.h, fits: box.fits, zoneH, rail: railK });
+      const out = { frontIndex: i, size: box.size, h: box.h, fits: box.fits, zoneH, rail: railK };
+      // 2026-12-03 대표님: 칸마다 레일 높이 (측판 밑단 → 레일 밑단) — 박스 크기는 그대로, 넘치면 경고 (머리말 railY)
+      const ry = railYOfSpec(spec, H);
+      if (ry != null) {
+        const r = railFitOf({ H, top, bottom, rail: railK, boxH: box.h, railY: ry });
+        Object.assign(out, { railY: ry, railYAuto: r.auto, over: r.over });
+        if (r.over > 0) warnings.push(`서랍 ${drawerK + 1}: 레일 ${ry} 이면 박스 위가 목찬넬 자리보다 ${r.over} 높습니다`);
+      }
+      boxes.push(out);
     });
 
     return { fronts, channels, midCount, boxes, warnings, rail, split };
+  }
+
+  /** 칸 레일 높이 값 — 0 ~ H 의 정수 mm, 아니면 null (비움 = 칸 바닥) */
+  function railYOfSpec(spec, H) {
+    if (!spec || spec.railY == null || spec.railY === '') return null;
+    const v = Number(spec.railY);
+    return Number.isFinite(v) && v >= 0 && v <= H ? Math.round(v) : null;
+  }
+
+  /**
+   * 레일 높이(측판 밑단 → 레일 밑단)로 놓은 박스가 칸 위를 넘는 만큼 (2026-12-03 대표님 — 머리말 railY).
+   *   top · bottom = 칸 위 · 아래 (몸통 위에서 잰 값, layoutDrawerModule zone). 언더레일: 박스 밑 = 레일 + 아래 여유, 볼레일: 박스 밑 = 레일 밑.
+   * @returns {{auto:number, over:number}} auto = 비웠을 때 레일 높이(칸 바닥), over = 박스 위 + 위 여유 − 칸 위 (0 이상)
+   */
+  function railFitOf(o) {
+    const c = railOf(o.rail);
+    const ball = railKeyOf(o.rail) === 'ball';
+    const auto = Math.round(o.H - o.bottom + (ball ? c.below : 0));
+    const boxBottom = o.railY + (ball ? 0 : c.below);
+    const over = Math.max(0, Math.round(boxBottom + o.boxH + c.above - (o.H - o.top)));
+    return { auto, over };
   }
 
   /**
@@ -585,5 +619,5 @@
   }
 
   return { DRAWER_RULES, layoutDrawerModule, layoutDrawerTop, splitNotchNotes, layoutByGrades, distributeFronts, frontAreaOf, channelCountFor, gradeOf,
-    assignChannels, pickBox, autoGradeFor, gradesFromRatio, ratioOf, railOf, railKeyOf, railHardwareOf, notchNote, railLengthFor, drawerBoxDims, boxGroupsOf };
+    assignChannels, pickBox, autoGradeFor, gradesFromRatio, ratioOf, railOf, railKeyOf, railHardwareOf, notchNote, railLengthFor, drawerBoxDims, boxGroupsOf, railFitOf };
 });

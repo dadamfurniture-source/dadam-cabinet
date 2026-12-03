@@ -285,7 +285,7 @@ test('① 일자 2400 + 카탈로그 — 경첩 · 손잡이 = 카탈로그, 싱
     { kind: 'fixture', name: '싱크대 쿡탑 · 하이브리드 쿡탑', qty: 1, unit: '개' },
   ]);
   // 동결본에 박힌다 — 상품 id · 이름 · 값 (카탈로그 값을 고쳐도 다시 계산은 같은 금액)
-  assert.equal(prices.v, 2);
+  assert.equal(prices.v, 3);
   assert.deepEqual(prices.hardware.map((h) => [h.category, h.source, h.part_id || null]), [['경첩', 'catalog', PID(1)], ['레일', 'settings', null], ['다리발', 'settings', null], ['손잡이', 'catalog', PID(2)]]);
   assert.deepEqual(q.cost.hardware_lines.find((h) => h.category === '손잡이'), { category: '손잡이', item: '목찬넬', qty: 3, unit_price: 4500, price_source: 'catalog', part_id: PID(2), part_name: '목찬넬 손잡이' });
   const again = calculateSheetQuote({ design: fx.design, bom: fx.bom, cutPlan: fx.cutPlan, settings: SETTINGS, demolition: NO_DEMOLITION, prices: JSON.parse(JSON.stringify(prices)) });

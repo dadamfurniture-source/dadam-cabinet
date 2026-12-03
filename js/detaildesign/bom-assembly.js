@@ -210,8 +210,13 @@
       const dims = DrawerRules.drawerBoxDims({ W, D, bodyT: T, drawerT: rules.boxT, rail: railK, boxH: b.h, sakuri });
       const zf = D / 2;
       // 속서랍은 칸 맨 위 — 윗단 = 칸 위 + 레일 위 여유 (layout b.top, 몸통 위에서 잰 값). 그 밖은 칸 바닥 + 레일 아래 여유
-      const y0 = b.inner ? H - b.top - b.h : H - f.zone.bottom + rail.below;
-      return { size: b.size, dims, x0: -dims.outerW / 2, y0, zf, z0: zf - dims.sideL, rail: railK, sakuri };
+      //   2026-12-03 대표님: 칸 레일 높이(b.railY — 측판 밑단 → 레일 밑단)를 정했으면 그 자리 — 언더레일은 박스 밑 = 레일 + 아래 여유, 볼레일은 박스 밑 = 레일 밑
+      const set = !b.inner && Number.isFinite(b.railY);
+      const y0 = b.inner ? H - b.top - b.h
+        : set ? b.railY + (railK === 'ball' ? 0 : rail.below) : H - f.zone.bottom + rail.below;
+      const out = { size: b.size, dims, x0: -dims.outerW / 2, y0, zf, z0: zf - dims.sideL, rail: railK, sakuri };
+      if (set) Object.assign(out, { railY: b.railY, railYAuto: b.railYAuto, over: b.over });
+      return out;
     });
   }
 
@@ -731,7 +736,9 @@
         place: (opts.place && opts.place[mk]) || null,
         parts,
         // 서랍 박스 자리 (레일 철물이 쓴다) — x0 = 박스 왼쪽 끝, y0 = 측판 밑단, zf·z0 = 앞·뒤끝
-        drawerBoxes: boxes ? boxes.map((b) => ({ x0: b.x0, y0: b.y0, zf: b.zf, z0: b.z0, outerW: b.dims.outerW, railLength: b.dims.railLength, rail: b.rail || layout.rail }))
+        drawerBoxes: boxes ? boxes.map((b) => Object.assign({ x0: b.x0, y0: b.y0, zf: b.zf, z0: b.z0, outerW: b.dims.outerW, railLength: b.dims.railLength, rail: b.rail || layout.rail },
+          // 칸 레일 높이를 정한 박스만 (2026-12-03) — 플래너가 그 칸 값 · 넘침을 보인다
+          b.railY != null ? { railY: b.railY, railYAuto: b.railYAuto, over: b.over } : {}))
           : rice.box ? [rice.box] : innerBoxes,
         pending,
       },
