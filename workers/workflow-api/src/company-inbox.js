@@ -22,7 +22,8 @@
  *        (project_events, DB 0078 — project-history.js)를 얹는다: 일지가 있는 일에는 「누가」가 붙고,
  *        보류 · 생산 시작 · 수주 취소 · 돈 들어옴 같은 일도 나온다. 구성원 누구나 본다.
  *   상담 배정 · 견적 보냄 / 고객이 열어 봄(처음) / 고객 승인 · 수정 요청 · 수주 생김 / 배송 / 완료 ·
- *   제작 의뢰 상태(본사 추천 · 팩토리 받음 · 못 받음 · 답 없음) · A/S 접수 · 수주 요청 승인 / 반려
+ *   제작 의뢰 상태(본사 추천 · 팩토리 받음 · 못 받음 · 답 없음) · 새 제작 의뢰(받는 팩토리, 구성원 모두) ·
+ *   A/S 접수 · 수주 요청 승인 / 반려
  *
  * 싣지 않는 것: 고객 이름 · 전화 · 주소, 금액(받을 돈 합계 total 만 대표 · 실장에게).
  * go 는 화면 이름이다 (p-consult · p-quote · p-contract · p-collect · p-make · p-as) — 주소는 화면이 만든다.
@@ -96,6 +97,8 @@ export const NEWS_LABEL = Object.freeze({
   request_declined: '팩토리가 제작 의뢰를 못 받았습니다',
   request_expired: '팩토리가 제작 의뢰에 답하지 않았습니다',
   request_received: '제작 의뢰를 받았습니다',
+  // 받는 팩토리 — 영업 사원이 우리를 골랐다 (구성원 모두에게. 받기 · 못 받음은 대표 · 실장 — 2026-12-03 전체 워크플로우 1차)
+  request_offered: '새 제작 의뢰가 왔습니다',
   as_requested: 'A/S 가 접수됐습니다',
   approval_approved: '수주 요청이 승인됐습니다',
   approval_rejected: '수주 요청이 반려됐습니다',
@@ -168,7 +171,7 @@ export async function getCompanyInbox(env, { user, nowMs = Date.now() }) {
     (k) => k === 'receivables' || k === 'requests' || (k === 'consults' && factory)
   );
 
-  const [seen, events, brief, projects, designs, orders, assigned, requests, offers, received, asRows, decided] = await Promise.all([
+  const [seen, events, brief, projects, designs, orders, assigned, requests, offers, received, asRows, decided, offered] = await Promise.all([
     seenOf(env, user.id, company.id),
     // 프로젝트 일지 — 지난 14일 (DB 0078 전이면 없다)
     orEmpty(
@@ -252,6 +255,19 @@ export async function getCompanyInbox(env, { user, nowMs = Date.now() }) {
       order: 'decided_at.desc',
       limit: ROW_LIMIT,
     }),
+    // 받는 팩토리 — 최근에 우리를 고른 제작 의뢰 (소식, 구성원 모두. 직원도 새 의뢰가 온 것을 안다)
+    factory
+      ? orEmpty(
+          selectMany(env, 'production_recommendations', {
+            company_id: co,
+            chosen: 'eq.true',
+            chosen_at: `gte.${since}`,
+            select: 'request_id,chosen_at',
+            order: 'chosen_at.desc',
+            limit: ROW_LIMIT,
+          })
+        )
+      : [],
   ]);
 
   const projectOf = new Map((projects || []).map((p) => [p.id, { id: p.id, title: p.title || null }]));
@@ -362,6 +378,7 @@ export async function getCompanyInbox(env, { user, nowMs = Date.now() }) {
       tell(`request_${r.status}`, r.status_at, 'p-make', r.project_id, r.id);
   }
   for (const r of received || []) tell('request_received', r.status_at, 'p-make', r.factory_project_id, r.id);
+  for (const r of offered || []) tell('request_offered', r.chosen_at, 'p-make', null, r.request_id);
   for (const a of asRows || []) tell('as_requested', a.created_at, 'p-as', (orderOf.get(a.order_id) || {}).project_id, a.id);
   for (const e of decided || [])
     tell(`approval_${e.state}`, e.decided_at, 'p-contract', (orderOf.get(e.order_id) || {}).project_id, e.order_id);

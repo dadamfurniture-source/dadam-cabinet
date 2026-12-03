@@ -167,8 +167,11 @@ test('팩토리 실장은 수주 요청 없이, 직원은 할 일 묶음이 없�
   const s = (await call(fake, 't_staff')).json.data;
   assert.equal(s.role, 'staff');
   assert.deepEqual(s.todo, []);
-  assert.equal(fake.calls.rest.some((c) => c.table === 'order_payments' || c.table === 'production_recommendations'), false);
+  // 직원은 받을 돈 · 답할 제작 의뢰(답 기다림)를 읽지 않는다 — 새 제작 의뢰가 왔다는 소식만 (2026-12-03)
+  assert.equal(fake.calls.rest.some((c) => c.path === 'order_payments'), false);
+  assert.equal(fake.calls.rest.some((c) => c.path === 'production_recommendations' && c.query.includes('response=is.null')), false);
   assert.ok(s.news.length > 0);
+  assert.ok(s.news.some((n) => n.kind === 'request_offered' && n.label === '새 제작 의뢰가 왔습니다' && n.go === 'p-make'));
   assert.equal(JSON.stringify(s).includes('total'), false);
 });
 
@@ -182,12 +185,15 @@ test('소식 — 지난 14일, 새 것부터. 프로젝트 이름만 싣는다 (
       ['as_requested', 'p-as', '예시 붙박이장'], // 4시간 전
       ['consult_assigned', 'p-consult', null], // 5시간 전
       ['quote_rejected', 'p-quote', null], // 6시간 전 — 프로젝트에 잇지 않은 설계
+      ['request_offered', 'p-make', null], // 8시간 전 — 영업 사원이 우리를 골랐다 (프로젝트는 받은 뒤에 생긴다)
+      ['request_offered', 'p-make', null], // 9시간 전
       ['order_created', 'p-contract', '예시 주방'], // 20시간 전
       ['quote_approved', 'p-quote', '예시 주방'], // 1일 전
       ['consult_assigned', 'p-consult', null], // 2일 전 (받은 상담)
       ['quote_viewed', 'p-quote', '예시 주방'],
       ['request_received', 'p-make', '예시 붙박이장'], // 2일 전 — 받은 제작 의뢰
       ['quote_sent', 'p-quote', '예시 주방'], // 3일 전
+      ['request_offered', 'p-make', null], // 3일 전 — 그 뒤 받은 의뢰
       ['order_completed', 'p-install', '예시 붙박이장'], // 4일 전
       ['approval_approved', 'p-contract', '예시 붙박이장'], // 5일 전
       ['as_requested', 'p-as', '예시 붙박이장'], // 8일 전
@@ -410,7 +416,7 @@ test('소식 — 둘째 묶음: 제작 의뢰 · A/S 의 일지는 뽑은 줄과
   const pick = (kind) => f.news.filter((n) => n.kind === kind).map((n) => who(n));
   assert.deepEqual(pick('request_received'), ['member:가대표']);
   assert.deepEqual(pick('as_requested'), ['customer:null', null], '4시간 전 접수에만 일지가 있다');
-  assert.equal(f.news.length, 14, '줄 수는 그대로');
+  assert.equal(f.news.length, 17, '줄 수는 그대로 (뽑은 줄 14 + 새 제작 의뢰 3)');
 });
 
 test('할 일 — 설치 날 고객 확인: 앞으로 7일 안의 설치 일정 가운데 확인 표시가 없는 것, 대표 · 실장에게만 (가장 이른 설치 날이 기한)', async () => {
