@@ -432,7 +432,9 @@ describe('생산 설정 화면 — 다담 공장', () => {
     expect(labelsOf('standards')[0]).toBe('재단 원판 1장');
     expect(labelsOf('vendors')).toContain('세라믹 상판 업체');
     // 27 + 실측 허용 차이 (2026-12-03 대표님 「10mm」 — 넘게 어긋나면 확인서 발행을 막는다)
-    expect(labelsOf('quote').length).toBe(28);
+    // + 상판 재질마다 원가 7칸 (2026-12-03 대표님 「세라믹은 1장당 가격으로 책정하고 나머지 상판은 m당 책정」)
+    expect(labelsOf('quote').length).toBe(35);
+    expect(labelsOf('quote')).toContain('세라믹 상판 원장 1장 원가 (0 = 조사 참고가)');
     expect(labelsOf('quote')).toContain('실측 허용 차이 (mm — 넘게 어긋나면 확인서 발행을 막음)');
     expect(box().querySelectorAll('input[data-g][data-k]').length).toBe(
       P.GROUPS.reduce((n, g) => n + Object.keys(P.LABELS[g]).length, 0)
