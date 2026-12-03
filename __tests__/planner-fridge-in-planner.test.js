@@ -149,11 +149,38 @@ describe('냉장고장 위장 몸통 깊이 = 좌우 EP 깊이 − 25 (사장님
     const up = PLANNER_MODULES[0];
     const fr = snapshotOf(fridgeDesign([up]));
     const sk = snapshotOf({ items: [{ categoryId: 'sink', w: 1900, h: 2310, d: 700, specs: SPECS, modules: [up] }] });
+    // 상판은 뺀다 — 싱크대의 하부 모듈 없는 옛 설계는 품목 폭 − 120 상판을 내지만 냉장고장은 상판이 없다 (2026-12-03 대표님, 아래 시험)
     const key = (r) => [
-      r.materials.map((m) => [m.part, m.material, m.thickness, m.w, m.h, m.qty, m.note].join('|')).sort(),
+      r.materials.filter((m) => m.part !== '상판').map((m) => [m.part, m.material, m.thickness, m.w, m.h, m.qty, m.note].join('|')).sort(),
       r.hardware.map((h) => [h.category, h.qty].join('|')).sort(),
     ];
     expect(key(fr)).toEqual(key(sk));
     expect(fr.hardware.some((h) => h.category === '브라켓')).toBe(true);
+    expect(fr.materials.some((m) => m.part === '상판')).toBe(false);
+  });
+});
+
+// 2026-12-03 대표님 「냉장고장 상판 없음」 — 냉장고 자리 하나(위장만 · 하부 모듈 없음)가 「품목 폭 − 120」 상판 한 장을 냈다 (1070 → 950).
+describe('냉장고장 상판 없음 (2026-12-03 대표님)', () => {
+  const ONLY_UPPER = [PLANNER_MODULES[0]];
+  const tops = (design) => snapshotOf(design).materials.filter((m) => m.part === '상판');
+
+  test('냉장고 자리 위장만 — 상판 줄이 없다 (예전 1070 자리 → 950 한 장)', () => {
+    expect(tops({ items: [{ categoryId: 'fridge', w: 1070, h: 2400, d: 700, specs: SPECS, modules: ONLY_UPPER }] })).toEqual([]);
+  });
+
+  test('냉장고장 + 키큰장 단 — 상판 줄이 없다 (예전 그대로)', () => {
+    expect(tops(fridgeDesign(PLANNER_MODULES))).toEqual([]);
+  });
+
+  test('싱크대 품목의 하부 모듈 없는 옛 설계는 예전처럼 품목 폭 − 120 한 장 (싱크대는 바뀌지 않는다)', () => {
+    const t = tops({ items: [{ categoryId: 'sink', w: 1070, h: 2310, d: 650, specs: SPECS, modules: ONLY_UPPER }] });
+    expect(t.map((m) => m.w)).toEqual([950]);
+  });
+
+  test('냉장고장에 하부장을 놓았으면 그 하부장 위 상판은 그대로', () => {
+    const lower = { id: 'planner-lower-0', type: 'storage', name: '하부장', pos: 'lower', w: 600, h: 720, d: 560, doorCount: 1, isDrawer: false, shelfCount: 1 };
+    const t = tops({ items: [{ categoryId: 'fridge', w: 1670, h: 2400, d: 700, specs: SPECS, modules: ONLY_UPPER.concat([lower]) }] });
+    expect(t.map((m) => m.w)).toEqual([600]);
   });
 });
