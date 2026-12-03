@@ -75,6 +75,26 @@ describe('segan/pay.html', () => {
     expect(window.location.search).toBe('');
   });
 
+  test('크레딧 충전 — 주문번호가 dadamtopup- 이면 충전 승인 · 「크레딧 N 을 충전했습니다」', async () => {
+    const { posts, box } = await open('?orderId=dadamtopup-abc&paymentKey=pk_t&amount=30000', {
+      confirm: { status: 200, body: { success: true, data: { topup: { status: 'paid', credits: 320, amount_krw: 30000 } } } },
+    });
+    expect(posts).toEqual([
+      {
+        url: PAY + '/credit-topups/confirm',
+        auth: 'Bearer tok-1',
+        body: { paymentKey: 'pk_t', orderId: 'dadamtopup-abc', amount: 30000 },
+      },
+    ]);
+    expect(box.textContent).toContain('크레딧 320 을 충전했습니다');
+    expect(box.textContent).toContain('충전한 날부터 5년 동안 씁니다');
+    expect(box.querySelector('a').getAttribute('href')).toBe('plans.html#topup');
+    const bad = await open('?orderId=dadamtopup-abc&paymentKey=pk_t&amount=30000', {
+      confirm: { status: 422, body: { success: false, code: 'amount_mismatch', message: '결제 금액이 충전 금액과 다릅니다. 다시 결제해 주세요.' } },
+    });
+    expect(bad.box.textContent).toContain('결제 금액이 충전 금액과 다릅니다');
+  });
+
   test('가상계좌 — 입금 안내, 확인 중 · 승인 실패는 서버 글', async () => {
     let r = await open('?orderId=dadampay-abc&paymentKey=pk_1&amount=3000000', {
       confirm: {

@@ -355,6 +355,144 @@
   word-break: keep-all;
 }
 
+/* ── 크레딧 충전 (구독 화면 — plans.js) ── */
+.pl-topup {
+  margin: 28px 0 0;
+  padding: 20px 18px;
+  border: 1px solid var(--v5-line-18);
+  background: var(--v5-paper);
+}
+
+.pl-topup-title {
+  margin: 0 0 6px;
+  font-size: 18px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+}
+
+.pl-topup-admin {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--v5-tan);
+}
+
+.pl-topup-wallet {
+  margin: 8px 0 0;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pl-topup-wallet:empty {
+  display: none;
+}
+
+.pl-packs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 14px 0 0;
+}
+
+.pl-pack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--v5-line-25);
+  background: var(--v5-paper);
+  color: var(--v5-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pl-pack[aria-checked='true'] {
+  border-color: var(--v5-ink);
+  background: var(--v5-well);
+}
+
+.pl-pack-won {
+  font-size: 16px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.pl-pack-cr {
+  font-size: 13px;
+  color: var(--v5-navy);
+  font-variant-numeric: tabular-nums;
+}
+
+.pl-pack-sub {
+  font-size: 12px;
+  color: var(--v5-ink-55);
+}
+
+.pl-topup-terms {
+  margin: 14px 0 0;
+  padding: 0 0 0 18px;
+  font-size: 12.5px;
+  line-height: 1.8;
+  color: var(--v5-ink-60);
+  word-break: keep-all;
+}
+
+.pl-topup-terms:empty {
+  display: none;
+}
+
+.pl-topup-agree {
+  margin: 12px 0 0;
+}
+
+.pl-topup .in-btn {
+  width: 100%;
+  margin-top: 12px;
+}
+
+.pl-topup .pl-state {
+  margin: 12px 0 0;
+}
+
+.pl-topup-sub {
+  margin: 22px 0 6px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.pl-topup-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--v5-line);
+}
+
+.pl-topup-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--v5-line);
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+}
+
+.pl-topup-list .pl-tu-sub {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--v5-ink-55);
+}
+
+.pl-topup-list .in-btn {
+  width: auto;
+  min-height: 36px;
+  margin: 0 0 0 auto;
+  padding: 0 12px;
+}
+
 /* ── 매거진 — 글 줄 (글 화면 끝의 「다른 글」). 글 목록(blog.html)의 책장은 segan/magazine.css ── */
 .bl-posts {
   margin: 0;
