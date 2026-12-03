@@ -16,7 +16,12 @@
  *     (2026-11-19 사장님 「…회계세무자료\거래명세서 여기에 거래명세서 자료 있음」 — PC 에 모아 둔 명세서 사진을 읽어 만든 파일).
  *     이미 같은 날이나 더 최근 날짜의 매입가가 적힌 상품은 그대로 둔다 (「거래명세표에서 가져오기」와 같다). 파일에 매입가가 없으면 건드리지 않는다.
  *   POST  /parts/items/:id/photo      사진 올리기 (본문 = 이미지 바이트) — 대표 · 실장. 201
- *   PATCH /parts/items/:id            매입가 · 쓰는지 · 레일 종류 고치기 { buy_price?(원 | null), active?, rail_type?('under' | 'ball' | null) } — 대표 · 실장
+ *   PATCH /parts/items/:id            매입가 · 쓰는지 · 레일 종류 · 엔진 철물 종류 · 견적에 사용 고치기
+ *     { buy_price?(원 | null), active?, rail_type?('under' | 'ball' | null), engine_kind?(ENGINE_HW_KINDS | null), quote_default?(bool) } — 대표 · 실장
+ *     engine_kind · quote_default (DB 0091 — 2026-12-03 대표님 「부자재 값은 철물 · 부속 카탈로그에서」 견적 정확도 3단계):
+ *       이 상품이 엔진 BOM 의 어느 철물 분류인지 · 그 분류의 견적 단가로 쓰는지 (팩토리 · 분류마다 하나 — 켜면 같은 분류의 다른 상품은 꺼진다).
+ *       견적 · 플래너 BOM 요약이 매입가 → 참고가로 쓴다 (catalog-prices.js). 분류를 지우거나 숨기면 「견적에 사용」도 꺼진다.
+ *       답 { item, cleared[] } — cleared = 같이 꺼진 상품 id. 0091 전이면 이 두 칸만 409 db_pending (다른 칸은 그대로 고친다).
  *     rail_type (2026-11-21 사장님 「플래너 구조에 서랍장 모듈을 선택하면 레일 회사, 종류를 선택」): 레일 상품이 언더레일인지 볼레일인지 —
  *     사양 「레일 종류」(RAIL_TYPE_SPEC) 에 적는다. 플래너 서랍장은 이 값이 있는 레일만 고른다 (박스 여유가 종류로 정해진다).
  *   GET   /parts/ledger-suppliers     회계장부의 거래명세표 · 영수증에서 읽힌 파는 곳들 { suppliers[{ key, name, biz_no, docs, items }] } — 대표 · 실장
@@ -41,11 +46,12 @@
  *   쓰는 길(올리기 · 사진 · 고치기 · 거래명세표)은 company 를 받지 않는다 — 언제나 자기 카탈로그에 쓴다.
  *   그 밖은 403 not_catalog_company (화면에는 메뉴가 없다).
  * 고객 정보: 없다. 사진: 비공개 버킷 part-photos, 읽을 때 서명 주소를 만들어 준다.
- * DB 0071 적용 전: 모두 409 db_pending.
+ * DB 0071 적용 전: 모두 409 db_pending. DB 0091 적용 전: 목록 · 고치기는 예전 그대로 (quote_kinds false — 화면이 두 칸을 숨긴다).
  */
 
 import { ConflictError, DbError, ForbiddenError, NotFoundError, TooLargeError, ValidationError, activeMemberships, hqCompanyId, insertMany, insertOne, selectMany, selectOne, updateBy } from './supabase.js';
 import { canUsePlanner, plannerCompanyOf, sniffPhoto } from './planner-drafts.js';
+import { ENGINE_HW_KINDS } from './catalog-prices.js';
 
 /** 카탈로그를 가지는 팩토리 — 플래너를 쓰는 팩토리와 같다 (다담 공장 · active Manager · Expert · Agent) */
 const canHoldCatalog = canUsePlanner;
@@ -75,6 +81,18 @@ export const PART_LEDGER_SUPPLIERS_MAX = 200;
 const ITEM_TEXTS = ['vendor_item_no', 'category', 'sub_category', 'brand', 'source_url', 'note'];
 const SIZES = ['width_mm', 'depth_mm', 'height_mm'];
 const ITEM_COLS = 'id,vendor_id,vendor_item_no,category,sub_category,brand,name,ref_price,ref_price_on,buy_price,buy_price_on,options,addons,specs,specs_checked,width_mm,depth_mm,height_mm,source_url,note,photo_path,active,updated_at';
+/** DB 0091 칸까지 — 적용 전이면 칸이 없다는 답(42703)에 ITEM_COLS 로 다시 읽는다 */
+const ITEM_COLS_Q = `${ITEM_COLS},engine_kind,quote_default`;
+const noColumn = (e) => e instanceof DbError && /42703/.test(String(e.message || ''));
+/** 0091 칸까지 읽고, 칸이 없으면 예전 칸으로 — { value, kinds } */
+async function withQuoteCols(fn) {
+  try {
+    return { value: await fn(ITEM_COLS_Q), kinds: true };
+  } catch (e) {
+    if (!noColumn(e)) throw e;
+    return { value: await fn(ITEM_COLS), kinds: false };
+  }
+}
 const PAGE = 1000;
 const SIGN_CHUNK = 200;
 
@@ -87,6 +105,11 @@ export const kstDay = (ms = Date.now()) => new Date(ms + 9 * 3600 * 1000).toISOS
 
 function dbPending() {
   const err = new ConflictError('DB 0071 적용 전입니다 — 철물 · 부속 카탈로그는 적용 뒤에 쓸 수 있습니다');
+  err.code = 'db_pending';
+  return err;
+}
+function dbPendingQuote() {
+  const err = new ConflictError('DB 0091 적용 전입니다 — 엔진 철물 종류 · 견적에 사용은 적용 뒤에 고를 수 있습니다');
   err.code = 'db_pending';
   return err;
 }
@@ -224,15 +247,26 @@ const itemOut = (it, canManage, photo) => ({
   options: Array.isArray(it.options) ? it.options : [], addons: Array.isArray(it.addons) ? it.addons : [], specs: isPlainObject(it.specs) ? it.specs : {},
   specs_checked: it.specs_checked === true, width_mm: it.width_mm ?? null, depth_mm: it.depth_mm ?? null, height_mm: it.height_mm ?? null,
   source_url: it.source_url || '', note: it.note || '', photo_url: photo || null, has_photo: !!it.photo_path, active: it.active !== false,
+  // 엔진 철물 종류 · 견적에 사용 (DB 0091 — 적용 전이면 null · false)
+  engine_kind: ENGINE_HW_KINDS.includes(it.engine_kind) ? it.engine_kind : null, quote_default: it.quote_default === true,
 });
 
+/** 팩토리 상품 전부 — 배열 (DB 0091 칸을 읽었는지는 배열의 quoteKinds) */
 async function itemsOf(env, companyId, extra = {}) {
   const out = [];
+  let cols = ITEM_COLS_Q;
   for (let offset = 0; offset < PART_ITEMS_MAX; offset += PAGE) {
-    const rows = (await selectMany(env, 'part_items', { company_id: `eq.${companyId}`, ...extra, select: ITEM_COLS, order: 'category.asc,name.asc,id.asc', limit: String(PAGE), offset: String(offset) })) || [];
+    const page = (c) => selectMany(env, 'part_items', { company_id: `eq.${companyId}`, ...extra, select: c, order: 'category.asc,name.asc,id.asc', limit: String(PAGE), offset: String(offset) });
+    let rows;
+    if (cols === ITEM_COLS_Q) {
+      const got = await withQuoteCols(page);
+      rows = got.value || [];
+      if (!got.kinds) cols = ITEM_COLS;
+    } else rows = (await page(cols)) || [];
     out.push(...rows);
     if (rows.length < PAGE) break;
   }
+  Object.defineProperty(out, 'quoteKinds', { value: cols === ITEM_COLS_Q });
   return out;
 }
 
@@ -264,6 +298,8 @@ export async function partCatalog(env, { user, query }) {
     return {
       company: { id: company.id, name: company.name }, can_manage: canManage, viewing,
       ...(companies ? { companies } : {}),
+      // 엔진 철물 종류 · 견적에 사용 칸 (DB 0091 적용 뒤에만 true) · 고를 수 있는 종류
+      quote_kinds: items.quoteKinds === true, engine_kinds: ENGINE_HW_KINDS,
       vendors: vendors.map((v) => vendorOut(v, counts.get(v.id))),
       items: items.map((it) => itemOut(it, canManage, photos.get(it.photo_path))),
     };
@@ -442,9 +478,10 @@ export async function importParts(env, { user, body }) {
 
 async function itemOfCompany(env, companyId, id) {
   if (!/^[0-9a-f-]{36}$/i.test(String(id || ''))) throw new NotFoundError('상품을 찾을 수 없습니다');
-  const it = await selectOne(env, 'part_items', { id: `eq.${id}`, company_id: `eq.${companyId}`, select: ITEM_COLS });
+  const got = await withQuoteCols((cols) => selectOne(env, 'part_items', { id: `eq.${id}`, company_id: `eq.${companyId}`, select: cols }));
+  const it = got.value;
   if (!it) throw new NotFoundError('상품을 찾을 수 없습니다');
-  return it;
+  return Object.defineProperty(it, 'quoteKinds', { value: got.kinds });
 }
 
 /** POST /parts/items/:id/photo (본문 = 이미지 바이트) */
@@ -493,19 +530,45 @@ export async function patchPartItem(env, { user, params, body }) {
   if (railType !== undefined && railType !== null && !Object.prototype.hasOwnProperty.call(RAIL_TYPE_VALUES, railType)) {
     throw new ValidationError('레일 종류(rail_type)는 under · ball · null 가운데 하나입니다', { field: 'rail_type' });
   }
-  if (!Object.keys(patch).length && railType === undefined) throw new ValidationError('고칠 값이 없습니다 (buy_price · active · rail_type)');
+  const kind = 'engine_kind' in body ? (body.engine_kind === '' ? null : body.engine_kind) : undefined;
+  if (kind !== undefined && kind !== null && !ENGINE_HW_KINDS.includes(kind)) {
+    throw new ValidationError(`엔진 철물 종류(engine_kind)는 ${ENGINE_HW_KINDS.join(' · ')} 가운데 하나이거나 null 입니다`, { field: 'engine_kind' });
+  }
+  const useInQuote = 'quote_default' in body ? body.quote_default : undefined;
+  if (useInQuote !== undefined && typeof useInQuote !== 'boolean') throw new ValidationError('견적에 사용(quote_default)은 참 · 거짓이어야 합니다', { field: 'quote_default' });
+  const quoteCols = kind !== undefined || useInQuote !== undefined;
+  if (!Object.keys(patch).length && railType === undefined && !quoteCols) throw new ValidationError('고칠 값이 없습니다 (buy_price · active · rail_type · engine_kind · quote_default)');
   return db(async () => {
     const it = await itemOfCompany(env, company.id, params.id);
+    let cleared = [];
+    if (quoteCols || (it.quoteKinds && patch.active === false && it.quote_default === true)) {
+      if (!it.quoteKinds) throw dbPendingQuote();
+      const nextKind = kind !== undefined ? kind : it.engine_kind || null;
+      let nextUse = useInQuote !== undefined ? useInQuote : it.quote_default === true;
+      // 분류가 없거나 숨긴 상품은 견적에 쓰지 않는다
+      const hidden = patch.active !== undefined ? patch.active === false : it.active === false;
+      if (!nextKind || hidden) {
+        if (useInQuote === true) throw new ValidationError(nextKind ? '숨긴 상품은 견적에 쓸 수 없습니다' : '견적에 쓰려면 엔진 철물 종류를 먼저 고릅니다', { field: 'quote_default' });
+        nextUse = false;
+      }
+      if (kind !== undefined) patch.engine_kind = nextKind;
+      if (nextUse !== (it.quote_default === true)) patch.quote_default = nextUse;
+      // 팩토리 · 분류마다 하나 — 같은 분류의 다른 「견적에 사용」을 먼저 끈다 (DB 부분 유니크 색인이 둘을 막는다)
+      if (nextUse && (patch.quote_default === true || patch.engine_kind !== undefined)) {
+        const off = await updateBy(env, 'part_items', { company_id: `eq.${company.id}`, engine_kind: `eq.${nextKind}`, quote_default: 'eq.true', id: `neq.${it.id}` }, { quote_default: false });
+        cleared = (Array.isArray(off) ? off : []).map((r) => r && r.id).filter(Boolean);
+      }
+    }
     if (railType !== undefined) {
       const specs = { ...(isPlainObject(it.specs) ? it.specs : {}) };
       if (railType === null) delete specs[RAIL_TYPE_SPEC];
       else specs[RAIL_TYPE_SPEC] = RAIL_TYPE_VALUES[railType];
       patch.specs = specs;
     }
-    const rows = await updateBy(env, 'part_items', { id: `eq.${it.id}`, company_id: `eq.${company.id}` }, patch);
+    const rows = Object.keys(patch).length ? await updateBy(env, 'part_items', { id: `eq.${it.id}`, company_id: `eq.${company.id}` }, patch) : null;
     const next = { ...it, ...((rows && rows[0]) || patch) };
     const photo = next.photo_path ? (await signedPhotos(env, [next])).get(next.photo_path) : null;
-    return { item: itemOut(next, canManage, photo) };
+    return { item: itemOut(next, canManage, photo), cleared };
   });
 }
 

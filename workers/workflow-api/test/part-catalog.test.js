@@ -31,8 +31,9 @@ const MANAGER_PLAN_OWNER = 'a0000000-0000-4000-8000-000000000006';
 const u = (id) => ({ id });
 const json = (rows, status = 200) => ({ ok: status < 300, status, headers: { get: () => 'application/json' }, json: async () => rows, text: async () => JSON.stringify(rows) });
 
-function makeDb({ tables = true } = {}) {
+function makeDb({ tables = true, quoteCols = true } = {}) {
   return {
+    quoteCols,
     companies: [
       { id: HQ, kind: 'hq', name: '다담 공장', plan: null, status: 'active' },
       { id: PLATFORM, kind: 'platform', name: '다담 본사', plan: null, status: 'active' },
@@ -60,6 +61,8 @@ function makeDb({ tables = true } = {}) {
 function matches(row, key, expr) {
   const list = /^in\.\(([\s\S]*)\)$/.exec(expr);
   if (list) return list[1].split(',').includes(String(row[key]));
+  const not = /^neq\.([\s\S]*)$/.exec(expr);
+  if (not) return String(row[key]) !== not[1];
   const m = /^eq\.([\s\S]*)$/.exec(expr);
   if (!m) throw new Error(`가짜 DB: 모르는 필터 ${key}=${expr}`);
   return String(row[key]) === m[1];
@@ -89,6 +92,10 @@ async function withDb(db, fn) {
     if (db[table] === null) return json({ code: '42P01', message: `relation "public.${table}" does not exist` }, 404);
     if (!db[table]) throw new Error(`unexpected table ${table}`);
     const q = new URLSearchParams(qs);
+    // DB 0091 적용 전 — 칸이 없다 (PostgREST 42703)
+    if (table === 'part_items' && db.quoteCols === false && /engine_kind|quote_default/.test(qs + (init.body || ''))) {
+      return json({ code: '42703', message: 'column part_items.engine_kind does not exist' }, 400);
+    }
     const filters = [...q.entries()].filter(([k]) => !['select', 'order', 'limit', 'offset'].includes(k));
     if (method === 'GET') {
       const rows = db[table].filter((r) => filters.every(([k, e]) => matches(r, k, e)));
@@ -442,6 +449,52 @@ test('레일 종류 (2026-11-21) — 사양 「레일 종류」에 적고 · 다
     await assert.rejects(() => call({ rail_type: 'side' }), ValidationError);
   });
   assert.equal(RAIL_TYPE_VALUES.under, '언더레일');
+});
+
+test('엔진 철물 종류 · 견적에 사용 (0091) — 분류마다 하나 · 켜면 같은 분류의 다른 상품이 꺼진다 · 분류 없음 · 숨김은 쓰지 않는다', async () => {
+  const db = makeDb();
+  await withDb(db, async () => {
+    await importParts(ENV, { user: u(OWNER), body: { vendor: VENDOR, seen_on: '2026-11-18', items: ITEMS } });
+    const [hinge, , rail] = [db.part_items.find((x) => x.vendor_item_no === '1001'), null, db.part_items.find((x) => x.name === '번호 없는 레일')];
+    const call = (id, body) => patchPartItem(ENV, { user: u(OWNER), params: { id }, body });
+    const list = await partCatalog(ENV, { user: u(OWNER) });
+    assert.equal(list.quote_kinds, true);
+    assert.ok(list.engine_kinds.includes('손잡이') && list.engine_kinds.includes('벤치 받침'));
+    assert.deepEqual([list.items[0].engine_kind, list.items[0].quote_default], [null, false]);
+    // 분류 없이 켜면 거절
+    await assert.rejects(() => call(hinge.id, { quote_default: true }), ValidationError);
+    await assert.rejects(() => call(hinge.id, { engine_kind: '싱크볼' }), ValidationError);
+    await assert.rejects(() => call(hinge.id, { quote_default: 'yes' }), ValidationError);
+    const a = await call(hinge.id, { engine_kind: '경첩', quote_default: true });
+    assert.deepEqual([a.item.engine_kind, a.item.quote_default, a.cleared], ['경첩', true, []]);
+    // 같은 분류의 다른 상품을 켜면 앞 것이 꺼진다
+    const b = await call(rail.id, { engine_kind: '경첩', quote_default: true });
+    assert.deepEqual([b.item.quote_default, b.cleared, hinge.quote_default], [true, [hinge.id], false]);
+    // 분류를 지우면 견적에 사용도 꺼진다
+    const c = await call(rail.id, { engine_kind: null });
+    assert.deepEqual([c.item.engine_kind, c.item.quote_default, rail.quote_default], [null, false, false]);
+    // 숨기면 꺼진다 · 숨긴 상품은 켤 수 없다
+    await call(hinge.id, { quote_default: true });
+    await call(hinge.id, { active: false });
+    assert.deepEqual([hinge.active, hinge.quote_default], [false, false]);
+    await assert.rejects(() => call(hinge.id, { quote_default: true }), ValidationError);
+  });
+});
+
+test('DB 0091 적용 전 — 목록 · 매입가 고치기는 예전 그대로 (quote_kinds false), 두 칸만 409 db_pending', async () => {
+  const db = makeDb({ quoteCols: false });
+  await withDb(db, async () => {
+    await importParts(ENV, { user: u(OWNER), body: { vendor: VENDOR, seen_on: '2026-11-18', items: [ITEMS[0]] } });
+    const hinge = db.part_items[0];
+    const list = await partCatalog(ENV, { user: u(OWNER) });
+    assert.deepEqual([list.quote_kinds, list.items.length, list.items[0].engine_kind, list.items[0].quote_default], [false, 1, null, false]);
+    const r = await patchPartItem(ENV, { user: u(OWNER), params: { id: hinge.id }, body: { buy_price: 2500 } });
+    assert.equal(r.item.buy_price, 2500);
+    await patchPartItem(ENV, { user: u(OWNER), params: { id: hinge.id }, body: { active: false } });
+    assert.equal(hinge.active, false);
+    await assert.rejects(() => patchPartItem(ENV, { user: u(OWNER), params: { id: hinge.id }, body: { engine_kind: '경첩' } }), (e) => e.code === 'db_pending');
+    assert.equal((await plannerParts(ENV, { user: u(OWNER), query: { kind: 'sink' } })).catalog, true);
+  });
 });
 
 test('DB 0071 적용 전 — 읽기 · 올리기 · 사진 · 고치기 모두 409 db_pending', async () => {
