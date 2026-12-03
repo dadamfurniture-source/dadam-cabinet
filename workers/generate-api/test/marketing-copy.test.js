@@ -96,8 +96,9 @@ test('카드 · 캐러셀이 파일의 말을 쓴다', () => {
 test('첫 장 큰 글씨 — 줄이 길면 한 단계씩 줄인다', async () => {
   const { headSize } = await import('../scripts/cards-html.mjs');
   assert.equal(headSize('고객 상담을\n받는 가구 업체'), 104);
-  assert.equal(headSize('직접 만든 사진으로\n가구제작 의뢰하세요.'), 92);
-  assert.equal(headSize('열세 글자가 넘는 아주 긴 한 줄'), 80);
+  assert.equal(headSize('직접 만든 사진으로\n가구제작 의뢰하세요.'), 89);
+  assert.equal(headSize('인테리어, 가구 업체 사장님!\n첫 달 무료'), 61);
+  assert.equal(headSize('스무 글자가 넘는 아주 아주 긴 한 줄입니다'), 56);
   assert.equal(headSize(''), 104);
   const html = bizCards('leads')[0].html;
   assert.match(html, new RegExp(`<h1 style="font-size:${headSize(file().biz.leads.head)}px">`));

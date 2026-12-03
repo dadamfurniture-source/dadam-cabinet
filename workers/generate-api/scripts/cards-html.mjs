@@ -256,14 +256,15 @@ export const BIZ_TRIAL = [
 export const BIZ_SETS = loadCopy().biz;
 
 /**
- * 첫 장 큰 글씨 크기 — 한 줄이 길면 한 단계씩 줄여 카드 폭(936px) 안에 두 줄로 들게 한다.
- * 104px 에서 한 줄 10자 안팎이 끝이다 (2026-12-03 「가구제작 의뢰하세요.」 11자가 셋째 줄로 넘쳤다).
- * 편집 페이지(「SEGAN 문구 고치기」) 미리보기도 같은 규칙을 쓴다.
+ * 첫 장 큰 글씨 크기 — 가장 긴 줄이 카드 폭(936px) 안에 한 줄로 들게 줄인다. 104px 가 가장 크고 56px 가 가장 작다.
+ * 한글 한 자가 글씨 크기의 0.95 배쯤 차지하므로 「980 ÷ 글자 수」 (12-03 「가구제작 의뢰하세요.」 11자 ·
+ * 「인테리어, 가구 업체 사장님!」 15자가 넘쳤다). 편집 페이지(「SEGAN 문구 고치기」) 미리보기도 같은 셈을 쓴다.
  */
 export function headSize(head) {
   const lines = String(head || '').split(/\r?\n/);
   const longest = Math.max(0, ...lines.map((l) => l.trim().length));
-  return longest > 12 ? 80 : longest > 10 ? 92 : 104;
+  if (!longest) return 104;
+  return Math.max(56, Math.min(104, Math.floor(980 / longest)));
 }
 
 const won = (n) => `${Number(n).toLocaleString('ko-KR')}원`;
