@@ -12,7 +12,7 @@
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { buildReviewHtml, asDocument } from './week-review-html.mjs';
-import { BIZ_COPY_APPROVED } from './cards-html.mjs';
+import { bizApproved } from './marketing-copy.mjs';
 
 function args(argv) {
   const a = {};
@@ -59,7 +59,8 @@ async function main() {
     } catch {
       /* 글 없이도 페이지는 만든다 */
     }
-    if (day.kind === 'biz' && !BIZ_COPY_APPROVED) set.hold = '문구 확인 전 — 올리지 않습니다';
+    if (day.kind === 'biz' && !bizApproved(day.topic.key))
+      set.hold = '문구 확인 전 — 올리지 않습니다';
     sets[day.date] = set;
   }
   const html = buildReviewHtml(plan, sets);

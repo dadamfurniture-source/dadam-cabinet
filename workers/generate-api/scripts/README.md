@@ -175,7 +175,24 @@ node scripts/week-bake.mjs --dir weeks/2026-12-07 --only magazine,biz
 - 굽는 부분은 `chrome-bake.mjs` 한 곳 (`carousel.mjs` 도 이것을 쓴다).
 - 영상은 생성 모델을 쓰지 않는다 — 크롬 안의 캔버스를 녹화한다. 녹화는 실제 시간만큼 걸린다.
 - 업체 카드의 값은 `workers/payments-api/wrangler.toml`, 첫 달 무료 조건 · 도구 이름은
-  `segan/plans.html` 과 같아야 한다 (`test/cards-html.test.js`). 문구는 `BIZ_COPY_APPROVED` 가
-  `true` 가 되기 전에는 검토 페이지에 「문구 확인 전 — 올리지 않습니다」로 나온다.
+  `segan/plans.html` 과 같아야 한다 (`test/cards-html.test.js`). 문구는
+  `marketing-copy.json` 에서 읽고, 승인 전(`approved: false`)인 주제는 검토 페이지에 「문구 확인 전 —
+  올리지 않습니다」로 나온다.
 - 구운 뒤 `week-review.mjs` 가 `review.html`(조각) · `review-full.html`(완전한 문서) ·
   `review-files.json` 을 낸다.
+
+## marketing-copy.json · apply-copy.mjs — 카드 문구 (2026-12-03)
+
+업체 카드 넷과 캐러셀 상담 두 줄은 `marketing-copy.json` 한 곳에 있다. 대표님이 「SEGAN 문구 고치기」
+페이지(https://claude.ai/artifact/Dz1pmS2VX2MsXgeCA2hMRb)에서 고쳐 저장하면, Claude 가 그 페이지 저장소의
+`copy` 모음을 내보내 이 파일로 옮긴다.
+
+```bash
+node scripts/apply-copy.mjs --from copy-export.jsonl --dry   # 바뀌는 곳만 보기
+node scripts/apply-copy.mjs --from copy-export.jsonl         # 옮기기
+```
+
+- 내보낸 파일은 문서마다 `{ "id": "biz-leads", "data": { … } }` 한 줄(또는 그 배열).
+- 검사(`marketing-copy.mjs` `checkCopy`)에 걸리면 쓰지 않는다 — 빈 칸, 세 줄 넘는 머리, 세 가지가 아닌 둘째 장,
+  캐러셀의 「무료」(상담 화면에 없는 말), 꺾쇠.
+- 카드 · 캐러셀은 굽는 순간 이 파일을 읽는다. 매주 예약 작업은 main 을 쓰므로 병합해야 반영된다.
