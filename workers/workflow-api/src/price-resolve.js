@@ -5,12 +5,14 @@
  *   차례 — 색까지 맞는 가격표 값이 있으면 그것, 없으면 재고 단가, 없으면 생산 설정 단가, 다 없으면 단가 없음:
  *     0) 자재 가격표 (price-lists.js listBoardPrice) — 판재만. 용도(kind) · 색이 맞고 값이 하나로 정해질 때 (source 'list')
  *     1) 재고 — 자재 잇기로 이어진 품목의 단가 (판재 `B|재질|두께` · 철물 `H|분류|이름`, stock-needs.js 키) (source 'stock')
+ *     1½) 철물만 — 철물 · 부속 카탈로그에서 그 분류에 「견적에 사용」으로 고른 상품 (매입가 → 참고가, catalog-prices.js) (source 'catalog')
+ *         (2026-12-03 대표님 「부자재 값은 철물 · 부속 카탈로그에서」 — 견적 정확도 3단계, DB 0091)
  *     2) 생산 설정 quote — 판재 boardPriceKeyOf · 철물 HARDWARE_PRICE_KEYS · 엣지 0.6T · 상판 인조대리석 (source 'settings')
  *     상판은 따로 — 생산 설정(인조대리석) → 고른 상판 색의 조사 참고가 → 그 재질 조사 참고가의 가운데 값 (source 'catalog', resolveTopPrice)
  *     3) 단가 없음 — { unit_price: null, unit: null, source: null } (값을 지어내지 않는다)
  *
  * 순수 함수 — DB 를 읽지 않는다. 재고 Map · 가격표 줄 · 생산 설정 quote 는 부르는 쪽이 읽어 넘긴다.
- * 부자재(철물 · 부속 카탈로그 — 3단계)는 resolveHardwarePrice 의 재고 다음 자리에 들어갈 몫이다 (지금은 없다).
+ * 카탈로그 「견적에 사용」 Map(분류 → { part_id, part_name, unit_price }) 도 부르는 쪽이 읽어 ctx.catalog 로 넘긴다 (없으면 빈 것).
  */
 
 import { boardAskOf, boardGroupsOf, boardPriceKeyOf, bomTopMaterials, edgeLinesOf, hardwareLinesOf, HARDWARE_PRICE_KEYS } from './quote-sheet.js';
@@ -52,10 +54,18 @@ export function resolveBoardPrice(ctx, { material, thickness, kind, color }) {
   return pick(key ? ctx.stock.get(key.key) : null, settingOf(ctx.quote, boardPriceKeyOf(material, thickness), '장'));
 }
 
-/** 철물 한 줄 (개당) — 재고 → 생산 설정 다섯 분류 */
+/**
+ * 철물 한 줄 (개당) — 재고 → 카탈로그 「견적에 사용」 → 생산 설정 다섯 분류 → 단가 없음.
+ *   카탈로그에서 고른 상품이면 part_id · part_name 을 같이 준다 (값이 없는 상품이면 그 다음 차례로 넘어간다).
+ */
 export function resolveHardwarePrice(ctx, { category, item }) {
   const key = hardwareKey(category, item);
-  return pick(key ? ctx.stock.get(key.key) : null, settingOf(ctx.quote, HARDWARE_PRICE_KEYS[category], '개'));
+  const stock = key ? ctx.stock.get(key.key) : null;
+  const cat = !stock && ctx.catalog instanceof Map ? ctx.catalog.get(String(category || '').trim()) : null;
+  if (cat && cat.unit_price !== null && cat.unit_price !== undefined) {
+    return { unit_price: cat.unit_price, unit: '개', source: 'catalog', part_id: cat.part_id, part_name: cat.part_name };
+  }
+  return pick(stock, settingOf(ctx.quote, HARDWARE_PRICE_KEYS[category], '개'));
 }
 
 /** 엣지 한 줄 (m당) — 생산 설정 0.6T 만 (1롤 값 ÷ 롤 길이, 1전 단위) */
@@ -108,18 +118,22 @@ export function resolveTopPrice(ctx, { material, color }) {
   return { unit_price: null, unit: null, source: null };
 }
 
-/** 동결 단가 모양 판 — quote_payload.prices_used.v */
-export const QUOTE_PRICES_VERSION = 1;
+/**
+ * 동결 단가 모양 판 — quote_payload.prices_used.v
+ *   1 (12-03 2단계) 판재 · 철물 · 엣지. 2 (12-03 3단계) + 철물 카탈로그 출처 · fixtures (설비 상품 단가 — 이 칸이 있어야 설비를 상품 값으로 센다)
+ */
+export const QUOTE_PRICES_VERSION = 2;
 
 /**
  * 고객 견적에 박을 단가 (순수) — 재단 배치 원장 묶음 · 철물 줄 · 엣지 두께마다 위 차례로 고른 값.
  *   스냅샷을 만들 때 한 번 고르고 quote_payload.prices_used 로 박는다 — 다시 계산(미리보기)해도 그 값이라 가격표가 바뀌어도 금액이 그대로다.
  *   견적은 quote-sheet.js calculateSheetQuote({ prices }) 가 수량 × 이 단가로 셈한다.
- * @param {{stock: Map, quote: object, listItems?: object[]}} ctx
- * @param {{bom: object, cutPlan: object|null, vendorCodeOf?: (code:string)=>string, design?: object}} input  vendorCodeOf = 설계 도어 색 코드 → 공급사 코드 (앱 materials.vendor_code)
+ * @param {{stock: Map, quote: object, listItems?: object[], catalog?: Map}} ctx
+ * @param {{bom: object, cutPlan: object|null, vendorCodeOf?: (code:string)=>string, design?: object, fixtures?: object[]}} input  vendorCodeOf = 설계 도어 색 코드 → 공급사 코드 (앱 materials.vendor_code)
  *   tops = BOM 상판 줄이 있는 품목마다 { index, material, color, 단가 } (2026-12-03 — 색은 품목 사양 topColor). 이 칸이 없는 동결본은 예전 셈.
+ *   fixtures = 설비 상품 단가 (catalog-prices.js fixturePriceOf 목록 — 설계에서 고른 상품마다) — 그대로 박는다
  */
-export function quotePricesOf(ctx, { bom, cutPlan, vendorCodeOf, design }) {
+export function quotePricesOf(ctx, { bom, cutPlan, vendorCodeOf, design, fixtures = [] }) {
   const groups = boardGroupsOf(cutPlan) || [];
   return {
     v: QUOTE_PRICES_VERSION,
@@ -135,5 +149,6 @@ export function quotePricesOf(ctx, { bom, cutPlan, vendorCodeOf, design }) {
       const c = item && item.specs && typeof item.specs.topColor === 'string' ? item.specs.topColor : null;
       return { index, material, color: c, ...resolveTopPrice(ctx, { material, color: c }) };
     }),
+    fixtures: Array.isArray(fixtures) ? fixtures : [],
   };
 }

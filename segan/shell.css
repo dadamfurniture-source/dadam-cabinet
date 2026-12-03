@@ -3576,6 +3576,10 @@ button.sm-num[aria-pressed='true'] {
   color: var(--v5-ink);
   font: inherit;
 }
+/* 견적에 사용 (2026-12-03 견적 정확도 3단계) — 엔진 철물 종류를 고른 상품만 */
+.pc-quote {
+  display: inline-flex; align-items: center; gap: 4px; font-size: 13px; margin-top: 4px;
+}
 
 .pc-bar {
   display: flex;

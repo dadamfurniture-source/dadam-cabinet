@@ -251,9 +251,41 @@ export function bomTopMaterials(bom) {
  */
 function pickedFixture(specs, slot) {
   const s = specs || {};
-  const modelKey = { sink: 'sinkModelId', faucet: 'faucetModelId' }[slot];
+  const modelKey = { sink: 'sinkModelId', faucet: 'faucetModelId', cooktop: 'cooktopModelId' }[slot];
   if (modelKey && s[modelKey]) return true;
   return Array.isArray(s.fixtureParts) && s.fixtureParts.some((p) => p && p.slot === slot && p.name);
+}
+
+/** 설비 자리 → 견적 줄 이름 · 생산 설정 정액 키 (쿡탑은 정액이 없다 — 상품 값이 없으면 「단가 없음」) */
+const FIXTURE_LINES = Object.freeze([
+  { slot: 'sink', flag: 'has_sink', label: '싱크볼', key: 'sinkBowl' },
+  { slot: 'faucet', flag: 'has_sink', label: '수전', key: 'faucet' },
+  { slot: 'cooktop', flag: 'has_cooktop', label: '쿡탑', key: 'cooktop' },
+  { slot: 'hood', flag: 'has_hood', label: '후드', key: 'hood' },
+]);
+
+/**
+ * 설비 줄 하나 (견적 정확도 3단계 — 동결 단가에 fixtures 가 있을 때) —
+ *   설계에서 고른 상품의 값(카탈로그, 동결 때 박음) × 수량 → 그 상품에 값이 없으면 「단가 없음」 →
+ *   상품 id 없이 고른 것(옛 설계 · 상판 발주 모델만)이면 생산 설정 정액 (price_source 'flat') → 쿡탑은 정액이 없어 「단가 없음」.
+ */
+function fixtureLineOf(f, input, specs, Q, fixturePrices) {
+  const label = input.label;
+  const pinned = fixturePrices.filter((x) => x && x.index === input.index && x.slot === f.slot);
+  if (pinned.length) {
+    return pinned.map((x) => {
+      const qty = Number.isInteger(x.qty) && x.qty > 0 ? x.qty : 1;
+      const name = `${label} ${f.label}${x.part_name ? ` · ${x.part_name}${x.option ? ` (${x.option})` : ''}` : ''}`;
+      if (typeof x.unit_price === 'number' && Number.isFinite(x.unit_price) && x.unit_price >= 0) {
+        return { name, qty, unit: '개', cost: qty * x.unit_price, key: f.key, source: 'catalog' };
+      }
+      return { name, qty, unit: '개', key: f.key, missing: true };
+    });
+  }
+  if (!pickedFixture(specs, f.slot)) return [];
+  const flat = Number(Q[f.key]);
+  if (f.key !== 'cooktop' && Number.isFinite(flat) && flat > 0) return [{ name: `${label} ${f.label}`, qty: 1, unit: '개', cost: flat, key: f.key, source: 'flat' }];
+  return [{ name: `${label} ${f.label}`, qty: 1, unit: '개', key: f.key, missing: true }];
 }
 
 /** 철거를 아직 확정하지 않은 견적의 줄 이름 — 금액 없이 적는다 (합계에 들지 않는다) */
@@ -282,8 +314,10 @@ export function demolitionMmOf(demolition) {
  *   도어교체만인 설계는 어느 경우든 철거 줄이 없다 (몸통을 그대로 둔다).
  * 상판 길이는 BOM 상판 줄이 있으면 그것(상판 발주서와 같은 길이), 없으면 하부장 폭 합(+ 멍장 띄움).
  * 싱크볼 · 수전 · 후드는 그 설비장이 있고 상품을 골랐을 때만 (생산 설정 단가).
+ * fixturePrices (동결 단가 prices_used.fixtures — 견적 정확도 3단계): 있으면 설비 줄을 상품 값으로 (fixtureLineOf) — 쿡탑 줄도 생긴다.
+ *   값이 없는 설비는 { missing: true } 줄 (금액 없음 — 부르는 쪽이 「단가 없음」으로 알린다). 없으면(옛 동결본) 예전 셈 그대로.
  */
-export function extraCostLines(design, Q, bom = null, demolition = undefined, tops = null) {
+export function extraCostLines(design, Q, bom = null, demolition = undefined, tops = null, fixturePrices = undefined) {
   const items = (design && Array.isArray(design.items)) ? design.items : [];
   const topLen = bomTopLengths(bom);
   // 동결 때 고른 상판 단가 (price-resolve.js quotePricesOf tops — 2026-12-03 조사 참고가). 없거나 단가가 없으면 예전 셈(생산 설정 인조대리석 단가)
@@ -302,6 +336,10 @@ export function extraCostLines(design, Q, bom = null, demolition = undefined, to
     const tp = topPrice.get(input.index);
     if (ct > 0 && tp) lines.push({ name: `${label} 상판 (${tp.material})`, qty: Math.round(ct * 100) / 100, unit: 'm', cost: ct * Number(tp.unit_price), key: 'countertop', source: tp.source });
     else if (ct > 0) lines.push({ name: `${label} 상판 (인조대리석)`, qty: Math.round(ct * 100) / 100, unit: 'm', cost: ct * Q.countertopPerMeter, key: 'countertop' });
+    if (Array.isArray(fixturePrices)) {
+      for (const f of FIXTURE_LINES) if (a[f.flag]) lines.push(...fixtureLineOf(f, input, specs, Q, fixturePrices));
+      continue;
+    }
     if (a.has_sink && pickedFixture(specs, 'sink')) lines.push({ name: `${label} 싱크볼`, qty: 1, unit: '개', cost: Q.sinkBowl, key: 'sinkBowl' });
     if (a.has_sink && pickedFixture(specs, 'faucet')) lines.push({ name: `${label} 수전`, qty: 1, unit: '개', cost: Q.faucet, key: 'faucet' });
     if (a.has_hood && pickedFixture(specs, 'hood')) lines.push({ name: `${label} 후드`, qty: 1, unit: '개', cost: Q.hood, key: 'hood' });
@@ -414,8 +452,10 @@ export function calculateSheetQuote({ design, bom, cutPlan, settings = {}, extra
   const extraCost = {};
   // 금액이 아직 없는 줄 (철거 미확정) — 이름만 적고 합계에 넣지 않는다
   const pendingItems = [];
-  for (const x of extraCostLines(design, Q, bom, demolition, P && prices ? prices.tops : null)) {
+  const fixturePrices = P && Array.isArray(prices.fixtures) ? prices.fixtures : undefined;
+  for (const x of extraCostLines(design, Q, bom, demolition, P && prices ? prices.tops : null, fixturePrices)) {
     if (x.pending) { pendingItems.push({ name: x.name, quantity: '-', unit_price: null, total: 0, pending: true }); continue; }
+    if (x.missing) { if (P) P.missing.push({ kind: 'fixture', name: x.name, qty: x.qty, unit: x.unit }); continue; }
     if (x.qty > 0 && x.cost > 0) { add(x.name, x.qty, x.unit, x.cost, x.key, P ? x.source || EXTRA_SOURCE[x.key] || 'settings' : undefined); extraCost[x.key] = (extraCost[x.key] || 0) + x.cost; }
   }
 
@@ -488,11 +528,11 @@ export function missingPricesOf(quote) {
   return list && list.map((m) => ({ kind: m.kind, name: m.name, qty: m.qty, unit: m.unit }));
 }
 
-/** 상판 · 설비 · 철거 줄의 단가 출처 — 설비(싱크볼 · 수전 · 후드)는 생산 설정의 정액 (3단계에서 철물 · 부속 카탈로그로 바꿀 자리) */
+/** 상판 · 설비 · 철거 줄의 단가 출처 — 설비(싱크볼 · 수전 · 후드)는 생산 설정의 정액. 상품을 고른 설비는 줄이 source 'catalog' 를 가져온다 (3단계) */
 const EXTRA_SOURCE = Object.freeze({ countertop: 'settings', demolition: 'settings', sinkBowl: 'flat', faucet: 'flat', hood: 'flat' });
 
 /** price-resolve 출처 → 견적 줄 출처 이름 */
-const SOURCE_NAME = Object.freeze({ list: 'price_list', stock: 'stock', settings: 'settings' });
+const SOURCE_NAME = Object.freeze({ list: 'price_list', stock: 'stock', catalog: 'catalog', settings: 'settings' });
 const hasPrice = (p) => Boolean(p) && typeof p.unit_price === 'number' && Number.isFinite(p.unit_price) && p.unit_price >= 0;
 const sourceName = (p) => SOURCE_NAME[p.source] || 'settings';
 /** 여러 묶음의 출처를 줄 하나로 — 같으면 그 값, 섞이면 mixed (묶음마다는 cost.boards) */
@@ -536,7 +576,8 @@ export function pricedCabinet(bom, cutPlan, prices) {
     const ok = hasPrice(p);
     if (ok) hardwareCost += h.qty * p.unit_price;
     else missing.push({ kind: 'hardware', name: `${h.category} ${h.item}`.trim(), qty: h.qty, unit: '개' });
-    return { category: h.category, item: h.item, qty: h.qty, unit_price: ok ? p.unit_price : null, price_source: ok ? sourceName(p) : null };
+    return { category: h.category, item: h.item, qty: h.qty, unit_price: ok ? p.unit_price : null, price_source: ok ? sourceName(p) : null,
+      ...(ok && p.part_id ? { part_id: p.part_id, part_name: p.part_name || null } : {}) };
   });
   const lines = edgeLinesOf(bom);
   const edgePrice = new Map((prices.edge || []).map((e) => [Number(e.t), e]));

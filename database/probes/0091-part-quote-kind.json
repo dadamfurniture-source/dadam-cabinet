@@ -1,0 +1,100 @@
+{
+  "title": "0091 철물 카탈로그 견적 부자재 — part_items.engine_kind · quote_default (서버만 · 분류는 엔진 철물 분류만 · 「견적에 사용」은 분류가 있어야 · 팩토리 · 분류마다 하나). 칸은 하나씩 되돌린다 — 바꾸는 칸의 기대값은 rows:n",
+  "ids": [
+    "company_x",
+    "company_y",
+    "vendor_x",
+    "vendor_y",
+    "item_a",
+    "item_b",
+    "item_y"
+  ],
+  "users": [
+    "x_owner_user"
+  ],
+  "setup": [
+    "INSERT INTO public.companies (id, kind, name, plan, status) VALUES ({{company_x}}, 'partner', 'probe X', 'agent', 'active'), ({{company_y}}, 'partner', 'probe Y', 'agent', 'active')",
+    "INSERT INTO public.company_members (company_id, user_id, role, status) VALUES ({{company_x}}, {{x_owner_user}}, 'owner', 'active')",
+    "INSERT INTO public.part_vendors (id, company_id, name, site_url) VALUES ({{vendor_x}}, {{company_x}}, 'probe 공급 회사', ''), ({{vendor_y}}, {{company_y}}, 'probe 공급 회사', '')",
+    "INSERT INTO public.part_items (id, company_id, vendor_id, category, name, buy_price, buy_price_on, engine_kind, quote_default) VALUES ({{item_a}}, {{company_x}}, {{vendor_x}}, '손잡이', 'probe 손잡이 A', 4500, DATE '2026-12-01', '손잡이', true)",
+    "INSERT INTO public.part_items (id, company_id, vendor_id, category, name, ref_price, ref_price_on, engine_kind) VALUES ({{item_b}}, {{company_x}}, {{vendor_x}}, '손잡이', 'probe 손잡이 B', 6000, DATE '2026-12-01', '손잡이')",
+    "INSERT INTO public.part_items (id, company_id, vendor_id, category, name, ref_price, ref_price_on, engine_kind, quote_default) VALUES ({{item_y}}, {{company_y}}, {{vendor_y}}, '손잡이', 'probe Y 손잡이', 7000, DATE '2026-12-01', '손잡이', true)"
+  ],
+  "roles": {
+    "anon": {
+      "role": "anon"
+    },
+    "x_owner": {
+      "role": "authenticated",
+      "user": "x_owner_user"
+    },
+    "service_role": {
+      "role": "service_role"
+    }
+  },
+  "checks": [
+    {
+      "name": "읽기 — 서버만 (0071 그대로)",
+      "sql": "select count(*) from public.part_items where company_id = {{company_x}} and quote_default",
+      "expect": {
+        "anon": "deny",
+        "x_owner": "deny",
+        "service_role": "1"
+      }
+    },
+    {
+      "name": "옛 줄은 분류 없음 · 꺼짐으로 시작 (기본값)",
+      "sql": "select (select quote_default from public.part_items where id = {{item_b}})::text",
+      "expect": {
+        "anon": "deny",
+        "x_owner": "deny",
+        "service_role": "false"
+      }
+    },
+    {
+      "name": "엔진 철물 분류가 아니면 막는다",
+      "sql": "update public.part_items set engine_kind = '싱크볼' where id = {{item_b}}",
+      "expect": {
+        "anon": "deny",
+        "x_owner": "deny",
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "「견적에 사용」은 분류가 있어야",
+      "sql": "update public.part_items set engine_kind = null where id = {{item_a}}",
+      "expect": {
+        "anon": "deny",
+        "x_owner": "deny",
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "같은 팩토리 · 같은 분류에 둘은 막는다",
+      "sql": "update public.part_items set quote_default = true where id = {{item_b}}",
+      "expect": {
+        "anon": "deny",
+        "x_owner": "deny",
+        "service_role": "err:23505"
+      }
+    },
+    {
+      "name": "다른 분류로 바꾸면 켤 수 있다 (분류마다 하나)",
+      "sql": "update public.part_items set engine_kind = '레일', quote_default = true where id = {{item_b}}",
+      "expect": {
+        "anon": "deny",
+        "x_owner": "deny",
+        "service_role": "rows:1"
+      }
+    },
+    {
+      "name": "지킴이 (0071) 그대로 — 팩토리는 못 바꾼다",
+      "sql": "update public.part_items set company_id = {{company_y}} where id = {{item_b}}",
+      "expect": {
+        "anon": "deny",
+        "x_owner": "deny",
+        "service_role": "err:22023"
+      }
+    }
+  ]
+}

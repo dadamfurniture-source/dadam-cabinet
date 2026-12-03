@@ -197,3 +197,127 @@ test('단가 없는 줄 — 발행 답 · 플래너 보내기 답의 모양 (이
   assert.equal(missingPricesOf({ total: 1 }), null);
   assert.equal(missingPricesOf(null), null);
 });
+
+// ── 3단계 — 부자재 = 철물 · 부속 카탈로그 (2026-12-03 대표님 「매입가 → 참고가, 둘 다 없으면 단가 없음」, DB 0091) ──
+import { catalogDefaultsFromRows, fixturePicksOf, fixturePriceOf, partUnitPrice } from '../src/catalog-prices.js';
+import { resolveHardwarePrice } from '../src/price-resolve.js';
+
+const FACTORY = 'c0000000-0000-4000-8000-000000000001';
+const HQ_CO = 'c0000000-0000-4000-8000-0000000000aa';
+const PID = (n) => `d0000000-0000-4000-8000-00000000000${n}`;
+/** 팩토리가 「견적에 사용」으로 고른 철물 — 경첩 매입가 1,300 · 손잡이 참고가만 4,500 · 걸레받이카바 값 없음 */
+const CATALOG = catalogDefaultsFromRows([
+  { id: PID(1), engine_kind: '경첩', brand: '문주', name: '댐핑 경첩 110도', buy_price: 1300, ref_price: 1800 },
+  { id: PID(2), engine_kind: '손잡이', brand: '', name: '목찬넬 손잡이', buy_price: null, ref_price: 4500 },
+  { id: PID(3), engine_kind: '걸레받이카바', brand: '', name: '걸레받이 카바', buy_price: null, ref_price: null },
+]);
+/** 설계에서 고른 설비 상품 줄 (part_items) — 싱크볼 = 내 팩토리 매입가 · 수전 = 공용 목록(다담 공장) 참고가 + 옵션 · 쿡탑 = 값 없음 */
+const PARTS = new Map([
+  [PID(4), { id: PID(4), company_id: FACTORY, brand: '백조', name: '사각볼 850', buy_price: 85000, ref_price: 120000, options: [] }],
+  [PID(5), { id: PID(5), company_id: HQ_CO, brand: '대림', name: '거위목 수전', buy_price: 30000, ref_price: 42000, options: [{ g: '색', l: '건메탈', d: 5000, x: false }] }],
+  [PID(6), { id: PID(6), company_id: FACTORY, brand: '', name: '하이브리드 쿡탑', buy_price: null, ref_price: null, options: [] }],
+]);
+const withPicks = (fx, picks) => ({ ...fx, design: { items: fx.design.items.map((it, i) => (i === 0 ? { ...it, specs: { ...it.specs, fixtureParts: picks } } : it)) } });
+function catalogQuoteOf(fx, ctx) {
+  const fixtures = fixturePicksOf(fx.design).map((pk) => fixturePriceOf(pk, PARTS, FACTORY));
+  const prices = quotePricesOf({ ...ctx, catalog: CATALOG }, { bom: fx.bom, cutPlan: fx.cutPlan, vendorCodeOf, fixtures });
+  return { prices, q: calculateSheetQuote({ design: fx.design, bom: fx.bom, cutPlan: fx.cutPlan, settings: SETTINGS, demolition: NO_DEMOLITION, prices }) };
+}
+
+test('카탈로그 단가 — 내 상품은 매입가 → 참고가, 공용 상품은 참고가만, 둘 다 없으면 null', () => {
+  assert.deepEqual(partUnitPrice({ buy_price: 1300, ref_price: 1800 }, true), { unit_price: 1300, price_kind: 'buy' });
+  assert.deepEqual(partUnitPrice({ buy_price: null, ref_price: 1800 }, true), { unit_price: 1800, price_kind: 'ref' });
+  assert.deepEqual(partUnitPrice({ buy_price: 1300, ref_price: 1800 }, false), { unit_price: 1800, price_kind: 'ref' });
+  assert.equal(partUnitPrice({ buy_price: null, ref_price: null }, true), null);
+  assert.deepEqual([...CATALOG.keys()], ['경첩', '손잡이', '걸레받이카바']);
+  assert.equal(CATALOG.get('경첩').part_name, '문주 댐핑 경첩 110도');
+  // 엔진 철물 분류가 아니면 버린다
+  assert.equal(catalogDefaultsFromRows([{ id: PID(7), engine_kind: '싱크볼', name: 'x', ref_price: 1 }]).size, 0);
+});
+
+test('설비 상품 — id 있는 줄만 · 수량 1 ~ 20 · 옵션 금액을 더한다 · 못 읽은 상품은 값 없음', () => {
+  const fx = withPicks(SINK_I, [
+    { slot: 'sink', id: PID(4), qty: 1, name: '사각볼 850' }, { slot: 'faucet', id: PID(5), name: '거위목 수전', option: '건메탈' },
+    { slot: 'hood', name: '이름만 고른 후드' }, { slot: 'cooktop', id: PID(6), qty: 99, name: '하이브리드 쿡탑' }, { slot: 'oven', id: PID(4), name: 'x' },
+  ]);
+  const picks = fixturePicksOf(fx.design);
+  assert.deepEqual(picks.map((p) => [p.slot, p.qty, p.option]), [['sink', 1, ''], ['faucet', 1, '건메탈'], ['cooktop', 1, '']]);
+  const prices = picks.map((pk) => fixturePriceOf(pk, PARTS, FACTORY));
+  assert.deepEqual(prices.map((p) => [p.slot, p.unit_price, p.price_kind, p.source]), [
+    ['sink', 85000, 'buy', 'catalog'], ['faucet', 47000, 'ref', 'catalog'], ['cooktop', null, null, null],
+  ]);
+  assert.equal(fixturePriceOf({ index: 0, slot: 'sink', id: PID(9), qty: 1, option: '' }, PARTS, FACTORY).unit_price, null);
+});
+
+test('철물 차례 — 재고 → 카탈로그 「견적에 사용」 → 생산 설정, 값 없는 카탈로그 상품은 건너뛴다', () => {
+  const ctx = { stock: new Map(), quote: Q, catalog: CATALOG };
+  assert.deepEqual(resolveHardwarePrice(ctx, { category: '경첩', item: '댐핑 경첩' }), { unit_price: 1300, unit: '개', source: 'catalog', part_id: PID(1), part_name: '문주 댐핑 경첩 110도' });
+  assert.equal(resolveHardwarePrice(ctx, { category: '손잡이', item: '목찬넬' }).unit_price, 4500);
+  assert.deepEqual(resolveHardwarePrice(ctx, { category: '걸레받이카바', item: '카바' }), { unit_price: null, unit: null, source: null });
+  assert.equal(resolveHardwarePrice(ctx, { category: '다리발', item: '조절 다리발' }).source, 'settings');
+  const stocked = { ...ctx, stock: new Map([['H|경첩|댐핑 경첩', { unit_price: 900, unit: '개' }]]) };
+  assert.deepEqual(resolveHardwarePrice(stocked, { category: '경첩', item: '댐핑 경첩' }), { unit_price: 900, unit: '개', source: 'stock' });
+  // 카탈로그를 안 읽은 자리(0091 전)는 예전 차례 그대로
+  assert.equal(resolveHardwarePrice({ stock: new Map(), quote: Q }, { category: '경첩', item: '댐핑 경첩' }).source, 'settings');
+});
+
+test('① 일자 2400 + 카탈로그 — 경첩 · 손잡이 = 카탈로그, 싱크볼 · 수전 = 고른 상품 값, 쿡탑 = 단가 없음 (전 1,489,400 → 후 1,578,280)', () => {
+  const fx = withPicks(SINK_I, [
+    { slot: 'sink', id: PID(4), qty: 1, name: '사각볼 850' }, { slot: 'faucet', id: PID(5), qty: 1, name: '거위목 수전', option: '건메탈' },
+    { slot: 'cooktop', id: PID(6), qty: 1, name: '하이브리드 쿡탑' },
+  ]);
+  const { prices, q } = catalogQuoteOf(fx, CTX_I);
+  // 몸통 = 2단계 288,030 − 경첩 8 × 460 + 경첩 8 × 1,300 + 손잡이 3 × 4,500 = 288,030 + 6,720 + 13,500 = 308,250 → 308,250 × 1.2 ÷ 4 = 92,475 → 92,500
+  // 싱크볼 85,000 × 1.2 = 102,000 · 수전 (공용 참고가 42,000 + 건메탈 5,000) × 1.2 = 56,400
+  assert.deepEqual(lineOf(q), [
+    ['몸통 제작 (PB 15T · 재단·엣지·조립·철물 포함)', '4장', 92500, 370000, 'price_list'],
+    ['뒷판 (MDF 2.7T)', '2장', 21600, 43200, 'stock'],
+    ['도어 (MDF 18T · 마감·달기 포함)', '2장', 74400, 148800, 'price_list'],
+    ['서랍 박스', '2개', 50000, 100000, 'settings'],
+    ['시공 (설치 길이 기준)', '4.8m', 48000, 230400, 'settings'],
+    ['싱크대 상판 (인조대리석)', '2.4m', 160000, 384000, 'settings'],
+    ['싱크대 싱크볼 · 백조 사각볼 850', '1개', 102000, 102000, 'catalog'],
+    ['싱크대 수전 · 대림 거위목 수전 (건메탈)', '1개', 56400, 56400, 'catalog'],
+  ]);
+  assert.deepEqual([q.subtotal, q.vat, q.total], [1434800, 143480, 1578280]);
+  assert.deepEqual(q.missing_prices, [
+    { kind: 'edge', name: '엣지 1T', qty: 4, unit: 'm' },
+    { kind: 'fixture', name: '싱크대 쿡탑 · 하이브리드 쿡탑', qty: 1, unit: '개' },
+  ]);
+  // 동결본에 박힌다 — 상품 id · 이름 · 값 (카탈로그 값을 고쳐도 다시 계산은 같은 금액)
+  assert.equal(prices.v, 2);
+  assert.deepEqual(prices.hardware.map((h) => [h.category, h.source, h.part_id || null]), [['경첩', 'catalog', PID(1)], ['레일', 'settings', null], ['다리발', 'settings', null], ['손잡이', 'catalog', PID(2)]]);
+  assert.deepEqual(q.cost.hardware_lines.find((h) => h.category === '손잡이'), { category: '손잡이', item: '목찬넬', qty: 3, unit_price: 4500, price_source: 'catalog', part_id: PID(2), part_name: '목찬넬 손잡이' });
+  const again = calculateSheetQuote({ design: fx.design, bom: fx.bom, cutPlan: fx.cutPlan, settings: SETTINGS, demolition: NO_DEMOLITION, prices: JSON.parse(JSON.stringify(prices)) });
+  assert.equal(again.total, q.total);
+});
+
+test('② ㄱ자 · ③ 냉장고장 + 카탈로그 경첩 — 전 1,552,430 → 후 1,563,430 · 전 978,340 → 후 991,540, 단가 없음 0', () => {
+  // ② 몸통 337,090 + 경첩 10 × 840 = 345,490 → × 1.2 ÷ 5 = 82,917.6 → 82,900
+  const L = catalogQuoteOf(SINK_L, CTX_L).q;
+  assert.equal(L.items[0].unit_price, 82900);
+  assert.deepEqual([L.subtotal, L.total, L.missing_prices.length], [1421300, 1563430, 0]);
+  // ③ 몸통 326,472.5 + 경첩 12 × 840 = 336,552.5 → × 1.2 ÷ 5 = 80,772.6 → 80,800
+  const F = catalogQuoteOf(FRIDGE, CTX_F).q;
+  assert.equal(F.items[0].unit_price, 80800);
+  assert.deepEqual([F.subtotal, F.total, F.missing_prices.length], [901400, 991540, 0]);
+});
+
+test('설비 — 상품 id 없이 고른 것(옛 설계 · 상판 발주 모델)은 정액 flat, 쿡탑은 정액이 없어 단가 없음 · 2단계 동결본(fixtures 없음)은 예전 셈', () => {
+  const fx = { ...SINK_I, design: { items: [{ ...SINK_I.design.items[0], specs: { sinkModelId: 'S1', cooktopModelId: 'C1', fixtureParts: [{ slot: 'hood', name: '이름만 후드' }] } }] } };
+  const { prices, q } = catalogQuoteOf(fx, CTX_I);
+  assert.deepEqual(q.items.slice(-2).map((i) => [i.name, i.total, i.price_source]), [['싱크대 싱크볼', 66000, 'flat'], ['싱크대 후드', 70800, 'flat']]);
+  assert.ok(q.missing_prices.some((m) => m.kind === 'fixture' && m.name === '싱크대 쿡탑'));
+  // 2단계 동결본 — prices 에 fixtures 칸이 없다 → 쿡탑 줄 없이 예전 그대로
+  const v1 = { ...prices, v: 1 };
+  delete v1.fixtures;
+  const old = calculateSheetQuote({ design: fx.design, bom: fx.bom, cutPlan: fx.cutPlan, settings: SETTINGS, demolition: NO_DEMOLITION, prices: v1 });
+  assert.ok(!old.missing_prices.some((m) => m.kind === 'fixture'));
+  assert.deepEqual(old.items.slice(-2).map((i) => [i.name, i.price_source]), [['싱크대 싱크볼', 'flat'], ['싱크대 후드', 'flat']]);
+});
+
+test('플래너 BOM 요약도 카탈로그 철물 — 같은 철물 줄을 POST /planner/prices 로 물은 값 = 견적이 박은 값', () => {
+  const prices = quotePricesOf({ ...CTX_I, catalog: CATALOG }, { bom: SINK_I.bom, cutPlan: SINK_I.cutPlan, vendorCodeOf });
+  const planner = priceLines({ hardware: SINK_I.bom.hardware.map((h) => ({ category: h.category, item: h.item })) }, CTX_I.stock, CTX_I.quote, CTX_I.listItems, null, CATALOG);
+  assert.deepEqual(prices.hardware.map((b) => [b.unit_price, b.source, b.part_id || null]), planner.hardware.map((b) => [b.unit_price, b.source, b.part_id || null]));
+});

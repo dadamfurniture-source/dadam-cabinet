@@ -296,6 +296,48 @@ describe('철물 · 부속 카탈로그 — 화면', () => {
     await until(() => !box.querySelector('[data-pc-item="a3"]').classList.contains('is-off'));
   });
 
+  test('엔진 철물 종류 · 견적에 사용 (2026-12-03 견적 정확도 3단계) — 0091 뒤에만, 종류를 골라야 견적에 사용이 생기고, 켜면 같은 종류의 다른 상품이 꺼진다', async () => {
+    const KINDS = ['경첩', '레일', '손잡이'];
+    const cat = { ...CATALOG(), quote_kinds: true, engine_kinds: KINDS };
+    cat.items = cat.items.map((x) => (x.id === 'a3' ? { ...x, engine_kind: '경첩', quote_default: false }
+      : x.id === 'a1' ? { ...x, engine_kind: '경첩', quote_default: true } : { ...x, engine_kind: null, quote_default: false }));
+    const { box, calls } = await boot(HQ, (c) => {
+      if (c.method === 'GET') return ok(cat);
+      const body = JSON.parse(c.body);
+      const it = cat.items.find((x) => `/parts/items/${x.id}` === c.path);
+      const next = Object.assign(it, body);
+      return ok({ item: { ...next }, cleared: body.quote_default === true ? ['a1'] : [] });
+    });
+    // 종류 고르기 칸 — 모든 상품 줄 (대표 · 실장), 견적에 사용은 종류가 있는 상품만 · 숨긴 상품은 못 누른다
+    expect(box.querySelector('[data-pc-kind="a2"]').value).toBe('');
+    expect([...box.querySelector('[data-pc-kind="a2"]').options].map((o) => o.textContent)).toEqual(['견적과 잇지 않음', ...KINDS]);
+    expect(box.querySelector('[data-pc-quote="a2"]')).toBeNull();
+    expect(box.querySelector('[data-pc-quote="a1"]').checked).toBe(true);
+    expect(box.querySelector('[data-pc-quote="a3"]').disabled).toBe(true);
+    const kind = box.querySelector('[data-pc-kind="b1"]');
+    kind.value = '레일';
+    kind.dispatchEvent(new Event('change', { bubbles: true }));
+    await until(() => calls.length === 2);
+    expect(JSON.parse(calls[1].body)).toEqual({ engine_kind: '레일' });
+    await until(() => box.querySelector('[data-pc-quote="b1"]'));
+    const use = box.querySelector('[data-pc-quote="b1"]');
+    use.checked = true;
+    use.dispatchEvent(new Event('change', { bubbles: true }));
+    await until(() => calls.length === 3);
+    expect(JSON.parse(calls[2].body)).toEqual({ quote_default: true });
+    // 서버가 끈 상품(cleared)은 화면에서도 꺼진다
+    await until(() => box.querySelector('[data-pc-quote="a1"]').checked === false);
+    expect(box.querySelector('[data-pc-quote="b1"]').checked).toBe(true);
+  });
+
+  test('DB 0091 전(quote_kinds 없음) · 대표 · 실장이 아니면 엔진 철물 종류 · 견적에 사용 칸이 없다', async () => {
+    const { box } = await boot(HQ, () => ok(CATALOG()));
+    expect(box.querySelector('[data-pc-kind]')).toBeNull();
+    const staff = await boot(HQ, () => ok({ ...CATALOG(false), quote_kinds: true, engine_kinds: ['경첩'] }));
+    expect(staff.box.querySelector('[data-pc-kind]')).toBeNull();
+    expect(staff.box.querySelector('[data-pc-quote]')).toBeNull();
+  });
+
   test('고치기가 안 되면 서버 글을 적는다', async () => {
     const { box } = await boot(HQ, (c) => (c.method === 'GET' ? ok(CATALOG()) : { status: 403, body: { success: false, message: '카탈로그는 대표 · 실장만 고칩니다' } }));
     box.querySelector('[data-pc-toggle="a1"]').click();
