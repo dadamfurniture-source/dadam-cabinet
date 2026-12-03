@@ -45,6 +45,24 @@ test('재단 새 판 — 원장 내용 집계 · 원장마다 큰 그림, 부재
   assert.doesNotMatch(old, /원장 내용/);
 });
 
+test('원장마다 부재 표 — 라벨 · 모듈 · 부품 · 가로 × 세로 · 이 원장 수량 · 엣지 (2026-12-03 대표님), 가로 원장은 그림 밑 · 세로 원장은 옆', () => {
+  const html = renderWorkOrder(docV2(), snapshotWith({ door: 'in' }), { toolbar: false, pack: 'cut' });
+  const pages = html.split('<div class="v2-sheet-head">').slice(1);
+  assert.ok(pages.length > 0);
+  for (const pg of pages) {
+    assert.match(pg, /<table class="v2-parts"><thead><tr><th class="num">라벨<\/th><th>모듈<\/th><th>부품<\/th><th class="num">가로 × 세로<\/th><th class="num">수량<\/th><th>엣지<\/th><\/tr>/);
+    const pieces = Number(pg.match(/조각 (\d+)/)[1]);
+    const qty = [...pg.slice(pg.indexOf('v2-parts')).matchAll(/<td class="num">[^<]*<\/td><td class="num">(\d+)<\/td><td>/g)].reduce((s, m) => s + Number(m[1]), 0);
+    assert.equal(qty, pieces, '표 수량 합 = 원장 조각 수');
+  }
+  assert.match(html, /<td>측판<\/td><td class="num">550 × 720<\/td><td class="num">2<\/td><td><svg class="edge-svg"[^]*?<\/svg>0\.6 · 720×1 · 550×2<\/td>/, '같은 부재는 한 줄 · 엣지 그림 + 길이');
+  const plan = fx.cutPlan();
+  const tall = plan.sheets.some((s) => s.size.h > s.size.w);
+  const wide = plan.sheets.some((s) => s.size.w >= s.size.h);
+  if (tall) assert.match(html, /v2-sheet-body tall/);
+  if (wide) assert.match(html, /v2-sheet-body wide/);
+});
+
 test('도어재 — 외주면 발주서에만, 내수면 재단 지시서에 (발주서는 「발주 없음」)', () => {
   const plan = fx.cutPlan();
   const doorNos = plan.sheets.filter((s) => s.partClass === '도어').map((s) => s.no);
