@@ -12,6 +12,8 @@
  *   - 글꼴은 PC 에 있는 것만 쓴다 (맑은 고딕). 웹 글꼴을 불러오지 않아 찍을 때마다 같은 모양이 나온다.
  */
 
+import { loadCopy } from './marketing-copy.mjs';
+
 export const CAROUSEL_SIZE = { width: 1080, height: 1350 };
 
 const FONT = "'Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR',sans-serif";
@@ -134,7 +136,7 @@ body{background:#ffffff;color:#2d2a26}
   const body = `
 <div class="brand">SEGAN</div>
 <div class="head">${esc(head)}</div>
-<div class="sub">방 사진 한 장을 올리면 맞춤 가구가 들어간 연출컷과 예상 견적을 만들어 드립니다. 마음에 들면 그 자리에서 상담을 신청할 수 있습니다.</div>
+<div class="sub">방 사진 한 장을 올리면 맞춤 가구가 들어간 연출컷과 예상 견적을 만들어 드립니다. ${esc(loadCopy().carousel.ctaSub)}</div>
 <div class="list">${rows}</div>
 <div class="site">${esc(site)}</div>
 <div class="note">앞의 사진은 모두 AI 로 연출한 이미지이며 실제 시공 사진이 아닙니다 · 다담가구</div>`;
@@ -173,7 +175,8 @@ export function buildCaption({
     '어느 쪽이 우리 집에 어울릴까요? 번호로 알려 주세요.',
     '',
     `내 ${words.place} 사진으로도 해 볼 수 있습니다. 사진 한 장을 올리면 맞춤 가구가 들어간 연출컷과 예상 견적이 나옵니다.`,
-    '마음에 드는 조합이 있으면 연출컷을 만든 뒤 그 자리에서 상담을 신청할 수 있습니다.',
+    // 상담 한 줄은 대표님이 「SEGAN 문구 고치기」 페이지에서 고친다 (marketing-copy.json)
+    loadCopy().carousel.captionConsult,
     link,
     '',
     '※ AI 로 연출한 이미지입니다. 실제 시공 사진이 아닙니다. 화면의 색은 실제 자재와 다를 수 있습니다.',
