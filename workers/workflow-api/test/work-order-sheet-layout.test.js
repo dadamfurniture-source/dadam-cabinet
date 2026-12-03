@@ -90,7 +90,7 @@ test('재단선 — 톱이 끝까지 지나가는 자리만 (조각을 가르지
 
 // ── 조립 새 틀 (src/templates/assembly-layout2.js) ─────────────────
 import { notchLinesOf, moduleInfoRows } from '../src/templates/assembly-layout2.js';
-import { moduleCadSvg, solidsOfPart, unionEdges, CAD } from '../src/templates/cad-views.js';
+import { moduleCadSvg, solidsOfPart, unionEdges, CAD, cadModelOf, railHeightsOf } from '../src/templates/cad-views.js';
 
 const SPEC_MOD = {
   moduleKey: 'w/floor/m1|0-lower-0',
@@ -118,6 +118,35 @@ test('제작도 — 3면도 + 등각, 축척 1:S 는 종이 mm (svg 폭 mm = 그
   // 따내기 — 우측면도에 40 × 70
   assert.match(svg, />따내기 40×70</);
   assert.equal(moduleCadSvg({ parts: [] }), '');
+});
+
+// 2026-12-03 대표님 「조립 작업 지시서에 서랍장 있으면 레일 설치 할 수 있게 서랍장 측면도에 레일 설치 높이 표시」 (합성 서랍장 3단)
+const DRAWER_MOD = {
+  moduleKey: 'w/floor/m2|0-lower-1',
+  box: { W: 600, H: 708, D: 550, T: 15 },
+  parts: [
+    { part: '측판', t: 15, frame: { o: [-300, 0, -275], u: '+z', v: '+y', n: '+x' }, cut: { w: 550, h: 708 } },
+    { part: '측판', t: 15, frame: { o: [285, 0, -275], u: '+z', v: '+y', n: '+x' }, cut: { w: 550, h: 708 } },
+    { part: '지판', cut: { w: 570, h: 550 }, box: { min: [-285, 0, -275], max: [285, 15, 275] } },
+    { part: '서랍도어', cut: { w: 596, h: 230 }, box: { min: [-298, 0, 275], max: [298, 230, 293] } },
+    { part: '서랍도어', cut: { w: 596, h: 230 }, box: { min: [-298, 233, 275], max: [298, 463, 293] } },
+    { part: '서랍도어', cut: { w: 596, h: 230 }, box: { min: [-298, 466, 275], max: [298, 696, 293] } },
+  ],
+  hardware: [45, 278, 511].flatMap((y) => [-285, 285].map((x) => ({ kind: 'rail', at: [x, y, 275 - 500], len: 500 })))
+    .concat([{ kind: 'rail', at: null, pending: 'rail-box-unknown' }]),
+};
+
+test('제작도 — 서랍장 우측면도에 레일 설치 높이 (측판 밑단 → 레일 밑단, 좌우 같은 높이는 한 번), 레일 없으면 없음', () => {
+  assert.deepEqual(railHeightsOf(cadModelOf(DRAWER_MOD)).map((r) => r.h), [45, 278, 511]);
+  const svg = moduleCadSvg(DRAWER_MOD);
+  assert.deepEqual([...svg.matchAll(/<text class="rail-h"[^>]*>레일 ([\d,]+)<\/text>/g)].map((m) => m[1]), ['45', '278', '511']);
+  assert.match(svg, /레일 N = 측판 밑단에서 레일 밑단까지 \(mm\)/);
+  // 측판이 몸통 바닥보다 아래에서 시작하면 그 밑단에서 잰다
+  const low = JSON.parse(JSON.stringify(DRAWER_MOD));
+  low.parts.slice(0, 2).forEach((p) => { p.frame.o[1] = -20; });
+  assert.deepEqual(railHeightsOf(cadModelOf(low)).map((r) => r.h), [65, 298, 531]);
+  const noRail = moduleCadSvg(SPEC_MOD);
+  assert.doesNotMatch(noRail, /class="rail-h"|레일 N =/);
 });
 
 test('제작도 — 따내기는 판에서 뺀 상자 (엔진 solidsOf 와 같은 셈) · 합집합 외곽만 선', () => {
