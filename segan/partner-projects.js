@@ -126,6 +126,14 @@
     doneVisitEdit: '실측 일정을 고쳤습니다.',
     doneVisitDone: '실측을 끝냈습니다. 이제 설계를 시작할 수 있습니다.',
     doneVisitCancel: '실측 일정을 취소했습니다.',
+    // 엘리베이터 (2026-12-03 대표님 「현장 엘리베이터는 실측 단계에서 설정할 수 있도록」 — DB 0090, 서버 has_elevator)
+    elevator: '엘리베이터',
+    elevatorUnknown: '미확인',
+    elevatorYes: '있음',
+    elevatorNo: '없음 — 계단 · 사다리차',
+    elevatorLineYes: '엘리베이터 있음',
+    elevatorLineNo: '엘리베이터 없음',
+    doneElevator: '엘리베이터를 적었습니다.',
     // 보류 · 그만둠 (2026-11-21 뒤 공정 1차 — 서버 PATCH /company/projects/:id/status, DB 0078)
     held: '보류',
     holdUntil: '다시 볼 날 ',
@@ -280,6 +288,8 @@
       hold: d.hold_ready === true,
       // 실측 단계 — 서버가 visit_ready true 로 답할 때만 (DB 0079 전 · 옛 서버면 지금처럼 상담 다음이 설계)
       visit: d.visit_ready === true,
+      // 실측 엘리베이터 — 서버가 elevator_ready true 로 답할 때만 (DB 0090 전 · 옛 서버면 칸이 없다)
+      elevator: d.elevator_ready === true,
       // 고객 초대 링크 — 서버가 invite_ready true 로 답할 때만 (DB 0082 전 · 옛 서버면 단추가 없다)
       invite: d.invite_ready === true,
       members: (Array.isArray(d.members) ? d.members : []).filter(function (m) {
@@ -1301,9 +1311,10 @@
   function visitText(p) {
     var v = p && p.visit && typeof p.visit === 'object' ? p.visit : null;
     if (!v || (p.step !== 'consult' && p.step !== 'measure')) return '';
+    var elev = v.has_elevator === true ? TEXT.elevatorLineYes : v.has_elevator === false ? TEXT.elevatorLineNo : '';
     if (v.status === 'done') {
       var done = kstParts(v.done_at || v.scheduled_at);
-      return done ? TEXT.visitDoneLine + done.text.slice(0, 5) : '';
+      return done ? [TEXT.visitDoneLine + done.text.slice(0, 5), elev].filter(Boolean).join(' · ') : '';
     }
     var when = kstParts(v.scheduled_at);
     if (!when) return '';
@@ -1311,6 +1322,7 @@
       TEXT.visitLine + when.text,
       typeof v.assignee_name === 'string' ? v.assignee_name : '',
       typeof v.note === 'string' && v.note ? '「' + v.note + '」' : '',
+      elev,
     ]
       .filter(Boolean)
       .join(' · ');
@@ -1377,6 +1389,7 @@
       '</select></label>' +
       field('text', 'assignee_name', TEXT.visitWhoName, ' maxlength="' + VISIT_NAME_MAX + '"') +
       field('text', 'note', TEXT.visitNote, ' maxlength="' + VISIT_NOTE_MAX + '"') +
+      elevatorFieldHtml(p) +
       '<div class="rd-acts"><button type="submit" class="mk-btn mk-btn--solid">' +
       esc(cur ? TEXT.visitEdit : TEXT.visitPlan) +
       '</button>' +
@@ -1391,6 +1404,89 @@
       (u.err ? '<p class="mk-error" role="alert">' + esc(u.err) + '</p>' : '') +
       '</div>'
     );
+  }
+
+  /** 지금 실측(예정 · 끝)에 적힌 엘리베이터 — 'yes' · 'no' · '' (미확인) */
+  function elevatorValueOf(p) {
+    var v = p && p.visit && typeof p.visit === 'object' ? p.visit : null;
+    return v && v.has_elevator === true ? 'yes' : v && v.has_elevator === false ? 'no' : '';
+  }
+
+  /**
+   * 실측 칸의 엘리베이터 (2026-12-03 대표님 「현장 엘리베이터는 실측 단계에서」) — 서버가 elevator_ready 일 때만 (DB 0090).
+   *   잡힌 실측(예정 · 끝)이 있으면 고르는 즉시 적는다. 아직 없으면 「실측 일정 잡기」와 같이 보낸다.
+   *   상판 발주서 · 시공 지시서 · 작업자 현장 정보가 이 값을 읽는다.
+   */
+  function elevatorFieldHtml(p) {
+    if (!(J.data && J.data.elevator === true)) return '';
+    var u = J.visitUi || {};
+    var cur = u.values && typeof u.values.has_elevator === 'string' ? u.values.has_elevator : elevatorValueOf(p);
+    var opt = function (v, label) {
+      return '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>' + esc(label) + '</option>';
+    };
+    return (
+      '<label class="mk-input"><span>' +
+      esc(TEXT.elevator) +
+      '</span><select name="has_elevator" data-pj-elevator="' +
+      esc(p.id) +
+      '">' +
+      opt('', TEXT.elevatorUnknown) +
+      opt('yes', TEXT.elevatorYes) +
+      opt('no', TEXT.elevatorNo) +
+      '</select></label>'
+    );
+  }
+
+  /** 'yes' · 'no' · '' → true · false · null */
+  function elevatorBody(v) {
+    return v === 'yes' ? true : v === 'no' ? false : null;
+  }
+
+  /** 실측 칸에 적던 값 — 다시 그려도 남게 */
+  function visitValuesOf(form) {
+    var get = function (name) {
+      var el = form.querySelector('[name="' + name + '"]');
+      return el && typeof el.value === 'string' ? el.value.trim() : '';
+    };
+    return {
+      day: get('day'),
+      time: get('time'),
+      assignee_id: get('assignee_id'),
+      assignee_name: get('assignee_name'),
+      note: get('note'),
+      has_elevator: get('has_elevator'),
+    };
+  }
+
+  /** 엘리베이터를 고르면 — 잡힌 실측이 있으면 바로 적는다 (칸은 펼친 채, 적던 일정 값은 그대로) */
+  async function changeElevator(el) {
+    var id = el.getAttribute('data-pj-elevator') || '';
+    var row = (J.data && J.data.items ? J.data.items : []).filter(function (p) {
+      return p.id === id;
+    })[0];
+    var form = el.form || null;
+    if (J.visitUi && form) J.visitUi.values = visitValuesOf(form);
+    // 아직 잡힌 실측이 없으면 일정과 같이 보낸다 (submitVisit)
+    if (!row || !row.visit || J.busy) return;
+    J.busy = true;
+    var r = await setVisit(id, 'PATCH', { has_elevator: elevatorBody(el.value) });
+    J.busy = false;
+    if (!r.ok) {
+      if (J.visitUi) J.visitUi.err = r.message || TEXT.generic;
+      else J.msg = r.message || TEXT.generic;
+      render();
+      return;
+    }
+    var list = await fetchList();
+    if (list) J.data = list;
+    if (J.visitUi) {
+      J.visitUi.err = '';
+      if (J.visitUi.values) delete J.visitUi.values.has_elevator; // 이제 서버 값으로 그린다
+    }
+    J.msg = TEXT.doneElevator;
+    render();
+    if (list) changed();
+    detailChanged();
   }
 
   // ── 고객 초대 링크 (2026-11-23 뒤 공정 3차) ─────────────────
@@ -1520,17 +1616,7 @@
   function submitVisit(form) {
     var id = J.visitFor;
     if (!id || !J.visitUi) return;
-    var get = function (name) {
-      var el = form.querySelector('[name="' + name + '"]');
-      return el && typeof el.value === 'string' ? el.value.trim() : '';
-    };
-    var values = {
-      day: get('day'),
-      time: get('time'),
-      assignee_id: get('assignee_id'),
-      assignee_name: get('assignee_name'),
-      note: get('note'),
-    };
+    var values = visitValuesOf(form);
     // 못 넣어서 다시 그려도 적던 값이 남게
     J.visitUi.values = values;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(values.day) || !/^\d{2}:\d{2}$/.test(values.time)) {
@@ -1542,18 +1628,16 @@
       return p.id === id;
     })[0];
     var had = !!(row && row.visit && row.visit.status === 'scheduled');
-    doVisit(
-      id,
-      'PUT',
-      {
-        scheduled_at: values.day + 'T' + values.time + ':00+09:00',
-        assignee_id: values.assignee_id || null,
-        // 구성원을 골랐으면 이름 글은 보내지 않는다
-        assignee_name: values.assignee_id ? null : values.assignee_name || null,
-        note: values.note || null,
-      },
-      had ? TEXT.doneVisitEdit : TEXT.doneVisitSet
-    );
+    var body = {
+      scheduled_at: values.day + 'T' + values.time + ':00+09:00',
+      assignee_id: values.assignee_id || null,
+      // 구성원을 골랐으면 이름 글은 보내지 않는다
+      assignee_name: values.assignee_id ? null : values.assignee_name || null,
+      note: values.note || null,
+    };
+    // 엘리베이터 (DB 0090) — 칸이 있을 때만
+    if (form.querySelector('[name="has_elevator"]')) body.has_elevator = elevatorBody(values.has_elevator);
+    doVisit(id, 'PUT', body, had ? TEXT.doneVisitEdit : TEXT.doneVisitSet);
   }
 
   /** 실측을 잡는다 · 고친다 · 끝낸다 · 취소한다 — 끝나면 목록을 다시 읽고 왼쪽 수 · 할 일 표도 맞춘다 */
@@ -1969,6 +2053,10 @@
 
   function onChange(e) {
     var el = e.target;
+    if (el && el.getAttribute && el.getAttribute('data-pj-elevator') !== null) {
+      changeElevator(el);
+      return;
+    }
     if (!el || el.name !== 'mode' || J.busy) return;
     var form = formOf();
     var v = form ? valuesOf(form) : null;

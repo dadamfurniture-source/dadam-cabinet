@@ -78,11 +78,39 @@ const STYLE = `
   .strip li { flex: 0 0 auto; width: min(62vw, 230px); scroll-snap-align: start; }
   .clip { display: block; width: min(62vw, 230px); height: auto; aspect-ratio: 9 / 16; background: var(--well); margin-right: 16px; }
   .strip img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 5; background: var(--well); }
-  details { padding-right: 16px; font-size: 13.5px; }
-  summary { cursor: pointer; color: var(--ink-60); }
-  summary:focus-visible { outline: 1px solid var(--tan); outline-offset: 2px; }
-  pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; margin: 8px 0 0; padding: 12px 14px; background: var(--well); }
+  .strip a { color: inherit; }
+  .file { font-size: 13px; color: var(--ink-60); padding-right: 16px; }
+  .post { padding-right: 16px; font-size: 13.5px; display: grid; gap: 6px; }
+  .post-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--ink-60); }
+  .copy { font: inherit; font-weight: 400; color: var(--ink); background: transparent; border: 1px solid var(--line-strong); border-radius: 0; padding: 4px 12px; cursor: pointer; }
+  .copy:hover { background: var(--well); }
+  .copy:focus-visible { outline: 1px solid var(--tan); outline-offset: 2px; }
+  .done { font-size: 12.5px; color: var(--tan); }
+  .steps { display: grid; gap: 4px; list-style: decimal inside; font-size: 14px; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; margin: 0; padding: 12px 14px; background: var(--well); }
   footer { font-size: 13px; color: var(--ink-45); border-top: 1px solid var(--line-strong); padding-top: 14px; }
+`;
+
+// 「글 복사」 — 대표님이 직접 올린다(12-03). 클립보드가 막힌 곳(일부 앱 속 창)에서는 글을 골라 두고 길게 눌러 복사하라고 알린다
+const COPY_SCRIPT = `
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('.copy');
+  if (!b) return;
+  const box = b.closest('.post');
+  const pre = box.querySelector('pre');
+  const say = box.querySelector('.done');
+  try {
+    await navigator.clipboard.writeText(pre.textContent);
+    say.textContent = '복사했습니다';
+  } catch {
+    const r = document.createRange();
+    r.selectNodeContents(pre);
+    const sel = getSelection();
+    sel.removeAllRanges();
+    sel.addRange(r);
+    say.textContent = '글을 골라 두었습니다 — 길게 눌러 복사하세요';
+  }
+});
 `;
 
 /** 그 날에 무엇을 다루는지 한 줄. */
@@ -125,18 +153,18 @@ function dayHtml(day, set) {
   // 문구 확인 전인 것(업체 카드)은 올리지 않는다고 그 자리에 적는다
   const hold = set.hold ? `<span class="tag wait">${esc(set.hold)}</span>` : '';
   const video = set.video
-    ? `<video class="clip" controls playsinline preload="metadata"${set.poster ? ` poster="${esc(set.poster)}"` : ''} src="${esc(set.video)}"></video>`
+    ? `<video class="clip" controls playsinline preload="metadata"${set.poster ? ` poster="${esc(set.poster)}"` : ''} src="${esc(set.video)}"></video><a class="file" href="${esc(set.video)}" target="_blank" rel="noopener">영상 파일 열기 — 열린 화면에서 저장</a>`
     : '';
   const slides = (set.files || [])
     .map((f, i) => {
       const tone = day.kind === 'carousel' && day.photos && day.photos[i] ? day.photos[i].tone : '';
       const what = tone ? ` — ${esc(tone)}` : day.kind === 'carousel' ? ' — 안내 장' : '';
-      return `<li><img src="${esc(f)}" alt="${esc(title)} ${i + 1}번째 장${what}" loading="lazy" width="1080" height="1350"></li>`;
+      return `<li><a href="${esc(f)}" target="_blank" rel="noopener"><img src="${esc(f)}" alt="${esc(title)} ${i + 1}번째 장${what}" loading="lazy" width="1080" height="1350"></a></li>`;
     })
     .join('');
   const strip = slides ? `<ol class="strip">${slides}</ol>` : '';
   const caption = set.caption
-    ? `<details><summary>게시 글 보기</summary><pre>${esc(set.caption)}</pre></details>`
+    ? `<div class="post"><div class="post-bar"><span>게시 글</span><button type="button" class="copy">글 복사</button><span class="done" aria-live="polite"></span></div><pre>${esc(set.caption)}</pre></div>`
     : '';
   return `<li class="day">${head}${hold}</div><h2>${esc(title)}</h2><p class="meta">${meta}</p>${video}${strip}${caption}</li>`;
 }
@@ -160,9 +188,11 @@ export function buildReviewHtml(plan, sets = {}) {
     <p class="lede">하루에 하나씩 올립니다. 이번 주는 ${ready.length}개가 준비됐습니다. ${plan.days.length - ready.length ? `나머지 ${plan.days.length - ready.length}개는 아직 만들지 않았습니다.` : '일곱 날이 모두 찼습니다.'}</p>
   </header>
   <p class="how"><strong>빼실 것만 요일로 말씀해 주세요.</strong> 말씀이 없는 것은 그대로 올릴 것으로 둡니다. 사진을 옆으로 밀면 그 날의 장들이 차례로 보입니다. 아직 어디에도 올리지 않았습니다.</p>
+  <ol class="how steps"><li><strong>올리는 날</strong> — 그 날 사진을 눌러 크게 연 뒤 길게 눌러 저장합니다 (영상은 「영상 파일 열기」).</li><li>「글 복사」를 누르고, 인스타그램 새 게시물에 사진을 차례로 고른 뒤 글을 붙여 넣습니다.</li></ol>
   <ol class="days">${plan.days.map((d) => dayHtml(d, sets[d.date])).join('')}</ol>
   <footer>가구 사진은 모두 AI 로 연출한 이미지이며 실제 시공 사진이 아닙니다. 색 이름은 화면과 실제 자재가 다를 수 있습니다.</footer>
 </div>
+<script>${COPY_SCRIPT}</script>
 `;
 }
 

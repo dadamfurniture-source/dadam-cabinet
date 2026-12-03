@@ -293,6 +293,8 @@ export async function listCompanyProjects(env, { user, nowMs = Date.now() }) {
     hold_ready: holdReady,
     // 실측 단계를 쓸 수 있나 (DB 0079 의 표가 있다) — 화면이 그때만 「실측」 줄 · 칸을 낸다
     visit_ready: meta.visit_ready === true,
+    // 실측 칸에서 엘리베이터를 적을 수 있나 (DB 0090 의 칸이 있다) — 화면이 그때만 고르기를 낸다
+    elevator_ready: meta.elevator_ready === true,
     members,
     items: projects.map((p) =>
       projectRow(p, {

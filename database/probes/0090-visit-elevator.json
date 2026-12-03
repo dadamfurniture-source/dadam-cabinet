@@ -1,0 +1,81 @@
+{
+  "title": "0090 실측 엘리베이터 — project_visits.has_elevator (서버만 · 예정 · 끝낸 실측 모두 고친다 · 끝낸 실측의 다른 칸은 그대로 지킨다)",
+  "ids": [
+    "company_x",
+    "customer_x",
+    "project_x",
+    "visit_done",
+    "visit_open"
+  ],
+  "users": [
+    "x_owner_user"
+  ],
+  "setup": [
+    "INSERT INTO public.companies (id, kind, name, plan, status) VALUES ({{company_x}}, 'partner', 'probe X', 'agent', 'active')",
+    "INSERT INTO public.company_members (company_id, user_id, role, status) VALUES ({{company_x}}, {{x_owner_user}}, 'owner', 'active')",
+    "INSERT INTO public.customers (id, company_id, name) VALUES ({{customer_x}}, {{company_x}}, 'probe')",
+    "INSERT INTO public.projects (id, company_id, customer_id, title) VALUES ({{project_x}}, {{company_x}}, {{customer_x}}, 'probe X')",
+    "INSERT INTO public.project_visits (id, company_id, project_id, scheduled_at, created_by) VALUES ({{visit_done}}, {{company_x}}, {{project_x}}, timestamptz '2026-11-20 14:00+09', {{x_owner_user}})",
+    "UPDATE public.project_visits SET status = 'done', done_by = {{x_owner_user}} WHERE id = {{visit_done}}",
+    "INSERT INTO public.project_visits (id, company_id, project_id, scheduled_at, has_elevator, created_by) VALUES ({{visit_open}}, {{company_x}}, {{project_x}}, timestamptz '2026-12-10 14:00+09', true, {{x_owner_user}})"
+  ],
+  "roles": {
+    "anon": {
+      "role": "anon"
+    },
+    "x_owner": {
+      "role": "authenticated",
+      "user": "x_owner_user"
+    },
+    "service_role": {
+      "role": "service_role"
+    }
+  },
+  "checks": [
+    {
+      "name": "읽기 — 서버만 (구성원 · 익명 deny)",
+      "sql": "select count(*) from public.project_visits where project_id = {{project_x}}",
+      "expect": {
+        "anon": "deny",
+        "x_owner": "deny",
+        "service_role": "2"
+      }
+    },
+    {
+      "name": "예정 실측에 넣을 때 적는다 · 끝낸 실측은 미확인(null)으로 시작",
+      "sql": "select (select has_elevator from public.project_visits where id = {{visit_open}})::text || '/' || coalesce((select has_elevator from public.project_visits where id = {{visit_done}})::text, 'null')",
+      "expect": {
+        "anon": "deny",
+        "x_owner": "deny",
+        "service_role": "true/null"
+      }
+    },
+    {
+      "name": "끝낸 실측의 엘리베이터도 고친다 (현장 사실)",
+      "sql": "update public.project_visits set has_elevator = false where id = {{visit_done}}",
+      "expect": {
+        "anon": "deny",
+        "x_owner": "deny",
+        "service_role": "rows:1"
+      }
+    },
+    {
+      "name": "끝낸 실측의 다른 칸은 그대로 지킨다 (0079 지킴이)",
+      "sql": "update public.project_visits set note = 'x' where id = {{visit_done}}",
+      "expect": {
+        "anon": "deny",
+        "x_owner": "deny",
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "예정 실측은 미확인으로 되돌린다",
+      "sql": "update public.project_visits set has_elevator = null where id = {{visit_open}}",
+      "expect": {
+        "anon": "deny",
+        "x_owner": "deny",
+        "service_role": "rows:1"
+      }
+    }
+  ]
+}

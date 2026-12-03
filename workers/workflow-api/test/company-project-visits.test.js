@@ -136,6 +136,7 @@ test('이름 · 순수 — 종류는 실측 하나 · 글자 수 · 누가 할 �
     assignee_name: '나직원',
     note: null,
     done_at: null,
+    has_elevator: null,
   });
   // 구성원이 아닌 사람은 적어 둔 글 그대로, 나간 구성원이면 이름 없이
   assert.equal(visitOf({ ...row, assignee_id: null, assignee_name: '박기사' }, memberOf).assignee_name, '박기사');
@@ -170,7 +171,7 @@ test('흐름 — 실측 일정 잡기 → 날짜 바꾸기 → 완료 처리 →
   const v1 = made.json.data.visit;
   assert.deepEqual(made.json.data, {
     project_id: P1,
-    visit: { id: v1.id, status: 'scheduled', scheduled_at: FAR, assignee_id: STAFF, assignee_name: '나직원', note: '현관 비밀번호 1234', done_at: null },
+    visit: { id: v1.id, status: 'scheduled', scheduled_at: FAR, assignee_id: STAFF, assignee_name: '나직원', note: '현관 비밀번호 1234', done_at: null, has_elevator: null },
   });
   assert.deepEqual(
     fake.db.project_visits.map((v) => [v.company_id, v.project_id, v.kind, v.status, v.created_by]),
@@ -183,7 +184,7 @@ test('흐름 — 실측 일정 잡기 → 날짜 바꾸기 → 완료 처리 →
   // 2) 대표가 고친다 — 같은 줄, 날짜를 지난 날로 · 갈 사람은 글로 (적지 않은 메모는 비운다)
   const moved = await put(fake, P1, { scheduled_at: PAST, assignee_name: ' 박기사 ' });
   assert.equal(moved.status, 200, JSON.stringify(moved.json));
-  assert.deepEqual(moved.json.data.visit, { id: v1.id, status: 'scheduled', scheduled_at: PAST, assignee_id: null, assignee_name: '박기사', note: null, done_at: null });
+  assert.deepEqual(moved.json.data.visit, { id: v1.id, status: 'scheduled', scheduled_at: PAST, assignee_id: null, assignee_name: '박기사', note: null, done_at: null, has_elevator: null });
   assert.equal(fake.db.project_visits.length, 1);
   // 날이 됐다 — 「실측 완료 처리」. 담당자가 아닌 직원에게는 allowed false
   ({ row } = await rowOf(fake, P1));
@@ -309,4 +310,76 @@ test('예정은 프로젝트에 하나 — 그 사이 다른 사람이 잡았으
   const r = await put(fake, P1, { scheduled_at: PAST });
   assert.deepEqual([r.status, r.json.code], [409, 'stale']);
   assert.deepEqual(fake.db.project_visits.map((v) => v.scheduled_at), [FAR]);
+});
+
+// ── 엘리베이터 (2026-12-03 대표님 「현장 엘리베이터는 실측 단계에서 설정할 수 있도록」 — DB 0090) ──
+test('엘리베이터 — 일정과 같이 · 엘리베이터만 · 완료와 같이 · 끝낸 실측도 고친다, 잘못된 값은 422', async () => {
+  const fake = createFake({ tables: tables() });
+  assert.equal((await rowOf(fake, P1)).data.elevator_ready, true);
+  // 일정과 같이 — 있음
+  const made = await put(fake, P1, { scheduled_at: FAR, has_elevator: true });
+  assert.equal(made.status, 200, JSON.stringify(made.json));
+  assert.equal(made.json.data.visit.has_elevator, true);
+  // 날짜만 고치면 그대로
+  assert.equal((await put(fake, P1, { scheduled_at: PAST })).json.data.visit.has_elevator, true);
+  // 엘리베이터만 — 예정인 실측에
+  const only = await patch(fake, P1, { has_elevator: false }, STAFF);
+  assert.equal(only.status, 200, JSON.stringify(only.json));
+  assert.deepEqual(
+    [only.json.data.visit.status, only.json.data.visit.has_elevator],
+    ['scheduled', false]
+  );
+  // 완료와 같이 — 미확인으로
+  const done = await patch(fake, P1, { status: 'done', has_elevator: null });
+  assert.deepEqual(
+    [done.json.data.visit.status, done.json.data.visit.has_elevator],
+    ['done', null]
+  );
+  // 끝낸 실측도 고친다 (현장 사실) — 목록 줄에도 보인다
+  const fix = await patch(fake, P1, { has_elevator: true });
+  assert.equal(fix.status, 200, JSON.stringify(fix.json));
+  assert.deepEqual([fix.json.data.visit.status, fix.json.data.visit.has_elevator], ['done', true]);
+  assert.equal((await rowOf(fake, P1)).row.visit.has_elevator, true);
+  assert.equal(fake.db.project_visits.length, 1);
+  // 일지에는 엘리베이터 값을 적지 않는다
+  assert.equal(JSON.stringify(fake.db.project_events).includes('elevator'), false);
+  // 잘못된 값 · 실측이 없는 프로젝트
+  for (const v of ['yes', 1, 'true']) {
+    const r = await patch(fake, P1, { has_elevator: v });
+    assert.equal(r.status, 422, JSON.stringify(r.json));
+  }
+  assert.equal((await put(fake, P1, { scheduled_at: FAR, has_elevator: 'no' })).status, 422);
+  const none = await patch(fake, P2, { has_elevator: true });
+  assert.deepEqual([none.status, none.json.code], [409, 'no_visit']);
+  // 담당자가 아닌 직원은 못 적는다
+  assert.equal((await patch(fake, P1, { has_elevator: false }, STAFF2)).status, 403);
+});
+
+test('엘리베이터 — DB 0090 전: elevator_ready false, 일정 · 완료는 그대로, 엘리베이터를 보내면 409 db_pending', async () => {
+  const missing = () =>
+    new Response(
+      JSON.stringify({
+        code: '42703',
+        message: 'column project_visits.has_elevator does not exist',
+      }),
+      { status: 400, headers: { 'Content-Type': 'application/json' } }
+    );
+  const fake = createFake({
+    tables: tables(),
+    before: (method, table, params, body) =>
+      table === 'project_visits' &&
+      (/has_elevator/.test(params.get('select') || '') || (body && 'has_elevator' in body))
+        ? missing()
+        : null,
+  });
+  const { data } = await rowOf(fake, P1);
+  assert.deepEqual([data.visit_ready, data.elevator_ready], [true, false]);
+  const made = await put(fake, P1, { scheduled_at: FAR });
+  assert.equal(made.status, 200, JSON.stringify(made.json));
+  assert.equal(made.json.data.visit.has_elevator, null);
+  const r = await put(fake, P1, { scheduled_at: FAR, has_elevator: true });
+  assert.deepEqual([r.status, r.json.code], [409, 'db_pending']);
+  const p = await patch(fake, P1, { has_elevator: true });
+  assert.deepEqual([p.status, p.json.code], [409, 'db_pending']);
+  assert.equal((await patch(fake, P1, { status: 'done' })).status, 200);
 });

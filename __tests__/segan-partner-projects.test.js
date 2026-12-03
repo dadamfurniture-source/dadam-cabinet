@@ -1137,6 +1137,60 @@ describe('프로젝트 관리 — 단계로 거른 보기 (segan/me.js 가 setVi
     expect(rowOf(P1).querySelector('a[data-next="design_start"]').textContent).toBe('설계 시작');
   });
 
+  test('실측 — 엘리베이터 (DB 0090): elevator_ready 일 때만 칸, 일정과 같이 보내고 · 잡힌 뒤에는 고르는 즉시 적는다 · 줄에 한 줄', async () => {
+    // 0090 전 — 칸 없음, 일정 본문에 엘리베이터 없음
+    let items = [item(P1, '실측 전', { step: 'consult', next: next('measure_plan', '실측 일정 잡기', 'visit'), visit: null })];
+    let ready = false;
+    const sent = [];
+    await load({
+      list: () => ok(projects({ visit_ready: true, elevator_ready: ready, members: MEMBERS, items })),
+      visit: (body, url, method) => {
+        sent.push([method, body]);
+        const had = items[0].visit || visitOf({});
+        const v = { ...had };
+        if ('has_elevator' in body) v.has_elevator = body.has_elevator;
+        items = [{ ...items[0], step: 'measure', next: next('measure_wait', '실측 예정', 'visit', { wait: true, allowed: false, at: '2026-11-25T05:00:00.000Z' }), visit: v }];
+        return ok({ project_id: P1, visit: v });
+      },
+    });
+    await flush();
+    await openScreen('partner-projects');
+    withPage();
+    await window.SeganPartnerProjects.reload();
+    nextVisit(P1).click();
+    await flush();
+    expect(visitForm(P1).querySelector('[name="has_elevator"]')).toBeNull();
+    visitForm(P1).querySelector('[name="day"]').value = '2026-11-25';
+    visitForm(P1).querySelector('[name="time"]').value = '14:00';
+    visitForm(P1).dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await flush();
+    expect('has_elevator' in sent[0][1]).toBe(false);
+
+    // 0090 뒤 — 칸(미확인 · 있음 · 없음), 고르는 즉시 PATCH { has_elevator }
+    ready = true;
+    await window.SeganPartnerProjects.reload();
+    await flush();
+    visitBtn(P1).click();
+    const sel = () => visitForm(P1).querySelector('select[name="has_elevator"]');
+    expect([...sel().querySelectorAll('option')].map((o) => o.textContent)).toEqual(['미확인', '있음', '없음 — 계단 · 사다리차']);
+    expect(sel().value).toBe('');
+    visitForm(P1).querySelector('[name="note"]').value = '적던 메모';
+    sel().value = 'no';
+    sel().dispatchEvent(new Event('change', { bubbles: true }));
+    await flush();
+    expect(sent[1]).toEqual(['PATCH', { has_elevator: false }]);
+    expect(area(P1).querySelector('.me-pt-msg').textContent).toBe('엘리베이터를 적었습니다.');
+    expect(sel().value).toBe('no'); // 칸은 펼친 채 · 서버 값
+    expect(visitForm(P1).querySelector('[name="note"]').value).toBe('적던 메모'); // 적던 일정 값은 그대로
+    expect(rowOf(P1).querySelector('[data-pj="visit"]').textContent).toBe('실측 11.25 (수) 14:00 · 엘리베이터 없음');
+    // 일정 고치기에도 같이 간다
+    sel().value = 'yes';
+    visitForm(P1).dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await flush();
+    const put = sent.filter((x) => x[0] === 'PUT').pop()[1];
+    expect(put.has_elevator).toBe(true);
+  });
+
   test('실측 — 줄의 「실측 완료 처리」는 바로 보낸다 · 서버가 거절하면 그 글을 알린다 · 대표 · 실장 · 담당자가 아니면 단추 없이 글만', async () => {
     const items = [
       item(P1, '실측 날', {
