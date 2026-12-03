@@ -50,10 +50,13 @@ const CAROUSEL_DAYS = {
   4: [
     ['storage', 'fridge-wall'],
     ['storage', 'home-cafe'],
+    ['storage', 'shoe-entry'],
   ],
   6: [
     ['storage', 'dining-storage'],
     ['wardrobe', 'desk-niche'],
+    ['wardrobe', 'vanity'],
+    ['storage', 'study-wall'],
   ],
 };
 
@@ -71,6 +74,9 @@ const TITLE_WORD = {
   'fridge-wall': '냉장고장',
   'home-cafe': '홈카페장',
   'dining-storage': '수납장',
+  'shoe-entry': '신발장',
+  vanity: '화장대',
+  'study-wall': '서재',
 };
 
 /** 매거진 글 — 토요일 요약 카드가 차례로 다룬다 (segan/blog-*.html). */
@@ -143,9 +149,9 @@ function carouselDay(week, day, date) {
     home: pick(SHOOT_HOMES, n),
     shot: pick(SET_SHOTS, week + slot),
     light: pick(SHOOT_LIGHTS, week * 3 + day),
-    props: pick(SHOOT_PROPS[subject], n),
+    props: pick(layout.props || SHOOT_PROPS[subject], n),
     tone: tones[0],
-    surface: isRoom ? null : pick(SHOOT_SURFACES, n),
+    surface: isRoom || layout.noSurface ? null : pick(SHOOT_SURFACES, n),
     floor: pick(SHOOT_FLOORS, week + day),
     table: isRoom ? pick(SHOOT_SOFT, n) : pick(SHOOT_TABLES, n),
   };
