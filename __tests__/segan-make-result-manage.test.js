@@ -530,7 +530,7 @@ describe('다시 생성 — 크레딧이 다시 든다 (화면 안에서 한 번
     $('mkRegenYes').click();
     await until(() => $('mkBoxMsg').textContent);
     expect($('mkBoxMsg').textContent).toBe(
-      '크레딧이 부족합니다. 구독을 올리면 더 만들 수 있습니다.'
+      '크레딧이 부족합니다. 구독 화면에서 크레딧을 충전하거나 구독을 올리면 더 만들 수 있습니다.'
     );
     expect($('mkRegenAsk').hidden).toBe(true);
     expect(M.go).not.toHaveBeenCalled();

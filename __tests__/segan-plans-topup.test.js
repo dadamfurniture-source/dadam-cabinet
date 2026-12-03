@@ -104,6 +104,11 @@ async function load(options = {}) {
           client_key: 'ck',
         },
       });
+    if (u === `${PAY}/credit-topups/refund-request`)
+      return ok({
+        success: true,
+        data: { topup: { ...PAID, refund_requested_at: '2026-12-10T00:00:00Z' } },
+      });
     if (u === `${PAY}/credit-topups/cancel`)
       return ok({ success: true, data: { topup: { ...PAID, status: 'cancelled' } } });
     throw new Error('예상하지 못한 요청: ' + u);
@@ -228,6 +233,43 @@ describe('구독 화면 — 크레딧 충전 칸', () => {
       id: PAID.id,
     });
     expect(text($('#plTopupMsg'))).toBe('결제를 취소했습니다.');
+  });
+
+  test('내역 — 7일 지난 · 일부 쓴 줄에 「환불 신청」 → 지금 기준 금액을 보이고 한 번 더 묻고 신청, 신청한 줄은 「신청함」', async () => {
+    const used = {
+      ...PAID,
+      id: '22222222-2222-4222-8222-222222222222',
+      remaining: 120,
+      cancellable: false,
+      refund_estimate_krw: 10125,
+    };
+    const asked = {
+      ...used,
+      id: '33333333-3333-4333-8333-333333333333',
+      refund_requested_at: '2026-12-10T00:00:00Z',
+    };
+    const { calls } = await load({
+      list: {
+        status: 200,
+        body: { success: true, data: { scope: 'personal', can_buy: true, items: [used, asked] } },
+      },
+    });
+    const [li, li2] = document.querySelectorAll('#plTopupList li');
+    expect(li.querySelector('.in-btn').textContent).toBe('환불 신청');
+    expect(text(li2)).toContain('환불 신청함 — 본사가 확인한 뒤 돌려드립니다');
+    expect(li2.querySelector('.in-btn')).toBeNull();
+    click(li.querySelector('.in-btn'));
+    expect(text(li.querySelector('.pl-tu-ask'))).toContain(
+      '남은 120 크레딧의 환불을 신청합니다. 지금 기준으로 10,125원을 돌려받습니다'
+    );
+    click(li.querySelector('.pl-tu-ask .in-btn'));
+    await tick();
+    expect(calls.find((c) => c.url === `${PAY}/credit-topups/refund-request`).body).toEqual({
+      id: used.id,
+    });
+    expect(text($('#plTopupMsg'))).toBe(
+      '환불을 신청했습니다. 본사가 확인한 뒤 3영업일 안에 결제한 카드로 돌려드립니다.'
+    );
   });
 
   test('화면에 금액 · 크레딧 숫자를 적어 두지 않는다 (서버 값만)', () => {

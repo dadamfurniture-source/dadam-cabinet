@@ -480,6 +480,11 @@
   word-break: keep-all;
 }
 
+.pl-topup-list .pl-tu-pending {
+  font-size: 12.5px;
+  color: var(--v5-tan);
+}
+
 .pl-topup-list .pl-tu-sub {
   flex-basis: 100%;
   font-size: 12px;

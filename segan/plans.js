@@ -15,6 +15,7 @@
      고객에게 열기 전(packs.open=false)에는 서버가 관리자에게만 내역을 준다 → 관리자에게만 보인다 (「본사 확인용」 표시)
      금액 고르기 → 결제 전 확인 글 · 동의 칸 → POST /credit-topups/checkout { amount_krw, agreed: true } → 토스 결제창(CARD)
      → 돌아오면 segan/pay.html 이 승인한다 (pay.js). 7일 안 · 미사용 충전분은 내역에서 「결제 취소」 (POST /credit-topups/cancel)
+     그 밖의 남은 충전분은 「환불 신청」 (POST /credit-topups/refund-request — 신청만, 본사가 확인한 뒤 돌려준다 · 2026-12-03 5단계)
      금액 · 크레딧 · 환불 비율은 서버 값 그대로 — 이 파일에 적지 않는다
 
    가입 단추: Manager · Expert 「결제하고 시작」, Agent 「신청하기」 — 모두 me.html#partner
@@ -154,6 +155,10 @@
     cancelAsk: '{won} 결제를 취소합니다. {cr} 크레딧이 빠집니다.',
     cancelled: '결제를 취소했습니다.',
     cancelFail: '취소하지 못했습니다. 잠시 뒤 다시 시도해 주세요.',
+    refundAsk: '남은 {cr} 크레딧의 환불을 신청합니다. 지금 기준으로 {won}을 돌려받습니다 (본사가 확인할 때 남은 크레딧으로 다시 셉니다).',
+    refundDone: '환불을 신청했습니다. 본사가 확인한 뒤 3영업일 안에 결제한 카드로 돌려드립니다.',
+    refundPending: '환불 신청함 — 본사가 확인한 뒤 돌려드립니다',
+    refundFail: '신청하지 못했습니다. 잠시 뒤 다시 시도해 주세요.',
     status: { paid: '사용 중', cancelled: '결제 취소', refunded: '환불', expired: '기간 끝' },
   };
   var ts = { packs: [], pick: null, session: null, base: '', cost: null, data: null, busy: false };
@@ -265,6 +270,17 @@
           askCancel(li, t);
         });
         li.appendChild(btn);
+      } else if (t.status === 'paid' && t.remaining > 0 && ts.data.can_buy) {
+        if (t.refund_requested_at) {
+          li.appendChild(el('span', 'pl-tu-pending', TOPUP.refundPending));
+        } else {
+          var rb = el('button', 'in-btn', '환불 신청');
+          rb.type = 'button';
+          rb.addEventListener('click', function () {
+            askRefund(li, t);
+          });
+          li.appendChild(rb);
+        }
       }
       var sub = day(t.paid_at) + (t.expires_at && t.status === 'paid' ? ' · ' + day(t.expires_at) + '까지' : '');
       if (t.refund_amount_krw != null) sub += ' · 돌려받은 금액 ' + num(t.refund_amount_krw) + '원';
@@ -290,6 +306,34 @@
         msg.textContent = r.ok ? TOPUP.cancelled : r.body.message || TOPUP.cancelFail;
       } catch {
         msg.textContent = TOPUP.cancelFail;
+      }
+      await reloadTopups();
+    });
+    ask.appendChild(yes);
+    li.appendChild(ask);
+  }
+
+  /** 환불 신청 — 지금 기준 금액을 보이고 한 번 더 묻는다 (신청만 — 본사가 처리한다) */
+  function askRefund(li, t) {
+    if (li.querySelector('.pl-tu-ask')) return;
+    var ask = el('div', 'pl-tu-sub pl-tu-ask');
+    ask.appendChild(
+      el(
+        'span',
+        '',
+        TOPUP.refundAsk.replace('{cr}', num(t.remaining)).replace('{won}', num(t.refund_estimate_krw || 0) + '원') + ' '
+      )
+    );
+    var yes = el('button', 'in-btn', '신청하기');
+    yes.type = 'button';
+    yes.addEventListener('click', async function () {
+      yes.disabled = true;
+      var msg = $('plTopupMsg');
+      try {
+        var r = await topupFetch('POST', '/credit-topups/refund-request', { id: t.id });
+        msg.textContent = r.ok ? TOPUP.refundDone : r.body.message || TOPUP.refundFail;
+      } catch {
+        msg.textContent = TOPUP.refundFail;
       }
       await reloadTopups();
     });
