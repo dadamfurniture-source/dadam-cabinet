@@ -1327,8 +1327,10 @@
     //   홈카페장: 도어 없으면 + 23 (bom-homecafe-rules OPEN_SIDE_D_PLUS), 도어 있으면 측판 = 몸통 (plus 0 — 보통 장처럼 몸통 앞 + 틈 5 + 도어, bom-homecafe-rules)
     const plus = FP && bodyD > 0 && (bi ? D >= bodyD + FP - 0.5 : Math.abs(D - bodyD - FP) < 0.5) ? FP : 0;
     const ext = bi && plus ? Math.max(0, D - bodyD - plus) : 0;
-    const zBack = plus ? -bodyD / 2 - ext : -(D - plus) / 2, zFront = zBack + D;
-    const zBodyFront = zFront - plus;   // 몸통 앞선 — 상몰딩 · 밥솥장 위 목대 · 좌대가 이웃 장과 같은 자리
+    //   2026-12-04 대표님 세 번째 검수 「앞선으로 3들어간 모듈 땡겨서 도어 앞선에 맞추면 되잖아」: 상자를 앞으로 PULL_FORWARD(3) 당겨 앞면 = 이웃 도어 앞면 (몸통 + 23). 몸통 앞선 자리(상몰딩 · 목대 · 좌대)는 그대로
+    const pull = plus ? (Number(OpenRules.RULES.PULL_FORWARD) || 0) : 0;
+    const zBack = plus ? -bodyD / 2 - ext + pull : -(D - plus) / 2, zFront = zBack + D;
+    const zBodyFront = zFront - plus - pull;   // 몸통 앞선 — 상몰딩 · 밥솥장 위 목대 · 좌대가 이웃 장과 같은 자리
     const parts = [], unplaced = [];
     const hcShelves = [];   // 홈카페장 선반 — 아래에서 구조 자리(opts.shelfY) 순으로
     const skip = (row, reason) => unplaced.push({ rowPartId: row.partId, moduleKey: mk, part: row.part, qty: row.qty, reason });
@@ -1409,6 +1411,8 @@
         box: { W, H, D, T },
         // 상자가 몸통 앞으로 나온 길이 (2026-11-20 — 오픈 상자 + 20). 다리발 · 좌대는 몸통 깊이(D − frontPlus) 자리
         ...(plus ? { frontPlus: plus } : {}),
+        // 상자를 앞으로 당긴 길이 — 앞면 = 몸통 앞 + frontPlus + pullForward (2026-12-04 이웃 도어 앞면)
+        ...(pull ? { pullForward: pull } : {}),
         // 몸통 뒤끝보다 뒤로 나간 길이 — 빌트인 오븐장 니치가 깊을 때 (2026-11-21)
         ...(ext ? { backPlus: ext } : {}),
         sakuri: false,
