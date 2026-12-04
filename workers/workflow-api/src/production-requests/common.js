@@ -61,7 +61,7 @@ export const STATUS_LABEL = Object.freeze({
   recommended: '추천 도착',
   chosen: '팩토리 답 기다림',
   held: '제작 대기',
-  accepted: '팩토리가 받음',
+  accepted: '제작 요청 완료',
   declined: '팩토리가 못 받음',
   expired: '팩토리 답 없음',
   cancelled: '거둠',

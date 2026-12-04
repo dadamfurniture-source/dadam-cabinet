@@ -575,7 +575,7 @@ describe('Manager — 목록 · 단계 · 추천 카드', () => {
       '추천 도착',
       '팩토리 답',
       '제작 대기',
-      '제작 시작',
+      '제작 요청 완료',
     ]);
     expect(d.querySelector('[aria-current="step"]').textContent).toBe('추천 도착');
     expect(steps.filter((s) => s.classList.contains('me-step--done'))).toHaveLength(3);
@@ -1284,7 +1284,7 @@ describe('Manager — 제작 대기 · 제작 시작(계약금 완료) (2026-12-
     expect(box().querySelector('[data-act="start"]')).toBeNull();
   });
 
-  test('제작 시작 → 가운데 창으로 한 번 묻고 → POST start → 「제작을 시작했습니다」, 목록을 다시 읽는다', async () => {
+  test('제작 시작 → 가운데 창으로 한 번 묻고 → POST start → 「제작 요청 완료」, 목록을 다시 읽는다', async () => {
     let started = false;
     const calls = await loadHeld(null, null, {
       list: () =>
@@ -1296,7 +1296,7 @@ describe('Manager — 제작 대기 · 제작 시작(계약금 완료) (2026-12-
             started
               ? req(R1, {
                   status: 'accepted',
-                  label: '팩토리가 받음',
+                  label: '제작 요청 완료',
                   can_choose: false,
                   can_cancel: false,
                   factory: { company_id: F2, name: '다라 가구' },
@@ -1309,7 +1309,7 @@ describe('Manager — 제작 대기 · 제작 시작(계약금 완료) (2026-12-
           started
             ? heldDetail(R1, {
                 status: 'accepted',
-                label: '팩토리가 받음',
+                label: '제작 요청 완료',
                 can_start: false,
                 can_cancel: false,
               })
@@ -1332,13 +1332,13 @@ describe('Manager — 제작 대기 · 제작 시작(계약금 완료) (2026-12-
     expect(dialog().textContent).toContain('그 뒤에는 의뢰를 거둘 수 없습니다');
     await click(dialog().querySelector('[data-confirm="yes"]'));
     await until(() =>
-      box().textContent.includes('제작을 시작했습니다. 설계 사본이 팩토리로 넘어갔습니다.')
+      box().textContent.includes('제작 요청 완료 — 설계 사본이 팩토리로 넘어갔습니다.')
     );
     expect(posts(calls, /\/start$/).map((f) => [f.url, f.body])).toEqual([
       [WORK + `/production-requests/${R1}/start`, undefined],
     ]);
     expect(box().querySelector(`[data-request="${R1}"] .me-badge`).textContent).toBe(
-      '팩토리가 받음'
+      '제작 요청 완료'
     );
     expect(box().querySelector('[data-act="start"]')).toBeNull();
   });
@@ -1900,7 +1900,7 @@ describe('Manager — 받은 팩토리의 진행 단계를 따라간다 (2026-12
   const acceptedReq = (extra = {}) =>
     req(R1, {
       status: 'accepted',
-      label: '팩토리가 받음',
+      label: '제작 요청 완료',
       can_choose: false,
       can_cancel: false,
       factory: { company_id: F2, name: '다라 가구' },
