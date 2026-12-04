@@ -60,6 +60,9 @@ export const EVENT_LABEL = Object.freeze({
   customer_invited: '고객을 앱에 초대했습니다',
   customer_joined: '고객이 앱에서 프로젝트를 이었습니다',
   install_change_requested: '고객이 설치 날을 바꿔 달라고 했습니다',
+  // 다섯째 묶음 (2026-12-04 전체 워크플로우 4차, DB 0099) — 고객 전용 링크
+  customer_link_created: '고객 전용 링크를 만들었습니다',
+  customer_link_closed: '고객 전용 링크를 닫았습니다',
   // 넷째 묶음 (2026-12-03 전체 워크플로우 3차, DB 0097) — 받은 팩토리의 진행 단계 (팩토리 프로젝트)
   request_stage_in_production: '생산을 시작했습니다',
   request_stage_shipped: '출고했습니다',
@@ -144,6 +147,8 @@ export function eventKind(ev) {
       return { kind: 'design_started', ref: subject, go: null };
     case 'customer_invited':
     case 'customer_joined':
+    case 'customer_link_created':
+    case 'customer_link_closed':
       return { kind: e.type, ref: subject, go: null };
     case 'install_change_requested':
       return { kind: e.type, ref: subject, go: 'p-install' };

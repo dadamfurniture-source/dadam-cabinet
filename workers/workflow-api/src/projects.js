@@ -178,6 +178,15 @@ const LINKED_ROW_LIMIT = '500';
  * 싱크대가 먼저 끝나도 붙박이장이 남았으면 아직 「수주」 단계다. 수주가 하나면 예전과 같다)
  */
 export const PROJECT_STAGES = Object.freeze(['consult', 'render', 'design', 'quote', 'order', 'installed']);
+/** 단계 이름 — 앱 고객 화면(segan/me.js PROJECT_STAGES)과 같은 말. 고객 전용 링크(src/customer-link.js)가 싣는다 */
+export const PROJECT_STAGE_LABELS = Object.freeze({
+  consult: '상담',
+  render: '연출컷',
+  design: '설계',
+  quote: '견적',
+  order: '수주',
+  installed: '시공 완료',
+});
 
 export function projectStage({ orders = [], hasQuote = false, hasDesign = false, hasRender = false }) {
   if (orders.length && orders.every((o) => o.status === 'completed')) return 'installed';
@@ -395,7 +404,7 @@ export const MY_REPORTS_MAX = 3;
  *   by = 쓴 팩토리 이름(팩토리가 쓴 줄), 아니면 그 수주 업체 이름. 누른 사람 · 업체 id 는 싣지 않는다.
  * 표가 없으면(0043 전) 빈 것, 쓴 팩토리 칸이 없으면(0097 전) 그 칸 없이 읽는다.
  */
-async function reportsOf(env, orders, companyName) {
+export async function reportsOf(env, orders, companyName) {
   const out = new Map();
   const projectOf = new Map(orders.map((o) => [o.id, o.project_id]));
   const ids = [...projectOf.keys()];

@@ -159,7 +159,7 @@ describe('0077 — 서버가 넣는 알림 종류', () => {
   test('코드 목록 = 0077 목록 (차례만 다름) · 맨 끝 셋이 이 차례', () => {
     const after = kindsIn(/notification_outbox_kind_check CHECK \(([^;]+)\);/.exec(f)[1]);
     // 뒤 번호 0082 가 A/S 팩토리 · 설치 날 변경 요청 둘을, 0095 가 크레딧 충전 셋을 맨 끝에 더한다 (db-migration-0082 · 0095 시험이 본다)
-    const LATER = ['as_factory', 'install_change', 'topup_charged', 'topup_auto_stopped', 'topup_expiring', 'production_stage', 'production_install'];
+    const LATER = ['as_factory', 'install_change', 'topup_charged', 'topup_auto_stopped', 'topup_expiring', 'production_stage', 'production_install', 'measure_visit'];
     const all = listOf(messages, 'NOTIFICATION_KINDS');
     expect(all.slice(-LATER.length)).toEqual(LATER);
     const inCode = all.filter((k) => !LATER.includes(k));

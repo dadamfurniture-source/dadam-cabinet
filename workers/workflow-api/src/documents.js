@@ -676,6 +676,15 @@ export async function openSharedDocument(env, request, { token, pin }) {
     throw new NotFoundError('링크를 찾을 수 없습니다');
   }
 
+  return openDocument(env, request, doc, { pin });
+}
+
+/**
+ * 이미 찾은 문서 줄을 연다 — 기한 · 회수 · PIN(잠금 포함) 확인, 동결본 읽기, 열람 흔적.
+ * 확인서 공유 링크(openSharedDocument)와 고객 전용 링크(src/customer-link.js — 그 프로젝트의 확인서인지는 부르는 쪽이 본다)가 같이 쓴다.
+ * @param {object} doc  design_documents 줄 전체 (select *)
+ */
+export async function openDocument(env, request, doc, { pin } = {}) {
   const access = checkAccessible(doc);
   if (!access.ok) {
     await logAccess(env, doc.id, access.reason === 'expired' ? 'expired' : 'view', request);
@@ -765,7 +774,26 @@ export async function recordDecision(env, request, { token, pin, decision, signe
   }
 
   const { doc, snapshot } = await openSharedDocument(env, request, { token, pin });
+  return decideOpened(env, request, { doc, snapshot, decision, signerName, memo, reasons });
+}
 
+/**
+ * 고객 전용 링크로 연 확인서의 승인 · 수정 요청 (src/customer-link.js) — 받는 값 · 확인 · 기록은 recordDecision 과 같다.
+ * @param {object} doc  design_documents 줄 전체 (부르는 쪽이 그 프로젝트의 확인서인지 이미 봤다)
+ */
+export async function recordDecisionForDocument(env, request, { doc: found, pin, decision, signerName, memo, reasons }) {
+  if (!['approved', 'rejected'].includes(decision)) {
+    throw new ValidationError('decision 은 approved 또는 rejected 여야 합니다');
+  }
+  if (!signerName || !String(signerName).trim()) {
+    throw new ValidationError('성함을 입력해 주세요');
+  }
+  const { doc, snapshot } = await openDocument(env, request, found, { pin });
+  return decideOpened(env, request, { doc, snapshot, decision, signerName, memo, reasons });
+}
+
+/** 연 문서에 답을 적는다 — 이미 답한 문서 · 내용이 바뀐 문서는 409 */
+async function decideOpened(env, request, { doc, snapshot, decision, signerName, memo, reasons }) {
   if (doc.decision) {
     throw new ConflictError('이미 처리된 확인서입니다');
   }

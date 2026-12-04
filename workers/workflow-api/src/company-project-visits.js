@@ -19,6 +19,15 @@
  *   PATCH { has_elevator } 만 보내면 예정인 실측, 없으면 가장 최근에 끝낸 실측에 적는다 (끝낸 실측도 고친다 — 현장 사실).
  *   상판 발주서 · 시공 지시서 · 작업자 현장 정보는 이 값을 설계 값보다 먼저 읽는다 (site-info.js visitElevatorOf).
  *   0090 전이면 목록은 elevator_ready false, 엘리베이터를 보내면 409 db_pending (일정 · 완료는 그대로 된다).
+ *
+ * 실측 담당자 알림 (2026-12-04 전체 워크플로우 4차 — DB 0099 알림 종류 measure_visit)
+ *   PUT 뒤에 그 실측을 갈 구성원(assignee_id), 없으면 프로젝트 담당자에게 「실측 일정이 잡혔습니다 · 12.10(수) 14:00」
+ *   (날짜를 바꿨으면 「바뀌었습니다」). 아무도 없으면 보내지 않는다. 고친 사람 자신이어도 보낸다.
+ *   같은 사람 · 같은 시각은 한 번만 (dedupe measure_visit:<실측 id>:<사람>:<시각>) — 메모만 고친 것은 다시 가지 않고,
+ *   갈 사람을 바꾸면 새 사람에게 간다.
+ *   runMeasureReminder (1분 cron 의 하루 한 번 MEASURE_REMIND_UTC — 18:00 KST) 내일(KST) 예정인 실측마다 「내일 실측」 한 번
+ *   (dedupe …:<시각>:d-1). 진행 중이고 휴지통에 없는 프로젝트만.
+ *   DB 0099 전이면(알림 종류가 아직 없다) 조용히 건너뛴다 (customer-link.js customerLinkReady).
  */
 
 import {
@@ -36,6 +45,10 @@ import { projectCompanyOf } from './company-projects.js';
 import { membersOf } from './company-assignee.js';
 import { isMissingRelation } from './work-order-data.js';
 import { logProject } from './project-log.js';
+import { notifyRoles } from './push/outbox.js';
+import { buildMessage } from './push/messages.js';
+import { customerLinkReady } from './customer-link.js';
+import { liveProjects } from './project-live.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** DB 의 글자 수 제약과 같다 (0079 project_visits_len_check) */
@@ -259,6 +272,7 @@ export async function setProjectVisit(env, { user, params, body, ctx }) {
     }
     if (!row || !row.id) throw conflict('실측 일정을 넣지 못했습니다', 'not_saved');
     await event('schedule_added', row.id, { type: 'measurement' });
+    await later(ctx, notifyMeasureVisit(env, { companyId: company.id, visit: row, projectAssigneeId: project.assignee_id, change: 'set' }));
     return { project_id: project.id, visit: visitOf(row, memberOf) };
   }
 
@@ -272,8 +286,12 @@ export async function setProjectVisit(env, { user, params, body, ctx }) {
   const row = Array.isArray(rows) ? rows[0] : rows;
   if (!row) throw stale();
   // 일지에는 날짜를 바꾼 것만 (갈 사람 · 메모만 고친 것은 적지 않는다)
-  if (Date.parse(open.scheduled_at) !== Date.parse(scheduledAt))
-    await event('schedule_changed', open.id, { type: 'measurement', moved: true });
+  const moved = Date.parse(open.scheduled_at) !== Date.parse(scheduledAt);
+  if (moved) await event('schedule_changed', open.id, { type: 'measurement', moved: true });
+  await later(
+    ctx,
+    notifyMeasureVisit(env, { companyId: company.id, visit: row, projectAssigneeId: project.assignee_id, change: moved ? 'moved' : 'set' })
+  );
   return { project_id: project.id, visit: visitOf(row, memberOf) };
 }
 
@@ -334,4 +352,111 @@ async function setVisitElevator(env, { company, project, open, elevator }) {
   if (!row) throw stale();
   const members = await membersOf(env, company.id);
   return { project_id: project.id, visit: visitOf(row, new Map(members.map((m) => [m.user_id, m]))) };
+}
+
+// ===== 실측 담당자 알림 (DB 0099 measure_visit) =====
+
+/** 하루 한 번 「내일 실측」을 보내는 1분 — UTC 09:00 = 18:00 KST */
+export const MEASURE_REMIND_UTC = Object.freeze({ hour: 9, minute: 0 });
+const DAY_MS = 24 * 3600 * 1000;
+const KST_MS = 9 * 3600 * 1000;
+
+/** 이 cron 시각이 「내일 실측」을 보내는 1분인가 */
+export function isMeasureRemindTime(ms) {
+  const t = new Date(ms);
+  return t.getUTCHours() === MEASURE_REMIND_UTC.hour && t.getUTCMinutes() === MEASURE_REMIND_UTC.minute;
+}
+
+/** 응답을 막지 않고 뒤에서 (ctx 가 없으면 기다린다 — 시험) */
+async function later(ctx, job) {
+  if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(job);
+  else await job;
+}
+
+const isoOf = (v) => {
+  const t = Date.parse(v || '');
+  return Number.isFinite(t) ? new Date(t).toISOString() : null;
+};
+
+/**
+ * 실측 알림 한 사람에게 — 갈 구성원, 없으면 프로젝트 담당자. 아무도 없거나 DB 0099 전이면 0. 던지지 않는다.
+ * @param {{ companyId, visit: { id, scheduled_at, assignee_id }, projectAssigneeId, change: 'set'|'moved'|'tomorrow' }} a
+ */
+export async function notifyMeasureVisit(env, { companyId, visit, projectAssigneeId = null, change }) {
+  try {
+    const to = (visit && visit.assignee_id) || projectAssigneeId || null;
+    const at = isoOf(visit && visit.scheduled_at);
+    if (!to || !at || !visit.id) return 0;
+    if (!(await customerLinkReady(env))) return 0;
+    const msg = buildMessage('measure_visit', { change, at });
+    if (!msg) return 0;
+    return await notifyRoles(env, {
+      companyId,
+      roles: [],
+      userIds: [to],
+      kind: 'measure_visit',
+      ...msg,
+      refId: visit.id,
+      dedupeSuffix: change === 'tomorrow' ? `${at}:d-1` : at,
+    });
+  } catch (e) {
+    console.warn('[visits] 실측 알림 실패:', e && e.statusCode ? e.statusCode : 'error');
+    return 0;
+  }
+}
+
+/** 한 번에 훑는 내일 실측 수 상한 */
+const REMIND_LIMIT = '500';
+
+/**
+ * 내일(KST) 예정인 실측마다 「내일 실측」 (1분 cron 의 MEASURE_REMIND_UTC). 던지지 않는다.
+ * @returns {Promise<{ sent: number, skipped?: string }>}
+ */
+export async function runMeasureReminder(env, { nowMs = Date.now() } = {}) {
+  try {
+    if (!(await customerLinkReady(env, nowMs))) return { sent: 0, skipped: 'db' };
+    const k = new Date(nowMs + KST_MS);
+    const start = Date.UTC(k.getUTCFullYear(), k.getUTCMonth(), k.getUTCDate() + 1) - KST_MS;
+    const end = start + DAY_MS;
+    let rows;
+    try {
+      rows =
+        (await selectMany(env, 'project_visits', {
+          kind: `eq.${VISIT_KIND}`,
+          status: 'eq.scheduled',
+          scheduled_at: `gte.${new Date(start).toISOString()}`,
+          select: 'id,company_id,project_id,scheduled_at,assignee_id',
+          order: 'scheduled_at.asc',
+          limit: REMIND_LIMIT,
+        })) || [];
+    } catch (e) {
+      if (isMissingRelation(e)) return { sent: 0, skipped: 'db' };
+      throw e;
+    }
+    // 끝(모레 0시)은 여기서 거른다 — 같은 칸에 거르기 둘을 싣지 않는다
+    const due = rows.filter((r) => {
+      const t = Date.parse(r.scheduled_at || '');
+      return Number.isFinite(t) && t >= start && t < end;
+    });
+    if (!due.length) return { sent: 0 };
+    const projects =
+      (await selectMany(env, 'projects', {
+        id: `in.(${[...new Set(due.map((r) => r.project_id))].join(',')})`,
+        status: 'eq.active',
+        ...(await liveProjects(env, nowMs)),
+        select: 'id,company_id,assignee_id',
+        limit: REMIND_LIMIT,
+      })) || [];
+    const projectOf = new Map(projects.map((p) => [p.id, p]));
+    let sent = 0;
+    for (const v of due) {
+      const p = projectOf.get(v.project_id);
+      if (!p || p.company_id !== v.company_id) continue;
+      sent += await notifyMeasureVisit(env, { companyId: v.company_id, visit: v, projectAssigneeId: p.assignee_id, change: 'tomorrow' });
+    }
+    return { sent };
+  } catch (e) {
+    console.warn('[visits] 내일 실측 알림 실패:', e && e.statusCode ? e.statusCode : 'error');
+    return { sent: 0, skipped: 'error' };
+  }
 }
