@@ -175,9 +175,11 @@
               <strong style="font-size:13.5px;">참고 사진</strong>
               <select id="refPortfolio"></select>
               <button class="btn" id="btnRefPortfolio">AI 연출 사진 더하기</button>
+              <button class="btn" id="btnRefCollection">시공사례에서 고르기</button>
               <input type="file" id="refFiles" accept="image/jpeg,image/png,image/webp" multiple />
               <button class="btn" id="btnRefUpload">올리기</button>
             </div>
+            <div class="thumbs" id="collectionList" style="display:none;"></div>
             <div class="thumbs" id="refThumbs"></div>
             <div class="msg" id="photoMsg" role="status"></div>
           </section>
@@ -384,11 +386,11 @@
           ' · 허용 오차 이동 ' + pct(p.tol && p.tol.move) + ' / 크기 ' + (p.tol ? p.tol.size : '-') + ' / 벽 ' + pct(p.tol && p.tol.wall) + ' / 틀 ' + pct(p.tol && p.tol.frame);
         $('btnClose').disabled = closed;
         $('btnDelete').disabled = !closed;
-        for (const id of ['btnSiteUpload', 'btnConsent', 'btnRefPortfolio', 'btnRefUpload', 'btnSpread', 'btnStartAll', 'btnStartVariants']) $(id).disabled = closed;
+        for (const id of ['btnSiteUpload', 'btnConsent', 'btnRefPortfolio', 'btnRefCollection', 'btnRefUpload', 'btnSpread', 'btnStartAll', 'btnStartVariants']) $(id).disabled = closed;
         const thumb = (ph, extra) =>
           '<div class="thumb">' + (safeUrl(ph.url) ? '<img src="' + esc(safeUrl(ph.url)) + '" alt="" loading="lazy" />' : '') + '<div><b>' + esc(ph.key) + '</b> ' + esc(ph.label || '') + (extra ? '<br />' + esc(extra) : '') + '</div></div>';
         $('siteThumbs').innerHTML = d.photos.sites.map((s) => thumb(s, (s.space ? (S.meta.spaces[s.space] ? S.meta.spaces[s.space].label : s.space) + ' · ' : '') + s.categories.map((k) => S.meta.categories[k] || k).join(' › ') + (s.source === 'consent' ? ' · 동의 사진' : '') + (s.request ? ' · 요청: ' + s.request : ''))).join('');
-        $('refThumbs').innerHTML = d.photos.refs.map((x) => thumb(x, String(x.source || '').replace('portfolio:', 'AI 연출 '))).join('');
+        $('refThumbs').innerHTML = d.photos.refs.map((x) => thumb(x, /^collection:/.test(String(x.source || '')) ? '시공사례' : String(x.source || '').replace('portfolio:', 'AI 연출 '))).join('');
         $('spreadBox').style.display = r.kind === 'spread' ? 'block' : 'none';
         $('startBox').style.display = r.kind === 'fusion' ? 'block' : 'none';
         $('scoreBox').style.display = r.kind === 'fusion' && d.items.length ? 'block' : 'none';
@@ -407,6 +409,7 @@
       // ── 사진 ─────────────────────────────────────────
       /** 파일 → 긴 변 1600 JPEG base64 (연출컷 화면과 같은 크기) */
       function toJpeg(file) {
+        // file 은 File 또는 Blob (시공사례 사진은 주소에서 받아 온 Blob)
         return new Promise((resolve, reject) => {
           const img = new Image();
           const url = URL.createObjectURL(file);
@@ -424,7 +427,7 @@
           };
           img.onerror = () => {
             URL.revokeObjectURL(url);
-            reject(new Error('사진을 읽지 못했습니다: ' + file.name));
+            reject(new Error('사진을 읽지 못했습니다: ' + (file.name || '시공사례 사진')));
           };
           img.src = url;
         });
@@ -481,6 +484,47 @@
               .join('') || '<p class="hint">「AI 학습 허용」을 켠 연출컷이 없습니다.</p>';
         } catch (e) {
           say('photoMsg', e.message, true);
+        }
+      }
+      // 시공사례 — 직접 올린 실제 시공 사진 (2026-12-04 대표님 「추천대로」)
+      async function showCollection() {
+        const box = $('collectionList');
+        if (box.style.display !== 'none') {
+          box.style.display = 'none';
+          return;
+        }
+        try {
+          const j = await api('/collection');
+          box.style.display = 'grid';
+          box.innerHTML =
+            j.items
+              .map(
+                (p) =>
+                  '<div class="thumb">' + (safeUrl(p.url) ? '<img src="' + esc(safeUrl(p.url)) + '" alt="" loading="lazy" />' : '') + '<div>' + esc(p.label || '시공사례') + ' · ' + esc(day(p.created_at)) + '</div>' +
+                  '<button class="btn" data-collection="' + esc(p.id) + '" data-url="' + esc(safeUrl(p.url) || '') + '" data-label="' + esc(p.label || '') + '">이 사진 쓰기</button></div>'
+              )
+              .join('') || '<p class="hint">직접 올린 시공사례 사진이 없습니다.</p>';
+        } catch (e) {
+          say('photoMsg', e.message, true);
+        }
+      }
+      async function addCollection(btn) {
+        const url = btn.getAttribute('data-url');
+        if (!url) return say('photoMsg', '사진 주소가 없습니다.', true);
+        btn.disabled = true;
+        say('photoMsg', '시공사례 사진을 옮기는 중…');
+        try {
+          const res = await fetch(url);
+          if (!res.ok) throw new Error('사진을 받지 못했습니다 (' + res.status + ')');
+          const base64 = await toJpeg(await res.blob());
+          await api('/runs/' + S.run + '/photos', { method: 'POST', body: { role: 'ref', collection_id: btn.getAttribute('data-collection'), base64: base64, mimeType: 'image/jpeg', label: btn.getAttribute('data-label') || '시공사례' } });
+          say('photoMsg', '더했습니다.');
+          await loadDetail();
+          await loadRuns();
+        } catch (e) {
+          say('photoMsg', e.message, true);
+        } finally {
+          btn.disabled = false;
         }
       }
       async function addConsented(id) {
@@ -749,6 +793,11 @@
         $('consentList').addEventListener('click', (e) => {
           const b = e.target.closest('[data-consent]');
           if (b) addConsented(b.getAttribute('data-consent'));
+        });
+        $('btnRefCollection').addEventListener('click', showCollection);
+        $('collectionList').addEventListener('click', (e) => {
+          const b = e.target.closest('[data-collection]');
+          if (b) addCollection(b);
         });
         $('btnSpread').addEventListener('click', runSpread);
         $('btnStartAll').addEventListener('click', () => startPairs('main', false, 0));

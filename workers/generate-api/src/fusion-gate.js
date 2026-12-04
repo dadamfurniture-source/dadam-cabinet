@@ -7,13 +7,14 @@
  *   GET    /api/admin/fusion-gate/runs                회차 목록 + 공간 → 품목 대응(잠정) + 지금 지시문 판 · 허용 오차
  *   POST   /api/admin/fusion-gate/runs                회차 만들기 { round, kind:'spread'|'fusion', label?, params?, from_run? }
  *   GET    /api/admin/fusion-gate/runs/:id            회차 한 건 — 사진 · 조합 · 연출컷(서명 주소) · 판정 · 통과율
- *   POST   /api/admin/fusion-gate/runs/:id/photos     사진 한 장 더하기 — 올리기 / 동의한 연출컷의 방 사진 / AI 연출 사진
+ *   POST   /api/admin/fusion-gate/runs/:id/photos     사진 한 장 더하기 — 올리기 / 동의한 연출컷의 방 사진 / AI 연출 사진 / 시공사례 사진
  *   POST   /api/admin/fusion-gate/runs/:id/spread     0회차 — 현장 사진 한 장의 구조를 두 번씩 읽어 흔들림을 잰다 { site_key }
  *   POST   /api/admin/fusion-gate/runs/:id/start      조합 띄우기 { pairs:[{site_key, ref_key, arm?}] (10개까지), variants?, delay_sec?, spacing_sec? }
  *   POST   /api/admin/fusion-gate/runs/:id/close      회차 끝내기 (판정을 더 받지 않는다)
  *   DELETE /api/admin/fusion-gate/runs/:id            끝낸 회차 지우기 — 관문 연출컷 · 그림 · 복사해 둔 사진까지
  *   POST   /api/admin/fusion-gate/items/:id           판정 { verdict:'ok'|'bad'|null, reason?, memo? } (CORS 가 GET · POST · DELETE 만 연다)
  *   GET    /api/admin/fusion-gate/consented?before=   「AI 학습 허용」을 켠 연출컷의 방 사진 목록
+ *   GET    /api/admin/fusion-gate/collection?before=  참고 사진 후보 — 시공사례 중 직접 올린 실제 시공 사진 (AI 연출컷 게시물은 뺀다)
  *
  * 누가: 다담 본사 대표 · 실장 또는 사이트 관리자 (hq-collection.js assertHqPicker). 아니면 403.
  * 관문 연출컷은 크레딧을 차감하지 않고 「한 사람 한 건」 제한도 받지 않는다 — 행에 options.gate 표시가 붙고,
@@ -257,6 +258,15 @@ async function addPhoto(env, id, body) {
     }
     image = await fetchObjectBase64(env, room.path);
     source = `consent:${g.id}`;
+  } else if (body.collection_id != null) {
+    // 시공사례 사진 (2026-12-04 대표님 「추천대로」 — 참고 사진은 시공사례 + AI 연출 사진).
+    //   직접 올린 실제 시공 사진만 받는다. 형식이 제각각(webp · png)이라 화면이 JPEG 로 바꿔 base64 로 보낸다
+    if (role !== 'ref' || !UUID_RE.test(String(body.collection_id))) throw bad('collection_id 는 참고 사진에만', 'bad_source');
+    const post = await selectOne(env, 'collection_posts', { id: `eq.${body.collection_id}`, select: 'id,source' });
+    if (!post || post.source !== 'upload') throw bad('직접 올린 시공사례 사진이 아닙니다', 'not_collection');
+    if (typeof body.base64 !== 'string' || !/^[A-Za-z0-9+/=]+$/.test(body.base64)) throw bad('base64 가 없습니다', 'bad_image');
+    image = { base64: body.base64, mimeType: body.mimeType };
+    source = `collection:${post.id}`;
   } else if (body.portfolio != null) {
     // 지금 있는 AI 연출 사진 (app/portfolio/luxe-NN · mix-NN)
     if (role !== 'ref' || !PORTFOLIO_RE.test(String(body.portfolio))) throw bad('portfolio 는 참고 사진에만 (luxe-NN · mix-NN)', 'bad_source');
@@ -314,6 +324,27 @@ async function listConsented(env, before) {
   return {
     // 회원 번호 · 버킷 경로는 내보내지 않는다 — 연출컷 번호 · 품목 · 만든 때 · 한 시간짜리 사진 주소만
     items: rows.map((r) => ({ id: r.id, category: r.category, created_at: r.created_at, jpeg: r.inputs.room.mime === 'image/jpeg', url: signed.get(r.inputs.room.path) || null })),
+    next: rows.length === GATE_CONSENT_PAGE ? rows[rows.length - 1].created_at : null,
+  };
+}
+
+/** 참고 사진 후보 — 시공사례 중 직접 올린 실제 시공 사진 (공개 사진 주소 · 품목 이름 · 올린 때만) */
+async function listCollection(env, before) {
+  const query = {
+    source: 'eq.upload',
+    select: 'id,image_url,place_label,title,created_at',
+    order: 'created_at.desc',
+    limit: String(GATE_CONSENT_PAGE),
+  };
+  if (before) {
+    if (Number.isNaN(Date.parse(before))) throw bad('before 가 시각이 아닙니다');
+    query.created_at = `lt.${new Date(before).toISOString()}`;
+  }
+  const rows = (await selectMany(env, 'collection_posts', query)) || [];
+  return {
+    items: rows
+      .filter((r) => /^https:\/\//.test(String(r.image_url || '')))
+      .map((r) => ({ id: r.id, url: r.image_url, label: cleanText(r.place_label || r.title, 60) || '', created_at: r.created_at })),
     next: rows.length === GATE_CONSENT_PAGE ? rows[rows.length - 1].created_at : null,
   };
 }
@@ -610,5 +641,6 @@ export async function fusionGate(request, env, url) {
   }
   if (seg[0] === 'items' && seg.length === 2 && m === 'POST') return { success: true, ...(await judge(env, user, seg[1], await readJson(request))) };
   if (seg[0] === 'consented' && seg.length === 1 && m === 'GET') return { success: true, ...(await listConsented(env, url.searchParams.get('before') || '')) };
+  if (seg[0] === 'collection' && seg.length === 1 && m === 'GET') return { success: true, ...(await listCollection(env, url.searchParams.get('before') || '')) };
   throw new NotFoundError('Not found');
 }

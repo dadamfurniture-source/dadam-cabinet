@@ -62,7 +62,7 @@ const jsonRes = (body, status = 200) => new Response(JSON.stringify(body), { sta
  * @param {object} o  admin(역할) · members · run · items · gens · missing(표 없음) · noAuth
  */
 function install(o = {}) {
-  const seen = { inserts: [], patches: [], deletes: [], uploads: [], removed: [], rpc: [], genQueries: [], jobs: [] };
+  const seen = { inserts: [], patches: [], deletes: [], uploads: [], removed: [], rpc: [], genQueries: [], colQueries: [], jobs: [] };
   let genSeq = 0;
   globalThis.fetch = async (url, init = {}) => {
     const u = decodeURIComponent(String(url));
@@ -109,6 +109,10 @@ function install(o = {}) {
       }
       if (u.includes(`id=eq.${ITEM}`)) return jsonRes((o.items || []).length || o.item !== null ? [{ id: ITEM, run_id: RUN }] : []);
       return jsonRes(o.items || []);
+    }
+    if (u.includes('/rest/v1/collection_posts')) {
+      seen.colQueries.push(u);
+      return jsonRes(o.posts || []);
     }
     if (u.includes('/rest/v1/generations')) {
       if (m === 'POST') {
@@ -263,6 +267,47 @@ test('참고 사진 — 지금 있는 AI 연출 사진(luxe · mix)을 복사한
   assert.equal(res.status, 200);
   assert.deepEqual(seen.uploads, [`gate/${RUN}/r01.jpg`]);
   assert.deepEqual(seen.patches[0].body.photos.refs[0], { key: 'r01', label: 'r01', source: 'portfolio:mix-07', path: `gate/${RUN}/r01.jpg` });
+});
+
+const POST = '55555555-5555-4555-8555-555555555555';
+
+test('참고 사진 — 시공사례 중 직접 올린 사진만 (화면이 JPEG 로 바꿔 보낸다), 현장 사진 · AI 연출컷 게시물 · 없는 것 · JPEG 아님은 거절', async () => {
+  const seen = install({ admin: 'admin', run: runRow({ photos: { sites: [], refs: [] } }), posts: [{ id: POST, source: 'upload' }] });
+  const ok = await call(`/runs/${RUN}/photos`, { method: 'POST', body: { role: 'ref', collection_id: POST, base64: B64, mimeType: 'image/jpeg', label: '책장' } });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(seen.uploads, [`gate/${RUN}/r01.jpg`]);
+  assert.deepEqual(seen.patches[0].body.photos.refs[0], { key: 'r01', label: '책장', source: `collection:${POST}`, path: `gate/${RUN}/r01.jpg` });
+  assert.ok(seen.colQueries[0].includes(`id=eq.${POST}`));
+  const cases = [
+    [{ posts: [{ id: POST, source: 'upload' }] }, { role: 'site', collection_id: POST, base64: B64, mimeType: 'image/jpeg', categories: ['sink'] }, 'bad_source'],
+    [{ posts: [{ id: POST, source: 'upload' }] }, { role: 'ref', collection_id: 'nope', base64: B64, mimeType: 'image/jpeg' }, 'bad_source'],
+    [{ posts: [{ id: POST, source: 'ai_render' }] }, { role: 'ref', collection_id: POST, base64: B64, mimeType: 'image/jpeg' }, 'not_collection'],
+    [{ posts: [] }, { role: 'ref', collection_id: POST, base64: B64, mimeType: 'image/jpeg' }, 'not_collection'],
+    [{ posts: [{ id: POST, source: 'upload' }] }, { role: 'ref', collection_id: POST }, 'bad_image'],
+    [{ posts: [{ id: POST, source: 'upload' }] }, { role: 'ref', collection_id: POST, base64: B64, mimeType: 'image/webp' }, 'bad_image_type'],
+  ];
+  for (const [o, body, code] of cases) {
+    const s2 = install({ admin: 'admin', run: runRow({ photos: { sites: [], refs: [] } }), ...o });
+    const r = await call(`/runs/${RUN}/photos`, { method: 'POST', body });
+    assert.equal(r.status, 400, code);
+    assert.equal((await r.json()).code, code);
+    assert.deepEqual(s2.uploads, []);
+  }
+});
+
+test('시공사례 목록 — 직접 올린 사진만 묻고, 공개 사진 주소 · 품목 이름 · 올린 때만 낸다', async () => {
+  const seen = install({
+    admin: 'admin',
+    posts: [
+      { id: POST, image_url: 'https://x.supabase.co/storage/v1/object/public/collection/a.webp', place_label: '책장', title: '서재 시공', created_at: '2026-11-20T01:00:00.000Z' },
+      { id: GEN, image_url: 'javascript:alert(1)', place_label: null, title: '', created_at: '2026-11-19T01:00:00.000Z' },
+    ],
+  });
+  const j = await (await call('/collection')).json();
+  assert.ok(seen.colQueries[0].includes('source=eq.upload'));
+  assert.deepEqual(j.items, [{ id: POST, url: 'https://x.supabase.co/storage/v1/object/public/collection/a.webp', label: '책장', created_at: '2026-11-20T01:00:00.000Z' }]);
+  assert.equal(j.next, null);
+  assert.equal((await call('/collection?before=nope')).status, 400);
 });
 
 test('「AI 학습 허용」을 켠 연출컷의 방 사진만 복사한다 — 끈 것 · 관문 행 · JPEG 아닌 것은 거절', async () => {
