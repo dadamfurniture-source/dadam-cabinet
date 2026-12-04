@@ -354,7 +354,7 @@ describe('순수 함수', () => {
     const P = names();
     const area = { value: ' 실리콘 
 
-피스
+피스
 실리콘
 쫄 여유' };
     expect(P.bodyOf([], null, [], [], [], [], area).install).toEqual({ consumables: ['실리콘', '피스', '쫄 여유'] });
