@@ -432,8 +432,27 @@ test('품목 정하기 — 사진 한 장에 품목 한 가지 (그림 잡은 �
   assert.deepEqual(codes, ['bad_item', 'bad_key', 'run_closed']);
 });
 
+test('품목 정하기 — TV장은 계획 품목이지만 그림 품목이 아니라 categories 는 그대로 둔다', async () => {
+  const seen = install({ admin: 'admin' });
+  await call(`/runs/${RUN}/sites/s01`, { method: 'POST', body: { item: 'tv' } });
+  const site = seen.patches[0].body.photos.sites.find((s) => s.key === 's01');
+  assert.deepEqual([site.item, site.categories], ['tv', ['sink', 'island']]);
+});
+
+test('계획 — 세탁실 수납장은 구성 차례를 무작위로 주고 적어 둔다, 고른 구성은 차례 안의 것만', async () => {
+  const site = { ...SITE, space: 'laundry', item: 'storage', categories: ['storage'] };
+  const answer = { ...PLAN_ANSWER([[20, 20], [200, 20], [200, 290], [20, 290]]), composition: 'above_tall' };
+  const seen = install({ admin: 'admin', realJpeg: true, run: runRow({ photos: { sites: [site], refs: [REF] } }), claude: [PLAN_FP, answer] });
+  await call(`/runs/${RUN}/plan`, { method: 'POST', body: { site_key: 's01' } });
+  const entry = seen.patches[0].body.result.plans.s01;
+  assert.deepEqual([...entry.order].sort(), ['above', 'above_tall', 'tall']);
+  assert.equal(entry.plan.composition, 'above_tall');
+  const prompt = seen.claude[1].messages[0].content.find((c) => c.type === 'text').text;
+  assert.match(prompt, new RegExp('1\\. "' + entry.order[0] + '"'));
+});
+
 const PLAN_FP = { openings: [{ id: 'w1', kind: 'window', wall: 'target', flag: 'visible', label: 'window', quad: [[240, 60], [320, 60], [320, 150], [240, 150]] }], corners: [], camera: 'center', cover: [] };
-const PLAN_ANSWER = (zone) => ({ existing: [], keep: [], mode: 'new', replace_id: '', wall: 'back', zone: [{ name: 'tall', outline: zone }], fits: true, fit_code: 'ok', reason: 'Free wall left of the window.' });
+const PLAN_ANSWER = (zone) => ({ existing: [], keep: [], mode: 'new', replace_id: '', wall: 'back', zone: [{ name: 'tall', outline: zone }], composition: '', fits: true, fit_code: 'ok', reason: 'Free wall left of the window.' });
 
 test('계획 — 지문을 먼저 읽고 그 창 · 문을 주고 자리를 묻는다, 덮는지는 코드가 재서 회차 결과에 적는다 (그림 없음)', async () => {
   const site = { ...SITE, item: 'wardrobe', categories: ['wardrobe'] };

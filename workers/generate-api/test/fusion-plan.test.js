@@ -11,8 +11,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  PLAN_COMPOSITIONS,
+  PLAN_ITEM_KEYS,
   PLAN_OPENING_OVERLAP,
   PLAN_SAME_KIND,
+  compositionGroup,
+  shuffledCompositions,
   SITE_PLAN_SCHEMA,
   buildSitePlanPrompt,
   checkPlan,
@@ -59,8 +63,9 @@ const FP = {
   camera: 'center',
 };
 
-test('품목마다 「같은 종류의 지금 가구」가 있다 — 연출컷 품목 열 가지 모두', () => {
-  assert.deepEqual(Object.keys(PLAN_SAME_KIND).sort(), Object.keys(CATEGORIES).sort());
+test('품목마다 「같은 종류의 지금 가구」가 있다 — 연출컷 품목 열 가지 + TV장', () => {
+  assert.deepEqual(Object.keys(PLAN_SAME_KIND).sort(), [...Object.keys(CATEGORIES), 'tv'].sort());
+  assert.deepEqual([...PLAN_ITEM_KEYS].sort(), [...Object.keys(CATEGORIES), 'tv'].sort());
 });
 
 test('질의 — 정해 준 품목 하나만, 창 · 문 목록을 주고 피하게, 같은 가구면 그 자리 · 모양 그대로, 없으면 창 · 문 없는 가장 넓은 벽', () => {
@@ -107,10 +112,99 @@ test('답 모양 — 필수 칸', () => {
     'replace_id',
     'wall',
     'zone',
+    'composition',
     'fits',
     'fit_code',
     'reason',
   ]);
+});
+
+// ─── 판 2 (2026-12-04 대표님 구성 답) ───
+
+test('구성 보기 — TV장 넷 · 세탁실 셋 (그림 질문 페이지의 보기 그대로), 세탁실은 공간이 세탁실인 수납장만', () => {
+  assert.deepEqual(Object.keys(PLAN_COMPOSITIONS.tv), ['low', 'low_tall', 'full', 'shelf']);
+  assert.deepEqual(Object.keys(PLAN_COMPOSITIONS.laundry), ['above', 'above_tall', 'tall']);
+  assert.equal(compositionGroup('tv', 'living'), 'tv');
+  assert.equal(compositionGroup('storage', 'laundry'), 'laundry');
+  assert.equal(compositionGroup('storage', 'living'), null);
+  assert.equal(compositionGroup('wardrobe', 'laundry'), null);
+});
+
+test('구성 차례 — 사진마다 무작위 (빠짐 · 겹침 없이), 묶음이 없으면 빈 차례', () => {
+  const seq = [0.9, 0.1, 0.5];
+  let i = 0;
+  const order = shuffledCompositions('tv', () => seq[i++ % seq.length]);
+  assert.deepEqual([...order].sort(), ['full', 'low', 'low_tall', 'shelf']);
+  const seen = new Set();
+  for (let n = 0; n < 60; n++) seen.add(shuffledCompositions('laundry')[0]);
+  assert.equal(seen.size, 3, '첫 구성이 셋 모두 나온다');
+  assert.deepEqual(shuffledCompositions(null), []);
+});
+
+test('질의 — TV장: 이름 · 지금 TV장 교체 · 구성 차례대로 「자리가 되는 첫 구성」', () => {
+  const p = buildSitePlanPrompt({
+    item: 'tv',
+    size,
+    fingerprint: FP,
+    space: 'living',
+    order: ['full', 'low', 'shelf', 'low_tall'],
+  });
+  assert.match(p, /TV장/);
+  assert.match(p, /"tv_unit"/);
+  assert.match(p, /use the first of these that fits/);
+  assert.ok(p.indexOf('1. "full"') < p.indexOf('2. "low"'));
+  assert.match(p, /leaving only the TV opening clear/);
+  assert.doesNotMatch(p, /around the window/, 'TV장은 창 둘레 줄이 없다');
+});
+
+test('질의 — 세탁실 수납장은 세탁기 · 건조기 구성 보기, 창 둘레 줄은 없다 · 붙박이장은 창 둘레 줄, 구성 줄은 없다', () => {
+  const l = buildSitePlanPrompt({
+    item: 'storage',
+    size,
+    fingerprint: FP,
+    space: 'laundry',
+    order: ['tall', 'above', 'above_tall'],
+  });
+  assert.match(l, /1\. "tall": only a floor-to-ceiling cabinet/);
+  assert.doesNotMatch(l, /around the window/);
+  const w = buildSitePlanPrompt({
+    item: 'wardrobe',
+    size,
+    fingerprint: FP,
+    space: 'bedroom_small',
+  });
+  assert.match(w, /place the furniture around the window — full-height units on both sides/);
+  assert.match(w, /leave the window itself clear/);
+  assert.match(w, /- composition: ""/);
+  assert.doesNotMatch(
+    buildSitePlanPrompt({ item: 'sink', size, fingerprint: FP }),
+    /around the window/
+  );
+});
+
+test('풀기 — 구성은 준 차례 안의 이름만', () => {
+  const base = {
+    existing: [],
+    keep: [],
+    mode: 'new',
+    replace_id: '',
+    wall: 'back',
+    zone: [],
+    fits: false,
+    fit_code: 'no_free_wall',
+    reason: '',
+  };
+  assert.equal(
+    parseSitePlan({ ...base, composition: 'above' }, size, { compositions: ['above', 'tall'] })
+      .composition,
+    'above'
+  );
+  assert.equal(
+    parseSitePlan({ ...base, composition: 'giant' }, size, { compositions: ['above', 'tall'] })
+      .composition,
+    null
+  );
+  assert.equal(parseSitePlan({ ...base, composition: 'above' }, size).composition, null);
 });
 
 test('풀기 — 픽셀 → 0 ~ 1, 모르는 값 · 엉터리 점은 버리고, 없는 가구를 replace_id 로 대면 버린다', () => {
@@ -283,6 +377,7 @@ test('점검 — 자리가 창 · 문을 덮으면 blocked, 가려 달라고 한
 test('사진의 품목 — item 이 먼저, 없으면 categories 첫 것, 모르는 값은 null', () => {
   assert.equal(planItemOf({ item: 'fridge', categories: ['sink'] }), 'fridge');
   assert.equal(planItemOf({ categories: ['wardrobe', 'storage'] }), 'wardrobe');
+  assert.equal(planItemOf({ item: 'tv', categories: ['storage'] }), 'tv');
   assert.equal(planItemOf({ item: 'sofa' }), null);
   assert.equal(planItemOf(null), null);
 });
