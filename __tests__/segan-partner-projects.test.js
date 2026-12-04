@@ -9,6 +9,7 @@
  *   만들기  can_manage 일 때 「새 고객 · 프로젝트」 → POST /company/projects
  *           { title, customer: { name, phone } } | { title, customer_id }, 보내기 전 서버와 같은 검사
  *   담당자  assignee_ready 일 때 줄마다 「담당 이름 (역할)」 · 대표 · 실장은 「담당자」 → PUT /company/projects/:id/assignee
+ *   지우기  대표 · 실장 · 담당자 — 한 건 화면 「관리」 칸의 「지우기」 → 사유(수주 · 제작 의뢰가 있으면 서버가 요구) → POST /company/projects/:id/trash
  *   실측    visit_ready 일 때(DB 0079) 단계 띠 여덟 칸 · 「실측 일정 잡기」 → 실측 칸 → PUT · PATCH /company/projects/:id/visit
  *           (2026-11-21 대표님 「실측 일정을 잡아야 하고 설계 전에 이루어져야 함」 — 차례는 서버의 다음 할 일이 정한다)
  */
@@ -156,6 +157,8 @@ async function load(options = {}) {
       return reply(await opts.status(body, url));
     if (url.startsWith(WORK + '/company/projects/') && url.endsWith('/visit') && opts.visit)
       return reply(await opts.visit(body, url, init.method));
+    if (url.startsWith(WORK + '/company/projects/') && url.endsWith('/trash') && opts.trash)
+      return reply(await opts.trash(body || {}, url));
     if (url.startsWith(WORK + '/company/projects/') && opts.one) return reply(await opts.one(url));
     if (url === PAY + '/subscription') return reply(ok({ plan: 'free', status: 'active' }));
     if (url === PAY + '/plans') return reply(ok({ client_key: 'k', plans: [] }));
@@ -1397,6 +1400,111 @@ describe('프로젝트 관리 — 단계로 거른 보기 (segan/me.js 가 setVi
     await flush();
     expect(area(P1).querySelector('[data-act="invite"]')).toBeNull();
     expect(rowOf(P1).querySelector('[data-pj="app"]').textContent).toBe('고객 앱 연결');
+  });
+
+  // ── 지우기 — 휴지통으로 (2026-12-03 대표님 「지운 것은 30일 동안 휴지통」 — 서버 POST /company/projects/:id/trash) ──
+  const trashBtn = (id) => area(id).querySelector('[data-act="trash"]');
+  const trashPanel = (id) => area(id).querySelector('[data-pj-trash]');
+
+  test('「지우기」 단추(한 건 화면의 관리 칸) — 대표 · 실장 · 그 프로젝트의 담당자에게만, 같은 단추로 펼치고 접는다 · 「그대로 두기」는 보내지 않는다', async () => {
+    const items = [item(P1, '싱크대'), item(P3, '신발장', { status: 'cancelled' })];
+    // 대표 — 어느 프로젝트에나 (그만둔 것도)
+    let calls = await load({ list: () => ok(projects({ items })) });
+    await flush();
+    await openScreen('partner-projects');
+    expect(box().querySelector('[data-act="trash"]')).toBeNull(); // 줄에는 없다
+    expect([trashBtn(P1).textContent, trashBtn(P1).getAttribute('aria-expanded')]).toEqual(['지우기', 'false']);
+    expect(trashBtn(P3)).not.toBeNull();
+    trashBtn(P1).click();
+    expect(trashBtn(P1).getAttribute('aria-expanded')).toBe('true');
+    const panel = trashPanel(P1);
+    expect(panel.querySelector('.mk-note').textContent).toBe(
+      '이 프로젝트를 휴지통으로 옮깁니다. 30일 안에는 마이페이지 › 휴지통에서 되살릴 수 있고, 그 뒤에는 지워집니다. 이 프로젝트의 설계도 같이 옮겨집니다.'
+    );
+    expect(panel.textContent).toContain('수주 · 제작 의뢰가 있는 프로젝트는 사유를 꼭 적어 주세요. 30일 뒤에도 수주 · 수금 기록은 남습니다.');
+    const reason = panel.querySelector('textarea[name="reason"]');
+    expect(reason.getAttribute('maxlength')).toBe('500');
+    expect(document.activeElement).toBe(reason);
+    expect([...panel.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['휴지통으로', '그대로 두기']);
+    // 그대로 두기 — 접고 보내지 않는다
+    panel.querySelector('[data-act="trash-keep"]').click();
+    await flush();
+    expect(trashPanel(P1)).toBeNull();
+    expect(trashBtn(P1).getAttribute('aria-expanded')).toBe('false');
+    // 같은 단추로 펼치고 접는다
+    trashBtn(P1).click();
+    expect(trashPanel(P1)).not.toBeNull();
+    trashBtn(P1).click();
+    expect(trashPanel(P1)).toBeNull();
+    expect(calls.fetch.filter((c) => c.method === 'POST')).toHaveLength(0);
+    // 직원 — 담당이 아니면 없다
+    const staff = partnerMe({ role: 'staff' });
+    calls = await load({ partner: staff, list: () => ok(projects({ can_manage: false, items })) });
+    await flush();
+    await openScreen('partner-projects');
+    expect(trashBtn(P1)).toBeNull();
+    // 직원 — 내가 담당인 프로젝트에만
+    const mine = items.map((p) => ({ ...p }));
+    mine[0].assignee = { user_id: 'user-1', name: '나', role: 'staff' };
+    await load({ partner: staff, list: () => ok(projects({ can_manage: false, assignee_ready: true, items: mine })) });
+    await flush();
+    await openScreen('partner-projects');
+    expect(trashBtn(P1)).not.toBeNull();
+    expect(trashBtn(P3)).toBeNull();
+    expect(window.SeganPartnerProjects.canTrash(mine[0])).toBe(true);
+    expect(window.SeganPartnerProjects.canTrash(mine[1])).toBe(false);
+  });
+
+  test('휴지통으로 — 사유가 필요하면(422 reason_required) 서버 글을 그 자리에 · 사유 칸에 초점, 적어 보내면 창을 닫고 목록을 다시 읽는다', async () => {
+    let items = [item(P1, '싱크대'), item(P3, '신발장')];
+    const sent = [];
+    const calls = await load({
+      list: () => ok(projects({ items })),
+      trash: (body, url) => {
+        sent.push({ body, url });
+        if (!body.reason) return fail(422, 'reason_required', '수주가 있는 프로젝트는 지우는 사유를 적어 주세요');
+        items = items.filter((p) => p.id !== P1);
+        return ok({ project_id: P1, trashed_at: '2026-12-03T01:00:00Z', purge_after: '2027-01-02T01:00:00Z', designs: 2 });
+      },
+    });
+    await flush();
+    const onChange = jest.fn();
+    window.SeganPartnerProjects.onChange = onChange;
+    const trashReload = jest.fn(async () => true);
+    window.SeganTrash = { reload: trashReload };
+    await openScreen('partner-projects');
+    // 한 건 화면 — 닫기를 흉내 낸다
+    const host = area(P1);
+    const close = jest.fn();
+    window.SeganProjectSheet = { open: jest.fn(), close };
+    trashBtn(P1).click();
+    const submitTrash = async () => {
+      trashPanel(P1).querySelector('form[data-form="trash"]').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await flush();
+    };
+    // 사유 없이 — 서버가 거절한다
+    await submitTrash();
+    expect(sent).toEqual([{ body: {}, url: WORK + '/company/projects/' + P1 + '/trash' }]);
+    expect(trashPanel(P1).querySelector('.mk-error').textContent).toBe('수주가 있는 프로젝트는 지우는 사유를 적어 주세요');
+    expect(document.activeElement).toBe(trashPanel(P1).querySelector('textarea[name="reason"]'));
+    expect(close).not.toHaveBeenCalled();
+    // 사유를 적어 다시
+    trashPanel(P1).querySelector('textarea[name="reason"]').value = '  고객이 계약을 물렀음 ';
+    const before = projectCalls(calls).length;
+    await submitTrash();
+    expect(sent[1].body).toEqual({ reason: '고객이 계약을 물렀음' });
+    const post = calls.fetch.filter((c) => c.method === 'POST').pop();
+    expect([post.url, post.auth]).toEqual([WORK + '/company/projects/' + P1 + '/trash', 'Bearer tok-1']);
+    expect(close).toHaveBeenCalledTimes(1); // 한 건 화면을 닫았다
+    expect(host.innerHTML).toBe('');
+    expect(window.SeganPartnerProjects.state.detail).toBeNull();
+    expect(projectCalls(calls).length).toBe(before + 1); // 목록을 다시 읽었다
+    expect(rowOf(P1)).toBeNull();
+    expect(rowOf(P3)).not.toBeNull();
+    expect(box().querySelector('.me-pt-msg').textContent).toBe('프로젝트를 휴지통으로 옮겼습니다.');
+    expect(onChange).toHaveBeenCalled();
+    expect(trashReload).toHaveBeenCalledTimes(1); // 휴지통 칸도 다시 읽는다
+    delete window.SeganTrash;
   });
 });
 

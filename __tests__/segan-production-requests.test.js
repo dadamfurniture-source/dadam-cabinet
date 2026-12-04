@@ -410,6 +410,7 @@ describe('자리 · 이름 — 워커와 같은 값', () => {
       'pj-make',
       'pj-install',
       'pj-as',
+      'pj-trash', // 휴지통 — 지운 프로젝트 · 설계 30일 (segan/trash.js, 읽었을 때만 보인다)
     ]);
     expect(doc.querySelector('[data-me-item="pj-make"] a').getAttribute('href')).toBe('#p-make');
     const parts = [...doc.getElementById('partner').children].map((el) => el.id);

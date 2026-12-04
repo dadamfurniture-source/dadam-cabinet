@@ -15,6 +15,8 @@
                POST /company/projects   { title, customer: { name, phone } } | { title, customer_id }
                                         → 201 { project_id, customer_id }
                PUT  /company/projects/:id/assignee  { assignee_id | null } (대표 · 실장 — DB 0042)
+               POST /company/projects/:id/trash     { reason? } → { project_id, trashed_at, purge_after, designs }
+                                        (대표 · 실장 · 담당자 — 「관리」 칸의 「지우기」. 수주 · 제작 의뢰가 있으면 422 reason_required)
    2026-11-23 대표님 승인 「프로젝트 관리 새 틀」 (답: 반복 목록 뺌 · 줄을 누르면 한 건 화면 · 작업 분배 뺌):
              줄 = 이름 · 고객 · 담당 · 작은 단계 띠 · 지금 단계와 머문 날(느림 · 멈춤) · 다음 할 일 단추 하나.
              목록 위에 보기 고르기 — 전체 · 단계마다 · 멈춘 것 · 보류 · 담당자 없음 (수와 함께).
@@ -160,6 +162,15 @@
     doneHold: '보류했습니다.',
     doneCancel: '프로젝트를 그만뒀습니다.',
     doneResume: '다시 진행합니다.',
+    // 지우기 — 휴지통으로 (2026-12-03 대표님 「지운 것은 30일 동안 휴지통」 — 서버 POST /company/projects/:id/trash)
+    trashBtn: '지우기',
+    trashLead:
+      '이 프로젝트를 휴지통으로 옮깁니다. 30일 안에는 마이페이지 › 휴지통에서 되살릴 수 있고, 그 뒤에는 지워집니다. 이 프로젝트의 설계도 같이 옮겨집니다.',
+    trashReason: '사유',
+    trashHint: '수주 · 제작 의뢰가 있는 프로젝트는 사유를 꼭 적어 주세요. 30일 뒤에도 수주 · 수금 기록은 남습니다.',
+    trashGo: '휴지통으로',
+    trashKeep: '그대로 두기',
+    doneTrash: '프로젝트를 휴지통으로 옮겼습니다.',
     today: '오늘',
     days: '일째',
     views: '번 열어 봄',
@@ -193,6 +204,8 @@
     busy: false,
     view: { stage: '', pick: '' }, // 보기 — 단계 · 멈춘 것/보류/담당자 없음 (setView)
     detail: null, // 한 건 화면이 준 「관리」 칸 자리 { el, id, onChange } (mountDetail)
+    trashFor: '', // 「지우기」 칸을 펼친 프로젝트 id
+    trashUi: null, // { reason, err } — 다시 그려도 적던 사유가 남게
   };
 
   var $ = function (id) {
@@ -532,6 +545,8 @@
     var canWork = canWorkOn(p);
     var working = canWork && J.workFor === p.id;
     var assigning = canAssign && J.assignFor === p.id;
+    var canTrashed = canTrash(p);
+    var trashing = canTrashed && J.trashFor === p.id;
     var acts =
       (canMeasure && p.visit
         ? '<button type="button" class="mk-btn' +
@@ -588,10 +603,23 @@
           '">' +
           esc(p.status === 'on_hold' ? TEXT.statusBtnHeld : p.status === 'cancelled' ? TEXT.statusBtnCancelled : TEXT.statusBtn) +
           '</button>'
+        : '') +
+      // 지우기 — 휴지통으로. 대표 · 실장 · 그 프로젝트의 담당자, 같은 단추로 펼치고 접는다
+      (canTrashed
+        ? '<button type="button" class="mk-btn' +
+          (trashing ? ' mk-btn--solid' : '') +
+          '" data-act="trash" data-for="' +
+          esc(p.id) +
+          '" aria-expanded="' +
+          trashing +
+          '">' +
+          esc(TEXT.trashBtn) +
+          '</button>'
         : '');
     var panels =
       (assigning ? assignHtml(p) : '') +
       (holding ? statusPanelHtml(p) : '') +
+      (trashing ? trashPanelHtml(p) : '') +
       (measuring ? visitPanelHtml(p) : '') +
       (inviting ? invitePanelHtml(p) : '') +
       (working ? '<div class="pjw" data-pj-work="' + esc(p.id) + '"></div>' : '');
@@ -1005,6 +1033,7 @@
     J.visitUi = null;
     J.inviteFor = '';
     J.inviteUi = null;
+    closeTrash();
     J.err = '';
   }
   /** 한 건 화면에 알린다 — 여기서 한 일로 프로젝트가 바뀌었다 (그 화면이 띠 · 단계 칸을 다시 읽는다) */
@@ -1561,6 +1590,7 @@
     var open = J.inviteFor !== id;
     J.inviteFor = open ? id : '';
     J.inviteUi = open ? { url: '', err: '', msg: '' } : null;
+    closeTrash();
     J.open = false;
     J.assignFor = '';
     J.visitFor = '';
@@ -1624,6 +1654,7 @@
     var open = J.visitFor !== id;
     J.visitFor = open ? id : '';
     J.visitUi = open ? { err: '', values: null } : null;
+    closeTrash();
     J.inviteFor = '';
     J.inviteUi = null;
     J.open = false;
@@ -1773,6 +1804,7 @@
     var ui = { loading: true, data: null, form: '', err: '', values: {} };
     J.statusFor = id;
     J.statusUi = ui;
+    closeTrash();
     J.inviteFor = '';
     J.inviteUi = null;
     J.open = false;
@@ -1844,6 +1876,121 @@
       message: r.ok ? '' : errText(r),
       data: r.ok && r.body.data && typeof r.body.data === 'object' ? r.body.data : null,
     };
+  }
+
+  // ── 지우기 — 휴지통으로 (2026-12-03 대표님 「지운 프로젝트 · 설계는 30일 동안 휴지통, 그 뒤 지움」) ──────────────
+  //   한 건 화면의 「관리」 칸 단추로 펼친다 (보류 · 그만둠과 같은 꼴 — 창 없이 그 자리에서 한 번 더 누른다).
+  //   수주(취소된 것도) · 제작 의뢰가 있는 프로젝트는 사유를 적어야 한다 — 판정은 서버가 한다 (422 reason_required).
+  //   옮기면 그 프로젝트의 설계도 같이 휴지통으로 간다. 되살리기는 마이페이지 › 휴지통(segan/trash.js)
+
+  /** 「지우기」 단추가 있나 — 대표 · 실장 · 그 프로젝트의 담당자 */
+  function canTrash(p) {
+    var d = J.data || {};
+    if (!p) return false;
+    var mine = !!myId() && !!p.assignee && p.assignee.user_id === myId();
+    return d.manage === true || mine;
+  }
+
+  /** 펼친 칸 — 안내 · 사유 · 「휴지통으로」 / 「그대로 두기」 */
+  function trashPanelHtml(p) {
+    var u = J.trashUi || {};
+    return (
+      '<div class="pj-trash" data-pj-trash="' +
+      esc(p.id) +
+      '"><form class="me-pt-form me-pr-form" data-form="trash" data-for="' +
+      esc(p.id) +
+      '" novalidate><p class="mk-note">' +
+      esc(TEXT.trashLead) +
+      '</p><label class="mk-input"><span>' +
+      esc(TEXT.trashReason) +
+      '</span><textarea name="reason" rows="3" maxlength="500">' +
+      esc(u.reason || '') +
+      '</textarea></label><p class="mk-note">' +
+      esc(TEXT.trashHint) +
+      '</p>' +
+      (u.err ? '<p class="mk-error" role="alert">' + esc(u.err) + '</p>' : '') +
+      '<div class="rd-acts"><button type="submit" class="mk-btn mk-btn--solid">' +
+      esc(TEXT.trashGo) +
+      '</button><button type="button" class="mk-btn" data-act="trash-keep">' +
+      esc(TEXT.trashKeep) +
+      '</button></div></form></div>'
+    );
+  }
+
+  /** 「지우기」 칸을 접는다 (다른 칸을 펼칠 때) */
+  function closeTrash() {
+    J.trashFor = '';
+    J.trashUi = null;
+  }
+
+  /** 「지우기」 칸을 펼치거나 접는다 (같은 단추) — 펼치면 다른 칸은 접는다 */
+  function toggleTrash(id) {
+    if (!id) return;
+    var open = J.trashFor !== id;
+    J.trashFor = open ? id : '';
+    J.trashUi = open ? { reason: '', err: '' } : null;
+    J.open = false;
+    J.assignFor = '';
+    J.statusFor = '';
+    J.statusUi = null;
+    J.visitFor = '';
+    J.visitUi = null;
+    J.inviteFor = '';
+    J.inviteUi = null;
+    J.err = '';
+    J.msg = '';
+    render();
+    if (open) focusManage('form[data-form="trash"] textarea');
+  }
+
+  /** 한 건 화면을 닫는다 (segan/project-sheet.js close) — 그 자리의 「관리」 칸도 비운다 */
+  function closePage() {
+    var el = J.detail && J.detail.el;
+    var Sheet = window.SeganProjectSheet;
+    if (Sheet && typeof Sheet.close === 'function') {
+      try {
+        Sheet.close();
+      } catch {
+        // 창을 못 닫아도 아래에서 칸은 비운다
+      }
+    }
+    if (el) {
+      unmountDetail(el);
+      el.innerHTML = '';
+    }
+  }
+
+  /**
+   * POST /company/projects/:id/trash { reason? } — 옮기면 한 건 화면을 닫고 목록을 다시 읽는다 (휴지통 칸도).
+   * 사유가 필요하면(422 reason_required) 서버 글을 그 자리에 적고 사유 칸에 초점을 둔다
+   */
+  async function submitTrash(form) {
+    var ui = J.trashUi;
+    var id = J.trashFor;
+    if (!ui || !id || J.busy || !UUID_RE.test(id)) return;
+    var box = form.querySelector('[name="reason"]');
+    var reason = box && typeof box.value === 'string' ? box.value.trim().slice(0, 500) : '';
+    ui.reason = reason;
+    ui.err = '';
+    J.busy = true;
+    var r = await call('POST', '/company/projects/' + id + '/trash', reason ? { reason: reason } : {});
+    J.busy = false;
+    if (J.trashUi !== ui) return;
+    if (!r.ok) {
+      ui.err = errText(r);
+      render();
+      if (r.body && r.body.code === 'reason_required') focusManage('form[data-form="trash"] textarea');
+      return;
+    }
+    closeTrash();
+    closePage();
+    var list = await fetchList();
+    J.msg = TEXT.doneTrash;
+    if (list) J.data = list;
+    render();
+    if (list) changed();
+    var T = window.SeganTrash;
+    if (T && typeof T.reload === 'function') T.reload();
   }
 
   /** GET /company/projects → { company, manage, items } | null */
@@ -2042,6 +2189,11 @@
       doVisit(J.visitFor, 'PATCH', { status: 'done' }, TEXT.doneVisitDone);
     } else if (act === 'visit-cancel') {
       doVisit(J.visitFor, 'PATCH', { status: 'cancelled' }, TEXT.doneVisitCancel);
+    } else if (act === 'trash') {
+      toggleTrash(el.getAttribute('data-for') || '');
+    } else if (act === 'trash-keep') {
+      closeTrash();
+      render();
     } else if (act === 'status') {
       toggleStatus(el.getAttribute('data-for') || '');
     } else if (act === 'status-form') {
@@ -2059,6 +2211,7 @@
     } else if (act === 'assign') {
       var aid = el.getAttribute('data-for') || '';
       J.assignFor = J.assignFor === aid ? '' : aid; // 펼친 줄의 단추를 다시 누르면 접는다
+      closeTrash();
       J.visitFor = '';
       J.visitUi = null;
       J.open = false;
@@ -2069,6 +2222,7 @@
       var PW = window.SeganProjectWork;
       if (PW) PW.unmount();
       J.workFor = act === 'work' ? el.getAttribute('data-for') || '' : '';
+      closeTrash();
       J.open = false;
       J.assignFor = '';
       J.err = '';
@@ -2103,6 +2257,11 @@
     if (kind === 'visit') {
       e.preventDefault();
       submitVisit(form);
+      return;
+    }
+    if (kind === 'trash') {
+      e.preventDefault();
+      submitTrash(form);
       return;
     }
     if (kind === 'status') {
@@ -2142,6 +2301,7 @@
     J.statusUi = null;
     J.visitFor = '';
     J.visitUi = null;
+    closeTrash();
     if (window.SeganProjectWork) window.SeganProjectWork.unmount();
     J.mode = 'new';
     J.err = '';
@@ -2237,6 +2397,7 @@
     unmountDetail: unmountDetail,
     focusList: focusList,
     canStatus: canStatus,
+    canTrash: canTrash,
     openStatus: openStatus,
     setStatus: setStatus,
     kstParts: kstParts,

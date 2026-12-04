@@ -1295,7 +1295,7 @@
           (flow.act ? '<div class="rd-acts">' + flow.act + (flow.tail || '') + '</div>' : '');
       // 「품목」 칸 — 품목마다 단계 · 다음 할 일 · 플래너에서 열기 (품목이 있을 때만)
       html += itemsHtml(p);
-      // 「관리」 칸 — 실측 일정 · 담당자 · 작업 배정 · 보류/그만둠. 프로젝트 칸(segan/partner-projects.js)이 그리고 듣는다
+      // 「관리」 칸 — 실측 일정 · 담당자 · 작업 배정 · 보류/그만둠 · 지우기. 프로젝트 칸(segan/partner-projects.js)이 그리고 듣는다
       html += '<div data-ps="manage"></div>';
       html += panelHtml(picked, obj(v.got)[picked.key], p, history, now, v.up);
       if (history.length)
@@ -1860,6 +1860,12 @@
     return true;
   }
 
+  /** 열린 창을 닫는다 — 「관리」 칸에서 프로젝트를 휴지통으로 옮긴 뒤 (segan/partner-projects.js) */
+  function close() {
+    var O = S.open;
+    return O && O.handle && typeof O.handle.close === 'function' ? O.handle.close() : null;
+  }
+
   window.SeganProjectSheet = {
     TEXT: TEXT,
     state: S,
@@ -1881,5 +1887,6 @@
     bodyHtml: bodyHtml,
     canOpen: canOpen,
     open: open,
+    close: close,
   };
 })();

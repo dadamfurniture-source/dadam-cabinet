@@ -230,7 +230,8 @@ describe('자리 · 이름', () => {
     expect(box.closest('section').id).toBe('partner');
     expect(box.previousElementSibling.id).toBe('siteAs'); // A/S 현장 지도 + 표 (segan/site-map.js)
     expect(box.previousElementSibling.previousElementSibling.id).toBe('partnerConsultSettings');
-    expect(box.nextElementSibling.id).toBe('meBooks');
+    expect(box.nextElementSibling.id).toBe('trashList'); // 휴지통 (segan/trash.js) — A/S 다음 메뉴 줄
+    expect(box.nextElementSibling.nextElementSibling.id).toBe('meBooks');
     const srcs = [...doc.querySelectorAll('script[src]')].map((s) => s.getAttribute('src'));
     const at = (name) => srcs.findIndex((s) => s.startsWith(name + '?v='));
     expect(at('as-requests.js')).toBeGreaterThan(at('partner-projects.js'));
