@@ -422,3 +422,57 @@ test('영업 사원 — 계약 전에 낸 제작 의뢰: 추천이 오면 수주
   assert.equal(next(base({ designs: 1, request: req('chosen') })).request_note, undefined);
   assert.equal(NEXT_LABEL.held, '팩토리가 미리 받음 — 계약금 뒤 제작 시작');
 });
+
+test('받은 팩토리가 이끄는 수주 (DB 0097) — 영업 사원은 단계를 글로, 설치 날이 없으면 「설치일 정하기」, 팩토리는 단계 단추', () => {
+  const at = '2026-11-20T00:00:00Z';
+  const req = (work_stage, extra = {}) => ({ id: 'r1', status: 'accepted', status_at: at, work_stage, stage_at: '2026-11-20T05:00:00Z', ...extra });
+  const sales = (request, extra = {}) =>
+    base({ factory: false, designs: 1, stage: 'order', order: order('confirmed'), deposit: 'paid', request, ...extra });
+  // 0097 전(work_stage 없음)은 예전 그대로
+  assert.deepEqual(brief(sales(req(undefined))), ['produce', `order:${O}`, false, true]);
+  // 설치 날 없음 — 대표 · 실장이 수주 창에서 정한다
+  assert.deepEqual(brief(sales(req(null)), manager), ['install_date', `order:${O}`, false, true]);
+  assert.deepEqual(brief(sales(req(null)), staff), ['install_date', `order:${O}`, false, false]);
+  assert.equal(next(sales(req(null))).label, '설치일 정하기');
+  // 계약금이 비었으면 그것부터
+  assert.deepEqual(brief(sales(req(null), { deposit: 'unpaid' })), ['deposit', `order:${O}`, false, true]);
+  // 설치 날이 있으면 팩토리 단계를 글로 (누를 것 없음)
+  const withInstall = (s, status = 'confirmed') => sales(req(s), { install: true, order: order(status) });
+  assert.deepEqual(brief(withInstall(null)), ['factory_ready', `order:${O}`, true, false]);
+  assert.deepEqual(brief(withInstall('in_production', 'in_production')), ['factory_making', `order:${O}`, true, false]);
+  assert.deepEqual(brief(withInstall('shipped', 'delivered')), ['factory_shipped', `order:${O}`, true, false]);
+  assert.equal(next(withInstall('shipped', 'delivered')).since, '2026-11-20T05:00:00Z');
+  // 수주 맞추기가 안 됐어도 (수주는 접수 그대로) 단계 글을 따른다
+  assert.deepEqual(brief(withInstall('in_production')), ['factory_making', `order:${O}`, true, false]);
+  // 설치 완료 — 수주가 완료됐든 아니든 완료 보고 기다림, 단계는 설치
+  assert.deepEqual(brief(withInstall('installed', 'completed')), ['factory_report', `order:${O}`, true, false]);
+  assert.deepEqual(brief(withInstall('installed', 'delivered')), ['factory_report', `order:${O}`, true, false]);
+  assert.equal(stepOf(withInstall('shipped', 'delivered')), 'install');
+  assert.equal(stepOf(withInstall('in_production', 'in_production')), 'make');
+  // 완료 보고 뒤 — 수주 완료면 끝, 완료가 안 됐으면 예전 수동 단추
+  assert.equal(next(withInstall('done', 'completed')), null);
+  assert.equal(stepOf(withInstall('done', 'completed')), 'done');
+  assert.deepEqual(brief(withInstall('done', 'delivered')), ['complete', `order:${O}`, false, true]);
+  // 잔금이 남았으면 잔금이 먼저
+  assert.deepEqual(brief(withInstall('installed', 'completed'), manager).slice(0, 1), ['factory_report']);
+  assert.equal(next({ ...withInstall('installed', 'completed'), balance: 'unpaid' }).key, 'balance');
+
+  // 팩토리 프로젝트 (born) — 생산 시작 → 출고 → 설치 완료 (대표 · 실장) → 완료 보고 (대표 · 실장 · 담당자)
+  const born = (work_stage, extra = {}) =>
+    base({ born: true, designs: 1, draft: draft({ id: 'pr-req-1', created_by: null }), work_stage, stage_at: at, ...extra });
+  assert.deepEqual(brief(born(null), owner), ['stage_make', 'p-make', false, true]);
+  assert.deepEqual(brief(born(null), staff), ['stage_make', 'p-make', false, false]);
+  assert.deepEqual(brief(born('in_production'), manager), ['stage_ship', 'p-make', false, true]);
+  assert.deepEqual(brief(born('shipped'), manager), ['stage_install', 'p-make', false, true]);
+  assert.deepEqual(brief(born('installed'), staff), ['stage_report', 'p-make', false, false]);
+  assert.deepEqual(brief(born('installed', { assignee_id: staff.user_id }), staff), ['stage_report', 'p-make', false, true]);
+  assert.equal(next(born(null)).since, at);
+  assert.equal(next(born('done')), null);
+  assert.deepEqual(['make', 'make', 'install', 'done'].map(String), [born(null), born('shipped'), born('installed'), born('done')].map(stepOf));
+  // 받은 설계를 앱으로 보내기 전에는 예전처럼 받은 설계 열기
+  assert.deepEqual(brief(born(null, { designs: 0 })), ['factory_design', 'planner?draft=pr-req-1', false, true]);
+  // 0097 전
+  assert.deepEqual(brief(born(undefined)), ['make', 'p-make', false, true]);
+  for (const k of ['install_date', 'factory_ready', 'factory_making', 'factory_shipped', 'factory_report', 'stage_make', 'stage_ship', 'stage_install', 'stage_report'])
+    assert.ok(NEXT_LABEL[k], k);
+});

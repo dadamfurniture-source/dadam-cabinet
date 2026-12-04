@@ -928,7 +928,24 @@ test('목록 — 영업 사원(Manager 업체): 제작 의뢰 보내기 → 본�
   f = await flowOf(fake, OWNER_M, PRJ_M);
   assert.deepEqual([...f.brief, f.next.wait], ['make', 'factory', 'p-make', true]);
   req.status = 'accepted';
-  assert.deepEqual((await flowOf(fake, OWNER_M, PRJ_M)).brief, ['make', 'produce', `order:${O_M}`]);
+  // 받은 팩토리가 이끈다 (DB 0097) — 생산 단추 대신 설치 날부터 (수주 창), 설치 일정이 있으면 팩토리 단계를 글로
+  assert.deepEqual((await flowOf(fake, OWNER_M, PRJ_M)).brief, ['make', 'install_date', `order:${O_M}`]);
+  fake.db.design_schedules.push({ id: rid(97), design_id: D_M, type: 'installation', status: 'scheduled', scheduled_at: at(20) });
+  f = await flowOf(fake, OWNER_M, PRJ_M);
+  assert.deepEqual([...f.brief, f.next.wait], ['make', 'factory_ready', `order:${O_M}`, true]);
+  Object.assign(req, { work_stage: 'shipped', stage_at: at(13) });
+  f = await flowOf(fake, OWNER_M, PRJ_M);
+  assert.deepEqual([...f.brief, f.next.wait, f.next.since], ['install', 'factory_shipped', `order:${O_M}`, true, at(13)]);
+  // 0097 전 (진행 단계 칸 없음) — 예전 그대로 「생산 시작」
+  const before = fakeOf({ stage: false });
+  before.db.projects.push(...fake.db.projects.filter((p) => p.id === PRJ_M));
+  before.db.designs.push(...fake.db.designs.filter((d) => d.id === D_M));
+  before.db.orders.push(...fake.db.orders.filter((o) => o.id === O_M));
+  before.db.order_payments.push(...fake.db.order_payments.filter((x) => x.order_id === O_M));
+  before.db.production_requests.push({ id: rid(95), company_id: M, project_id: PRJ_M, status: 'accepted', status_at: at(11), created_at: at(11) });
+  assert.deepEqual((await flowOf(before, OWNER_M, PRJ_M)).brief, ['make', 'produce', `order:${O_M}`]);
+  delete req.work_stage;
+  delete req.stage_at;
 
   // 팩토리(B — Expert)가 그 의뢰를 받아 생긴 프로젝트 — 상담이 아니라 생산, 베껴 온 초안을 연다
   Object.assign(req, { factory_company_id: B, factory_project_id: PRJ_B1, factory_draft_id: 'pr-1' });

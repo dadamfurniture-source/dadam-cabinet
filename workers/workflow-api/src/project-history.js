@@ -60,6 +60,11 @@ export const EVENT_LABEL = Object.freeze({
   customer_invited: '고객을 앱에 초대했습니다',
   customer_joined: '고객이 앱에서 프로젝트를 이었습니다',
   install_change_requested: '고객이 설치 날을 바꿔 달라고 했습니다',
+  // 넷째 묶음 (2026-12-03 전체 워크플로우 3차, DB 0097) — 받은 팩토리의 진행 단계 (팩토리 프로젝트)
+  request_stage_in_production: '생산을 시작했습니다',
+  request_stage_shipped: '출고했습니다',
+  request_stage_installed: '설치를 마쳤습니다',
+  request_stage_done: '완료 보고를 올렸습니다',
   ...scheduleLabels(),
 });
 
@@ -158,6 +163,12 @@ export function eventKind(ev) {
     case 'request_expired':
     case 'request_received':
       return { kind: e.type, ref: subject, go: 'p-make' };
+    case 'request_stage': {
+      const to = str(e.to_status);
+      return to && Object.hasOwn(EVENT_LABEL, `request_stage_${to}`)
+        ? { kind: `request_stage_${to}`, ref: subject, go: 'p-make' }
+        : null;
+    }
     case 'schedule_added':
     case 'schedule_changed': {
       const type = str(payload.type);

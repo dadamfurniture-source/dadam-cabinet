@@ -54,9 +54,11 @@ const CERT = 'b0000000-0000-4000-8000-000000000001';
 const PII = ['1234567891', '123-45-67891', '김가짜', '새봄가구', '99,000', '99000'];
 
 test('종류 — 0077 셋이 이 차례로 (그 뒤는 0082 의 둘 · 0095 의 셋). 검토 결과 · 충전 셋만 업체 없이 넣는 종류', () => {
-  assert.deepEqual(NOTIFICATION_KINDS.slice(-3), ['topup_charged', 'topup_auto_stopped', 'topup_expiring']);
-  assert.deepEqual(NOTIFICATION_KINDS.slice(-5, -3), ['as_factory', 'install_change']);
-  assert.deepEqual(NOTIFICATION_KINDS.slice(-8, -5), [
+  // 0097 의 둘이 맨 뒤 (받은 팩토리의 진행 단계 · 설치 날)
+  assert.deepEqual(NOTIFICATION_KINDS.slice(-2), ['production_stage', 'production_install']);
+  assert.deepEqual(NOTIFICATION_KINDS.slice(-5, -2), ['topup_charged', 'topup_auto_stopped', 'topup_expiring']);
+  assert.deepEqual(NOTIFICATION_KINDS.slice(-7, -5), ['as_factory', 'install_change']);
+  assert.deepEqual(NOTIFICATION_KINDS.slice(-10, -7), [
     'trial_ending',
     'biz_cert_review',
     'biz_cert_decided',

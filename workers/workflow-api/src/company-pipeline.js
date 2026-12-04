@@ -7,6 +7,8 @@
  *   orders             업체 수주 — 상태 · 날짜 · 근거 문서 (취소 포함: 승인된 확인서의 수주가 취소됐는지 본다)
  *   order_events       대표 승인을 기다리는 수주 요청 (pending)
  *   production_requests Manager 업체 = 내가 낸 제작 의뢰(거둔 것 뺌) · 팩토리 = 내가 받은 의뢰(프로젝트 · 초안 짝). DB 0050 전이면 없다
+ *                      받은 팩토리의 진행 단계 work_stage · stage_at (DB 0097) — 칸이 없으면 예전 칸만 (값이 undefined → 예전 판정)
+ *   design_schedules   받은 팩토리가 이끄는 영업 사원 수주 설계의 설치 일정이 있나 (「설치일 정하기」)
  *   planner_drafts     플래너 초안 — 프로젝트에 이어진 것(요약의 projectId) · 앱으로 보낸 설계의 원본(designs.source_ref)
  *   as_requests        팩토리의 처리 중 A/S (접수 · 받음). DB 0045 전이면 없다
  *   order_payments     접수 상태 수주의 계약금 줄 · 완료된 수주의 잔금 줄 — 입금됐나 (금액은 읽지 않는다 — 직원도 보는 값)
@@ -51,6 +53,19 @@ async function orEmpty(promise) {
     if (isMissingRelation(e)) return [];
     throw e;
   }
+}
+
+/**
+ * 새 칸(DB 0097 진행 단계)을 더해 읽고, 칸이 없으면 예전 칸으로 다시 — 표가 없으면 빈 목록.
+ * read(select) 는 selectMany 약속을 준다.
+ */
+async function withStage(read, base, extra) {
+  try {
+    return (await read(`${base},${extra}`)) || [];
+  } catch (e) {
+    if (!isMissingRelation(e)) throw e;
+  }
+  return orEmpty(read(base));
 }
 
 /** 주소가 길어지지 않게 id 목록을 나눠 묻는 크기 */
@@ -125,23 +140,29 @@ export async function pipelineOf(env, { company, viewer, projects, designs, stag
     }),
     factory
       ? []
-      : orEmpty(
-          selectMany(env, 'production_requests', {
-            company_id: co,
-            status: 'neq.cancelled',
-            select: 'id,project_id,design_id,draft_id,status,status_at',
-            order: 'created_at.desc',
-            limit: ROW_LIMIT,
-          })
+      : withStage(
+          (select) =>
+            selectMany(env, 'production_requests', {
+              company_id: co,
+              status: 'neq.cancelled',
+              select,
+              order: 'created_at.desc',
+              limit: ROW_LIMIT,
+            }),
+          'id,project_id,design_id,draft_id,status,status_at',
+          'work_stage,stage_at'
         ),
     factory
-      ? orEmpty(
-          selectMany(env, 'production_requests', {
-            factory_company_id: co,
-            status: 'eq.accepted',
-            select: 'factory_project_id,factory_draft_id',
-            limit: ROW_LIMIT,
-          })
+      ? withStage(
+          (select) =>
+            selectMany(env, 'production_requests', {
+              factory_company_id: co,
+              status: 'eq.accepted',
+              select,
+              limit: ROW_LIMIT,
+            }),
+          'factory_project_id,factory_draft_id',
+          'work_stage,stage_at'
         )
       : [],
     orEmpty(
@@ -248,6 +269,27 @@ export async function pipelineOf(env, { company, viewer, projects, designs, stag
     else if (!balanceOf.has(p.order_id)) balanceOf.set(p.order_id, 'paid');
   }
 
+  // 설치 일정 — 받은 팩토리가 이끄는 영업 사원 수주만 (DB 0097 — 「설치일 정하기」를 낼지 본다). 그 수주 설계에 취소 아닌 설치 일정이 있나
+  const ledDesignIds = [];
+  if (!factory && (requests || []).some((r) => r.status === 'accepted' && r.work_stage !== undefined)) {
+    for (const list of liveByProject.values()) for (const o of list) if (o.design_id && o.status !== 'completed') ledDesignIds.push(o.design_id);
+  }
+  const installDesigns = new Set();
+  const uniqueLed = [...new Set(ledDesignIds)];
+  for (let i = 0; i < uniqueLed.length; i += ID_CHUNK) {
+    const rows = await orEmpty(
+      selectMany(env, 'design_schedules', {
+        design_id: `in.(${uniqueLed.slice(i, i + ID_CHUNK).join(',')})`,
+        type: 'eq.installation',
+        status: 'neq.cancelled',
+        select: 'design_id',
+        limit: ROW_LIMIT,
+      })
+    );
+    for (const r of rows) installDesigns.add(r.design_id);
+  }
+  const hasInstall = (o) => !!o && !!o.design_id && installDesigns.has(o.design_id);
+
   // 견적(고객 확인서) — 프로젝트마다 가장 새 살아 있는 것 (새 판에 밀린 것은 뺀다)
   const projectOfDesign = new Map(designs.map((d) => [d.id, d.project_id]));
   const quoteOf = new Map();
@@ -274,7 +316,12 @@ export async function pipelineOf(env, { company, viewer, projects, designs, stag
 
   // 팩토리가 받은 제작 의뢰 — 그 프로젝트 · 베껴 온 초안
   const bornDraft = new Map();
-  for (const r of bornRows || []) if (r.factory_project_id) bornDraft.set(r.factory_project_id, r.factory_draft_id || null);
+  const bornStage = new Map(); // 진행 단계 (DB 0097 — 칸이 없으면 work_stage 가 undefined)
+  for (const r of bornRows || []) {
+    if (!r.factory_project_id) continue;
+    bornDraft.set(r.factory_project_id, r.factory_draft_id || null);
+    bornStage.set(r.factory_project_id, { work_stage: r.work_stage, stage_at: r.stage_at || null });
+  }
   // 영업 사원이 낸 제작 의뢰 — 프로젝트마다 가장 새 것
   const requestOf = new Map();
   for (const r of requests || []) if (r.project_id && !requestOf.has(r.project_id)) requestOf.set(r.project_id, r);
@@ -343,7 +390,12 @@ export async function pipelineOf(env, { company, viewer, projects, designs, stag
       t = addTrack(pid, { key: `draft:${src.id}`, planner: true, at: src.created_at || '', touched: src.updated_at || '', draft_id: src.id, item: src.item, name: src.name, draft: draftFact(src) });
       trackOfDraft.set(src.id, t);
     }
-    if (t) t.born = true;
+    if (t) {
+      t.born = true;
+      const st = bornStage.get(pid);
+      t.work_stage = st ? st.work_stage : undefined;
+      t.stage_at = st ? st.stage_at : null;
+    }
   }
   // 수주 — 설계마다 가장 새 취소 아닌 것. 줄이 없는 설계의 수주는 수주가 줄 하나
   for (const [pid, list] of liveByProject) {
@@ -420,6 +472,9 @@ export async function pipelineOf(env, { company, viewer, projects, designs, stag
       request: t.request || null,
       pending: t.pending || null,
       as_open: t.as_open || 0,
+      install: hasInstall(t.orderRow),
+      work_stage: t.work_stage,
+      stage_at: t.stage_at || null,
     }));
   };
 
@@ -473,6 +528,10 @@ export async function pipelineOf(env, { company, viewer, projects, designs, stag
       request: requestOf.get(p.id) || null,
       pending: pendingOf.get(p.id) || null,
       as_open: asOpen.get(p.id) || 0,
+      // 받은 팩토리 따라가기 (DB 0097) — 영업 사원 수주 설계의 설치 일정 · 받은 의뢰 프로젝트의 진행 단계
+      install: hasInstall(order),
+      work_stage: born ? (bornStage.get(p.id) || {}).work_stage : undefined,
+      stage_at: born ? (bornStage.get(p.id) || {}).stage_at || null : null,
     };
     // 품목이 둘 이상이면 가장 늦은 품목 줄이 프로젝트의 단계 · 다음 할 일이다. 하나(또는 없음)면 예전 그대로
     const tracks = tracksFor(p.id);

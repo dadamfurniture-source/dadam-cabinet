@@ -114,7 +114,7 @@ function fakeDb(tables, { admins = [ADMIN], hooks = {} } = {}) {
     ],
     ...tables,
   };
-  for (const t of ['customers', 'projects', 'consultations', 'generations', 'orders', 'order_payments', 'payment_transactions', 'designs', 'design_documents', 'design_schedules']) {
+  for (const t of ['customers', 'projects', 'consultations', 'generations', 'orders', 'order_payments', 'payment_transactions', 'designs', 'design_documents', 'design_schedules', 'order_reports']) {
     db[t] = db[t] || [];
   }
   let seq = 0;
@@ -564,7 +564,7 @@ test('me/projects — 원가 · 마진 · 수금 합계 · 내부 메모 · 담�
   const fake = myDb();
   const r = await call(fake, '/me/projects', MEMBER);
   for (const p of r.json.data) {
-    assert.deepEqual(Object.keys(p).sort(), ['company_name', 'created_at', 'id', 'install', 'install_at', 'order', 'payments', 'stage', 'status', 'title']);
+    assert.deepEqual(Object.keys(p).sort(), ['company_name', 'created_at', 'id', 'install', 'install_at', 'order', 'payments', 'reports', 'stage', 'status', 'title']);
     if (p.order) assert.deepEqual(Object.keys(p.order).sort(), ['completed_at', 'contract_amount', 'id', 'order_no', 'ordered_at', 'status']);
     for (const x of p.payments) assert.deepEqual(Object.keys(x).sort(), ['amount', 'due_on', 'id', 'online', 'paid_on', 'payable', 'stage']);
   }
@@ -574,8 +574,9 @@ test('me/projects — 원가 · 마진 · 수금 합계 · 내부 메모 · 담�
   }
   for (const c of fake.calls.filter((x) => x.path.startsWith('/rest/v1/'))) {
     assert.ok(!['/rest/v1/order_costs', '/rest/v1/rework_logs', '/rest/v1/consultations'].includes(c.path), `${c.path} 를 읽지 않는다`);
-    const select = c.q.get('select') || '';
-    assert.ok(select !== '*' && !/received_amount|cost|margin|memo|note|assignee/.test(select), `${c.path} select=${select}`);
+    // 설치 완료 보고의 메모는 고객에게 보이는 글이다 (2026-12-03 대표님 답 ④) — 그 표만 note 를 읽는다
+    const select = (c.q.get('select') || '').replace(c.path === '/rest/v1/order_reports' ? /(^|,)note(,|$)/ : /$^/, '$1$2');
+    assert.ok(select !== '*' && !/received_amount|cost|margin|memo|note|assignee/.test(select), `${c.path} select=${c.q.get('select')}`);
     if (c.q.get('limit') === null) assert.equal(c.path, '/rest/v1/companies', `${c.path} 는 행 수 상한이 있다`);
   }
   assert.ok(fake.calls.every((c) => c.method === 'GET'), '읽기만 한다');

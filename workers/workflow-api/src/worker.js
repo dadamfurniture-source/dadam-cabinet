@@ -87,6 +87,7 @@
  *   POST|GET /production-requests · GET /production-requests/:id · POST …/:id/choose|start|cancel — Manager 업체 제작 의뢰
  *   GET /admin/production-requests · POST …/:id/review|recommend · GET …/:id/suggestions — 본사 추천
  *   GET /factory/production-requests · POST …/:id/accept|decline — 고른 팩토리의 (미리) 받기 (src/production-requests/, DB 0050 · 0088)
+ *   POST /factory/production-requests/:id/stage|report · …/report/photo — 받은 팩토리의 진행 단계 · 완료 보고 (stage.js, DB 0097)
  *
  *   GET  /public/confirm                  — 고객 열람 (X-Share-Token)
  *   POST /public/confirm/decision          — 고객 승인/수정요청
@@ -347,6 +348,12 @@ import {
   runProductionOfferExpiry,
   runProductionOfferReminder,
 } from './production-requests/factory.js';
+import {
+  addFactoryReportPhoto,
+  notifyFactoryOfDesign,
+  reportFactoryRequest,
+  stageFactoryRequest,
+} from './production-requests/stage.js';
 import { handlePushKey, handleSavePushSubscription, handleDeletePushSubscription } from './push/routes.js';
 import { listMyNotifications, readMyNotifications, myPushStatus, pushCoverage } from './push/inbox.js';
 import { runPushSender, runPushCleanup, isPushCleanupTime, PUSH_SEND_CRON } from './push/sender.js';
@@ -1343,6 +1350,14 @@ async function handleCreateSchedules(request, env, { params, user, ctx }) {
   if (Array.isArray(body.items) && body.items.some((it) => it && it.type === 'installation')) {
     replanLater(env, ctx, user, '설치 일정 등록', { designId: params.designId });
   }
+  // 영업 사원이 설치 날을 정했다 — 그 설계의 수주를 받은 팩토리가 있으면 대표 · 실장에게 (DB 0097, 던지지 않는다)
+  const install = ((data && data.schedules) || []).find((s) => s && s.type === 'installation');
+  if (install && install.id) {
+    await afterResponse(
+      ctx,
+      notifyFactoryOfDesign(env, { designId: params.designId, kind: 'production_install', params: { change: 'set' }, refId: install.id, dedupeSuffix: 'set' })
+    );
+  }
   return jsonResponse(request, env, { success: true, data }, 201);
 }
 
@@ -1366,6 +1381,21 @@ async function handleUpdateSchedule(request, env, { params, user, ctx }) {
   // 설치 날짜가 옮겨지거나 취소되면 마감이 바뀐다
   if (row && row.type === 'installation' && (patch.scheduled_at !== undefined || patch.status !== undefined)) {
     replanLater(env, ctx, user, '설치 일정 변경', { designId: row.design_id });
+  }
+  // 설치 날을 옮기거나 취소했다 — 받은 팩토리 대표 · 실장에게 (DB 0097, 던지지 않는다)
+  const moved = patch.scheduled_at !== undefined;
+  const cancelled = patch.status === 'cancelled';
+  if (row && row.type === 'installation' && (moved || cancelled)) {
+    await afterResponse(
+      ctx,
+      notifyFactoryOfDesign(env, {
+        designId: row.design_id,
+        kind: 'production_install',
+        params: { change: cancelled ? 'cancelled' : 'moved' },
+        refId: row.id,
+        dedupeSuffix: `${cancelled ? 'cancelled' : 'moved'}:${row.updated_at || new Date().toISOString()}`,
+      })
+    );
   }
   return jsonResponse(request, env, { success: true, data: row });
 }
@@ -1939,6 +1969,10 @@ const router = createRouter([
   { method: 'GET',  path: '/factory/production-requests',         auth: 'jwt', handler: workRoute(listFactoryRequests) },
   { method: 'POST', path: '/factory/production-requests/:id/accept', auth: 'jwt', handler: workRoute(acceptFactoryRequest) },
   { method: 'POST', path: '/factory/production-requests/:id/decline', auth: 'jwt', handler: workRoute(declineFactoryRequest) },
+  // 받은 팩토리의 진행 단계 · 완료 보고 (DB 0097) — 단계는 대표 · 실장, 보고는 대표 · 실장 · 그 프로젝트 담당자
+  { method: 'POST', path: '/factory/production-requests/:id/stage', auth: 'jwt', handler: workRoute(stageFactoryRequest) },
+  { method: 'POST', path: '/factory/production-requests/:id/report/photo', auth: 'jwt', handler: rawRoute(addFactoryReportPhoto, 201) },
+  { method: 'POST', path: '/factory/production-requests/:id/report', auth: 'jwt', handler: workRoute(reportFactoryRequest, 201) },
 
   // 업체 장부 요약 (그 업체 대표 · 실장)
   { method: 'GET',   path: '/books/summary',      auth: 'jwt', handler: handleBooksSummary },

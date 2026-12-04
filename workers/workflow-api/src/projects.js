@@ -22,6 +22,8 @@
  *   설치 날 install { id, scheduled_at, confirmed_at, change_requested_at } | null — 가장 이른 설치 일정 하나
  *   (2026-11-23 뒤 공정 3차). 고객이 「이 날 좋아요」(POST /me/schedules/:id/confirm) · 「바꿔 주세요」(…/change) 를 누른다
  *   (src/my-schedules.js). 확인 칸(0079) · 요청 칸(0082)이 없으면 그 값은 null. install_at 은 예전 그대로 둔다.
+ *   설치 완료 보고 reports [{ created_at, note, photos(서명 주소 1시간), by }] — 프로젝트 수주의 install_done 보고, 최신 3개
+ *   (제작 의뢰를 받은 팩토리가 쓴 보고면 by = 그 팩토리 이름 — 2026-12-03 대표님 답 ④, DB 0097).
  */
 
 import {
@@ -42,6 +44,7 @@ import {
 import { isAdmin } from './reports/admin.js';
 import { isMissingRelation } from './work-order-data.js';
 import { liveProjects } from './project-live.js';
+import { signPhotos } from './order-reports.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -289,6 +292,7 @@ export async function listMyProjects(env, { user }) {
   const hq = latestOrders.length ? await hqCompanyId(env) : null;
   const payableOrder = new Set(latestOrders.filter((o) => o.company_id === hq).map((o) => o.id));
   const online = await onlineOf(env, payments.filter((p) => !p.paid_on && payableOrder.has(p.order_id)).map((p) => p.id));
+  const reportsBy = await reportsOf(env, orders || [], companyName);
 
   return projects.map((p) => {
     const projectOrders = ordersBy.get(p.id) || [];
@@ -329,8 +333,73 @@ export async function listMyProjects(env, { user }) {
         : [],
       install_at: installAt.get(p.id) || null,
       install: installOf.get(p.id) || null,
+      reports: reportsBy.get(p.id) || [],
     };
   });
+}
+
+/** 프로젝트마다 고객에게 보이는 설치 완료 보고 수 (최신 것부터) */
+export const MY_REPORTS_MAX = 3;
+
+/**
+ * 고객이 보는 설치 완료 보고 — Map(프로젝트 id → [{ created_at, note, photos: [서명 주소 1시간], by }]).
+ * 2026-12-03 대표님 답 ④ (DB 0097): 제작 의뢰를 받은 팩토리의 완료 보고(메모 · 사진)는 영업 사원과 고객에게 보인다.
+ *   by = 쓴 팩토리 이름(팩토리가 쓴 줄), 아니면 그 수주 업체 이름. 누른 사람 · 업체 id 는 싣지 않는다.
+ * 표가 없으면(0043 전) 빈 것, 쓴 팩토리 칸이 없으면(0097 전) 그 칸 없이 읽는다.
+ */
+async function reportsOf(env, orders, companyName) {
+  const out = new Map();
+  const projectOf = new Map(orders.map((o) => [o.id, o.project_id]));
+  const ids = [...projectOf.keys()];
+  if (!ids.length) return out;
+  const read = (cols) =>
+    selectMany(env, 'order_reports', {
+      order_id: `in.(${ids.join(',')})`,
+      kind: 'eq.install_done',
+      select: cols,
+      order: 'created_at.desc',
+      limit: LINKED_ROW_LIMIT,
+    });
+  const base = 'id,order_id,company_id,note,photos,created_at';
+  let rows = [];
+  try {
+    try {
+      rows = (await read(`${base},factory_company_id`)) || [];
+    } catch (e) {
+      if (!isMissingRelation(e)) throw e;
+      rows = (await read(base)) || [];
+    }
+  } catch (e) {
+    if (isMissingRelation(e)) return out;
+    throw e;
+  }
+  const kept = [];
+  const count = new Map();
+  for (const r of rows) {
+    const pid = projectOf.get(r.order_id);
+    if (!pid || (count.get(pid) || 0) >= MY_REPORTS_MAX) continue;
+    count.set(pid, (count.get(pid) || 0) + 1);
+    kept.push(r);
+  }
+  if (!kept.length) return out;
+  const factoryIds = [...new Set(kept.map((r) => r.factory_company_id).filter((id) => id && !companyName.has(id)))];
+  const names = new Map(companyName);
+  if (factoryIds.length) {
+    for (const c of (await selectMany(env, 'companies', { id: `in.(${factoryIds.join(',')})`, select: 'id,name', limit: '100' })) || [])
+      names.set(c.id, c.name);
+  }
+  const photosOf = await signPhotos(env, kept);
+  for (const r of kept) {
+    const pid = projectOf.get(r.order_id);
+    if (!out.has(pid)) out.set(pid, []);
+    out.get(pid).push({
+      created_at: r.created_at,
+      note: r.note || null,
+      photos: photosOf(r),
+      by: names.get(r.factory_company_id || r.company_id) || null,
+    });
+  }
+  return out;
 }
 
 /** 프로젝트들의 설치 일정 (취소 뺌, 이른 것부터) — 고객 확인(0079) · 변경 요청(0082) 칸까지, 없으면 그 칸 없이 */

@@ -7,6 +7,7 @@
  *   POST /me/schedules/:id/change    { note? } 「바꿔 주세요」 — 요청만 남긴다. 날짜는 업체가 고친다
  *                                    (날짜가 바뀌면 생산 계획 · 작업자 일정이 같이 움직이므로). 고객 확인 표시는 지운다.
  *                                    업체 대표 · 실장(과 그 프로젝트 담당자)에게 앱 알림 install_change (날짜 · 이름 · 글은 싣지 않는다).
+ *                                    그 설계의 수주를 받은 팩토리(제작 의뢰 accepted)가 있으면 그 대표 · 실장에게도 (DB 0097).
  *     → { id, scheduled_at, customer_confirmed_at, customer_change_requested_at, customer_change_note }
  *
  * 누가: 그 일정의 설계가 이어진 프로젝트의 고객 계정 (customers.user_id) — 남의 일정은 404 (있는지도 모르게).
@@ -20,6 +21,7 @@ import { isMissingRelation } from './work-order-data.js';
 import { logProject } from './project-log.js';
 import { notifyRoles } from './push/outbox.js';
 import { buildMessage } from './push/messages.js';
+import { notifyFactoryOfDesign } from './production-requests/stage.js';
 
 export const CHANGE_NOTE_MAX = 200;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -141,5 +143,15 @@ export async function requestMyScheduleChange(env, { user, params, body, ctx }) 
     if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(send);
     else await send;
   }
+  // 그 설계의 수주를 받은 팩토리가 있으면 그 대표 · 실장에게도 (DB 0097 — 설치는 팩토리가 한다. 날짜는 영업 사원이 다시 정한다)
+  const toFactory = notifyFactoryOfDesign(env, {
+    designId: design.id,
+    kind: 'install_change',
+    params: { factory: true },
+    refId: schedule.id,
+    dedupeSuffix: `factory:${at}`,
+  });
+  if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(toFactory);
+  else await toFactory;
   return view(row || {}, schedule);
 }
