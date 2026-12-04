@@ -13,6 +13,8 @@
  * 누가: 그 일정의 설계가 이어진 프로젝트의 고객 계정 (customers.user_id) — 남의 일정은 404 (있는지도 모르게).
  * 어느 일정: 설치 일정(installation) · 취소 · 끝나지 않은 것만 (409 not_open).
  * 0079 전이면 409 db_pending. 0082 전이면 「바꿔 주세요」만 409 db_pending (확인은 된다).
+ * 고객 전용 링크(src/customer-link.js, DB 0099 — 로그인 없이)도 같은 일을 한다: installOf 로 일정을 찾고
+ * 링크의 프로젝트 것인지 본 뒤 confirmInstall · requestInstallChange 를 부른다 (누른 계정이 없어 by = null — 알림 · 일지는 같다).
  * 일지: schedule_confirmed(고객 — 「설치 날을 고객과 확인했습니다」) · install_change_requested(고객).
  */
 
@@ -34,8 +36,11 @@ function conflict(message, code) {
 }
 const dbPending = (no) => conflict(`DB ${no} 적용 전입니다 — 적용 뒤에 쓸 수 있습니다`, 'db_pending');
 
-/** 고객 본인의 설치 일정 — { schedule, design, project } (아니면 404) */
-async function myInstallOf(env, user, rawId) {
+/**
+ * 설치 일정 + 설계 + 프로젝트 — { schedule, design, project }.
+ * 설치 일정이 아니거나 프로젝트에 이어지지 않았으면 404. 열린 일정인지는 보지 않는다 (assertOpenInstall)
+ */
+export async function installOf(env, rawId) {
   const id = String(rawId || '');
   if (!UUID_RE.test(id)) throw new ValidationError('일정 id 가 올바르지 않습니다');
   const missing = () => new NotFoundError('일정을 찾을 수 없습니다');
@@ -51,11 +56,23 @@ async function myInstallOf(env, user, rawId) {
     company_id: `eq.${design.company_id}`,
     select: 'id,customer_id,assignee_id',
   });
-  if (!project || !project.customer_id) throw missing();
-  const customer = await selectOne(env, 'customers', { id: `eq.${project.customer_id}`, select: 'user_id' });
-  if (!customer || !user || customer.user_id !== user.id) throw missing();
-  if (!OPEN.includes(schedule.status)) throw conflict('취소했거나 끝난 일정입니다', 'not_open');
+  if (!project) throw missing();
   return { schedule, design, project };
+}
+
+/** 열린(취소 · 끝나지 않은) 일정인가 — 아니면 409 not_open */
+export function assertOpenInstall(schedule) {
+  if (!OPEN.includes(schedule.status)) throw conflict('취소했거나 끝난 일정입니다', 'not_open');
+}
+
+/** 고객 본인의 설치 일정 — { schedule, design, project } (아니면 404) */
+async function myInstallOf(env, user, rawId) {
+  const found = await installOf(env, rawId);
+  if (!found.project.customer_id) throw new NotFoundError('일정을 찾을 수 없습니다');
+  const customer = await selectOne(env, 'customers', { id: `eq.${found.project.customer_id}`, select: 'user_id' });
+  if (!customer || !user || customer.user_id !== user.id) throw new NotFoundError('일정을 찾을 수 없습니다');
+  assertOpenInstall(found.schedule);
+  return found;
 }
 
 const view = (row, fallback) => ({
@@ -68,9 +85,14 @@ const view = (row, fallback) => ({
 
 /** POST /me/schedules/:id/confirm */
 export async function confirmMySchedule(env, { user, params, ctx }) {
-  const { schedule, design, project } = await myInstallOf(env, user, params && params.id);
+  const found = await myInstallOf(env, user, params && params.id);
+  return confirmInstall(env, ctx, { ...found, by: user.id });
+}
+
+/** 「이 날 좋아요」 — by = 누른 고객 계정 (고객 전용 링크면 null) */
+export async function confirmInstall(env, ctx, { schedule, design, project, by = null }) {
   const now = new Date().toISOString();
-  const confirm = { customer_confirmed_at: now, customer_confirmed_by: user.id };
+  const confirm = { customer_confirmed_at: now, customer_confirmed_by: by || null };
   let row;
   try {
     row = await updateById(env, 'design_schedules', schedule.id, {
@@ -92,7 +114,7 @@ export async function confirmMySchedule(env, { user, params, ctx }) {
   await logProject(env, ctx, {
     companyId: design.company_id,
     projectId: project.id,
-    actor: { id: user.id, kind: 'customer' },
+    actor: { id: by || undefined, kind: 'customer' },
     type: 'schedule_confirmed',
     subject: { type: 'schedule', id: schedule.id },
     payload: { type: 'installation' },
@@ -102,7 +124,12 @@ export async function confirmMySchedule(env, { user, params, ctx }) {
 
 /** POST /me/schedules/:id/change */
 export async function requestMyScheduleChange(env, { user, params, body, ctx }) {
-  const { schedule, design, project } = await myInstallOf(env, user, params && params.id);
+  const found = await myInstallOf(env, user, params && params.id);
+  return requestInstallChange(env, ctx, { ...found, body, by: user.id });
+}
+
+/** 「바꿔 주세요」 — by = 누른 고객 계정 (고객 전용 링크면 null). 알림(업체 · 받은 팩토리) · 일지는 같다 */
+export async function requestInstallChange(env, ctx, { schedule, design, project, body, by = null }) {
   const raw = body && typeof body === 'object' && !Array.isArray(body) ? body.note : undefined;
   if (raw !== undefined && raw !== null && typeof raw !== 'string') throw new ValidationError('note 는 글입니다');
   const note = typeof raw === 'string' ? raw.trim() : '';
@@ -113,7 +140,7 @@ export async function requestMyScheduleChange(env, { user, params, body, ctx }) 
   try {
     row = await updateById(env, 'design_schedules', schedule.id, {
       customer_change_requested_at: at,
-      customer_change_by: user.id,
+      customer_change_by: by || null,
       customer_change_note: note || null,
       customer_confirmed_at: null,
       customer_confirmed_by: null,
@@ -125,7 +152,7 @@ export async function requestMyScheduleChange(env, { user, params, body, ctx }) 
   await logProject(env, ctx, {
     companyId: design.company_id,
     projectId: project.id,
-    actor: { id: user.id, kind: 'customer' },
+    actor: { id: by || undefined, kind: 'customer' },
     type: 'install_change_requested',
     subject: { type: 'schedule', id: schedule.id },
   });

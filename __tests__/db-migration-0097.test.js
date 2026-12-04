@@ -32,7 +32,9 @@ describe('0097 팩토리 진행 단계', () => {
       'utf8'
     );
     const block = /NOTIFICATION_KINDS = Object\.freeze\(\[([\s\S]*?)\]\)/.exec(msg)[1];
-    const server = [...block.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+    // 뒤 번호 0099 가 실측 알림 하나를 더한다 (db-migration-0099 시험이 본다)
+    const LATER = ['measure_visit'];
+    const server = [...block.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).filter((k) => !LATER.includes(k));
     expect([...server].sort()).toEqual([...kindsOf(f)].sort());
     expect(server.slice(-2)).toEqual(NEW);
   });

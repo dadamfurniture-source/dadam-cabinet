@@ -92,6 +92,10 @@
  *   GET  /public/confirm                  — 고객 열람 (X-Share-Token)
  *   POST /public/confirm/decision          — 고객 승인/수정요청
  *
+ *   POST|GET /company/projects/:id/customer-link · POST …/customer-link/close — 고객 전용 링크 만들기 · 보기 · 닫기
+ *   POST /public/project · /public/project/confirmations/:id(/decide) · /public/project/install/:id/confirm|change
+ *                                          — 고객 전용 링크로 진행 · 확인서 · 설치 날 (본문 { token }, src/customer-link.js, DB 0099)
+ *
  * 인증: 내부 API 는 Supabase 사용자 JWT (Authorization: Bearer).
  *       고객 공유 링크는 X-Share-Token 헤더 (W11-4).
  */
@@ -150,7 +154,9 @@ import {
   renderDocument,
   resolvePrintAssets,
   openSharedDocument,
+  openDocument,
   recordDecision,
+  recordDecisionForDocument,
   SITE_ORDER_TYPES,
 } from './documents.js';
 import { getSiteInfo, saveSiteInfo } from './site-info.js';
@@ -221,7 +227,15 @@ import { runConsultNotices, runPartnerApplicationNotices, isConsultNoticeMinute 
 import { getMe, registerWorker, leaveLink, listWorkersAdmin, patchWorkerAdmin, listWorkerNotes, addWorkerNote, listWorkerEvents } from './work/workers.js';
 import { createInvite, claimInvite, peekInvite } from './work/invites.js';
 import { createCustomerInvite, peekCustomerInvite, acceptCustomerInvite } from './customer-invites.js';
-import { confirmMySchedule, requestMyScheduleChange } from './my-schedules.js';
+import { confirmMySchedule, requestMyScheduleChange, confirmInstall, requestInstallChange } from './my-schedules.js';
+import {
+  createCustomerLink,
+  getCustomerLink,
+  closeCustomerLink,
+  publicProjectView,
+  linkConfirmation,
+  linkInstall,
+} from './customer-link.js';
 import { listCompanyWorkers, createCompanyInvite, revokeCompanyInvite, patchCompanyWorker } from './work/company.js';
 import { getCompanyWorker, addCompanyWorkerNote } from './work/company-worker.js';
 import {
@@ -302,7 +316,7 @@ import { getCompanyInbox, markInboxSeen } from './company-inbox.js';
 import { getCompanyProject } from './company-project.js';
 import { setProjectStatus } from './company-project-status.js';
 import { listTrash, trashProject, restoreProject, restoreDesign, runTrashPurge } from './company-trash.js';
-import { changeProjectVisit, setProjectVisit } from './company-project-visits.js';
+import { changeProjectVisit, setProjectVisit, runMeasureReminder, isMeasureRemindTime } from './company-project-visits.js';
 import { getProjectMeasure, putProjectMeasure } from './company-project-measure.js';
 import { logAt } from './project-log.js';
 import { listCompanyCustomers, updateCompanyCustomer } from './company-customers.js';
@@ -606,6 +620,14 @@ function shareCredentials(request) {
 async function handlePublicConfirm(request, env, { ctx } = {}) {
   const { token, pin } = shareCredentials(request);
   const { doc, snapshot } = await openSharedDocument(env, request, { token, pin });
+  return jsonResponse(request, env, { success: true, data: await publicConfirmView(env, ctx, doc, snapshot) });
+}
+
+/**
+ * 연 확인서의 공개 본문 + 첫 열람 일지 — 확인서 공유 링크(GET /public/confirm)와
+ * 고객 전용 링크(POST /public/project/confirmations/:id)가 같이 쓴다.
+ */
+async function publicConfirmView(env, ctx, doc, snapshot) {
   // 프로젝트 일지 — 고객이 견적을 처음 열어 봤다 (돌려받은 doc 은 이번 열람을 적기 전 값이다)
   if (doc.doc_type === 'customer_confirmation' && !doc.first_viewed_at) {
     await logAt(
@@ -625,20 +647,17 @@ async function handlePublicConfirm(request, env, { ctx } = {}) {
     }
   }
 
-  return jsonResponse(request, env, {
-    success: true,
-    data: {
-      // 문서 본문만. 승인 폼은 confirm.html 이 iframe 바깥에 그린다.
-      // 확인서 외관 입체도(발행 때 고정한 플래너 ISO)의 서명 주소 — 못 만들면 정면도로 연다 (resolvePrintAssets, 2026-12-02)
-      html: renderDocument(doc, snapshot, { toolbar: false, ...(await resolvePrintAssets(env, doc)) }),
-      // 외관 3D (서명 URL 1시간) — confirm.html 이 iframe 바깥에 뷰어로 그린다. 없으면 null
-      exterior_glb_url: exteriorGlbUrl,
-      doc_no: doc.doc_no,
-      title: doc.title,
-      decision: doc.decision,
-      expires_at: doc.expires_at,
-    },
-  });
+  return {
+    // 문서 본문만. 승인 폼은 confirm.html 이 iframe 바깥에 그린다.
+    // 확인서 외관 입체도(발행 때 고정한 플래너 ISO)의 서명 주소 — 못 만들면 정면도로 연다 (resolvePrintAssets, 2026-12-02)
+    html: renderDocument(doc, snapshot, { toolbar: false, ...(await resolvePrintAssets(env, doc)) }),
+    // 외관 3D (서명 URL 1시간) — confirm.html 이 iframe 바깥에 뷰어로 그린다. 없으면 null
+    exterior_glb_url: exteriorGlbUrl,
+    doc_no: doc.doc_no,
+    title: doc.title,
+    decision: doc.decision,
+    expires_at: doc.expires_at,
+  };
 }
 
 async function handleGetSiteInfo(request, env, { params, user }) {
@@ -1318,6 +1337,15 @@ async function handlePublicDecision(request, env, { ctx } = {}) {
     // CD-6: 집계 가능한 수정 요청 사유 (자유 메모와 병행)
     reasons: body.reasons,
   });
+  await afterPublicDecision(env, ctx, doc);
+  return jsonResponse(request, env, {
+    success: true,
+    data: { decision: doc.decision, decided_at: doc.decided_at, signer_name: doc.signer_name },
+  });
+}
+
+/** 고객이 확인서에 답한 뒤 — 알림 · 일지 (확인서 공유 링크와 고객 전용 링크가 같다) */
+async function afterPublicDecision(env, ctx, doc) {
   // 설계 업체 대표 · 실장 + 설계를 만든 사람에게 앱 알림 (설계 제목 · 고객 이름은 싣지 않는다)
   await afterResponse(ctx, notifyConfirmationDecided(env, doc));
   // 프로젝트 일지 — 고객의 답 (고객이 쓴 이름 · 메모는 적지 않는다)
@@ -1329,11 +1357,58 @@ async function handlePublicDecision(request, env, { ctx } = {}) {
       { actor: { kind: 'customer' }, type: `quote_${doc.decision}`, subject: { type: 'document', id: doc.id } }
     );
   }
+}
 
-  return jsonResponse(request, env, {
-    success: true,
-    data: { decision: doc.decision, decided_at: doc.decided_at, signer_name: doc.signer_name },
+// ===== 고객 전용 링크 (로그인 없음 — src/customer-link.js, DB 0099) =====
+// 토큰은 POST 본문 { token } 으로만 받는다 (주소 · 쿼리에 두지 않는다). 응답은 캐시에 남기지 않는다.
+
+async function handlePublicProject(request, env) {
+  const body = (await readJson(request)) || {};
+  const data = await publicProjectView(env, { body });
+  return jsonResponse(request, env, { success: true, data }, 200, NO_STORE);
+}
+
+/** 링크의 프로젝트 확인서 본문 — 공개 확인서(GET /public/confirm)와 같은 본문 · PIN · 잠금 · 첫 열람 일지 */
+async function handlePublicProjectConfirmation(request, env, { params, ctx } = {}) {
+  const body = (await readJson(request)) || {};
+  const found = await linkConfirmation(env, { body, params });
+  const { doc, snapshot } = await openDocument(env, request, found, { pin: typeof body.pin === 'string' ? body.pin : '' });
+  return jsonResponse(request, env, { success: true, data: await publicConfirmView(env, ctx, doc, snapshot) }, 200, NO_STORE);
+}
+
+/** 링크의 프로젝트 확인서에 답하기 — 공개 확인서 답(POST /public/confirm/decision)과 같은 확인 · 알림 · 일지 */
+async function handlePublicProjectDecision(request, env, { params, ctx } = {}) {
+  const body = (await readJson(request)) || {};
+  const found = await linkConfirmation(env, { body, params });
+  const { doc } = await recordDecisionForDocument(env, request, {
+    doc: found,
+    pin: typeof body.pin === 'string' ? body.pin : '',
+    decision: body.decision,
+    signerName: body.signer_name,
+    memo: body.memo !== undefined ? body.memo : body.note,
+    reasons: body.reasons,
   });
+  await afterPublicDecision(env, ctx, doc);
+  return jsonResponse(
+    request,
+    env,
+    { success: true, data: { decision: doc.decision, decided_at: doc.decided_at, signer_name: doc.signer_name } },
+    200,
+    NO_STORE
+  );
+}
+
+/** 링크의 프로젝트 설치 날 「이 날 좋아요」 · 「바꿔 주세요」 — 앱 고객 길(src/my-schedules.js)과 같은 일 · 같은 알림 */
+function publicInstallRoute(action) {
+  return async (request, env, { params, ctx } = {}) => {
+    const body = (await readJson(request)) || {};
+    const found = await linkInstall(env, { body, params });
+    const data =
+      action === 'confirm'
+        ? await confirmInstall(env, ctx, { ...found, by: null })
+        : await requestInstallChange(env, ctx, { ...found, body: { note: body.note }, by: null });
+    return jsonResponse(request, env, { success: true, data }, 200, NO_STORE);
+  };
 }
 
 // ===== 일정 + Slack =====
@@ -1876,6 +1951,10 @@ const router = createRouter([
   { method: 'GET',   path: '/company/projects/:id/measure',       auth: 'jwt', handler: workRoute((env, a) => getProjectMeasure(env, a)) },
   { method: 'PUT',   path: '/company/projects/:id/measure',       auth: 'jwt', handler: workRoute((env, a) => putProjectMeasure(env, a)) },
   { method: 'POST',  path: '/company/projects/:id/customer-invite', auth: 'jwt', handler: workRoute((env, a) => createCustomerInvite(env, a), 201) },
+  // 고객 전용 링크 — 만들기 · 닫기는 대표 · 실장 · 담당자, 보기는 구성원 (src/customer-link.js, DB 0099)
+  { method: 'POST',  path: '/company/projects/:id/customer-link',  auth: 'jwt', handler: workRoute((env, a) => createCustomerLink(env, a), 201) },
+  { method: 'GET',   path: '/company/projects/:id/customer-link',  auth: 'jwt', handler: workRoute((env, a) => getCustomerLink(env, a)) },
+  { method: 'POST',  path: '/company/projects/:id/customer-link/close', auth: 'jwt', handler: workRoute((env, a) => closeCustomerLink(env, a)) },
   { method: 'PUT',  path: '/company/projects/:id/assignee',       auth: 'jwt', handler: handleSetProjectAssignee },
   { method: 'GET',  path: '/company/projects/:id/assignee-candidates', auth: 'jwt', handler: handleAssigneeCandidates },
   // 프로젝트의 작업 배정 — 종류 줄(철거 · 재단 · 엣지 · 조립 · 납품 · 설치 · A/S)마다 작업자 (src/work/project-work.js, DB 0064 · 0065 · 0066)
@@ -2118,6 +2197,13 @@ const router = createRouter([
   { method: 'GET', path: '/public/feedback', auth: 'none', handler: handlePublicFeedback },
   { method: 'POST', path: '/public/feedback', auth: 'none', handler: handlePublicFeedbackAnswer },
   { method: 'POST', path: '/public/confirm/decision', auth: 'none', handler: handlePublicDecision },
+
+  // 공개 — 고객 전용 링크 (JWT 없음, 본문 { token } 으로 인증 — src/customer-link.js, DB 0099)
+  { method: 'POST', path: '/public/project',                               auth: 'none', handler: handlePublicProject },
+  { method: 'POST', path: '/public/project/confirmations/:id',             auth: 'none', handler: handlePublicProjectConfirmation },
+  { method: 'POST', path: '/public/project/confirmations/:id/decide',      auth: 'none', handler: handlePublicProjectDecision },
+  { method: 'POST', path: '/public/project/install/:id/confirm',           auth: 'none', handler: publicInstallRoute('confirm') },
+  { method: 'POST', path: '/public/project/install/:id/change',            auth: 'none', handler: publicInstallRoute('change') },
 ]);
 
 /** 평일 아침 7시(KST) — UTC 22:00 일~목 (wrangler.toml [triggers] crons) */
@@ -2171,6 +2257,7 @@ export default {
    *                      24시간 지난 상담 배정 되돌리기 (src/distribution/company.js runAssignmentExpiry),
    *                      24시간 지난 제작 의뢰 답 기다림 → 답 없음 (src/production-requests/factory.js runProductionOfferExpiry),
    *                      답 기한 12시간 남은 그 1분 — 팩토리 다시 알림 · 본사 Slack 답 늦음 (runProductionOfferReminder),
+   *                      하루 한 번 18:00(KST) 내일 실측 알림 (src/company-project-visits.js runMeasureReminder),
    *                      하루 한 번(알림 정리와 같은 1분) 휴지통 30일 지난 줄 지우기 (src/company-trash.js runTrashPurge),
    *                      장부 사진 읽기 다시 걸기 (src/ledger/extract.js runExtractDue) · 확인할 사진 알림
    *                      (src/push/ledger-hooks.js runLedgerPendingNotices),
@@ -2206,6 +2293,8 @@ export default {
       ctx.waitUntil(runProductionOfferExpiry(env, { nowMs: event.scheduledTime }));
       // 답 기한 12시간 남음 — 팩토리 대표 · 실장 다시 알림 · 본사 Slack 「답 늦음」 (같은 파일, 던지지 않는다)
       ctx.waitUntil(runProductionOfferReminder(env, { nowMs: event.scheduledTime }));
+      // 내일 실측 — 하루 한 번(18:00 KST) 갈 사람에게 「내일 실측」 (src/company-project-visits.js, DB 0099 전이면 건너뜀, 던지지 않는다)
+      if (isMeasureRemindTime(event.scheduledTime)) ctx.waitUntil(runMeasureReminder(env, { nowMs: event.scheduledTime }));
       if (isPushCleanupTime(event.scheduledTime)) {
         ctx.waitUntil(
           runPushCleanup(env, { nowMs: event.scheduledTime }).catch((e) => console.error('push cleanup failed:', e && e.statusCode ? e.statusCode : 'error')),

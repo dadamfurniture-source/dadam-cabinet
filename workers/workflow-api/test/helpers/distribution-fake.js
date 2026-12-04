@@ -14,6 +14,8 @@
  *   planner_drafts       (company_id, id) 기본 키
  *   production_requests  (0050) 같은 설계로 열린 의뢰 하나 · 상태 차례 · 고른 팩토리 칸 · 차례는 추천 때만 (지킴이와 같게),
  *                        상태 · 차례가 바뀌면 status_at
+ *   project_customer_links (0099) 프로젝트마다 살아 있는(closed_at 없음) 링크 하나 (23505) · token_hash 는 64자 hex ·
+ *                        링크 내용은 바뀌지 않고 닫은 링크는 다시 열거나 고치지 못한다 (22023). 시험이 표를 넣지 않으면 「없는 표」(0099 전)
  *   production_recommendations (0050) 차례마다 팩토리 · 순서 하나 · 답 기다림 하나 · 새 추천은 다음 차례로만 · 고르기 · 답은 한 번,
  *                        고르면 chosen_at · expires_at(+24시간), 답하면 responded_at,
  *                        (0055) 예상 가격대 price_min · price_max 0 이상 · 최소 ≤ 최대, 제작 기간 lead_days 1 이상, 넣은 뒤 그대로
@@ -195,6 +197,24 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
         )
       )
         return fail('23505', 409, 'uq_project_visits_open');
+    }
+    // 고객 전용 링크 (DB 0099) — 지킴이 · 살아 있는 링크 하나
+    if (table === 'project_customer_links') {
+      if (!/^[0-9a-f]{64}$/.test(String(row.token_hash || ''))) return fail('23514', 400, 'project_customer_links_token_check');
+      if (!self && (row.closed_at || row.closed_by || row.last_opened_at)) return fail('22023', 400, 'project_customer_links_guard');
+      if (self) {
+        for (const k of ['id', 'company_id', 'project_id', 'token_hash', 'created_at'])
+          if (row[k] !== self[k]) return fail('22023', 400, 'project_customer_links_guard');
+        if (
+          self.closed_at &&
+          (row.closed_at !== self.closed_at || row.closed_by !== self.closed_by || row.last_opened_at !== self.last_opened_at)
+        )
+          return fail('22023', 400, 'project_customer_links_guard');
+      }
+      if (!row.closed_at && db.project_customer_links.some((x) => x !== self && !x.closed_at && x.project_id === row.project_id))
+        return fail('23505', 409, 'uq_project_customer_links_live');
+      if (db.project_customer_links.some((x) => x !== self && x.token_hash === row.token_hash))
+        return fail('23505', 409, 'project_customer_links_token_key');
     }
     if (table === 'consult_assignments') {
       if (
@@ -501,7 +521,7 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
     }
     // 실측 일정(DB 0079) · 고객 초대(DB 0082) — 시험이 표를 넣지 않았으면 「없는 표」로 답한다 (적용 전과 같다)
     // 작업(work_jobs) — 프로젝트 한 길의 「작업 배정」(2026-12-04 4차)이 묻는다. 넣지 않은 시험은 모름(예전 그대로)
-    if (!db[table] && (table === 'project_visits' || table === 'customer_invites' || table === 'project_files' || table === 'project_measures' || table === 'work_jobs'))
+    if (!db[table] && (table === 'project_visits' || table === 'customer_invites' || table === 'project_files' || table === 'project_measures' || table === 'work_jobs' || table === 'project_customer_links'))
       return json({ code: '42P01', message: `relation "public.${table}" does not exist` }, 404);
     if (!db[table]) throw new Error(`fake: 모르는 표 ${table}`);
     const reply = (rows, status) =>

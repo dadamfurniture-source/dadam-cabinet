@@ -1,0 +1,449 @@
+/**
+ * 고객 전용 링크 (DB 0099 project_customer_links — 2026-12-04 대표님 「고객 링크는 별도로 고객 전용으로
+ * 고객 확인서와 진행 사항 알 수 있도록」, 전체 워크플로우 4차).
+ *
+ * 업체가 프로젝트마다 링크 하나를 고객에게 보낸다. 고객은 로그인 없이 그 링크로 진행 단계 · 실측 / 설치 날 ·
+ * 확인서 · 완료 보고를 보고, 확인서에 답하고(승인 · 수정 요청), 설치 날을 확인하거나 바꿔 달라고 한다.
+ *
+ * 업체 쪽 (로그인)
+ *   POST /company/projects/:id/customer-link         새 링크 — 대표 · 실장 · 그 프로젝트의 담당자.
+ *        → { url, created_at }  url 은 이 응답에서 한 번만 보인다 (DB 에는 해시만). 살아 있는 앞 링크는 닫는다.
+ *   GET  /company/projects/:id/customer-link         → { ready, live: { created_at, created_by_name, last_opened_at } | null, can_manage }
+ *        구성원 누구나 본다. 토큰은 남아 있지 않아 다시 보여 줄 수 없다 (잃어버렸으면 새로 만든다).
+ *   POST /company/projects/:id/customer-link/close   살아 있는 링크를 닫는다 → { closed, closed_at }  (없으면 closed false)
+ *   휴지통에 넣은(trashed_at) 프로젝트는 404. DB 0099 전이면 쓰기는 409 db_pending, 읽기는 ready false.
+ *
+ * 고객 쪽 (로그인 없음 — 토큰은 POST 본문 { token } 으로만. 링크 주소는 fragment #t= 라 서버 로그에 남지 않는다)
+ *   POST /public/project                                   { token } → 진행 화면 (publicProjectView)
+ *   POST /public/project/confirmations/:id                 { token, pin? } → 확인서 본문 (공개 확인서와 같은 본문 · PIN · 잠금)
+ *   POST /public/project/confirmations/:id/decide          { token, decision, signer_name, memo | note, reasons, pin? }
+ *   POST /public/project/install/:id/confirm | change      { token, note? } — my-schedules.js 와 같은 일 · 같은 알림
+ *   닫은 링크 · 모르는 토큰 · 휴지통 프로젝트 · DB 0099 전은 모두 같은 404 「링크가 없습니다」 (있는지도 모르게).
+ *   확인서 · 일정은 그 링크의 프로젝트 것이어야 한다 (아니면 404).
+ *
+ * 일지(project-log.js): customer_link_created · customer_link_closed (구성원). 고객의 답은 예전 종류 그대로
+ *   (quote_viewed · quote_approved · quote_rejected · schedule_confirmed · install_change_requested — 고객).
+ * 고객 화면에는 전화 · 주소를 싣지 않고, 고객 이름은 가린 것(maskName)만. 업체 표에 공개 연락처 칸이 없어 업체 전화도 싣지 않는다.
+ */
+
+import {
+  ConflictError,
+  ForbiddenError,
+  MONEY_ROLES,
+  NotFoundError,
+  insertOne,
+  selectMany,
+  selectOne,
+  updateBy,
+} from './supabase.js';
+import { projectCompanyOf } from './company-projects.js';
+import { isMissingRelation } from './work-order-data.js';
+import { liveProjects } from './project-live.js';
+import { logProject } from './project-log.js';
+import { buildCustomerLinkUrl, generateShareToken, hashCustomerLinkToken, maskName } from './share.js';
+import {
+  PROJECT_STAGES,
+  PROJECT_STAGE_LABELS,
+  confirmationsOf,
+  projectStage,
+  reportsOf,
+} from './projects.js';
+import { installOf, assertOpenInstall } from './my-schedules.js';
+
+const TABLE = 'project_customer_links';
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** 토큰 모양 — generateShareToken 은 43자 base64url */
+const TOKEN_RE = /^[A-Za-z0-9_-]{20,100}$/;
+/** 고객이 연 때(last_opened_at)를 다시 적는 간격 — 10분에 한 번까지 */
+export const OPEN_STAMP_MS = 10 * 60 * 1000;
+/** 프로젝트에 붙은 표를 읽을 때 한 번에 읽는 행 수 상한 */
+const ROW_LIMIT = '500';
+
+const isUuid = (v) => typeof v === 'string' && UUID_RE.test(v);
+
+function conflict(message, code) {
+  const err = new ConflictError(message);
+  err.code = code;
+  return err;
+}
+const dbPending = () =>
+  conflict('DB 0099 적용 전입니다 — 고객 전용 링크는 적용 뒤에 쓸 수 있습니다', 'db_pending');
+/** 고객 쪽의 한 가지 404 — 닫힘 · 모름 · 휴지통 · DB 적용 전을 가르지 않는다 */
+const noLink = () => new NotFoundError('링크가 없습니다. 업체에 새 링크를 요청해 주세요.');
+
+// ===== DB 0099 적용 판정 =====
+
+let readyAt = 0;
+let ready = false;
+/** 적용 전이면 1분마다 다시 묻는다, 적용되면 그 isolate 에서는 다시 묻지 않는다 */
+const READY_RECHECK_MS = 60 * 1000;
+
+/**
+ * DB 0099 가 적용됐나 (고객 전용 링크 표가 있나) — 실측 알림(measure_visit 종류도 0099 가 더한다)도 이것으로 가른다.
+ * 다른 오류는 던진다.
+ */
+export async function customerLinkReady(env, nowMs = Date.now()) {
+  if (ready) return true;
+  if (nowMs - readyAt < READY_RECHECK_MS) return false;
+  readyAt = nowMs;
+  try {
+    await selectMany(env, TABLE, { select: 'id', limit: '1' });
+    ready = true;
+    return true;
+  } catch (e) {
+    if (isMissingRelation(e)) return false;
+    throw e;
+  }
+}
+
+/** 시험용 — 판정 기억을 비운다 */
+export function clearCustomerLinkCache() {
+  ready = false;
+  readyAt = 0;
+}
+
+// ===== 업체 쪽 =====
+
+/** 링크를 만들고 닫을 수 있나 — 대표 · 실장 · 그 프로젝트의 담당자 (휴지통 · 실측과 같다) */
+const canManage = (project, role, userId) =>
+  MONEY_ROLES.includes(role) || (!!userId && project.assignee_id === userId);
+
+/** 내 업체의 휴지통에 없는 프로젝트 → { company, role, project } (아니면 404) */
+async function projectFor(env, user, rawId) {
+  const projectId = String(rawId || '');
+  if (!isUuid(projectId)) throw new NotFoundError('프로젝트를 찾을 수 없습니다');
+  const { company, role } = await projectCompanyOf(env, user);
+  const project = await selectOne(env, 'projects', {
+    id: `eq.${projectId}`,
+    company_id: `eq.${company.id}`,
+    ...(await liveProjects(env)),
+    select: 'id,assignee_id',
+  });
+  if (!project) throw new NotFoundError('이 팩토리의 프로젝트를 찾을 수 없습니다');
+  return { company, role, project };
+}
+
+/** 살아 있는 링크 줄 — 표가 없으면(0099 전) undefined */
+async function liveLinkOf(env, companyId, projectId) {
+  try {
+    return await selectOne(env, TABLE, {
+      project_id: `eq.${projectId}`,
+      company_id: `eq.${companyId}`,
+      closed_at: 'is.null',
+      select: 'id,created_at,created_by,last_opened_at',
+    });
+  } catch (e) {
+    if (isMissingRelation(e)) return undefined;
+    throw e;
+  }
+}
+
+/** 살아 있는 링크를 닫는다 → 닫은 줄들 */
+async function closeLive(env, companyId, projectId, userId, at) {
+  const rows = await updateBy(
+    env,
+    TABLE,
+    { project_id: `eq.${projectId}`, company_id: `eq.${companyId}`, closed_at: 'is.null', select: 'id,closed_at' },
+    { closed_at: at, closed_by: userId }
+  );
+  return Array.isArray(rows) ? rows : [];
+}
+
+/** POST /company/projects/:id/customer-link */
+export async function createCustomerLink(env, { user, params, ctx, nowMs = Date.now() }) {
+  const { company, role, project } = await projectFor(env, user, params && params.id);
+  if (!canManage(project, role, user.id))
+    throw new ForbiddenError('고객 전용 링크는 대표 · 실장 · 담당자가 만듭니다', 'not_allowed');
+  const token = generateShareToken();
+  const at = new Date(nowMs).toISOString();
+  let closed;
+  let made;
+  try {
+    // 프로젝트마다 살아 있는 링크는 하나 — 앞 링크를 닫고 새로 넣는다
+    closed = await closeLive(env, company.id, project.id, user.id, at);
+    made = await insertOne(env, TABLE, {
+      company_id: company.id,
+      project_id: project.id,
+      token_hash: await hashCustomerLinkToken(env, token),
+      created_by: user.id,
+      created_at: at,
+    });
+  } catch (e) {
+    if (isMissingRelation(e)) throw dbPending();
+    // 그 사이 다른 사람이 새 링크를 만들었다 (살아 있는 링크는 하나 — DB 유니크)
+    if (e instanceof ConflictError) throw conflict('그 사이 다른 링크가 만들어졌습니다 — 다시 해 주세요', 'stale');
+    throw e;
+  }
+  if (!made || !made.id) throw conflict('링크를 만들지 못했습니다', 'not_saved');
+  await logProject(env, ctx, {
+    companyId: company.id,
+    projectId: project.id,
+    actor: { id: user.id },
+    type: 'customer_link_created',
+    subject: { type: 'customer_link', id: made.id },
+    payload: { replaced: closed.length > 0 },
+  });
+  // ★ 평문 토큰이 든 주소는 이 응답에서만 볼 수 있다 (로그에 남기지 않는다)
+  return { url: buildCustomerLinkUrl(env, token), created_at: made.created_at || at };
+}
+
+/** GET /company/projects/:id/customer-link */
+export async function getCustomerLink(env, { user, params }) {
+  const { company, role, project } = await projectFor(env, user, params && params.id);
+  const can = canManage(project, role, user.id);
+  const live = await liveLinkOf(env, company.id, project.id);
+  if (live === undefined) return { ready: false, live: null, can_manage: can };
+  if (!live) return { ready: true, live: null, can_manage: can };
+  let name = null;
+  if (isUuid(live.created_by)) {
+    const p = await selectOne(env, 'profiles', { id: `eq.${live.created_by}`, select: 'name' });
+    name = (p && p.name && String(p.name).trim()) || null;
+  }
+  return {
+    ready: true,
+    live: { created_at: live.created_at, created_by_name: name, last_opened_at: live.last_opened_at || null },
+    can_manage: can,
+  };
+}
+
+/** POST /company/projects/:id/customer-link/close */
+export async function closeCustomerLink(env, { user, params, ctx, nowMs = Date.now() }) {
+  const { company, role, project } = await projectFor(env, user, params && params.id);
+  if (!canManage(project, role, user.id))
+    throw new ForbiddenError('고객 전용 링크는 대표 · 실장 · 담당자가 닫습니다', 'not_allowed');
+  const at = new Date(nowMs).toISOString();
+  let closed;
+  try {
+    closed = await closeLive(env, company.id, project.id, user.id, at);
+  } catch (e) {
+    if (isMissingRelation(e)) throw dbPending();
+    throw e;
+  }
+  if (!closed.length) return { closed: false, closed_at: null };
+  for (const row of closed) {
+    await logProject(env, ctx, {
+      companyId: company.id,
+      projectId: project.id,
+      actor: { id: user.id },
+      type: 'customer_link_closed',
+      subject: { type: 'customer_link', id: row.id },
+    });
+  }
+  return { closed: true, closed_at: closed[0].closed_at || at };
+}
+
+// ===== 고객 쪽 (로그인 없음) =====
+
+/**
+ * 본문의 토큰 → { link, project }. 닫힘 · 모름 · 휴지통 · DB 0099 전은 모두 같은 404.
+ * 토큰은 로그에 싣지 않는다.
+ */
+export async function openLink(env, body) {
+  const token = body && typeof body === 'object' && typeof body.token === 'string' ? body.token.trim() : '';
+  if (!TOKEN_RE.test(token)) throw noLink();
+  let link;
+  try {
+    link = await selectOne(env, TABLE, {
+      token_hash: `eq.${await hashCustomerLinkToken(env, token)}`,
+      select: 'id,company_id,project_id,closed_at,last_opened_at',
+    });
+  } catch (e) {
+    if (isMissingRelation(e)) throw noLink();
+    throw e;
+  }
+  if (!link || link.closed_at) throw noLink();
+  const project = await selectOne(env, 'projects', {
+    id: `eq.${link.project_id}`,
+    company_id: `eq.${link.company_id}`,
+    ...(await liveProjects(env)),
+    select: 'id,company_id,customer_id,title',
+  });
+  if (!project) throw noLink();
+  return { link, project };
+}
+
+/** 고객이 연 때 — 10분에 한 번까지, 실패해도 화면은 연다 */
+async function stampOpened(env, link, nowMs) {
+  const last = Date.parse(link.last_opened_at || '');
+  if (Number.isFinite(last) && nowMs - last < OPEN_STAMP_MS) return;
+  try {
+    await updateBy(
+      env,
+      TABLE,
+      { id: `eq.${link.id}`, closed_at: 'is.null' },
+      { last_opened_at: new Date(nowMs).toISOString() }
+    );
+  } catch (e) {
+    console.warn('[customer-link] 연 때 적기 실패:', e && e.statusCode ? e.statusCode : 'error');
+  }
+}
+
+/** 단계 띠 — 앱 고객 화면처럼 지금 단계까지 채운다 [{ key, label, done, current }] */
+export function stepsOf(stage) {
+  const at = PROJECT_STAGES.indexOf(stage);
+  return PROJECT_STAGES.map((key, i) => ({
+    key,
+    label: PROJECT_STAGE_LABELS[key],
+    done: i <= at,
+    current: i === at,
+  }));
+}
+
+/** 설치 일정 — 취소 뺀 가장 이른 것 하나. 고객 확인(0079) · 변경 요청(0082) 칸까지, 없으면 그 칸 없이 */
+async function installOfDesigns(env, designIds) {
+  if (!designIds.length) return null;
+  const read = (cols) =>
+    selectMany(env, 'design_schedules', {
+      design_id: `in.(${designIds.join(',')})`,
+      type: 'eq.installation',
+      status: 'neq.cancelled',
+      select: cols,
+      order: 'scheduled_at.asc',
+      limit: '1',
+    });
+  const base = 'id,scheduled_at,status';
+  let rows = null;
+  for (const cols of [`${base},customer_confirmed_at,customer_change_requested_at`, `${base},customer_confirmed_at`, base]) {
+    try {
+      rows = (await read(cols)) || [];
+      break;
+    } catch (e) {
+      if (!isMissingRelation(e) || cols === base) throw e;
+    }
+  }
+  const s = rows && rows[0];
+  return s
+    ? {
+        id: s.id,
+        scheduled_at: s.scheduled_at,
+        status: s.status || null,
+        confirmed_at: s.customer_confirmed_at || null,
+        change_requested_at: s.customer_change_requested_at || null,
+      }
+    : null;
+}
+
+/** 예정인 실측 — { scheduled_at } | null (표가 없으면 — 0079 전 — null) */
+async function measureOf(env, project) {
+  try {
+    const row = await selectOne(env, 'project_visits', {
+      project_id: `eq.${project.id}`,
+      company_id: `eq.${project.company_id}`,
+      kind: 'eq.measure',
+      status: 'eq.scheduled',
+      select: 'scheduled_at',
+    });
+    return row ? { scheduled_at: row.scheduled_at } : null;
+  } catch (e) {
+    if (isMissingRelation(e)) return null;
+    throw e;
+  }
+}
+
+/**
+ * POST /public/project { token } — 고객 진행 화면.
+ * → { company: { name }, project: { title, stage, stage_label, customer_name_masked }, steps,
+ *     schedules: { measure: { scheduled_at } | null, install: { id, scheduled_at, status, confirmed_at, change_requested_at } | null },
+ *     confirmations: [{ id, title, sent_at, expires_at, status, decided_at, pin_required }],
+ *     reports: [{ created_at, note, photos: [서명 주소 1시간], by }] }
+ * 단계 · 확인서 · 설치 · 보고는 앱 「내 프로젝트」(projects.js listMyProjects)와 같은 셈이다.
+ */
+export async function publicProjectView(env, { body, nowMs = Date.now() }) {
+  const { link, project } = await openLink(env, body);
+  const companyId = project.company_id;
+  const inProject = `eq.${project.id}`;
+
+  const [company, customer, designs, orders, renders, measure] = await Promise.all([
+    selectOne(env, 'companies', { id: `eq.${companyId}`, select: 'id,name' }),
+    project.customer_id
+      ? selectOne(env, 'customers', { id: `eq.${project.customer_id}`, company_id: `eq.${companyId}`, select: 'name' })
+      : null,
+    selectMany(env, 'designs', { project_id: inProject, company_id: `eq.${companyId}`, select: 'id', limit: ROW_LIMIT }),
+    selectMany(env, 'orders', {
+      project_id: inProject,
+      company_id: `eq.${companyId}`,
+      status: 'neq.cancelled',
+      select: 'id,project_id,company_id,status',
+      order: 'ordered_at.desc,created_at.desc',
+      limit: ROW_LIMIT,
+    }),
+    selectMany(env, 'generations', { project_id: inProject, select: 'project_id', limit: '1' }),
+    measureOf(env, project),
+  ]);
+  const designIds = (designs || []).map((d) => d.id).filter(isUuid);
+  const [docs, install] = await Promise.all([
+    designIds.length
+      ? selectMany(env, 'design_documents', {
+          design_id: `in.(${designIds.join(',')})`,
+          doc_type: 'eq.customer_confirmation',
+          status: 'neq.revoked',
+          // 고객 이름 · 토큰 해시 · 금액은 읽지 않는다 — PIN 해시는 「PIN 필요」 표시에만 쓰고 싣지 않는다
+          select: 'id,design_id,title,status,decision,decided_at,expires_at,superseded_by,created_at,access_pin_hash',
+          order: 'created_at.desc',
+          limit: ROW_LIMIT,
+        })
+      : [],
+    installOfDesigns(env, designIds),
+  ]);
+  const companyName = new Map(company ? [[company.id, company.name]] : []);
+  const reports = (await reportsOf(env, orders || [], companyName)).get(project.id) || [];
+  const pinOf = new Map((docs || []).map((d) => [d.id, !!d.access_pin_hash]));
+  const confirmations = (
+    confirmationsOf(
+      (docs || []).map((d) => ({ ...d, designs: { project_id: project.id } })),
+      nowMs
+    ).get(project.id) || []
+  ).map(({ url, ...c }) => ({ ...c, pin_required: pinOf.get(c.id) === true }));
+  const stage = projectStage({
+    orders: orders || [],
+    hasQuote: (docs || []).length > 0,
+    hasDesign: designIds.length > 0,
+    hasRender: (renders || []).length > 0,
+  });
+
+  await stampOpened(env, link, nowMs);
+  return {
+    company: { name: (company && company.name) || null },
+    project: {
+      title: project.title || null,
+      stage,
+      stage_label: PROJECT_STAGE_LABELS[stage],
+      customer_name_masked: maskName(customer && customer.name) || null,
+    },
+    steps: stepsOf(stage),
+    schedules: { measure, install },
+    confirmations,
+    reports,
+  };
+}
+
+/**
+ * 링크의 프로젝트 확인서 한 장 — design_documents 줄 전체 (공개 확인서 길 openDocument 에 그대로 넘긴다).
+ * 고객 확인서가 아니거나 그 프로젝트의 설계 것이 아니면 404.
+ */
+export async function linkConfirmation(env, { body, params }) {
+  const { link } = await openLink(env, body);
+  const missing = () => new NotFoundError('확인서를 찾을 수 없습니다');
+  const id = String((params && params.id) || '');
+  if (!isUuid(id)) throw missing();
+  const doc = await selectOne(env, 'design_documents', { id: `eq.${id}`, select: '*' });
+  if (!doc || doc.doc_type !== 'customer_confirmation' || !isUuid(doc.design_id)) throw missing();
+  const design = await selectOne(env, 'designs', { id: `eq.${doc.design_id}`, select: 'id,company_id,project_id' });
+  if (!design || design.project_id !== link.project_id || design.company_id !== link.company_id) throw missing();
+  return doc;
+}
+
+/**
+ * 링크의 프로젝트 설치 일정 — { schedule, design, project } (my-schedules.js confirmInstall · requestInstallChange 에 넘긴다).
+ * 그 프로젝트의 설계 일정이 아니면 404, 취소 · 끝난 일정은 409 not_open.
+ */
+export async function linkInstall(env, { body, params }) {
+  const { link } = await openLink(env, body);
+  const id = String((params && params.id) || '');
+  if (!isUuid(id)) throw new NotFoundError('일정을 찾을 수 없습니다');
+  const found = await installOf(env, id);
+  if (found.design.project_id !== link.project_id || found.design.company_id !== link.company_id)
+    throw new NotFoundError('일정을 찾을 수 없습니다');
+  assertOpenInstall(found.schedule);
+  return found;
+}
