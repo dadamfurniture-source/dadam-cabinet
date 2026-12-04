@@ -922,7 +922,7 @@
   var ORDER_STATES = ['chosen', 'held', 'accepted'];
   function orderBtn(r) {
     return r && r.id && ORDER_STATES.indexOf(r.status) >= 0
-      ? '<button type="button" class="mk-btn" data-act="order" data-id="' +
+      ? '<button type="button" class="mk-btn" data-act="make-order" data-id="' +
           esc(r.id) +
           '">' +
           esc(TEXT.order) +
@@ -1754,7 +1754,7 @@
         removePhoto(O, id);
       } else if (act === 'print') {
         openPrint(O, id);
-      } else if (act === 'order') {
+      } else if (act === 'make-order') {
         // 제작의뢰서 — 제작 의뢰 줄 (팩토리를 고른 뒤)
         openPrint(O, id, '/production-requests/' + encodeURIComponent(id) + '/order');
       } else if (act === 'work' && pp && typeof pp.openWork === 'function') {

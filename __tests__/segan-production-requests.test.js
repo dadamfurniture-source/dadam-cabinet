@@ -1054,6 +1054,7 @@ describe('팩토리 — 제작 의뢰함', () => {
     expect([...first.querySelectorAll('button')].map((b) => b.textContent)).toEqual([
       '미리 받기',
       '못 받음',
+      '제작의뢰서 미리보기',
     ]);
     expect(fbox().querySelector('.me-prq-past').textContent).toBe('지난 의뢰');
     expect(rows[1].classList.contains('me-cs-item--off')).toBe(true);
@@ -1458,7 +1459,7 @@ describe('팩토리 — 미리 받기 · 제작 대기 (2026-12-02, DB 0088)', (
     const a = row.querySelector('a[data-preview]');
     expect(a.textContent).toBe('미리 보기 설계 열기');
     expect(a.getAttribute('href')).toBe(base + `?draft=pv-${O1}`);
-    expect([...row.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['못 받음']);
+    expect([...row.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['못 받음', '제작의뢰서 미리보기']);
     expect(row.querySelector('a[href="#partner-projects"]')).toBeNull(); // 프로젝트는 제작 시작 뒤에
     await flush();
     expect(gets(calls, '/company/projects').length).toBe(before);
@@ -1526,7 +1527,8 @@ describe('팩토리 — 미리 받기 · 제작 대기 (2026-12-02, DB 0088)', (
     });
     const row = fbox().querySelector('[data-offer]');
     expect(row.querySelector('a[data-preview]')).not.toBeNull();
-    expect(row.querySelectorAll('button')).toHaveLength(0);
+    // 제작의뢰서는 구성원 누구나 연다
+    expect([...row.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['제작의뢰서 미리보기']);
   });
 });
 
@@ -1739,7 +1741,7 @@ describe('팩토리 — 받은 의뢰의 진행 단계 · 고객 · 완료 보�
     expect(r.querySelector('[data-install]').textContent).toBe('설치 예정 12.10(목) · 고객 확인함');
     expect(r.querySelector('[data-customer]').textContent).not.toContain('고객김');
     expect(r.querySelector('a[data-tel]')).toBeNull();
-    expect(r.querySelectorAll('button')).toHaveLength(0);
+    expect([...r.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['제작의뢰서']);
   });
 
   test('단계 단추 → 그 자리에서 한 번 묻고(그만두기 되돌림) → POST stage { stage } → 다시 읽는다', async () => {
@@ -1933,7 +1935,7 @@ describe('팩토리 — 받은 의뢰의 진행 단계 · 고객 · 완료 보�
     const r = row();
     expect(r.querySelector('ol.me-steps')).toBeNull();
     expect(r.querySelector('[data-customer]')).toBeNull();
-    expect(labels(r)).toEqual([]);
+    expect(labels(r)).toEqual(['제작의뢰서']);
     expect(r.querySelector('a[href="#partner-projects"]').textContent).toBe('프로젝트 보기');
   });
 });
