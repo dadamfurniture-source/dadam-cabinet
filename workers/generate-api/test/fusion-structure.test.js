@@ -65,7 +65,7 @@ const codes = (r) => r.issues.map((i) => i.code);
 
 test('parseFingerprint: 픽셀 좌표를 그림 비율로 바꾸고 종류 · 벽 · 보임을 그대로 둔다', () => {
   const f = fp();
-  assert.equal(f.v, 2);
+  assert.equal(f.v, 3);
   assert.deepEqual(f.openings.map((o) => [o.id, o.kind, o.wall, o.flag]), [
     ['w1', 'window', 'right', 'visible'],
     ['d1', 'door', 'left', 'visible'],
@@ -151,7 +151,7 @@ test('같은 자리면 pass — 창 · 문 둘, 벽 모서리 둘을 견줬다',
   assert.deepEqual(r.tol, STRUCTURE_TOL);
 });
 
-test('창이 옮겨지면 moved, 커지면 resized, 사라지면 removed, 새로 생기면 added_opening — 모두 불통과', () => {
+test('창이 옮겨지면 moved, 커지면 resized, 사라지면 removed — 불통과 · 새로 생긴 창은 기록만(added_opening, v3)', () => {
   const moved = check({ openings: [{ id: 'w1', status: 'found', quad: rect(540, 160, 700, 440) }, answer().openings[1]] });
   assert.deepEqual(codes(moved), ['moved']);
   assert.equal(moved.issues[0].id, 'w1');
@@ -164,13 +164,17 @@ test('창이 옮겨지면 moved, 커지면 resized, 사라지면 removed, 새로
   const removed = check({ openings: [{ id: 'w1', status: 'missing', quad: [] }, answer().openings[1]] });
   assert.deepEqual(codes(removed), ['removed']);
 
-  const added = check({ extra_openings: [{ kind: 'window', quad: rect(300, 150, 450, 400) }] });
-  assert.deepEqual(codes(added), ['added_opening']);
-
-  for (const r of [moved, resized, removed, added]) {
+  for (const r of [moved, resized, removed]) {
     assert.equal(r.verdict, 'fail');
     assert.ok(r.issues.every((i) => STRUCTURE_FAIL_CODES.includes(i.code)));
   }
+
+  // 2026-12-04 관문 0회차 → 대표님 「추천대로」: 개수 어긋남은 기록만 — 통과는 그대로
+  const added = check({ extra_openings: [{ kind: 'window', quad: rect(300, 150, 450, 400) }] });
+  assert.deepEqual(codes(added), []);
+  assert.equal(added.verdict, 'pass');
+  assert.deepEqual(added.warns.map((w) => w.code), ['added_opening']);
+  assert.ok(!STRUCTURE_FAIL_CODES.includes('added_opening'));
 });
 
 test('조금 흔들린 답(허용 오차 안)은 pass — 읽을 때마다 몇 픽셀씩 다르다', () => {
@@ -228,7 +232,7 @@ test('찍은 자리가 크게 바뀌면 frame_shift — 모든 것이 한쪽으�
   assert.deepEqual(codes(r), ['frame_shift']);
 });
 
-test('벽 모서리 하나만 옮겨지면 wall_moved, 모서리가 사라졌다고 하면 wall_moved', () => {
+test('벽 모서리 하나만 옮겨지면 wall_moved, 모서리가 사라졌다고 하면 기록만(corner_missing, v3)', () => {
   const one = check({
     corners: [
       { id: 'c1', status: 'found', top: [180, 100], bottom: [180, 640] },
@@ -238,7 +242,9 @@ test('벽 모서리 하나만 옮겨지면 wall_moved, 모서리가 사라졌다
   assert.equal(one.verdict, 'fail');
   assert.ok(codes(one).includes('wall_moved') || codes(one).includes('frame_shift'), codes(one).join(','));
   const gone = check({ corners: [answer().corners[0], { id: 'c2', status: 'missing', top: [], bottom: [] }] });
-  assert.deepEqual(codes(gone), ['wall_moved']);
+  assert.deepEqual(codes(gone), []);
+  assert.equal(gone.verdict, 'pass');
+  assert.deepEqual(gone.warns, [{ code: 'corner_missing', id: 'c2' }]);
 });
 
 test('가구에 가린 창 · 문은 불통과(covered), 원본에서 가려 있던 것 · 잘린 것의 크기는 보지 않는다', () => {

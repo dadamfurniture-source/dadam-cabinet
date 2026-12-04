@@ -14,8 +14,12 @@
  * 회차마다 fusion_gate_runs 에 얼려 둔다. 가구 치수 · 설계 규칙이 아니라 검수의 눈금이다.
  */
 
-/** 2 (2026-12-02): 가구에 가려진 창 · 문은 불통과(covered). 고객이 가려 달라고 한 창(cover)만 예외 */
-export const STRUCTURE_VERSION = 2;
+/**
+ * 2 (2026-12-02): 가구에 가려진 창 · 문은 불통과(covered). 고객이 가려 달라고 한 창(cover)만 예외
+ * 3 (2026-12-04 관문 0회차 → 대표님 「추천대로」): 창 · 문 이동 허용 0.03 → 0.06,
+ *   개수 어긋남(결과에만 있는 창 · 문 · 사라졌다는 벽 모서리)은 불통과 말고 기록(warns)만
+ */
+export const STRUCTURE_VERSION = 3;
 
 /** 창 · 문 종류 */
 export const OPENING_KINDS = ['window', 'door', 'opening'];
@@ -29,20 +33,30 @@ export const MAX_OPENINGS = 8;
 export const MAX_CORNERS = 6;
 
 /**
- * 잠정 허용 오차 (그림 크기 대비 비율).
+ * 허용 오차 (그림 크기 대비 비율).
+ *   move 는 관문 0회차로 정했다 (2026-12-04, 현장 30장을 Fable 로 두 번씩 읽은 흔들림: 창 · 문 최대 5.9 % · 95 % 2.9 %
+ *   → 최대치를 덮는 0.06, 대표님 「추천대로」). 나머지는 잠정.
  *   move  — 창 · 문 중심이 이만큼 넘게 옮겨지면 moved
  *   size  — 폭이나 높이가 이 비율(자연로그) 넘게 달라지면 resized (0.22 ≈ 25 %)
  *   wall  — 맞춘 뒤에도 벽 모서리가 이만큼 넘게 어긋나면 wall_moved
  *   frame — 전체 이동이 이만큼, 배율이 1 에서 이만큼 넘게 벗어나면 frame_shift (찍은 자리가 바뀜)
  */
-export const STRUCTURE_TOL = Object.freeze({ move: 0.03, size: 0.22, wall: 0.035, frame: 0.06 });
+export const STRUCTURE_TOL = Object.freeze({ move: 0.06, size: 0.22, wall: 0.035, frame: 0.06 });
 
 /**
  * 불통과로 치는 코드.
  * covered (2026-12-02 대표님 「창문이 있으면 창문의 외곽선을 기준으로 창문을 무시하지 않고 결과물 생성」) — 가구가 창 · 문을 가렸다.
  * 고객이 가려 달라고 한 창(지문의 cover)은 가려져도 불통과가 아니다 — 알림 covered_ok, 가려지지 않았으면 알림 cover_missed.
  */
-export const STRUCTURE_FAIL_CODES = Object.freeze(['removed', 'moved', 'resized', 'added_opening', 'wall_moved', 'frame_shift', 'covered']);
+export const STRUCTURE_FAIL_CODES = Object.freeze(['removed', 'moved', 'resized', 'wall_moved', 'frame_shift', 'covered']);
+
+/**
+ * 기록만 하는 개수 어긋남 (2026-12-04 관문 0회차: 같은 사진을 두 번 읽어도 30장 중 4장은 창 · 문 · 모서리 수가 달랐다).
+ *   added_opening  — 결과에만 있다고 읽은 창 · 문
+ *   corner_missing — 결과에서 사라졌다고 읽은 벽 모서리
+ * 원본의 창 · 문이 사라졌다는 답(removed)은 그대로 불통과다 — 관문이 잡아야 할 것.
+ */
+export const STRUCTURE_COUNT_WARNS = Object.freeze(['added_opening', 'corner_missing']);
 
 const num = (v) => (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '') ? Number(v) : NaN);
 
@@ -210,7 +224,8 @@ const r4 = (v) => Math.round(v * 10000) / 10000;
  *   원본에서 다 보이던(visible) 창 · 문만 옮겨짐 · 크기를 본다. 잘린(clipped) 것은 사라졌는지만, 가린(occluded) 것은 보지 않는다.
  *   가구에 가렸다는 답(hidden_by_furniture)은 불통과(covered) — 2026-12-02 대표님: 창문은 외곽선을 기준으로 피해서 그린다.
  *   고객이 가려 달라고 한 창(o.cover)은 자리 · 크기를 보지 않는다: 가려졌거나 사라졌으면 알림 covered_ok, 그대로 보이면 알림 cover_missed.
- *   결과에만 있는 창 · 문(extra)은 added_opening. 단 원본의 어느 창 · 문과 겹치면 같은 것을 다시 센 것으로 보고 넘긴다.
+ *   결과에만 있는 창 · 문(extra)은 알림 added_opening, 사라졌다는 벽 모서리는 알림 corner_missing — 개수 어긋남은 기록만 (v3).
+ *   결과에만 있는 창 · 문이 원본의 어느 창 · 문과 겹치면 같은 것을 다시 센 것으로 보고 넘긴다.
  *
  * @param {object|null} orig parseFingerprint 결과
  * @param {object|null} found parseStructureCheck 결과
@@ -279,8 +294,8 @@ export function compareStructure(orig, found, tol = {}, ctx = {}) {
     if (!f) continue; // 답 없음 — 판정에 넣지 않는다
     if (f.status === 'hidden_by_furniture') continue;
     if (f.status === 'missing') {
-      cornersChecked += 1;
-      issues.push({ code: 'wall_moved', id: c.id, why: 'missing' });
+      // 개수 어긋남 — 기록만 (0회차 흔들림)
+      warns.push({ code: 'corner_missing', id: c.id });
       continue;
     }
     cornersChecked += 1;
@@ -328,7 +343,7 @@ export function compareStructure(orig, found, tol = {}, ctx = {}) {
   for (const e of found.extra || []) {
     const b = boxOf(e.quad);
     if (expected.some((x) => overlap(x, b) > 0.2)) continue; // 원본에 있던 것을 다시 센 것
-    issues.push({ code: 'added_opening', kind: e.kind, at: [r4(b.cx), r4(b.cy)] });
+    warns.push({ code: 'added_opening', kind: e.kind, at: [r4(b.cx), r4(b.cy)] }); // 개수 어긋남 — 기록만
   }
 
   const checked = { openings: openingsChecked, corners: cornersChecked };
