@@ -362,7 +362,7 @@ test('흐름 — 계약금 전에 의뢰 → 추천 → 고름 → 팩토리 미
   const late = await post(fake, `/factory/production-requests/${id}/decline`, E_OWNER, {});
   assert.deepEqual([late.status, late.json.code], [409, 'not_open']);
   const mineDone = (await call(fake, '/production-requests', M_OWNER)).json.data.items[0];
-  assert.deepEqual([mineDone.status, mineDone.label, mineDone.can_start, mineDone.deposit_paid], ['accepted', '팩토리가 받음', false, null]);
+  assert.deepEqual([mineDone.status, mineDone.label, mineDone.can_start, mineDone.deposit_paid], ['accepted', '제작 요청 완료', false, null]);
 });
 
 test('프로젝트 일지 — 프로젝트에 이어진 의뢰는 미리 받음(system) · 제작 시작(누른 사람)을 적는다', async () => {
@@ -383,7 +383,7 @@ test('프로젝트 일지 — 프로젝트에 이어진 의뢰는 미리 받음(
     ['request_started', 'member', M_OWNER, id],
   ]);
   // 일지 글 · 소식 글
-  assert.equal(EVENT_LABEL.request_started, '제작을 시작했습니다 (계약금 완료)');
+  assert.equal(EVENT_LABEL.request_started, '제작 요청 완료 (계약금 완료)');
   assert.equal(NEWS_LABEL.request_held, '팩토리가 제작 의뢰를 미리 받았습니다 (제작 대기)');
   for (const type of ['request_held', 'request_started'])
     assert.deepEqual(eventKind({ type, subject_type: 'request', subject_id: id, payload: {} }), {

@@ -305,7 +305,7 @@ describe('창', () => {
       'A-002 · 생산 중2026.11.08 · 계약금 받음열기',
       '번호 없음 · 취소2026.11.07열기',
     ]);
-    expect(rows('requests')).toEqual(['팩토리가 받음2026.11.09']);
+    expect(rows('requests')).toEqual(['제작 요청 완료2026.11.09']);
     expect(rows('as')).toEqual(['접수2026.11.20']);
     const links = [...node().querySelectorAll('.ps-more a')].map((a) => [
       text(a),

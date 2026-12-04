@@ -188,7 +188,8 @@
     recommending: '본사 검토 중',
     recommended: '추천 도착',
     chosen: '팩토리 답 기다림',
-    accepted: '팩토리가 받음',
+    held: '제작 대기',
+    accepted: '제작 요청 완료',
     declined: '팩토리가 못 받음',
     expired: '팩토리 답 없음',
   };
