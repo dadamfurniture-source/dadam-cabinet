@@ -230,8 +230,8 @@ export async function runConsultNotices(env, { now = Date.now(), limit = CLAIM_L
 // 창 안은 오래된 것부터 표시하고 돌려준다. 함수는 접수 시각 · 종류(new | upgrade)만 돌려준다.
 // 메시지에는 건수와 종류별 건수만 싣는다 — 업체 이름 · 대표자 · 연락처 · 사업자번호는 넣지 않는다.
 
-/** 신청 종류 — new: 새 업체, upgrade: Expert 업체가 Agent 로 */
-export const PARTNER_KIND_LABELS = Object.freeze({ new: '새 팩토리', upgrade: 'Expert→Agent' });
+/** 신청 종류 — new: 새 업체 · upgrade: Agent 로 (옛 신청), register: 회사 등록 요청 → 본사 평가 (2026-12-04) */
+export const PARTNER_KIND_LABELS = Object.freeze({ new: '새 팩토리', upgrade: 'Expert→Agent', register: '회사 등록' });
 
 /** 관리자 업체 신청 화면 링크 */
 export function partnerAdminUrl(env) {
@@ -246,9 +246,12 @@ export function partnerAdminUrl(env) {
 export function buildPartnerApplicationNotice(rows, { adminUrl = '' } = {}) {
   const list = Array.isArray(rows) ? rows : [];
   const count = (kind) => list.filter((r) => r && r.kind === kind).length;
+  // 종류별 건수는 있는 종류만 (회사 등록 요청만 오면 「회사 등록 1」)
+  const parts = Object.keys(PARTNER_KIND_LABELS)
+    .filter((k) => count(k) > 0)
+    .map((k) => `${PARTNER_KIND_LABELS[k]} ${count(k)}`);
   const line =
-    `새 팩토리 신청 ${list.length}건 (${PARTNER_KIND_LABELS.new} ${count('new')} · ` +
-    `${PARTNER_KIND_LABELS.upgrade} ${count('upgrade')}) — 관리자 화면에서 확인`;
+    `새 팩토리 신청 ${list.length}건 (${parts.join(' · ') || '0'}) — 관리자 화면에서 확인`;
   const blocks = [{ type: 'section', text: { type: 'mrkdwn', text: line } }];
   if (adminUrl) {
     blocks.push({

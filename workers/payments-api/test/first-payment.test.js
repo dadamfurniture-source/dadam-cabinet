@@ -3,13 +3,14 @@
  *
  * 고정하는 것:
  *   - Manager · Expert · Agent 결제는 모두 업체 구독이다. 결제 전에 막는다: 본사 구성원 · 대표 아님 · 이미 구독 중 ·
- *     업체 등급과 다른 plan · Manager · Expert 업체 이름 · 지역 없음 · Agent 승인 없음 — 토스를 부르지 않는다
- *   - Manager · Expert 는 신청 없이 바로 결제하고 시작한다. 본사 승인은 Agent 만
- *   - 새 업체는 결제가 된 뒤에 만든다: 업체 → 대표 구성원 → (Agent) 신청 씀 → 구독 행 → 업체 이력(맨 끝)
+ *     업체 등급과 다른 plan · 업체 이름 · 지역 없음 — 토스를 부르지 않는다
+ *   - 세 등급 모두 신청 없이 바로 결제하고 시작한다 (2026-12-04 Agent 도 본사 승인 없이)
+ *   - 옛 Agent 신청이 승인된 채 남아 있으면(아직 안 씀) 새 업체를 만들 때 그 신청을 쓴 것으로 적는다
+ *     (업체 값은 body, body 에 없으면 신청 값) — 열린 신청으로 남아 회사 등록 요청을 막지 않게
+ *   - 새 업체는 결제가 된 뒤에 만든다: 업체 → 대표 구성원 → (남은 승인 신청) 씀 → 구독 행 → 업체 이력(맨 끝)
  *   - 기존 업체(다시 시작 · 관리자가 만든 업체)는 업체를 새로 만들지 않고 active 로 · 업체 통장 기간을 끊는다
- *   - 해지 · 정지된 업체는 Manager · Expert 로 다른 등급으로 다시 시작할 수 있다 (업체 plan 을 그 등급으로, 새 가격).
- *     Agent 로는 승인으로 생긴 예약(next_plan agent + 승인된 upgrade 신청)이 있을 때만. active 업체는 plan_mismatch
- *     다시 시작하면 남은 Manager · Expert 예약은 지우고, 승인으로 생긴 Agent 예약만 남긴다
+ *   - 해지 · 정지된 업체는 어느 등급으로든 다시 시작할 수 있다 (업체 plan 을 그 등급으로, 새 가격). active 업체는 plan_mismatch
+ *     다시 시작하면 남은 예약은 모두 지운다
  *   - profiles(등급) · user_credits(개인 크레딧)는 쓰지 않는다 — 등급은 DB 트리거가 맞춘다
  *   - 결제 뒤 저장이 실패하면 그 결제를 토스에서 취소하고 만든 행을 지운다 (구성원 → 업체 순, 이력은 남기지 않는다)
  *   - 해지: 등급은 그대로, 결제 실패 재시도 중(past_due)에도 해지할 수 있다. 업체 구독은 대표만
@@ -256,7 +257,7 @@ test('Manager 첫 결제: 신청 없이 바로 — Manager 금액으로 업체 �
   assert.equal(be.db.payment_history[0].plan, 'manager');
   assert.deepEqual(be.db.company_events[0].payload, { plan: 'manager' });
 
-  assert.equal(restCalls('partner_applications').length, 0, '신청을 보지 않는다');
+  assert.equal(restCalls('partner_applications').length, 1, '남은 승인 신청만 한 번 본다');
   assertNoProfileOrPersonalCredit();
   assert.equal(body.data.plan, 'manager');
   assert.equal(body.data.amount_krw, 99000);
@@ -273,15 +274,22 @@ test('Manager: 업체 이름 · 지역이 없으면 422 invalid, 토스를 부�
   assert.equal(be.calls.toss.length, 0);
 });
 
-test('Manager: 승인된 Agent 신청이 있어도 Manager 결제는 그 신청을 쓰지 않는다', async () => {
-  seed();
-  seedApplication();
-  const res = await subscribe({ plan: 'manager', company: COMPANY });
-  assert.equal(res.status, 200, await res.clone().text());
-  assert.equal(be.db.companies[0].name, '좋은가구', 'body 의 업체 값');
-  const app = be.db.partner_applications[0];
-  assert.equal(app.used_at, null);
-  assert.equal(app.company_id, null);
+test('남은 승인 신청(옛 Agent 신청)은 어느 등급으로 시작하든 쓴 것으로 — 업체 값은 body', async () => {
+  for (const plan of ['manager', 'expert', 'agent']) {
+    be = createBackend();
+    restoreFetch();
+    restoreFetch = installFetch(be);
+    seed();
+    seedApplication();
+    const res = await subscribe({ plan, company: COMPANY });
+    assert.equal(res.status, 200, `${plan} ${await res.clone().text()}`);
+    const c = be.db.companies[0];
+    assert.equal(c.name, '좋은가구', 'body 의 업체 값');
+    assert.equal(c.plan, plan);
+    const app = be.db.partner_applications[0];
+    assert.equal(app.company_id, c.id, plan);
+    assert.ok(app.used_at, plan);
+  }
 });
 
 test('해지된 Manager 업체를 Manager 로 다시 시작: 업체 등급 그대로, Manager 금액', async () => {
@@ -306,29 +314,25 @@ test('결제 등급이 아닌 plan(standard · free · 없는 이름)은 400, �
 
 // ───────────── 새 업체 (Agent) ─────────────
 
-test('Agent: 승인된 새 업체 신청이 없으면 403 agent_not_approved, 토스를 부르지 않는다', async () => {
+test('Agent: 신청 없이 바로 — Agent 금액으로 업체 · 대표 · 구독을 만든다 (2026-12-04)', async () => {
   seed();
-  for (const extra of [
-    null,
-    { status: 'meeting' },
-    { status: 'held' },
-    { kind: 'upgrade', company_id: C1 },
-    { used_at: iso(Date.now() - DAY), company_id: C1 },
-  ]) {
-    be.db.partner_applications.splice(0);
-    if (extra) seedApplication(extra);
-    const res = await subscribe({ plan: 'agent', company: COMPANY });
-    const body = await res.json();
-    assert.equal(res.status, 403, JSON.stringify(extra));
-    assert.equal(body.code, 'agent_not_approved');
-  }
-  assert.equal(be.calls.toss.length, 0);
+  for (const extra of [{ status: 'meeting' }, { status: 'held' }]) seedApplication(extra);
+  const res = await subscribe({ plan: 'agent', company: COMPANY });
+  const body = await res.json();
+  assert.equal(res.status, 200, JSON.stringify(body));
+  assert.equal(be.charges()[0].body.amount, 299000);
+  const c = be.db.companies[0];
+  assert.equal(c.name, '좋은가구');
+  assert.equal(c.plan, 'agent');
+  assert.equal(be.db.subscriptions[0].plan, 'agent');
+  assert.ok(be.db.partner_applications.every((a) => a.used_at === null || a.used_at === undefined), '열린 · 보류 신청은 그대로');
+  assertNoProfileOrPersonalCredit();
 });
 
-test('Agent: 승인된 신청이 있으면 신청 값으로 업체를 만들고 신청을 쓴다 (body 의 업체 값은 무시)', async () => {
+test('Agent: body 에 업체 값이 없으면 남은 승인 신청 값으로 업체를 만들고 신청을 쓴다', async () => {
   seed();
   seedApplication();
-  const res = await subscribe({ plan: 'agent', company: COMPANY });
+  const res = await subscribe({ plan: 'agent' });
   const body = await res.json();
   assert.equal(res.status, 200, JSON.stringify(body));
   assert.equal(be.charges()[0].body.amount, 299000);
@@ -528,56 +532,32 @@ test('다른 등급으로 다시 시작하면 남은 Manager · Expert 예약은
   assert.equal(be.db.companies[0].next_plan, null, 'DB CHECK — 예약과 등급이 같을 수 없다');
 });
 
-test('승인된 Agent 예약은 Manager · Expert 로 다시 시작해도 남긴다 — 다음 결제일부터 Agent', async () => {
-  for (const [from, to, status] of [
-    ['expert', 'manager', 'closed'],
-    ['manager', 'expert', 'suspended'],
-  ]) {
-    be = createBackend();
-    restoreFetch();
-    restoreFetch = installFetch(be);
-    seed();
-    seedCompany({ plan: from, nextPlan: 'agent', status });
-    seedApplication({ kind: 'upgrade', company_id: C1, used_at: iso(Date.now() - DAY) });
-    const res = await subscribe({ plan: to });
-    const body = await res.json();
-    const label = `${from} (Agent 예약 · ${status}) → ${to}`;
-    assert.equal(res.status, 200, `${label} ${JSON.stringify(body)}`);
-    assert.equal(be.db.companies[0].plan, to, label);
-    assert.equal(be.db.companies[0].next_plan, 'agent', label);
-    assert.equal(be.db.companies[0].status, 'active', label);
-    const [patch] = companyPatches();
-    assert.deepEqual(patch.body, { status: 'active', plan: to, next_plan: 'agent' }, label);
-    assert.equal(body.data.company.next_plan, 'agent', label);
-  }
+test('Agent 예약도 다른 등급으로 다시 시작하면 지운다 (승인 예약이 따로 없다 — 2026-12-04)', async () => {
+  seed();
+  seedCompany({ plan: 'expert', nextPlan: 'agent', status: 'closed' });
+  seedApplication({ kind: 'upgrade', company_id: C1, used_at: iso(Date.now() - DAY) });
+  const res = await subscribe({ plan: 'manager' });
+  const body = await res.json();
+  assert.equal(res.status, 200, JSON.stringify(body));
+  assert.equal(be.db.companies[0].plan, 'manager');
+  assert.equal(be.db.companies[0].next_plan, null);
+  const [patch] = companyPatches();
+  assert.deepEqual(patch.body, { status: 'active', plan: 'manager', next_plan: null });
 });
 
-test('해지된 업체가 Agent 로 다시 시작하려면 승인 예약이 있어야 — 없으면 403 agent_not_approved, 토스를 부르지 않는다', async () => {
-  const approvedApp = { kind: 'upgrade', company_id: C1, used_at: iso(Date.now() - DAY) };
-  for (const [label, nextPlan, app] of [
-    ['예약 · 신청 없음', null, null],
-    ['예약만 (승인된 신청 없음)', 'agent', null],
-    ['예약만 (신청이 보류)', 'agent', { ...approvedApp, status: 'held', used_at: null }],
-    ['승인된 신청만 (예약 없음)', null, approvedApp],
-    ['다른 업체의 승인', 'agent', { ...approvedApp, company_id: HQ }],
-  ]) {
-    be = createBackend();
-    restoreFetch();
-    restoreFetch = installFetch(be);
-    seed();
-    seedCompany({ plan: 'expert', nextPlan, status: 'closed' });
-    if (app) seedApplication(app);
-    const res = await subscribe({ plan: 'agent' });
-    const body = await res.json();
-    assert.equal(res.status, 403, label);
-    assert.equal(body.code, 'agent_not_approved', label);
-    assert.equal(be.calls.toss.length, 0, label);
-    assert.equal(be.db.companies[0].plan, 'expert', label);
-    assert.equal(be.db.companies[0].status, 'closed', label);
-  }
+test('해지된 업체는 Agent 로도 승인 없이 다시 시작한다 — Agent 금액', async () => {
+  seed();
+  seedCompany({ plan: 'expert', status: 'closed' });
+  const res = await subscribe({ plan: 'agent' });
+  const body = await res.json();
+  assert.equal(res.status, 200, JSON.stringify(body));
+  assert.equal(be.charges()[0].body.amount, 299000);
+  assert.equal(be.db.companies[0].plan, 'agent');
+  assert.equal(be.db.companies[0].status, 'active');
+  assert.equal(be.db.companies[0].next_plan, null);
 });
 
-test('승인 예약(next_plan agent + 승인된 upgrade 신청)이 있는 정지된 업체는 Agent 로 다시 시작 — Agent 금액, 예약을 비운다', async () => {
+test('Agent 예약이 있는 정지된 업체를 Agent 로 다시 시작 — Agent 금액, 예약을 비운다', async () => {
   seed();
   seedCompany({ plan: 'manager', nextPlan: 'agent', status: 'suspended' });
   seedApplication({ kind: 'upgrade', company_id: C1, used_at: iso(Date.now() - DAY) });
@@ -730,7 +710,7 @@ test('대표 구성원 저장이 실패해도(다른 업체에 먼저 들어감 
   assert.equal(be.db.subscriptions.length, 0);
 });
 
-test('Agent 저장이 실패하면 신청을 되돌린다 (다시 결제할 수 있게)', async () => {
+test('저장이 실패하면 쓴 신청을 되돌린다 (다시 결제할 수 있게)', async () => {
   seed();
   seedApplication();
   be.state.failDb = (method, table) => method === 'POST' && table === 'subscriptions';

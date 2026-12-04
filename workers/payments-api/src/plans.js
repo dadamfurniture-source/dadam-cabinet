@@ -21,10 +21,11 @@ export const PLAN_LABELS = {
 export const PAID_PLANS = ['manager', 'expert', 'agent'];
 
 /**
- * 결제 전에 본사 승인(새 업체 신청 approved · 아직 안 씀)이 있어야 하는 등급.
- * 여기 없는 결제 등급(Manager · Expert)은 신청 없이 바로 결제하고 시작한다.
+ * 결제 전에 본사 승인이 있어야 하는 등급 — 없다 (2026-12-04 대표님: Agent 도 본사 확인 없이 결제하고 시작).
+ * 본사는 「회사 등록 요청」(account-api POST /partner/apply, kind register)으로 따로 평가한다 — 결제와 상관없다.
+ * 옛 Agent 신청이 승인된 채 남아 있으면 새 업체를 만들 때 그 이름 · 지역을 쓰고 쓴 것으로 적는다 (worker.js).
  */
-export const APPROVAL_PLANS = ['agent'];
+export const APPROVAL_PLANS = [];
 
 export function priceFor(env, plan) {
   // 'constructor' 같은 이름이 객체 프로토타입 값을 집지 않게, 결제 플랜만 받는다.

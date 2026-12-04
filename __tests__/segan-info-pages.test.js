@@ -240,7 +240,7 @@ describe('구독 (plans.html) — 등급 넷', () => {
     expect($$('.pl-credit').map((c) => c.textContent)).toEqual(['', '', '', '']);
   });
 
-  test('가입 단추 — Manager · Expert 「결제하고 시작」, Agent 「신청하기」, 모두 me.html#partner (로그인 전이면 그곳 로그인 안내가 #partner 로 돌아온다)', async () => {
+  test('가입 단추 — 세 등급 모두 「결제하고 시작」 (2026-12-04 Agent 도), 모두 me.html#partner (로그인 전이면 그곳 로그인 안내가 #partner 로 돌아온다)', async () => {
     await load('plans.html');
     expect(
       $$('[data-signup]').map((a) => [
@@ -251,7 +251,7 @@ describe('구독 (plans.html) — 등급 넷', () => {
     ).toEqual([
       ['manager', '결제하고 시작', 'me.html#partner'],
       ['expert', '결제하고 시작', 'me.html#partner'],
-      ['agent', '신청하기', 'me.html#partner'],
+      ['agent', '결제하고 시작', 'me.html#partner'],
     ]);
     expect(window.SeganPlans.SIGNUP).toBe('me.html#partner');
     // 로그인 없이 me.html#partner 를 열면 로그인 안내가 돌아올 곳에 #partner 를 붙인다 (segan/me.js keepHashOnGate —
