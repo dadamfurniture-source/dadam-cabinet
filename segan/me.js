@@ -63,7 +63,7 @@
                         관리자 — 팩토리 신청 · 평가 · 상담 배정 · 제작 의뢰 추천 · 완료 보고 · A/S 현황 · 거래처 · 공급처 성적 ·
                         회원 · 관리자 계정 · 활동 로그 (앱 관리 admin.html#… 또는 PC 관리자 화면)
        내 계정 (누구나) — 내 연출컷 · 좋아요 #likes · AI 상담 기록 #consult-notes(segan/consult-notes.js) · 크레딧 · 구독(billing.html) · 내 팩토리 #partner(업체가 없으면
-         「팩토리로 시작하기」, 신청 중이면 「팩토리 신청」, 다담 공장 · 본사 구성원은 없다) · 내 활동 · 알림 #notify · 설정
+         「팩토리로 시작하기」, 다담 공장 · 본사 구성원은 없다) · 내 활동 · 알림 #notify · 설정
        맨 아래 로그아웃
    대시보드 (#dash-이름 — 칸 #meDash) — 그 큰 메뉴의 보이는 하위 줄마다 칸 하나 (누르면 그 줄과 같다).
      프로젝트 관리는 칸마다 그 단계 프로젝트 수 · A/S 는 처리 중(접수 · 받음) 수 — 이미 읽은 목록으로 센다 (새로 묻지 않는다).
@@ -896,7 +896,6 @@
     factory: '내 팩토리',
     salesSpace: '내 영업 공간', // Manager 업체 — segan/partner.js 와 같은 글
     start: '팩토리로 시작하기',
-    applying: '팩토리 신청',
     noAsMine: '접수한 A/S가 없습니다. 설치가 끝난 프로젝트의 「설치」 화면에서 A/S를 신청합니다.',
     managerAs:
       'A/S는 준비 중입니다. 내 고객의 A/S 접수를 확인하고 제작한 팩토리로 전달하게 됩니다.',
@@ -1800,18 +1799,11 @@
     // 새로 생긴 일 — 프로젝트 목록이 바뀌면 할 일 표도 맞춘다 (글이 바뀔 때만 다시 그린다 — segan/inbox.js)
     if (window.SeganInbox && typeof window.SeganInbox.render === 'function')
       window.SeganInbox.render();
-    // 내 계정 › 내 팩토리 — 업체 이름, 업체가 없으면 「팩토리로 시작하기」, 신청 중이면 「팩토리 신청」
+    // 내 계정 › 내 팩토리 — 업체 이름, 업체가 없으면 「팩토리로 시작하기」 (2026-12-04 — 신청을 기다리는 화면은 없다)
     var p = partnerOf();
     var label = $('mePartnerLabel');
     if (label)
-      label.textContent =
-        p.view === 'start'
-          ? TEXT.start
-          : p.view === 'company' || p.view === 'hidden'
-            ? salesSpace()
-              ? TEXT.salesSpace
-              : TEXT.factory
-            : TEXT.applying;
+      label.textContent = p.view === 'start' ? TEXT.start : salesSpace() ? TEXT.salesSpace : TEXT.factory;
     var head = $('mePartnerTitle');
     if (head) head.textContent = salesSpace() ? TEXT.salesSpace : TEXT.factory;
     var val = $('mePartnerVal');
