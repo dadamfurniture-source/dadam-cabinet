@@ -138,13 +138,13 @@ describe('조립 명세', () => {
     expect(Check.check(spec).issues.filter((i) => i.level === 'error')).toEqual([]);
   });
 
-  test('목대 자리 — 상자 위 y 428 … 458, 앞 목대 앞면 = 앞선 − 22, 뒤 목대 = 뒤끝', () => {
+  test('목대 자리 — 상자 위 y 428 … 458, 앞 목대 앞면 = 앞선 − 22, 뒤 목대 = 상자 뒤끝 (몸통 뒤끝 + 3 — 2026-12-04 세 번째 검수 「3들어간 모듈 땡겨서 도어 앞선에 맞추면」)', () => {
     const { spec } = line('none');
     const r = spec.items[0].modules.find((m) => m.moduleKey === '0-planner-r1-rice');
     const bat = r.parts.filter((p) => p.part === RR.RULES.LOWER_TOP_BATTEN.PART);
     expect(bat.map((p) => p.box)).toEqual([
       { min: [-225, 428, 275 - 22 - 18], max: [225, 458, 275 - 22] },
-      { min: [-225, 428, -275], max: [225, 458, -275 + 18] },
+      { min: [-225, 428, -275 + 3], max: [225, 458, -275 + 3 + 18] },
     ]);
   });
 
