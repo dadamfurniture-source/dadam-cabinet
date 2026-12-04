@@ -61,6 +61,7 @@ const SHELL = [
   SCOPE + 'assistant.html', // 마이페이지 › 업무 › 비서 — AI 비서 대화 (자격이 있는 업체 구성원)
   SCOPE + 'hq-board.html', // 마이페이지 › 본사 — 이익 · 목표 · 손익 분석 · 현금 · 미수 · 매출 예측 (관리자)
   SCOPE + 'house.html', // 공간 맵 (시안) — 길은 걸지 않는다, 주소를 아는 사람만
+  SCOPE + 'customer.html', // 고객 전용 링크 — 로그인 없이 진행 · 확인서 (토큰은 주소 #t= 라 담는 페이지에 없다)
   OFFLINE,
   SCOPE + 'manifest.webmanifest',
   versioned(SCOPE + 'shell.css'),
@@ -77,6 +78,8 @@ const SHELL = [
   versioned(SCOPE + 'house.css'), // 공간 맵 (시안)
   versioned(SCOPE + 'house-data.js'),
   versioned(SCOPE + 'house.js'),
+  versioned(SCOPE + 'customer.css'), // 고객 전용 링크
+  versioned(SCOPE + 'customer.js'),
   versioned(SCOPE + 'make.css'),
   versioned(SCOPE + 'make.js'),
   versioned(SCOPE + 'consult.js'),

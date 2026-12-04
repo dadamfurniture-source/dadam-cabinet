@@ -159,6 +159,8 @@ async function load(options = {}) {
       return reply(await opts.visit(body, url, init.method));
     if (url.startsWith(WORK + '/company/projects/') && url.endsWith('/trash') && opts.trash)
       return reply(await opts.trash(body || {}, url));
+    if (url.startsWith(WORK + '/company/projects/') && url.includes('/customer-link') && opts.clink)
+      return reply(await opts.clink(url, init.method || 'GET'));
     if (url.startsWith(WORK + '/company/projects/') && opts.one) return reply(await opts.one(url));
     if (url === PAY + '/subscription') return reply(ok({ plan: 'free', status: 'active' }));
     if (url === PAY + '/plans') return reply(ok({ client_key: 'k', plans: [] }));
@@ -1594,6 +1596,175 @@ describe('프로젝트 관리 — 단계로 거른 보기 (segan/me.js 가 setVi
     expect(onChange).toHaveBeenCalled();
     expect(trashReload).toHaveBeenCalledTimes(1); // 휴지통 칸도 다시 읽는다
     delete window.SeganTrash;
+  });
+
+  // ── 고객 링크 (2026-12-04 대표님 「고객 링크는 별도로 고객 전용으로 고객 확인서와 진행 사항 알 수 있도록」 — 워커 customer-link.js, DB 0099) ──
+  const LINK_URL = 'https://dadamfurniture.com/segan/customer.html#t=' + 'b'.repeat(43);
+  const linkBtn = (id) => area(id).querySelector('[data-act="clink"]');
+  const linkPanel = (id) => area(id).querySelector('[data-pj="clink"]');
+  const linkState = (live, can = true, ready = true) => ok({ ready, live, can_manage: can });
+
+  test('고객 링크 — 「관리」 칸에 구성원 모두, 같은 단추로 펼치고 접는다 · 펼치면 상태를 읽는다 (아직 없음 · 보낸 링크 · 본 때)', async () => {
+    const items = [item(P1, '싱크대'), item(P3, '신발장', { status: 'closed' })];
+    let live = null;
+    const seen = [];
+    const calls = await load({
+      list: () => ok(projects({ items })),
+      clink: (url, method) => {
+        seen.push([method, url]);
+        return linkState(live);
+      },
+    });
+    await flush();
+    await openScreen('partner-projects');
+    expect(box().querySelector('[data-act="clink"]')).toBeNull(); // 줄에는 없다
+    expect([linkBtn(P1).textContent, linkBtn(P1).getAttribute('aria-expanded')]).toEqual(['고객 링크', 'false']);
+    expect(linkBtn(P3)).not.toBeNull(); // 끝난 프로젝트도 — 고객이 완료 보고를 본다
+    linkBtn(P1).click();
+    expect(linkPanel(P1).textContent).toContain('불러오는 중…');
+    await flush();
+    expect(seen).toEqual([['GET', WORK + '/company/projects/' + P1 + '/customer-link']]);
+    expect(linkBtn(P1).getAttribute('aria-expanded')).toBe('true');
+    expect(linkPanel(P1).querySelector('[data-pj="clink-state"]').textContent).toBe('아직 없음');
+    expect([...linkPanel(P1).querySelectorAll('button')].map((b) => b.textContent)).toEqual(['링크 만들기']);
+    // 접고 다시 — 보낸 링크 (한국 시간)
+    linkBtn(P1).click();
+    expect(linkPanel(P1)).toBeNull();
+    live = { created_at: '2026-12-03T15:30:00Z', created_by_name: '홍대표', last_opened_at: null };
+    linkBtn(P1).click();
+    await flush();
+    expect(linkPanel(P1).querySelector('[data-pj="clink-state"]').textContent).toBe(
+      '보낸 링크 · 만든 날 2026.12.04 (홍대표) · 고객이 아직 열어 보지 않았습니다'
+    );
+    expect([...linkPanel(P1).querySelectorAll('button')].map((b) => b.textContent)).toEqual([
+      '새 링크 만들기 — 앞 링크는 닫힙니다',
+      '링크 닫기',
+    ]);
+    linkBtn(P1).click();
+    live = { ...live, last_opened_at: '2026-12-04T01:05:00Z' };
+    linkBtn(P1).click();
+    await flush();
+    expect(linkPanel(P1).querySelector('[data-pj="clink-state"]').textContent).toContain('마지막으로 본 때 12.04 (금) 10:05');
+    // 다른 칸(지우기)을 펼치면 접힌다
+    area(P1).querySelector('[data-act="trash"]').click();
+    expect(linkPanel(P1)).toBeNull();
+    expect(calls.fetch.filter((c) => c.method === 'POST')).toHaveLength(0);
+  });
+
+  test('고객 링크 — 만들기: 주소는 그 칸에 한 번만 · 복사 · 공유, 접으면 지운다 · 저장소에 남기지 않는다, 닫기', async () => {
+    const items = [item(P1, '싱크대')];
+    let live = null;
+    const posts = [];
+    await load({
+      list: () => ok(projects({ items })),
+      clink: (url, method) => {
+        if (method === 'POST' && url.endsWith('/close')) {
+          posts.push('close');
+          const was = !!live;
+          live = null;
+          return ok({ closed: was, closed_at: was ? '2026-12-04T02:00:00Z' : null });
+        }
+        if (method === 'POST') {
+          posts.push('make');
+          live = { created_at: '2026-12-04T01:00:00Z', created_by_name: '홍대표', last_opened_at: null };
+          return ok({ url: LINK_URL, created_at: '2026-12-04T01:00:00Z' }, 201);
+        }
+        return linkState(live);
+      },
+    });
+    await flush();
+    await openScreen('partner-projects');
+    const share = jest.fn(async () => {});
+    Object.defineProperty(window.navigator, 'share', { value: share, configurable: true });
+    linkBtn(P1).click();
+    await flush();
+    linkPanel(P1).querySelector('[data-act="clink-make"]').click();
+    await flush();
+    expect(posts).toEqual(['make']);
+    expect(linkPanel(P1).querySelector('[data-pj="clink-url"]').value).toBe(LINK_URL);
+    expect(linkPanel(P1).querySelector('[data-pj="clink-msg"]').textContent).toBe(
+      '링크를 만들었습니다. 지금 복사해 고객에게 보내 주세요 — 이 칸을 닫으면 다시 볼 수 없습니다.'
+    );
+    expect(linkPanel(P1).querySelector('[data-pj="clink-state"]').textContent).toContain('보낸 링크 · 만든 날 2026.12.04 (홍대표)');
+    expect([...linkPanel(P1).querySelectorAll('button')].map((b) => b.textContent)).toEqual([
+      '복사',
+      '공유',
+      '새 링크 만들기 — 앞 링크는 닫힙니다',
+      '링크 닫기',
+    ]);
+    // 복사 · 공유
+    const writeText = jest.fn(async () => {});
+    Object.defineProperty(window.navigator, 'clipboard', { value: { writeText }, configurable: true });
+    linkPanel(P1).querySelector('[data-act="clink-copy"]').click();
+    await flush();
+    expect(writeText).toHaveBeenCalledWith(LINK_URL);
+    expect(linkPanel(P1).querySelector('[data-pj="clink-msg"]').textContent).toBe('링크를 복사했습니다. 문자 · 메신저로 고객에게 보내 주세요.');
+    linkPanel(P1).querySelector('[data-act="clink-share"]').click();
+    await flush();
+    expect(share).toHaveBeenCalledWith({ title: '고객 링크', url: LINK_URL });
+    expect(JSON.stringify({ ...window.sessionStorage })).not.toContain('#t=');
+    expect(JSON.stringify({ ...window.localStorage })).not.toContain('#t=');
+    // 접었다 펴면 주소는 다시 볼 수 없다
+    linkBtn(P1).click();
+    linkBtn(P1).click();
+    await flush();
+    expect(linkPanel(P1).querySelector('[data-pj="clink-url"]')).toBeNull();
+    // 닫기
+    linkPanel(P1).querySelector('[data-act="clink-shut"]').click();
+    await flush();
+    expect(posts).toEqual(['make', 'close']);
+    expect(linkPanel(P1).querySelector('[data-pj="clink-msg"]').textContent).toBe('링크를 닫았습니다. 고객은 그 링크로 더 볼 수 없습니다.');
+    expect(linkPanel(P1).querySelector('[data-pj="clink-state"]').textContent).toBe('아직 없음');
+    expect(linkPanel(P1).querySelector('[data-act="clink-shut"]')).toBeNull();
+    delete window.navigator.share;
+  });
+
+  test('고객 링크 — can_manage 가 아니면 단추 없이 상태와 안내만, ready false 면 「준비 중」, 서버가 막으면 그 글을 칸에', async () => {
+    const items = [item(P1, '싱크대')];
+    let reply = linkState({ created_at: '2026-12-04T01:00:00Z', created_by_name: null, last_opened_at: null }, false);
+    const posts = [];
+    await load({
+      list: () => ok(projects({ items })),
+      clink: (url, method) => {
+        if (method === 'POST') {
+          posts.push(url);
+          return fail(409, 'db_pending', 'DB 0099 적용 전입니다 — 고객 전용 링크는 적용 뒤에 쓸 수 있습니다');
+        }
+        return reply;
+      },
+    });
+    await flush();
+    await openScreen('partner-projects');
+    linkBtn(P1).click();
+    await flush();
+    expect(linkPanel(P1).querySelector('[data-pj="clink-state"]').textContent).toBe(
+      '보낸 링크 · 만든 날 2026.12.04 · 고객이 아직 열어 보지 않았습니다'
+    );
+    expect(linkPanel(P1).querySelectorAll('button')).toHaveLength(0);
+    expect(linkPanel(P1).querySelector('[data-pj="clink-mine"]').textContent).toBe('링크는 대표 · 실장 · 담당자가 만들고 닫습니다.');
+    // DB 0099 전
+    linkBtn(P1).click();
+    reply = ok({ ready: false, live: null, can_manage: true });
+    linkBtn(P1).click();
+    await flush();
+    expect(linkPanel(P1).querySelector('[data-pj="clink-pending"]').textContent).toBe('준비 중 — 고객 링크는 곧 쓸 수 있습니다.');
+    expect(linkPanel(P1).querySelectorAll('button')).toHaveLength(0);
+    // 못 읽음
+    linkBtn(P1).click();
+    reply = fail(500, 'error', '');
+    linkBtn(P1).click();
+    await flush();
+    expect(linkPanel(P1).querySelector('.mk-error').textContent).toBe('처리하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+    // 만들기를 서버가 막는다
+    linkBtn(P1).click();
+    reply = linkState(null, true);
+    linkBtn(P1).click();
+    await flush();
+    linkPanel(P1).querySelector('[data-act="clink-make"]').click();
+    await flush();
+    expect(posts).toEqual([WORK + '/company/projects/' + P1 + '/customer-link']);
+    expect(linkPanel(P1).querySelector('.mk-error').textContent).toBe('DB 0099 적용 전입니다 — 고객 전용 링크는 적용 뒤에 쓸 수 있습니다');
+    expect(linkPanel(P1).querySelector('[data-pj="clink-url"]')).toBeNull();
   });
 });
 

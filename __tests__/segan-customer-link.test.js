@@ -1,0 +1,503 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
+/* global require, describe, test, expect, afterEach, __dirname, document, window, DOMParser, sessionStorage, jest, setTimeout, Event */
+/**
+ * segan/customer.html · customer.js — 고객 전용 링크 화면 (2026-12-04 대표님 「고객 링크는 별도로 고객 전용으로
+ * 고객 확인서와 진행 사항 알 수 있도록」, 워커 workflow-api src/customer-link.js · DB 0099).
+ *   1) 페이지 — 검색 · 참조자 막기, 셸 없이 config · customer.js 만, 서비스 워커가 담는다
+ *   2) 토큰 — 주소 #t= 에서 읽어 바로 지우고 이 탭 저장소에만, POST 본문으로만 보낸다 (주소 · 쿼리에 두지 않는다)
+ *   3) 진행 화면 — 업체 · 프로젝트 · 가린 이름, 단계 띠, 일정, 확인서 목록, 완료 보고 / 404 는 「링크가 없습니다」
+ *   4) 설치 날 「이 날 좋아요」 · 「바꿔 주세요」 (segan/customer-install.js 와 같은 말)
+ *   5) 확인서 — 접근 번호 → 본문(iframe) → 「확인합니다」 · 「수정 요청」(첫 누름은 사유 칸만)
+ * 시험 데이터는 모두 가짜다.
+ */
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..');
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+
+const WORK = 'https://work.example.workers.dev';
+const TOKEN = 'Tk_' + 'a'.repeat(40);
+const DOC1 = '11111111-1111-4111-8111-111111111111';
+const DOC2 = '11111111-1111-4111-8111-111111111112';
+const INST = '22222222-2222-4222-8222-222222222222';
+
+const ok = (data, status = 200) => ({ ok: true, status, body: { success: true, data } });
+const fail = (status, code, message) => ({ ok: false, status, body: { success: false, code, message } });
+
+const view = (extra = {}) => ({
+  company: { name: '가나 주방' },
+  project: { title: '싱크대 교체', stage: 'quote', stage_label: '견적', customer_name_masked: '김*수' },
+  steps: [
+    { key: 'consult', label: '상담', done: true, current: false },
+    { key: 'render', label: '연출컷', done: true, current: false },
+    { key: 'design', label: '설계', done: true, current: false },
+    { key: 'quote', label: '견적', done: true, current: true },
+    { key: 'order', label: '수주', done: false, current: false },
+    { key: 'installed', label: '시공 완료', done: false, current: false },
+  ],
+  schedules: {
+    measure: { scheduled_at: '2026-12-05T01:00:00Z' }, // 한국 12.05 (토) 10:00
+    install: {
+      id: INST,
+      scheduled_at: '2026-12-10T00:00:00Z', // 한국 12.10 (목) 09:00
+      status: 'scheduled',
+      confirmed_at: null,
+      change_requested_at: null,
+    },
+  },
+  confirmations: [
+    {
+      id: DOC1,
+      title: '싱크대 확인서',
+      sent_at: '2026-12-03T05:00:00Z',
+      expires_at: '2026-12-17T05:00:00Z',
+      status: 'sent',
+      decided_at: null,
+      pin_required: false,
+    },
+    {
+      id: DOC2,
+      title: '붙박이장 확인서',
+      sent_at: '2026-12-01T05:00:00Z',
+      expires_at: '2026-12-15T05:00:00Z',
+      status: 'approved',
+      decided_at: '2026-12-02T05:00:00Z',
+      pin_required: true,
+    },
+  ],
+  reports: [
+    {
+      created_at: '2026-12-03T09:00:00Z',
+      note: '설치를 마쳤습니다\n문 높이 맞춤',
+      photos: ['https://example.supabase.co/storage/v1/object/sign/r/a.jpg?token=x', 'javascript:alert(1)'],
+      by: '다담 공장',
+    },
+  ],
+  ...extra,
+});
+
+const docBody = (extra = {}) => ({
+  html: '<!doctype html><html><body><h1>확인서 본문</h1></body></html>',
+  exterior_glb_url: null,
+  doc_no: 'CC-1',
+  title: '싱크대 확인서',
+  decision: null,
+  expires_at: '2099-12-17T05:00:00Z',
+  ...extra,
+});
+
+/**
+ * customer.html 을 올린다. opts.project() · confirm(id, body) · decide(id, body) · install(id, what, body) → 응답
+ */
+async function load(options = {}) {
+  const opts = {
+    hash: '#t=' + TOKEN,
+    project: () => ok(view()),
+    confirm: () => ok(docBody()),
+    decide: (id, body) => ok({ decision: body.decision, decided_at: '2026-12-04T02:00:00Z', signer_name: body.signer_name }),
+    install: (id, what) =>
+      ok({
+        id: INST,
+        scheduled_at: '2026-12-10T00:00:00Z',
+        customer_confirmed_at: what === 'confirm' ? '2026-12-04T02:00:00Z' : null,
+        customer_change_requested_at: what === 'change' ? '2026-12-04T02:00:00Z' : null,
+      }),
+    keepStorage: false,
+    ...options,
+  };
+  window.history.replaceState(null, '', '/segan/customer.html' + opts.hash);
+  const doc = new DOMParser().parseFromString(read('segan/customer.html'), 'text/html');
+  document.body.innerHTML = doc.body.innerHTML;
+  if (!opts.keepStorage) sessionStorage.clear();
+  delete window.SeganCustomer;
+  window.DADAM_CONFIG = { workflowApi: { url: WORK } };
+  window.scrollTo = jest.fn();
+  const calls = { fetch: [] };
+  window.fetch = jest.fn(async (url, init = {}) => {
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    calls.fetch.push({ url, method: init.method || 'GET', headers: init.headers || {}, body });
+    const reply = (r) => {
+      if (r instanceof Error) throw r;
+      return { ok: r.ok, status: r.status, json: async () => r.body };
+    };
+    const path = url.slice(WORK.length);
+    if (path === '/public/project') return reply(await opts.project(body));
+    let m = /^\/public\/project\/confirmations\/([^/]+)\/decide$/.exec(path);
+    if (m) return reply(await opts.decide(m[1], body));
+    m = /^\/public\/project\/confirmations\/([^/]+)$/.exec(path);
+    if (m) return reply(await opts.confirm(m[1], body));
+    m = /^\/public\/project\/install\/([^/]+)\/(confirm|change)$/.exec(path);
+    if (m) return reply(await opts.install(m[1], m[2], body));
+    return reply(fail(404, 'not_found', 'x'));
+  });
+  (0, eval)(read('segan/customer.js'));
+  await window.SeganCustomer.state.ready;
+  await flush();
+  return calls;
+}
+
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => [...document.querySelectorAll(sel)];
+const flush = async () => {
+  for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0));
+};
+const click = async (el) => {
+  el.click();
+  await flush();
+};
+const submit = async (form) => {
+  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await flush();
+};
+
+afterEach(() => {
+  jest.restoreAllMocks();
+  document.body.innerHTML = '';
+  sessionStorage.clear();
+});
+
+describe('페이지', () => {
+  test('검색 · 참조자 막기, 셸 없이 설정 · customer.js 만, 매니페스트 · 아이콘, 서비스 워커가 담는다', () => {
+    const html = read('segan/customer.html');
+    expect(html).toContain('<meta name="robots" content="noindex,nofollow" />');
+    expect(html).toContain('<meta name="referrer" content="no-referrer" />');
+    expect(html).not.toMatch(/data-segan-shell|shell\.js|supabase|guide\.js|source\.js|cloudflareinsights/);
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const scripts = [...doc.querySelectorAll('script[src]')].map((s) => s.getAttribute('src').split('?')[0]);
+    expect(scripts).toEqual(['../js/config.js', 'customer.js']);
+    const sheets = [...doc.querySelectorAll('link[rel="stylesheet"]')].map((s) => s.getAttribute('href').split('?')[0]);
+    expect(sheets.slice(-3)).toEqual(['shell.css', 'make.css', 'customer.css']);
+    const sw = read('segan/sw.js');
+    expect(sw).toContain("SCOPE + 'customer.html'");
+    expect(sw).toContain("versioned(SCOPE + 'customer.js')");
+    expect(sw).toContain("versioned(SCOPE + 'customer.css')");
+  });
+
+  test('고객 화면 글에는 「집주인」 · 「손님」을 쓰지 않는다', () => {
+    for (const f of ['segan/customer.html', 'segan/customer.js'])
+      expect([f, /집주인|손님/.test(read(f))]).toEqual([f, false]);
+  });
+});
+
+describe('토큰', () => {
+  test('주소 #t= 에서 읽어 바로 지우고 이 탭 저장소에만, POST 본문으로만 보낸다', async () => {
+    const calls = await load();
+    expect(window.location.hash).toBe('');
+    expect(window.location.href).not.toContain(TOKEN);
+    expect(sessionStorage.getItem('segan.customerLink')).toBe(TOKEN);
+    expect(calls.fetch).toHaveLength(1);
+    const f = calls.fetch[0];
+    expect([f.url, f.method, f.body]).toEqual([WORK + '/public/project', 'POST', { token: TOKEN }]);
+    expect(f.url).not.toContain(TOKEN);
+    expect(JSON.stringify(f.headers)).not.toContain(TOKEN);
+  });
+
+  test('새로 고침 — 주소에 없으면 저장소의 토큰으로 다시 연다', async () => {
+    await load();
+    const calls = await load({ hash: '', keepStorage: true });
+    expect(calls.fetch[0].body).toEqual({ token: TOKEN });
+    expect($('[data-cu="head"]')).not.toBeNull();
+  });
+
+  test('토큰이 없거나 모양이 틀리면 묻지 않고 「링크가 없습니다」', async () => {
+    let calls = await load({ hash: '' });
+    expect(calls.fetch).toHaveLength(0);
+    expect($('[data-cu="gone"] h1').textContent).toBe('링크가 없습니다');
+    expect($('[data-cu="gone"] p').textContent).toBe('업체에 새 링크를 요청해 주세요.');
+    calls = await load({ hash: '#t=짧음' });
+    expect(calls.fetch).toHaveLength(0);
+    expect(window.location.hash).toBe('');
+    expect($('[data-cu="gone"]')).not.toBeNull();
+  });
+
+  test('404 — 「링크가 없습니다」 화면(제목 · 「업체에 새 링크를 요청해 주세요.」), 저장소의 토큰을 지운다', async () => {
+    await load({ project: () => fail(404, 'not_found', '링크가 없습니다. 업체에 새 링크를 요청해 주세요.') });
+    expect($('[data-cu="gone"] h1').textContent).toBe('링크가 없습니다');
+    expect($('[data-cu="gone"] p').textContent).toBe('업체에 새 링크를 요청해 주세요.');
+    expect(sessionStorage.getItem('segan.customerLink')).toBeNull();
+    expect($('[data-cu="head"]')).toBeNull();
+  });
+
+  test('끊김 · 서버 오류 — 「불러오지 못했습니다」 · 「다시 불러오기」, 토큰은 남긴다', async () => {
+    let n = 0;
+    await load({ project: () => (n++ === 0 ? new Error('offline') : ok(view())) });
+    expect($('[data-cu="fail"] h1').textContent).toBe('불러오지 못했습니다');
+    expect(sessionStorage.getItem('segan.customerLink')).toBe(TOKEN);
+    await click($('[data-cu-act="retry"]'));
+    expect($('[data-cu="head"]')).not.toBeNull();
+  });
+});
+
+describe('진행 화면', () => {
+  test('업체 · 프로젝트 · 가린 이름, 단계 띠(지금 단계), 일정, 확인서 목록, 완료 보고', async () => {
+    await load();
+    expect($('.cu-company').textContent).toBe('가나 주방');
+    expect($('.cu-title').textContent).toBe('싱크대 교체');
+    expect($('.cu-who').textContent).toBe('김*수 님');
+    const steps = $$('.cu-step').map((li) => [li.textContent, li.classList.contains('is-done'), li.classList.contains('is-current')]);
+    expect(steps).toEqual([
+      ['상담', true, false],
+      ['연출컷', true, false],
+      ['설계', true, false],
+      ['견적', true, true],
+      ['수주', false, false],
+      ['시공 완료', false, false],
+    ]);
+    expect($('.cu-step[aria-current="step"]').textContent).toBe('견적');
+    expect($('.cu-stage').textContent).toBe('지금 견적');
+    expect($('[data-cu="measure"]').textContent).toBe('실측 날 12.05 (토) 10:00');
+    expect($('[data-cu="install"] .cu-line').textContent).toBe('설치 날 12.10 (목) 09:00');
+    expect($$('[data-cu="install"] button').map((b) => b.textContent)).toEqual(['이 날 좋아요', '바꿔 주세요']);
+    expect($$('[data-cu-act="open"]').map((b) => [b.querySelector('b').textContent, b.querySelector('small').textContent])).toEqual([
+      ['싱크대 확인서', '보낸 날 2026.12.03 · 답을 기다립니다 · 2026.12.17까지'],
+      ['붙박이장 확인서', '보낸 날 2026.12.01 · 확인함 · 접근 번호 필요'],
+    ]);
+    const report = $('[data-cu="report"]');
+    expect(report.querySelector('.cu-line').textContent).toBe('2026.12.03 · 다담 공장');
+    expect(report.querySelector('.cu-body').textContent).toBe('설치를 마쳤습니다\n문 높이 맞춤');
+    // https 사진만
+    expect([...report.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual([
+      'https://example.supabase.co/storage/v1/object/sign/r/a.jpg?token=x',
+    ]);
+    // 전화 · 주소 칸이 없다
+    expect(document.body.textContent).not.toMatch(/전화|주소:|010-/);
+  });
+
+  test('빈 것 — 일정 · 확인서 · 보고가 없으면 안내 한 줄씩, 끝난 · 취소한 설치 일정은 날짜만 (단추 없음)', async () => {
+    await load({
+      project: () =>
+        ok(view({ schedules: { measure: null, install: null }, confirmations: [], reports: [] })),
+    });
+    expect($('[data-cu="schedules"] .cu-note').textContent).toBe('날짜가 정해지면 여기에 보입니다.');
+    expect($('[data-cu="confirmations"] .cu-note').textContent).toBe('아직 받은 확인서가 없습니다.');
+    expect($('[data-cu="reports"] .cu-note').textContent).toBe('설치를 마치면 업체가 사진과 함께 알려 드립니다.');
+    await load({
+      project: () =>
+        ok(view({ schedules: { measure: null, install: { ...view().schedules.install, status: 'completed' } } })),
+    });
+    expect($('[data-cu="install"]').textContent).toBe('설치 날 12.10 (목) 09:00');
+    expect($$('[data-cu="schedules"] button')).toHaveLength(0);
+  });
+});
+
+describe('설치 날', () => {
+  test('「이 날 좋아요」 → confirm (토큰은 본문) · 「확인했습니다」, 「바꿔 주세요」는 같은 단추로 칸을 펴고 note 를 보낸다', async () => {
+    const sent = [];
+    const calls = await load({
+      install: (id, what, body) => {
+        sent.push([id, what, body]);
+        return ok({
+          id: INST,
+          scheduled_at: '2026-12-10T00:00:00Z',
+          customer_confirmed_at: what === 'confirm' ? '2026-12-04T02:00:00Z' : null,
+          customer_change_requested_at: what === 'change' ? '2026-12-04T02:00:00Z' : null,
+        });
+      },
+    });
+    await click($('[data-cu-act="ok"]'));
+    expect(sent).toEqual([[INST, 'confirm', { token: TOKEN }]]);
+    expect($('[data-cu="confirmed"]').textContent).toBe('확인했습니다');
+    expect($('[data-cu="install-msg"]').textContent).toBe('이 날로 확인했습니다.');
+    expect($$('[data-cu="install"] button').map((b) => b.textContent)).toEqual(['바꿔 주세요']);
+    // 바꿔 주세요 — 펴고 접고 다시 펴서 보낸다
+    await click($('[data-cu-act="change"]'));
+    expect($('[data-cu-act="change"]').getAttribute('aria-expanded')).toBe('true');
+    expect($('[data-cu-form="change"] textarea').getAttribute('maxlength')).toBe('200');
+    await click($('[data-cu-act="change"]'));
+    expect($('[data-cu-form="change"]')).toBeNull();
+    await click($('[data-cu-act="change"]'));
+    $('[data-cu-form="change"] textarea').value = '  주말이면 좋겠어요 ';
+    await submit($('[data-cu-form="change"]'));
+    expect(sent[1]).toEqual([INST, 'change', { note: '주말이면 좋겠어요', token: TOKEN }]);
+    expect($('[data-cu="asked"]').textContent).toBe('바꿔 달라고 했습니다 — 업체가 날짜를 고치면 알려 드립니다');
+    expect($('[data-cu="install-msg"]').textContent).toBe('업체에 바꿔 달라고 알렸습니다.');
+    expect($$('[data-cu="install"] button').map((b) => b.textContent)).toEqual(['이 날 좋아요', '바꿔 주세요']);
+    expect(calls.fetch.every((f) => !f.url.includes(TOKEN))).toBe(true);
+  });
+
+  test('서버가 막으면 그 글을 칸에 · 너무 긴 바람은 보내지 않는다', async () => {
+    const sent = [];
+    await load({
+      install: (id, what) => {
+        sent.push(what);
+        return fail(409, 'not_open', '취소했거나 끝난 일정입니다');
+      },
+    });
+    await click($('[data-cu-act="ok"]'));
+    expect($('[data-cu="install-msg"]').textContent).toBe('취소했거나 끝난 일정입니다');
+    expect($('[data-cu="install-msg"]').getAttribute('role')).toBe('alert');
+    await click($('[data-cu-act="change"]'));
+    const t = $('[data-cu-form="change"] textarea');
+    t.removeAttribute('maxlength');
+    t.value = '가'.repeat(201);
+    await submit($('[data-cu-form="change"]'));
+    expect(sent).toEqual(['confirm']);
+    expect($('[data-cu="install-msg"]').textContent).toBe('바라는 것은 200자까지 적을 수 있습니다.');
+  });
+});
+
+describe('확인서', () => {
+  test('누르면 그 확인서 — 본문(iframe · 스크립트 막음), 이름 없이는 보내지 않는다, 「확인합니다」 → decide · 끝 글 · 돌아가면 다시 읽는다', async () => {
+    const opened = [];
+    const decided = [];
+    let n = 0;
+    const calls = await load({
+      project: () => {
+        n++;
+        return ok(view());
+      },
+      confirm: (id, body) => {
+        opened.push([id, body]);
+        return ok(docBody());
+      },
+      decide: (id, body) => {
+        decided.push([id, body]);
+        return ok({ decision: body.decision, decided_at: '2026-12-04T02:00:00Z', signer_name: body.signer_name });
+      },
+    });
+    await click($(`[data-cu-act="open"][data-id="${DOC1}"]`));
+    expect(opened).toEqual([[DOC1, { token: TOKEN }]]);
+    const frame = $('iframe.cu-frame');
+    expect(frame.getAttribute('sandbox')).toBe('allow-same-origin allow-modals');
+    expect(frame.getAttribute('srcdoc')).toContain('확인서 본문');
+    expect($('[data-cu="head"]')).toBeNull(); // 진행 화면 대신
+    // 이름 없이
+    await click($('[data-cu-act="approve"]'));
+    expect(decided).toHaveLength(0);
+    expect($('[data-cu="decide-err"]').textContent).toBe('성함을 적어 주세요.');
+    $('[name="signer_name"]').value = ' 김고객 ';
+    $('[name="memo"]').value = '좋아요';
+    await click($('[data-cu-act="approve"]'));
+    expect(decided).toEqual([[DOC1, { decision: 'approved', signer_name: '김고객', memo: '좋아요', reasons: [], token: TOKEN }]]);
+    expect($('[data-cu="done"] h2').textContent).toBe('확인이 끝났습니다');
+    expect($('iframe.cu-frame')).toBe(frame); // 본문은 다시 그리지 않는다
+    // 돌아가면 진행 화면을 다시 읽는다
+    await click($('[data-cu-act="back"]'));
+    expect($('[data-cu="head"]')).not.toBeNull();
+    expect(n).toBe(2);
+    expect(calls.fetch.every((f) => !f.url.includes(TOKEN))).toBe(true);
+  });
+
+  test('「수정 요청」 — 첫 누름은 사유 칸만 펴고, 다시 누르면 고른 사유 · 요청 사항과 보낸다', async () => {
+    const decided = [];
+    await load({
+      decide: (id, body) => {
+        decided.push(body);
+        return ok({ decision: body.decision });
+      },
+    });
+    await click($(`[data-cu-act="open"][data-id="${DOC1}"]`));
+    expect($('[data-cu="reasons"]').hidden).toBe(true);
+    await click($('[data-cu-act="reject"]'));
+    expect(decided).toHaveLength(0);
+    expect($('[data-cu="reasons"]').hidden).toBe(false);
+    expect($('[data-cu-act="reject"]').textContent).toBe('수정 요청 보내기');
+    expect($$('[data-cu="reasons"] label').map((l) => l.textContent.trim())).toEqual([
+      '치수',
+      '배치·구성',
+      '색상·마감',
+      '금액',
+      '일정·납기',
+      '기타',
+    ]);
+    $('[name="signer_name"]').value = '김고객';
+    $('input[name="reason"][value="color"]').checked = true;
+    $('input[name="reason"][value="price"]').checked = true;
+    $('[name="memo"]').value = '도어 색을 바꾸고 싶어요';
+    await click($('[data-cu-act="reject"]'));
+    expect(decided).toEqual([
+      { decision: 'rejected', signer_name: '김고객', memo: '도어 색을 바꾸고 싶어요', reasons: ['color', 'price'], token: TOKEN },
+    ]);
+    expect($('[data-cu="done"] h2').textContent).toBe('수정 요청을 보냈습니다');
+  });
+
+  test('접근 번호 — 필요한 확인서는 번호 칸부터, 틀리면 서버 글 · 맞으면 본문, 답할 때도 같은 번호를 보낸다', async () => {
+    const opened = [];
+    const decided = [];
+    await load({
+      project: () =>
+        ok(
+          view({
+            confirmations: [{ ...view().confirmations[0], pin_required: true }],
+          })
+        ),
+      confirm: (id, body) => {
+        opened.push(body);
+        if (body.pin !== '1234') return fail(401, 'pin_invalid', '접근 번호가 일치하지 않습니다. (남은 시도 4회)');
+        return ok(docBody());
+      },
+      decide: (id, body) => {
+        decided.push(body);
+        return ok({ decision: body.decision });
+      },
+    });
+    await click($(`[data-cu-act="open"][data-id="${DOC1}"]`));
+    expect(opened).toHaveLength(0); // 번호 칸부터
+    expect($('[data-cu-form="pin"] input').getAttribute('inputmode')).toBe('numeric');
+    // 빈 번호는 보내지 않는다
+    await submit($('[data-cu-form="pin"]'));
+    expect(opened).toHaveLength(0);
+    $('[data-cu-form="pin"] input').value = '0000';
+    await submit($('[data-cu-form="pin"]'));
+    expect(opened).toEqual([{ pin: '0000', token: TOKEN }]);
+    expect($('[data-cu="pin-err"]').textContent).toBe('접근 번호가 일치하지 않습니다. (남은 시도 4회)');
+    $('[data-cu-form="pin"] input').value = '1234';
+    await submit($('[data-cu-form="pin"]'));
+    expect($('iframe.cu-frame')).not.toBeNull();
+    $('[name="signer_name"]').value = '김고객';
+    await click($('[data-cu-act="approve"]'));
+    expect(decided[0]).toEqual({ decision: 'approved', signer_name: '김고객', memo: '', reasons: [], pin: '1234', token: TOKEN });
+  });
+
+  test('번호 표시가 없어도 서버가 401 이면 번호 칸 · 잠김(429) · 기한 지남(410)은 그 글 · 답했거나 기한이 지난 확인서는 답하기 칸 없이', async () => {
+    let reply = fail(401, 'pin_required', '접근 번호가 필요합니다');
+    await load({ confirm: () => reply });
+    await click($(`[data-cu-act="open"][data-id="${DOC1}"]`));
+    expect($('[data-cu-form="pin"]')).not.toBeNull();
+    expect($('[data-cu="pin-err"]')).toBeNull(); // 처음에는 꾸중하지 않는다
+    reply = fail(429, 'locked', '접근 번호를 여러 번 틀려 30분 동안 잠겼습니다.');
+    $('[data-cu-form="pin"] input').value = '9999';
+    await submit($('[data-cu-form="pin"]'));
+    expect($('[data-cu="doc-err"]').textContent).toBe('접근 번호를 여러 번 틀려 30분 동안 잠겼습니다.');
+    await click($('[data-cu-act="back"]'));
+    reply = fail(410, 'expired', '');
+    await click($(`[data-cu-act="open"][data-id="${DOC1}"]`));
+    expect($('[data-cu="doc-err"]').textContent).toBe('기한이 지났거나 업체가 거둔 확인서입니다. 업체에 문의해 주세요.');
+    await click($('[data-cu-act="back"]'));
+    reply = ok(docBody({ decision: 'approved' }));
+    await click($(`[data-cu-act="open"][data-id="${DOC1}"]`));
+    expect($('[data-cu="done"] h2').textContent).toBe('확인이 끝났습니다');
+    expect($('form[data-cu-form="decide"]')).toBeNull();
+    await click($('[data-cu-act="back"]'));
+    reply = ok(docBody({ expires_at: '2020-01-01T00:00:00Z' }));
+    await click($(`[data-cu-act="open"][data-id="${DOC1}"]`));
+    expect($('[data-cu="expired"] p').textContent).toBe('답할 수 있는 기한이 지났습니다. 업체에 문의해 주세요.');
+    expect($('form[data-cu-form="decide"]')).toBeNull();
+  });
+
+  test('뒤로 가기(popstate)로도 진행 화면으로 돌아간다', async () => {
+    await load();
+    await click($(`[data-cu-act="open"][data-id="${DOC1}"]`));
+    expect($('[data-cu="doc"]')).not.toBeNull();
+    window.dispatchEvent(new window.PopStateEvent('popstate', { state: null }));
+    await flush();
+    expect($('[data-cu="doc"]')).toBeNull();
+    expect($('[data-cu="head"]')).not.toBeNull();
+  });
+});
+
+describe('순수 판정', () => {
+  test('installOf · canDecide · 시각', async () => {
+    await load();
+    const C = window.SeganCustomer;
+    expect(C.installOf(view())).toMatchObject({ id: INST });
+    expect(C.installOf(view({ schedules: { install: { ...view().schedules.install, status: 'cancelled' } } }))).toBeNull();
+    expect(C.installOf(view({ schedules: { install: { ...view().schedules.install, id: 'x' } } }))).toBeNull();
+    expect(C.canDecide({ decision: null, expires_at: '2026-12-17T00:00:00Z' }, Date.parse('2026-12-04T00:00:00Z'))).toBe(true);
+    expect(C.canDecide({ decision: null, expires_at: '2026-12-01T00:00:00Z' }, Date.parse('2026-12-04T00:00:00Z'))).toBe(false);
+    expect(C.canDecide({ decision: 'rejected' }, 0)).toBe(false);
+    expect(C.kstText('2026-12-09T15:30:00Z')).toBe('12.10 (목) 00:30');
+    expect(C.kstDay('2026-12-09T15:30:00Z')).toBe('2026.12.10');
+  });
+});
