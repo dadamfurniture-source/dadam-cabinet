@@ -2,10 +2,12 @@
    segan/house.js — 공간 맵 (시안, 가짜 자료)
 
    대표님 계획서 「세간AI 연출컷 계획」 2. 공간 맵 화면.
-     집 전체 공간을 다각형으로 펼친다 — 꼭지점마다 공간 하나, 공간 수에 따라 모양이 바뀐다 (3 = 삼각형 … 10 = 십각형).
+     집 전체 공간을 다각형으로 펼친다 — 꼭지점마다 공간 하나, 공간 수에 따라 모양이 바뀐다 (1 = 점 · 2 = 선 · 3 = 삼각형 … 10 = 십각형).
      꼭지점을 누르면 그 공간이 가운데 편집 영역으로 온다. 상태 빈칸 → 진행중 → 완료 (색만이 아니라 글로도).
      편집: 현장 사진 1장 + 참고 사진 1장 → 「퓨전」 → 1 · 2 · 3안 → 하나 고르면 완료, 그 그림이 꼭지점 썸네일로.
-     공간이 다 차면 「집 전체 보기」 (무드보드) → 「실측 요청」 · 「제작 주문」 (자리만).
+     한 공간이라도 완료되면 「집 전체 보기」 (무드보드, 끝나지 않은 공간은 빈칸) → 「실측 요청」 · 「제작 주문」 (자리만).
+     2026-12-04 대표님 답: 공간 이름은 고객이 고친다(품목 후보는 원래 종류) · 공간을 지워도 고른 그림은 「내 연출컷」에 남는다 ·
+     퓨전 다시는 누를 때마다 연출컷 1회 값(시안이라 크레딧은 쓰지 않는다).
 
    시안이라 서버를 부르지 않는다:
      - 사진은 이 화면에만 보인다 (브라우저 안 주소, 저장하지 않는다).
@@ -52,10 +54,12 @@
 
   function newRoom(kind, rooms) {
     S.seq += 1;
+    var name = nameFor(kind, rooms);
     return {
       id: 'r' + S.seq,
       kind: kind,
-      name: nameFor(kind, rooms),
+      name: name,
+      base: name,
       status: 'empty',
       options: 0,
       pick: null,
@@ -87,6 +91,9 @@
           return r && D.SPACES[r.kind] && STATUS[r.status];
         });
         if (ok) {
+          j.rooms.forEach(function (r) {
+            if (!r.base) r.base = r.name;
+          });
           S.rooms = j.rooms;
           S.sel = j.sel;
           S.seq = Number(j.seq) || j.rooms.length;
@@ -106,10 +113,15 @@
     })[0];
   }
 
-  /** 꼭지점 자리 — 0 ~ 100 비율. 첫 꼭지점이 위 가운데, 시계 방향 */
+  /** 꼭지점 자리 — 0 ~ 100 비율. 첫 꼭지점이 위 가운데, 시계 방향 (2개는 좌우 한 줄) */
   function polygonPoints(n, r) {
     var out = [];
     var rad = r || 38;
+    if (n === 2)
+      return [
+        { x: 50 - rad, y: 50 },
+        { x: 50 + rad, y: 50 },
+      ];
     for (var i = 0; i < n; i++) {
       var a = -Math.PI / 2 + (i * 2 * Math.PI) / n;
       out.push({
@@ -120,8 +132,8 @@
     return out;
   }
 
-  function allDone() {
-    return S.rooms.every(function (r) {
+  function anyDone() {
+    return S.rooms.some(function (r) {
       return r.status === 'done';
     });
   }
@@ -219,10 +231,12 @@
       S.rooms.filter(function (r) {
         return r.status === 'empty';
       }).length;
-    $('hmBoardBtn').disabled = !allDone();
-    $('hmBoardNote').textContent = allDone()
-      ? '모든 공간이 찼습니다.'
-      : '모든 공간을 완료하면 집 전체를 볼 수 있습니다.';
+    $('hmBoardBtn').disabled = !anyDone();
+    $('hmBoardNote').textContent = !anyDone()
+      ? '한 공간이라도 완료하면 집 전체를 볼 수 있습니다.'
+      : done === n
+        ? '모든 공간이 찼습니다.'
+        : '끝나지 않은 공간은 빈칸으로 보입니다.';
     $('hmAddKind').disabled = n >= D.MAX;
     $('hmAdd').disabled = n >= D.MAX;
     $('hmAddNote').textContent = n >= D.MAX ? '공간은 ' + D.MAX + '개까지입니다.' : '';
@@ -264,6 +278,24 @@
     head.appendChild(el('h2', 'hm-edit-title', r.name));
     head.appendChild(el('span', 'hm-badge hm-badge--' + r.status, STATUS[r.status]));
     box.appendChild(head);
+
+    // 이름 고치기 — 「작은방 2」 → 「아들 방」. 품목 후보는 원래 종류를 따른다
+    var nameRow = el('div', 'hm-rename');
+    var nameLabel = el('label', 'mk-note', '공간 이름');
+    nameLabel.setAttribute('for', 'hmName');
+    var nameInput = el('input', 'hm-name-input');
+    nameInput.id = 'hmName';
+    nameInput.type = 'text';
+    nameInput.maxLength = D.NAME_MAX;
+    nameInput.value = r.name;
+    var nameBtn = el('button', 'mk-btn', '이름 바꾸기');
+    nameBtn.type = 'button';
+    nameBtn.id = 'hmRename';
+    nameRow.appendChild(nameLabel);
+    nameRow.appendChild(nameInput);
+    nameRow.appendChild(nameBtn);
+    box.appendChild(nameRow);
+    if (r.name !== r.base) box.appendChild(el('p', 'mk-note', '종류: ' + D.SPACES[r.kind].label));
 
     var cats = D.SPACES[r.kind].categories;
     box.appendChild(
@@ -311,6 +343,14 @@
       box.appendChild(
         el('p', 'mk-note', '견본 그림을 고르는 중입니다 (시안 — 실제로 그리지 않습니다).')
       );
+    if (r.options && !S.busy[r.id])
+      box.appendChild(
+        el(
+          'p',
+          'mk-note',
+          '퓨전 다시는 누를 때마다 연출컷 1회 값이 듭니다. 만들지 못하면 돌려 드립니다. (시안 — 크레딧은 쓰지 않습니다)'
+        )
+      );
 
     if (r.options) {
       var grid = el('div', 'hm-variants');
@@ -335,7 +375,11 @@
     var tools = el('div', 'hm-tools');
     if (S.ask === r.id) {
       tools.appendChild(
-        el('p', 'mk-note', r.name + '을(를) 맵에서 지울까요? 고른 그림도 함께 사라집니다.')
+        el(
+          'p',
+          'mk-note',
+          r.name + '을(를) 맵에서 지울까요? 만든 그림은 「내 연출컷」에 그대로 남습니다.'
+        )
       );
       var yes = el('button', 'mk-btn', '지우기');
       yes.type = 'button';
@@ -364,12 +408,19 @@
     var grid = $('hmBoardGrid');
     grid.textContent = '';
     S.rooms.forEach(function (r) {
-      var f = el('figure', 'hm-tile');
-      var img = el('img');
-      img.src = sampleSvg(r, r.pick || 0);
-      img.alt = r.name + ' 고른 그림';
-      f.appendChild(img);
-      f.appendChild(el('figcaption', '', r.name + ' · ' + VARIANT_LABEL[r.pick || 0]));
+      var done = r.status === 'done' && r.pick != null;
+      var f = el('figure', 'hm-tile' + (done ? '' : ' hm-tile--empty'));
+      if (done) {
+        var img = el('img');
+        img.src = sampleSvg(r, r.pick);
+        img.alt = r.name + ' 고른 그림';
+        f.appendChild(img);
+      } else {
+        f.appendChild(el('div', 'hm-tile-empty', '아직 없음'));
+      }
+      f.appendChild(
+        el('figcaption', '', r.name + ' · ' + (done ? VARIANT_LABEL[r.pick] : STATUS[r.status]))
+      );
       grid.appendChild(f);
     });
   }
@@ -391,6 +442,19 @@
     var c = $('hmCenter');
     if (window.SeganMotion && c)
       window.SeganMotion.enter(c, { opacity: 0, transform: 'scale(0.96)' });
+  }
+
+  function rename(id, name) {
+    var r = room(id);
+    var v = String(name == null ? '' : name)
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, D.NAME_MAX);
+    if (!r || !v) return false;
+    r.name = v;
+    save();
+    render();
+    return true;
   }
 
   function add(kind) {
@@ -491,6 +555,7 @@
     $('hmEdit').addEventListener('click', function (e) {
       var t = e.target;
       if (t.closest('#hmFuse')) fuse(S.sel);
+      else if (t.closest('#hmRename')) rename(S.sel, $('hmName').value);
       else if (t.closest('#hmRemove')) {
         S.ask = S.sel;
         renderEdit();
@@ -515,7 +580,7 @@
       setPhoto(S.sel, input.getAttribute('data-photo'), url);
     });
     $('hmBoardBtn').addEventListener('click', function () {
-      if (!allDone()) return;
+      if (!anyDone()) return;
       S.board = true;
       say('');
       renderBoard();
@@ -538,6 +603,7 @@
     polygonPoints: polygonPoints,
     select: select,
     add: add,
+    rename: rename,
     remove: remove,
     setPhoto: setPhoto,
     fuse: fuse,

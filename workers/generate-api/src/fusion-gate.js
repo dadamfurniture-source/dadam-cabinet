@@ -61,7 +61,7 @@ import {
 export const GATE_SPACES = Object.freeze({
   kitchen: { label: '주방', categories: ['sink', 'island', 'fridge'] },
   living: { label: '거실', categories: ['storage', 'study'] },
-  bedroom_main: { label: '큰방', categories: ['wardrobe', 'bedroom', 'vanity'] },
+  bedroom_main: { label: '큰방', categories: ['wardrobe', 'bedroom', 'vanity', 'storage'] },
   bedroom_small: { label: '작은방', categories: ['wardrobe', 'bedroom', 'vanity'] },
   kids: { label: '아이방', categories: ['wardrobe', 'study', 'storage'] },
   dressroom: { label: '드레스룸', categories: ['wardrobe', 'vanity'] },

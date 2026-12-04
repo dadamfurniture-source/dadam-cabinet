@@ -317,6 +317,35 @@
   gap: 8px;
 }
 
+.hm-rename {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.hm-name-input {
+  flex: 1 1 160px;
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--v5-line-25);
+  border-radius: 0;
+  background: var(--v5-paper);
+  color: inherit;
+  font: inherit;
+}
+
+.hm-tile-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 4 / 3;
+  border: 1px dashed var(--v5-line-25);
+  font-size: 13px;
+  color: var(--v5-ink-60);
+}
+
 .hm-tile {
   margin: 0;
   display: flex;

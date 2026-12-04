@@ -74,6 +74,12 @@ describe('맵', () => {
       // 모두 가운데에서 같은 거리
       for (const p of pts) expect(Math.round(Math.hypot(p.x - 50, p.y - 50))).toBe(38);
     }
+    // 2026-12-04 대표님 「1 ~ 10」 — 1개 = 점(위 가운데), 2개 = 좌우 한 줄
+    expect(H.polygonPoints(1)).toEqual([{ x: 50, y: 12 }]);
+    expect(H.polygonPoints(2)).toEqual([
+      { x: 12, y: 50 },
+      { x: 88, y: 50 },
+    ]);
   });
 
   test('더하기 — 열 가지 공간에서, 같은 종류는 「작은방 2」, 열 개까지', () => {
@@ -109,25 +115,45 @@ describe('맵', () => {
     expect($('hmAddNote').textContent).toBe('공간은 10개까지입니다.');
   });
 
-  test('지우기 — 화면 안에서 한 번 더 묻고, 세 개보다 적게는 못 지운다', () => {
+  test('지우기 — 화면 안에서 한 번 더 묻고(그림은 내 연출컷에 남는다), 하나까지 지울 수 있다', () => {
     const H = boot();
     nodes()[5].click(); // 현관
     expect($('hmCenter').textContent).toBe('현관');
     $('hmRemove').click();
-    expect($('hmEdit').textContent).toContain('현관을(를) 맵에서 지울까요?');
+    expect($('hmEdit').textContent).toContain(
+      '현관을(를) 맵에서 지울까요? 만든 그림은 「내 연출컷」에 그대로 남습니다.'
+    );
     $('hmRemoveNo').click();
     expect(nodes()).toHaveLength(6);
     $('hmRemove').click();
     $('hmRemoveYes').click();
     expect(nodes()).toHaveLength(5);
     expect($('hmEdit').hidden).toBe(true);
-    // 셋까지 지우고 나면 더는 못 지운다
-    H.remove(H.state.rooms[0].id);
-    H.remove(H.state.rooms[0].id);
-    expect(nodes()).toHaveLength(3);
+    // 하나까지 지우고 나면 더는 못 지운다 (주방 하나만 해도 된다)
+    for (let i = 0; i < 4; i++) expect(H.remove(H.state.rooms[1].id)).toBe(true);
+    expect(nodes()).toHaveLength(1);
+    expect(document.querySelector('.hm-outline').getAttribute('points')).toBe('50,12');
     expect(H.remove(H.state.rooms[0].id)).toBe(false);
     nodes()[0].click();
     expect($('hmRemove').disabled).toBe(true);
+    expect($('hmEdit').textContent).toContain('공간은 1개보다 적게 둘 수 없습니다.');
+  });
+
+  test('이름 고치기 — 「작은방 2」 → 「아들 방」, 품목 후보는 원래 종류(작은방)를 따른다', () => {
+    const H = boot();
+    $('hmAddKind').value = 'bedroom_small';
+    $('hmAdd').click();
+    expect($('hmName').value).toBe('작은방 2');
+    $('hmName').value = '  아들   방 ';
+    $('hmRename').click();
+    expect(nodes().at(-1).querySelector('.hm-name').textContent).toBe('아들 방');
+    expect($('hmCenter').textContent).toBe('아들 방');
+    expect($('hmEdit').textContent).toContain('종류: 작은방');
+    expect($('hmEdit').textContent).toContain('그릴 품목 후보 (잠정): 붙박이장 · 침실 · 화장대');
+    // 빈 이름은 받지 않는다 · 길이는 20자까지
+    expect(H.rename(H.state.sel, '   ')).toBe(false);
+    expect(H.rename(H.state.sel, '가'.repeat(30))).toBe(true);
+    expect(H.state.rooms.at(-1).name).toBe('가'.repeat(20));
   });
 });
 
@@ -152,6 +178,9 @@ describe('공간 하나 — 사진 두 장 → 퓨전 → 고르기', () => {
     await run;
     const opts = [...document.querySelectorAll('.hm-variant')];
     expect(opts.map((b) => b.textContent)).toEqual(['1안', '2안 · 색 바꿈', '3안 · 색 바꿈']);
+    // 다시 누르면 1회 값 (2026-12-04 대표님) — 시안이라 크레딧은 쓰지 않는다
+    expect($('hmFuse').textContent).toBe('퓨전 다시');
+    expect($('hmEdit').textContent).toContain('퓨전 다시는 누를 때마다 연출컷 1회 값이 듭니다.');
     expect(nodes()[0].querySelector('.hm-state').textContent).toBe('진행중');
     opts[1].click();
     expect(nodes()[0].querySelector('.hm-state').textContent).toBe('완료');
@@ -185,10 +214,38 @@ describe('공간 하나 — 사진 두 장 → 퓨전 → 고르기', () => {
 });
 
 describe('집 전체 보기', () => {
-  test('모든 공간이 완료되어야 열린다 — 무드보드 · 실측 요청 · 제작 주문은 「시안입니다」', async () => {
+  test('한 공간이라도 완료되면 열린다 — 끝나지 않은 공간은 빈칸', async () => {
     const H = boot();
     H.FUSE_MS = 0;
     expect($('hmBoardBtn').disabled).toBe(true);
+    expect($('hmBoardNote').textContent).toBe('한 공간이라도 완료하면 집 전체를 볼 수 있습니다.');
+    const first = H.state.rooms[0];
+    H.select(first.id);
+    H.setPhoto(first.id, 'site', 'blob:a');
+    H.setPhoto(first.id, 'ref', 'blob:b');
+    await H.fuse(first.id);
+    H.pick(first.id, 1);
+    expect($('hmBoardBtn').disabled).toBe(false);
+    expect($('hmBoardNote').textContent).toBe('끝나지 않은 공간은 빈칸으로 보입니다.');
+    $('hmBoardBtn').click();
+    expect($('hmBoard').hidden).toBe(false);
+    expect([...document.querySelectorAll('.hm-tile figcaption')].map((f) => f.textContent)).toEqual(
+      [
+        '주방 · 2안 · 색 바꿈',
+        '드레스룸 · 빈칸',
+        '큰방 · 빈칸',
+        '작은방 · 빈칸',
+        '서재 · 빈칸',
+        '현관 · 빈칸',
+      ]
+    );
+    expect(document.querySelectorAll('.hm-tile img')).toHaveLength(1);
+    expect(document.querySelectorAll('.hm-tile--empty .hm-tile-empty')).toHaveLength(5);
+  });
+
+  test('모든 공간이 완료되면 — 무드보드 · 실측 요청 · 제작 주문은 「시안입니다」', async () => {
+    const H = boot();
+    H.FUSE_MS = 0;
     for (const r of [...H.state.rooms]) {
       H.select(r.id);
       H.setPhoto(r.id, 'site', 'blob:a');
@@ -197,6 +254,7 @@ describe('집 전체 보기', () => {
       H.pick(r.id, 0);
     }
     expect($('hmBoardBtn').disabled).toBe(false);
+    expect($('hmBoardNote').textContent).toBe('모든 공간이 찼습니다.');
     $('hmBoardBtn').click();
     expect($('hmBoard').hidden).toBe(false);
     expect([...document.querySelectorAll('.hm-tile figcaption')].map((f) => f.textContent)).toEqual(

@@ -9,6 +9,8 @@
    기본 여섯 (2026-12-02 대표님 「공간을 선택, 추가, 제거 할 수 있도록 했으면 좋겠음. 확실한 공간은 기본적으로」):
      주방 · 드레스룸 · 큰방 · 작은방 · 서재 · 현관
    2026-12-03 대표님 「아이방, 거실, 세탁실, 기타 까지 추가」 — 더하기로 고른다.
+   2026-12-04 대표님 정할 것 답(answers/house): 큰방에 수납장 · 공간 1 ~ 10개 · 이름 고치기 ·
+     지워도 그림은 「내 연출컷」에 · 다시 퓨전은 1회 값 · 한 공간이라도 끝나면 집 전체 보기.
    ============================================================ */
 /* global window */
 (function () {
@@ -17,7 +19,7 @@
   var SPACES = {
     kitchen: { label: '주방', categories: ['sink', 'island', 'fridge'] },
     living: { label: '거실', categories: ['storage', 'study'] },
-    bedroom_main: { label: '큰방', categories: ['wardrobe', 'bedroom', 'vanity'] },
+    bedroom_main: { label: '큰방', categories: ['wardrobe', 'bedroom', 'vanity', 'storage'] },
     bedroom_small: { label: '작은방', categories: ['wardrobe', 'bedroom', 'vanity'] },
     kids: { label: '아이방', categories: ['wardrobe', 'study', 'storage'] },
     dressroom: { label: '드레스룸', categories: ['wardrobe', 'vanity'] },
@@ -46,8 +48,9 @@
     ORDER: Object.keys(SPACES),
     DEFAULT: ['kitchen', 'dressroom', 'bedroom_main', 'bedroom_small', 'study', 'entrance'],
     CATEGORY_LABELS: CATEGORY_LABELS,
-    MIN: 3, // 다각형이 되려면 꼭지점 셋 — 그보다 적게는 지우지 못한다 (시안의 가장 단순한 규칙)
+    MIN: 1, // 2026-12-04 대표님 「1 ~ 10」 — 주방 하나만 해도 된다 (1개 = 점 · 2개 = 선)
     MAX: 10, // 계획서의 가장 큰 예 「10개 = 십각형」
+    NAME_MAX: 20, // 고객이 고치는 공간 이름 (「아들 방」 「손님 방」)
     VARIANTS: 3, // 퓨전 한 번에 1안 + 색 바꿈 2 · 3안 (2026-12-02 대표님)
   };
 })();
