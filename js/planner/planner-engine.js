@@ -134,6 +134,14 @@ const MASTER_RULES = {
   //   (DOOR_T) 여기 20 은 시공 갭을 포함한 자리다 — 발주 치수가 아니다.
   //   배치 공간 깊이 = 물끊기 + 도어 자리 + 몸통 + 여유(뒤).  700 = 10 + 20 + 550 + 120
   DOOR_SEAT_D: 20,
+  // 2026-12-04 대표님 「도어는 18T + 5(도어와 모듈의 틈)」 — 도어 뒷면 ↔ 몸통 앞선 (assembly-rules CARCASS.DOOR_FRONT_GAP 와 같은 값).
+  //   몸통 깊이 셈(위 DOOR_SEAT_D)은 그대로 두고, 모듈을 도어 앞면으로 줄 기준면에 맞춘다 (cornerFrontAir).
+  DOOR_FRONT_GAP: 5,
+  // 2026-12-04 대표님 「모듈 깊이가 배치 도형 깊이보다 깊으면 배치 도형 깊이에서 10의 단위로 빼서 도어 + 틈 + 몸통 깊이가
+  //   배치도형 깊이보다 10 여유 있게」 (확인 페이지 ㄱ 「나」 — 상판 있는 줄은 물끊기 10 과 따로): 모듈이 기준면 뒤 자리에 안 들어가면
+  //   몸통을 10 씩 줄여 뒤 여유(벽 → 몸통 뒷면)가 10 이상이 되게 한다 (frontSeatOf).
+  SEAT_TRIM_STEP: 10,
+  SEAT_BACK_MIN: 10,
   // 2026-10-20 사장님 확정: 냉장고 위 상부장 몸통 깊이 = 좌우 EP 깊이 − 25, 싱크대 상부장처럼 벽에 건다
   FRIDGE_UPPER_EP_MINUS: 25,
   // 2026-10-20 사장님: 냉장고 자리(장 안쪽) 폭 = 냉장고 폭 + 양옆 설치 여유 + **전체 여유 6** (fridgeNicheWidthsOf — 냉장고 수로 등분)
@@ -306,36 +314,58 @@ function distributeModules(totalSpace) {
 // @param {boolean} [o.ep=false]  키큰장 — 멍판이 EP 18T 이고 마감재는 없다
 // @returns {{cover:[number,number], finish:([number,number]|null), doorFrom:number, coverT:number}}
 /**
- * 배치 공간 **앞선**에서 **도어 앞면**까지의 거리 (W12-72).
+ * 배치 공간 **앞선**에서 **도어 앞면**까지의 거리.
  *
- *   배치 공간 깊이 = 물끊기 10 + 도어 자리 20 + 몸통 + 여유(뒤)   (seatModuleDepth)
- *   도어 자재는 18T 라 20 자리 안에서 2 가 남는다.
- *   → 앞선과 도어 앞면 사이에 `10 + 20 − 18 = 12` 의 공기층이 있다.
+ * 2026-12-04 대표님 (앞선 맞춤): 「상판이 있다면 앞선의 기준이 되고 … 상판이 없다면 배치 깊이에서 앞선을 기준으로 도어 ·
+ *   오픈장 · 홈카페 등이 딱 맞게」 · 「앞선에서 비움 상판있음 33, 상판없음 23 · 도어는 18T + 5(도어와 모듈의 틈)」.
+ *   모듈은 도어 앞면을 기준면에 맞춰 앞에 붙고 남는 깊이는 뒤로 간다 — 몸통 깊이 셈(물끊기 10 + 도어 자리 20, seat)은 그대로.
+ *     상판 있는 줄  도어 앞면 = 앞선 − 물끊기 10
+ *     상판 없는 줄  도어 앞면 = 앞선
+ *   예전(W12-72)엔 몸통이 앞선에서 30 물러나고 도어가 몸통에 붙어 늘 12 였다 (10 + 20 − 18).
  *
  * 코너에서 옆 라인의 끝판이 이 라인의 **도어 면**에 닿으려면 그만큼 더 와야 한다.
- * 상판(배치 공간)끼리는 이미 맞닿아 있으므로, 그 차이가 곧 벌어져 보이는 틈이다.
+ * @param {object} [o]
+ * @param {boolean} [o.hasTop=true]  주인 라인에 상판이 있는가 (상부장 · 상판 없는 품목은 false)
  */
-function cornerFrontAir() {
+function cornerFrontAir(o) {
   const R = MASTER_RULES;
-  return Math.max(0, R.CORNER_DRIP + R.DOOR_SEAT_D - R.DOOR_T);
+  return o && o.hasTop === false ? 0 : R.CORNER_DRIP;
 }
 
 /**
  * 배치 공간 **앞선**에서 멍장 **멍판 앞면**(마감재 · 키큰장은 EP)까지의 거리 — 옆 라인 끝판이 닿는 면.
  * 2026-10-26 사장님 결정: 옆(트리밍된) 라인의 측판은 멍판 마감재(휠라 · 몰딩) **앞면에 닿는다**.
  *
- *   앞선 → 몸통 앞선 = 물끊기 10 + 도어 자리 20 = 30
- *   하부 · 상부  멍가림판 3T + 마감재 18T = 21 앞으로  → 30 − 21 = 9   (도어 앞면보다 3 앞)
- *   키큰장       멍판 EP 18T 한 장 (마감재 없음)      → 30 − 18 = 12  (= 도어 앞면, cornerFrontAir)
- *
- * 예전(W12-72)엔 도어 앞면(12)까지만 밀어 마감재가 옆 라인 측판을 2.7 파고들었다 (CAD 검산 겹침).
+ * 2026-12-04: 멍판 마감재 · 키큰장 멍판 EP 앞면 = 도어 앞면 (멍가림판 3T 는 도어 틈 5 안, 마감재 뒤 — bom-assembly).
+ *   그래서 도어 면과 같다 (cornerFrontAir). 예전엔 마감재가 3 나와 9, EP 는 12 였다.
  * @param {object} [o]
- * @param {boolean} [o.ep=false]  주인이 키큰장 멍장 — 멍판이 EP 18T
+ * @param {boolean} [o.ep=false]     주인이 키큰장 멍장 — 멍판이 EP 18T (앞면은 같다)
+ * @param {boolean} [o.hasTop=true]  주인 라인에 상판이 있는가
  */
 function cornerAdjAir(o) {
+  return cornerFrontAir(o);
+}
+
+/**
+ * 모듈 앞뒤 자리 — 2026-12-04 대표님 앞선 맞춤 (cornerFrontAir 머리말).
+ *   도어 앞면 = 기준면 (상판 있는 줄 앞선 − 물끊기 10, 없는 줄 앞선). 도어 · 서랍 앞판 = 몸통 앞 + 틈 5 + 18T,
+ *   오픈 상자 · 도어 없는 홈카페장도 같은 면 (몸통 + 23). 남는 깊이는 뒤로.
+ *   안 들어가면(뒤 < 0) 몸통을 SEAT_TRIM_STEP(10) 씩 줄여 뒤 ≥ SEAT_BACK_MIN(10).
+ * @param {object} p
+ * @param {number} p.areaD   배치 깊이 (벽 → 앞선)
+ * @param {number} p.bodyD   몸통 깊이 — 품목 · 섹션 규칙으로 셈한 값 (상한과 깊이 − 앞 자리 30 가운데 작은 것 등)
+ * @param {boolean} [p.hasTop=true]  줄에 상판이 있는가
+ * @returns {{bodyD:number, back:number, face:number, trimmed:number}}  trimmed = 줄인 깊이 (0 이면 그대로)
+ */
+function frontSeatOf(p) {
   const R = MASTER_RULES;
-  const face = o && o.ep ? R.CORNER_BLIND_EP_T : R.CORNER_BLIND_COVER_T + R.CORNER_FINISH_T;
-  return Math.max(0, R.CORNER_DRIP + R.DOOR_SEAT_D - face);
+  const areaD = Number(p && p.areaD) || 0;
+  const face = areaD - cornerFrontAir({ hasTop: !(p && p.hasTop === false) });
+  const body0 = Math.max(0, Number(p && p.bodyD) || 0);
+  const back0 = face - (R.DOOR_FRONT_GAP + R.DOOR_T) - body0;
+  const n = back0 < 0 ? Math.ceil((R.SEAT_BACK_MIN - back0) / R.SEAT_TRIM_STEP) : 0;
+  const bodyD = Math.max(0, body0 - n * R.SEAT_TRIM_STEP);
+  return { bodyD, back: face - (R.DOOR_FRONT_GAP + R.DOOR_T) - bodyD, face, trimmed: body0 - bodyD };
 }
 
 function blindFrontLayout(zoneW, o) {
@@ -833,7 +863,8 @@ if (typeof window !== 'undefined') {
   window.distributeByDoorW = distributeByDoorW;
   window.blindFrontLayout = blindFrontLayout;
   window.cornerFrontAir = cornerFrontAir;   // W12-66 — 2D·3D 가 같은 좌표를 쓴다
-  window.cornerAdjAir = cornerAdjAir;       // 2026-10-26 — 옆 라인 끝판이 닿는 멍판 앞면
+  window.cornerAdjAir = cornerAdjAir;
+  window.frontSeatOf = frontSeatOf;   // 2026-12-04 앞선 맞춤       // 2026-10-26 — 옆 라인 끝판이 닿는 멍판 앞면
   window.jointSlack = jointSlack;           // W12-73
   window.spreadGapEqually = spreadGapEqually;
   window.fridgeLineOf = fridgeLineOf;               // 2026-10-29 — mockup-shell · mockup-structure 에서 옮김
@@ -846,6 +877,7 @@ if (typeof module !== 'undefined' && module.exports) {
     blindFrontLayout,
     cornerFrontAir,
     cornerAdjAir,
+    frontSeatOf,
     MASTER_RULES,
     getMoldingH, effectiveLegH, effectiveMoldingH,
     calcDoorCount, distributeModules, calcDefaultShelves, shelvesEvenInner, tallTierSplitOf,

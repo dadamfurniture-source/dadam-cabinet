@@ -6,6 +6,7 @@
  *   이 파일은 저장소 관례대로 **가로×세로**로 확인한다 — 같은 판이다.
  *   2026-11-20 사장님 「기본 모듈의 깊이는 모두 550 … 그러면 오픈장은 기본 570」 — 상자 깊이 = 몸통 깊이 + 20 (FRONT_PLUS).
  *   그래서 이 예(측판 570 · 천지판 550)는 몸통 깊이 550 에서 나온다.
+ *   2026-12-04 대표님 앞선 맞춤 — 이웃 도어 앞면 = 몸통 + 틈 5 + 도어 18 → FRONT_PLUS 23: 몸통 550 → 측판 573 · 천지판 553.
  */
 
 const R = require('../js/detaildesign/bom-open-cabinet-rules.js');
@@ -14,21 +15,21 @@ const R = require('../js/detaildesign/bom-open-cabinet-rules.js');
 const sig = (p) => `${p.w}×${p.h}×${p.qty}`;
 const by = (parts, name) => parts.find((p) => p.part === name);
 
-describe('오픈장 — 사장님 예시 (W500 H450, 몸통 D550 → 상자 570)', () => {
+describe('오픈장 — 사장님 예시 (W500 H450, 몸통 D550 → 상자 573, 2026-12-04)', () => {
   const parts = R.partsOf({ W: 500, H: 450, D: 550 });
 
   test('부재는 측판·천지판·뒷판 세 줄이다 (도어·선반 없음)', () => {
     expect(parts.map((p) => p.part)).toEqual(['측판', '천지판', '뒷판']);
   });
 
-  test('측판 = (몸통 깊이 + 20) × 높이, 2장 — 측판 엣지 4면 (2026-11-20)', () => {
-    expect(R.RULES.FRONT_PLUS).toBe(20);
+  test('측판 = (몸통 깊이 + 23) × 높이, 2장 — 측판 엣지 4면 (2026-11-20 · 2026-12-04 + 23)', () => {
+    expect(R.RULES.FRONT_PLUS).toBe(23);
     expect(by(parts, '측판').edge).toBe('4면');
-    expect(sig(by(parts, '측판'))).toBe('570×450×2');
+    expect(sig(by(parts, '측판'))).toBe('573×450×2');
   });
 
-  test('천지판 = (W−36) × 몸통 깊이, 2장 (상자 깊이 − 뒷판 자리 20)', () => {
-    expect(sig(by(parts, '천지판'))).toBe('464×550×2');
+  test('천지판 = (W−36) × (상자 깊이 − 뒷판 자리 20), 2장', () => {
+    expect(sig(by(parts, '천지판'))).toBe('464×553×2');
   });
 
   test('뒷판 = (W−36) × H, 1장 — 2.7T 가림판이 아니라 18T 통판', () => {
@@ -49,8 +50,8 @@ describe('오픈장 — 규칙 자체', () => {
     expect(R.RULES.T).toBe(18);
     expect(R.RULES.BACK_GAP).toBe(20);
     const g = R.innerOf({ W: 500, H: 450, D: 550 });
-    expect([g.D, g.bodyD]).toEqual([570, 550]);
-    expect(g.innerD + g.backT).toBe(568);   // 570 − 2 (여유)
+    expect([g.D, g.bodyD]).toEqual([573, 550]);
+    expect(g.innerD + g.backT).toBe(571);   // 573 − 2 (여유)
   });
 
   test('isOpenCabinet 은 moduleKind 하나만 본다 — 플래너 구조와 BOM 모듈이 같은 값을 쓴다', () => {
@@ -80,16 +81,16 @@ describe('오픈장 — 규칙 자체', () => {
 
 describe('가전 칸 (전자레인지) — 2026-10-25 사장님: 오픈장 내경 ≥ 가전 외경 + 20', () => {
   const R = require('../js/detaildesign/bom-open-cabinet-rules.js');
-  // 가전 칸 600 × 500, 몸통 깊이 600 → 상자 620 — 내경 564 × 464 × 600
+  // 가전 칸 600 × 500, 몸통 깊이 600 → 상자 623 — 내경 564 × 464 × 603 (2026-12-04 + 23)
   const niche = { W: 600, H: 500, D: 600 };
   test('여유가 20 이상이면 경고 없음 (딱 20 도 된다)', () => {
     expect(R.RULES.APPLIANCE_CLEARANCE).toBe(20);
     expect(R.applianceWarningsOf(niche, { W: 544, H: 444, D: 580 }, '전자레인지')).toEqual([]);
   });
   test('모자라는 치수마다 한 줄', () => {
-    expect(R.applianceWarningsOf(niche, { W: 545, H: 300, D: 581 }, '전자레인지')).toEqual([
+    expect(R.applianceWarningsOf(niche, { W: 545, H: 300, D: 584 }, '전자레인지')).toEqual([
       '오픈장 내경 폭 564 가 전자레인지 폭 545 + 20 = 565 보다 작습니다',
-      '오픈장 내경 깊이 600 가 전자레인지 깊이 581 + 20 = 601 보다 작습니다',
+      '오픈장 내경 깊이 603 가 전자레인지 깊이 584 + 20 = 604 보다 작습니다',
     ]);
   });
   test('외경을 모르면 검사하지 않는다', () => {

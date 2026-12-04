@@ -136,7 +136,9 @@ describe('0047 — 새 등급 manager · 장부 full 은 Agent 만', () => {
     }
   });
 
-  test("'expert' 를 담은 값 목록 제약은 모두 manager 도 담는다 (옛 user_profiles.role 은 등급이 아니라 뺀다)", () => {
+  // 뺄 것: 옛 user_profiles.role 은 등급이 아니다 · partner_applications_plan_check 의 회사 등록 요청(DB 0100)은
+  // Expert · Agent 팩토리만 보낸다 (2026-12-04 대표님 답 — Manager 는 고객 상담을 받지 않아 평가하지 않는다)
+  test("'expert' 를 담은 값 목록 제약은 모두 manager 도 담는다 (옛 user_profiles.role · 회사 등록 요청 등급은 뺀다)", () => {
     const last = {};
     for (const n of MIGRATIONS) {
       const t = n === FILE ? top : FLAT[n];
@@ -144,7 +146,11 @@ describe('0047 — 새 등급 manager · 장부 full 은 Agent 만', () => {
         last[m[1]] = inside(t, m.index + m[0].length);
     }
     const missing = Object.entries(last)
-      .filter(([name, expr]) => name !== 'user_profiles_role_check' && /'expert'::text/.test(expr))
+      .filter(
+        ([name, expr]) =>
+          !['user_profiles_role_check', 'partner_applications_plan_check'].includes(name) &&
+          /'expert'::text/.test(expr)
+      )
       .filter(([, expr]) => !/'manager'::text/.test(expr))
       .map(([name]) => name);
     expect(missing).toEqual([]);

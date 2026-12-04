@@ -16,6 +16,7 @@ const { loadConverter, LEDGER_SPECS } = require('../test-utils/bom-parts');
 const { loadExtractors } = require('../test-utils/bom-golden/golden');
 const Asm = require('../js/detaildesign/bom-assembly.js');
 const AssemblyCheck = require('../js/detaildesign/assembly-check.js');
+const FRONT_GAP = require('../js/detaildesign/assembly-rules.js').CARCASS.DOOR_FRONT_GAP;
 const {
   plannerExportCadSpec, plannerExportCadGlb, PLANNER_EXPORT_SCALE, PLANNER_EXPORT_CAD_ROOT_NAME,
   plannerExportStableJson, plannerExportAssemblyHash, PLANNER_EXPORT_CAD_VERSION,
@@ -179,20 +180,22 @@ describe.each(Object.keys(SCENES))('%s 장면 → CAD GLB', (name) => {
         .toEqual([[2200, -400, 1800], [1398, 1800, 3198]]);
       expect(ep.filter((e) => e[0] === '상몰딩')).toEqual([]);
       // 상몰딩 0 ~ 3600 (상부 900 · 900 · 빈 자리 600 · 800 · 400) → 2400 (빈 자리 끝) + 1200 — 호스트 upper-0 칸 900 가운데 → x −450 … 1950 · 1950 … 3150,
-      //   몸통 위 720 … 780, 앞면 = 도어 앞면 (상부 몸통 D 290 / 2 … + 18)
+      //   몸통 위 720 … 780, 앞면 = 도어 앞면 (상부 몸통 D 290 / 2 + 틈 5 … + 18 — 2026-12-04)
       const molds = it.runs.filter((r) => r.parts[0].part === '상몰딩').map((r) => r.parts[0]);
       expect(molds.map((m) => m.cut)).toEqual([{ w: 60, h: 2400 }, { w: 60, h: 1200 }]);
       expect(molds.map((m) => m.box)).toEqual([
-        { min: [-450, 720, 290 / 2], max: [1950, 780, 290 / 2 + 18] },
-        { min: [1950, 720, 290 / 2], max: [3150, 780, 290 / 2 + 18] }]);
+        { min: [-450, 720, 290 / 2 + 5], max: [1950, 780, 290 / 2 + 5 + 18] },
+        { min: [1950, 720, 290 / 2 + 5], max: [3150, 780, 290 / 2 + 5 + 18] }]);
       expect(ep.filter((e) => /휠라|몰딩\(|EP\(/.test(e[0]))).toEqual([]);
       const top = it.runs.find((r) => r.parts[0].part === '상판').parts[0];
       expect(top.box.min[1]).toBe(708);   // 하부장 몸통 위
       expect(top.box.max[1]).toBe(720);
       expect(top.box.max[0] - top.box.min[0]).toBe(top.cut.w);   // 하부 폭 합 + 좌우 휠라
-      // D3 (2026-10-24): 뒤 = 벽 (몸통 뒤 여유만큼 뒤), 깊이 = 행 h → 앞선 = 도어 앞면(550/2 + 18) + 12 — 오버행 없음
+      // D3 (2026-10-24): 뒤 = 벽 (몸통 뒤 여유만큼 뒤), 깊이 = 행 h → 앞선 = 몸통 앞 + 30 — 오버행 없음.
+      //   이 장면은 옛 플래너(mockup) 배치라 뒤 여유가 예전 seatModuleDepth 식(650 − 30 − 550 = 70)이다. 간편 플래너는 frontSeatOf
+      //   (2026-12-04 — 도어 앞면 = 배치 앞선 − 10, 뒤 67)로 뒤 여유를 넘긴다 — 상판 앞선 = 도어 앞면 + 10 (bom-assembly 시험).
       expect(top.box.max[2] - top.box.min[2]).toBe(top.cut.h);
-      expect(top.box.max[2]).toBe(550 / 2 + 18 + 12);
+      expect(top.box.max[2]).toBe(550 / 2 + 30);
       // GLB: 라인 부재는 호스트 모듈 노드 아래, extras.run 에 벽 키
       const node = gltf.nodes.find((n) => n.name === top.id);
       expect(node.extras).toMatchObject({ part: '상판', run: 'area-lower-0', moduleKey: '0-ep' });
@@ -318,7 +321,9 @@ describe.each(Object.keys(SCENES))('%s 장면 → CAD GLB', (name) => {
         if (!want) return;
         const n = (k[pt.part] = (k[pt.part] || 0) + 1) - 1;
         const w = want(n, pt);
-        const b = new THREE.Box3(new THREE.Vector3(...pt.box.min), new THREE.Vector3(...pt.box.max)).applyMatrix4(M);
+        // 2026-12-04 도어 · 서랍 앞판은 몸통 앞에서 틈 5 앞 (assembly-rules DOOR_FRONT_GAP) — 옛 3D 장면은 틈이 없어 그만큼 물려 견준다
+        const gap = pt.tags && (pt.tags.doorIdx != null || pt.tags.drawerIdx != null) ? FRONT_GAP : 0;
+        const b = new THREE.Box3(new THREE.Vector3(pt.box.min[0], pt.box.min[1], pt.box.min[2] - gap), new THREE.Vector3(pt.box.max[0], pt.box.max[1], pt.box.max[2] - gap)).applyMatrix4(M);
         const hits = pieces.filter((r) => r.moduleId === plannerId && r.entityKind === w.entityKind && (w.side == null || r.side === w.side))
           .map((r) => box3(r.solids))
           .filter((g) => g.min.distanceTo(b.min) < 0.6 && g.max.distanceTo(b.max) < 0.6);
