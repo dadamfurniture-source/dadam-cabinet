@@ -750,7 +750,7 @@ describe('프로젝트 관리 — 단계로 거른 보기 (segan/me.js 가 setVi
     expect(rowOf(P3).querySelector('.pj-wait').textContent).toBe('설치 완료 · 완료 보고 기다림');
     // 설치 날은 영업 사원이 정한다 — 수주 창(설치 칸)을 여는 단추
     const sheet = rowOf(P2).querySelector('[data-act="next-sheet"]');
-    expect([sheet.textContent, sheet.getAttribute('data-id')]).toEqual(['설치일 정하기', ORD]);
+    expect([sheet.textContent, sheet.getAttribute('data-id'), sheet.getAttribute('data-focus')]).toEqual(['설치일 정하기', ORD, 'install']);
     // 팩토리 쪽 — 제작 의뢰함(생산 화면)으로
     const ship = rowOf(P4).querySelector('a[data-next="stage_ship"]');
     expect([ship.textContent, ship.getAttribute('href')]).toEqual(['출고', '#p-make']);
@@ -801,6 +801,62 @@ describe('프로젝트 관리 — 단계로 거른 보기 (segan/me.js 가 setVi
     await flush();
     expect(box().querySelector('.me-pt-msg').textContent).toBe('고객이 승인한 확인서만 수주로 전환할 수 있습니다');
     delete window.SeganOrders;
+  });
+
+  test('다음 할 일 4차 — 「작업 배정」은 그 칸을 바로 열고(못 열면 수주 창), 「설치일 정하기」 · 「완료 보고」는 수주 창의 그 칸으로 (2026-12-04)', async () => {
+    const open = jest.fn(async () => true);
+    await load({
+      list: flowed([
+        item(P1, '작업', { step: 'make', next: next('assign_work', '작업 배정', `order:${ORD}`, { act: { kind: 'work' } }) }),
+        item(P3, '설치일', { step: 'make', next: next('install_date', '설치일 정하기', `order:${ORD}`) }),
+        item(P4, '보고', { step: 'install', next: next('report', '완료 보고', `order:${ORD}`) }),
+        item(P5, '직원', { step: 'make', next: next('assign_work', '작업 배정', `order:${ORD}`, { act: { kind: 'work' }, allowed: false }) }),
+      ]),
+    });
+    await flush();
+    window.SeganOrders = { open };
+    await openScreen('partner-projects');
+    // 작업 배정 칸이 없는 앱(segan/project-work.js 없음) — 예전처럼 수주 창 단추
+    const plain = rowOf(P1).querySelector('[data-act="next-sheet"]');
+    expect([plain.textContent, plain.getAttribute('data-id'), plain.getAttribute('data-focus')]).toEqual(['작업 배정', ORD, null]);
+    // 직책으로 못 하는 일 — 다른 다음 할 일처럼 글만
+    expect(rowOf(P5).querySelector('button')).toBeNull();
+    expect(rowOf(P5).querySelector('.pj-wait').textContent).toBe('작업 배정 — 대표 · 실장이 합니다');
+    // 작업 배정 칸이 있다 — data-act work (한 건 화면 · 새로 생긴 일 표가 openWork 로 연다)
+    window.SeganProjectWork = { canSee: () => true, mount: jest.fn(), unmount: jest.fn() };
+    const page = withPage();
+    await window.SeganPartnerProjects.reload();
+    const work = rowOf(P1).querySelector('[data-next="assign_work"]');
+    expect([work.tagName, work.getAttribute('data-act'), work.getAttribute('data-for'), work.getAttribute('data-project'), work.getAttribute('data-id'), work.textContent]).toEqual([
+      'BUTTON', 'work', P1, P1, ORD, '작업 배정',
+    ]);
+    expect(work.className).toBe('mk-btn mk-btn--solid');
+    work.click();
+    await flush();
+    expect(page).toHaveBeenCalledWith(P1);
+    expect(window.SeganPartnerProjects.state.workFor).toBe(P1);
+    expect(open).not.toHaveBeenCalled();
+    // 못 열면(그 사이 칸을 쓸 수 없게 됐다) 수주 창으로
+    window.SeganProjectWork.canSee = () => false;
+    rowOf(P1).querySelector('[data-act="work"]').click();
+    await flush();
+    expect(open).toHaveBeenCalledWith(ORD);
+    // 설치일 정하기 · 완료 보고 — 수주 창을 열고 그 칸으로
+    open.mockClear();
+    rowOf(P3).querySelector('[data-act="next-sheet"]').click();
+    await flush();
+    expect(open).toHaveBeenLastCalledWith(ORD, { focus: 'install' });
+    const report = rowOf(P4).querySelector('[data-act="next-sheet"]');
+    expect([report.textContent, report.getAttribute('data-focus')]).toEqual(['완료 보고', 'report']);
+    report.click();
+    await flush();
+    expect(open).toHaveBeenLastCalledWith(ORD, { focus: 'report' });
+    // 다른 칸(새로 생긴 일 · 한 건 화면)이 부르는 runNext 도 같은 칸으로
+    open.mockClear();
+    await window.SeganPartnerProjects.runNext('next-sheet', ORD, 'report');
+    expect(open).toHaveBeenLastCalledWith(ORD, { focus: 'report' });
+    delete window.SeganOrders;
+    delete window.SeganProjectWork;
   });
 
   test('줄에 「진행 보기」 단추는 없다 — 한 건 창이 있어도 (2026-11-21 대표님)', async () => {

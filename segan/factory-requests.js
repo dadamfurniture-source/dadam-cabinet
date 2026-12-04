@@ -27,6 +27,7 @@
              제작 대기 — 미리 받은 의뢰. 「미리 보기 설계 열기」(줄의 preview_draft_id → 플래너) · 못 받음.
              못 받음은 그 자리에서 사유 칸이 열린다 (적지 않아도 된다). 사유는 다담 본사만 본다 — 의뢰한 업체에는 가지 않는다
                (워커 production-requests/manager.js 는 사유를 싣지 않는다).
+             제작 중 — 받은 의뢰 가운데 완료 보고 전 (2026-12-04 4차 — 줄에 work_stage 칸이 없는 옛 서버면 지난 의뢰로).
              지난 의뢰 — 받음(프로젝트 보기) · 못 받음 · 답 없음 · 거둠(의뢰한 업체가 거뒀다). 의뢰 내용(메모 · 설계)은
                서버가 답 기다림 · 제작 대기 · 받은 의뢰만 준다.
              받은 의뢰의 진행 단계 (2026-12-03 대표님 답 — 전체 워크플로우 3차, DB 0097. 워커 production-requests/stage.js):
@@ -101,6 +102,7 @@
     leadStaff: '미리 받기 · 못 받음은 대표 · 실장이 합니다.',
     empty: '아직 온 제작 의뢰가 없습니다.',
     past: '지난 의뢰',
+    makingTitle: '제작 중',
     heldTitle: '제작 대기 · 계약금 전',
     heldRow:
       '미리 받은 의뢰입니다. 의뢰한 업체가 계약금을 받은 뒤 제작을 시작하면 프로젝트와 플래너 설계 사본이 만들어집니다.',
@@ -271,18 +273,27 @@
     return !!x && x.state === 'held';
   }
 
-  /** 답할 의뢰(기한이 이른 차례) · 제작 대기(서버 차례) · 지난 의뢰(서버 차례 — 고른 때 최신순) */
+  /**
+   * 제작 중 — 받은 의뢰인데 완료 보고 전 (2026-12-04 4차). 서버 줄에 work_stage 칸 자체가 없으면(DB 0097 전 서버)
+   * 예전처럼 지난 의뢰로 둔다 — 칸이 있으면(null = 받음 포함) 완료 보고(done) 전까지 여기
+   */
+  function isMaking(x) {
+    return !!x && x.state === 'accepted' && Object.prototype.hasOwnProperty.call(x, 'work_stage') && x.work_stage !== 'done';
+  }
+
+  /** 답할 의뢰(기한이 이른 차례) · 제작 대기(서버 차례) · 제작 중(서버 차례) · 지난 의뢰(서버 차례 — 고른 때 최신순) */
   function splitItems(items, now) {
     var open = [];
     var held = [];
+    var making = [];
     var past = [];
     (items || []).forEach(function (x) {
-      (isOpen(x, now) ? open : isHeld(x) ? held : past).push(x);
+      (isOpen(x, now) ? open : isHeld(x) ? held : isMaking(x) ? making : past).push(x);
     });
     open.sort(function (a, b) {
       return (Date.parse(a.expires_at) || 0) - (Date.parse(b.expires_at) || 0);
     });
-    return { open: open, held: held, past: past };
+    return { open: open, held: held, making: making, past: past };
   }
 
   /** 미리 받은 지 — 「제작 대기 오늘」 · 「제작 대기 3일째」 (모르면 빈 글자) */
@@ -735,6 +746,12 @@
               '</p>' +
               list(parts.held)
             : '') +
+          (parts.making.length
+            ? '<p class="me-pt-title me-prq-past" data-making-title>' +
+              esc(TEXT.makingTitle) +
+              '</p>' +
+              list(parts.making)
+            : '') +
           (parts.past.length
             ? '<p class="me-pt-title me-prq-past">' + esc(TEXT.past) + '</p>' + list(parts.past)
             : '')
@@ -1155,6 +1172,7 @@
     listOf: listOf,
     isOpen: isOpen,
     isHeld: isHeld,
+    isMaking: isMaking,
     splitItems: splitItems,
     heldSinceText: heldSinceText,
     plannerDraftUrl: plannerDraftUrl,

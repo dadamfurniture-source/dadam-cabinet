@@ -1743,8 +1743,9 @@
       } else if (act === 'print') {
         openPrint(O, id);
       } else if (act === 'work' && pp && typeof pp.openWork === 'function') {
-        // 작업 배정 — 이 창의 「관리」 칸에서 펼친다
-        pp.openWork(btn.getAttribute('data-for') || '');
+        // 작업 배정 — 이 창의 「관리」 칸에서 펼친다. 다음 할 일 단추(data-id = 수주)는 못 열면 수주 창으로 (2026-12-04 4차)
+        if (!pp.openWork(btn.getAttribute('data-for') || '') && id && typeof pp.runNext === 'function')
+          pp.runNext('next-sheet', id);
       } else if (act === 'status' && pp && typeof pp.openStatus === 'function') {
         // 보류를 다시 볼 날 — 「관리」 칸의 다시 진행 · 그만둠
         pp.openStatus(btn.getAttribute('data-for') || '');
@@ -1760,7 +1761,9 @@
         pp &&
         typeof pp.runNext === 'function'
       ) {
-        pp.runNext(act, id);
+        // 설치일 정하기 · 완료 보고 — 수주 창의 그 칸으로 (data-focus, 2026-12-04 4차)
+        if (btn.getAttribute('data-focus')) pp.runNext(act, id, btn.getAttribute('data-focus'));
+        else pp.runNext(act, id);
       } else if ((act === 'visit' || act === 'next-visit-done') && pp) {
         // 실측 — 이 창의 「관리」 칸에서 한다 (실측 칸을 펼치거나, 그 자리에서 끝낸다). 관리 칸이 없으면(옛 프로젝트 칸) 닫고 줄에서
         var target = btn.getAttribute('data-for') || '';

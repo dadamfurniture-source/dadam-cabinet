@@ -662,13 +662,19 @@
     // 달력 일정의 「작업 배정」 — 프로젝트 관리 화면의 목록에서 그 프로젝트 칸을 연다 (달력과 같다). 목록에 없으면 그 글만
     if (act === 'work') {
       var opened = !!PP && typeof PP.openWork === 'function' && PP.openWork(el.getAttribute('data-project') || '');
+      // 다음 할 일 「작업 배정」(data-id = 수주) — 못 열면 수주 창으로 (2026-12-04 4차)
+      if (!opened && el.getAttribute('data-id') && PP && typeof PP.runNext === 'function')
+        return PP.runNext('next-sheet', el.getAttribute('data-id'));
       var was = I.msg;
       I.msg = opened ? '' : TEXT.workGone;
       if (I.msg !== was) render();
       return;
     }
     if (!PP || typeof PP.runNext !== 'function') return;
-    if (act === 'next-sheet' || act === 'next-order')
+    // 설치일 정하기 · 완료 보고 — 수주 창의 그 칸으로 (data-focus, 2026-12-04 4차)
+    if (act === 'next-sheet' && el.getAttribute('data-focus'))
+      PP.runNext(act, el.getAttribute('data-id') || '', el.getAttribute('data-focus'));
+    else if (act === 'next-sheet' || act === 'next-order')
       PP.runNext(act, el.getAttribute('data-id') || '');
     // 보류를 다시 볼 날 — 프로젝트 목록의 그 줄에서 「다시 진행 · 그만둠」 칸을 연다
     if (act === 'status' && typeof PP.openStatus === 'function')
