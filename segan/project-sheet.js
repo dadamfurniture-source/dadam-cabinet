@@ -85,6 +85,7 @@
     photo: '사진',
     shot: 'AI 연출컷',
     view: '보기',
+    order: '제작의뢰서',
     rev: '판',
     current: '지금 판',
     request: '요청',
@@ -917,6 +918,17 @@
           '</button>'
       : '';
   }
+  // 제작의뢰서를 여는 의뢰 상태 — 팩토리를 고른 뒤 (워커 production-requests/order.js)
+  var ORDER_STATES = ['chosen', 'held', 'accepted'];
+  function orderBtn(r) {
+    return r && r.id && ORDER_STATES.indexOf(r.status) >= 0
+      ? '<button type="button" class="mk-btn" data-act="order" data-id="' +
+          esc(r.id) +
+          '">' +
+          esc(TEXT.order) +
+          '</button>'
+      : '';
+  }
   function reportsHtml(list) {
     return arr(list)
       .map(function (x) {
@@ -1136,7 +1148,7 @@
       var photos = photosHtml(d.photos);
       var reqs = arr(d.requests).map(function (x) {
         var r = obj(x);
-        return rowHtml(REQUEST_STATUS[r.status] || '', dayText(r.status_at));
+        return rowHtml(REQUEST_STATUS[r.status] || '', dayText(r.status_at), orderBtn(r));
       });
       if (!sch && !docs && !photos && !reqs.length) return '';
       return (
@@ -1404,7 +1416,7 @@
           requests
             .map(function (x) {
               var r = obj(x);
-              return rowHtml(REQUEST_STATUS[r.status] || '', dayText(r.status_at));
+              return rowHtml(REQUEST_STATUS[r.status] || '', dayText(r.status_at), orderBtn(r));
             })
             .join('') +
           '</ul>',
@@ -1670,7 +1682,7 @@
   }
 
   /** 문서를 새 창에 — 인쇄 화면은 로그인이 필요해 받아서 쓴다 (segan/project-work.js openPrint 와 같은 방식) */
-  async function openPrint(O, docId) {
+  async function openPrint(O, docId, path) {
     var pp = PP();
     if (!docId || !pp || typeof pp.fetchRaw !== 'function') return;
     var win = window.open('', '_blank');
@@ -1684,7 +1696,7 @@
       paint();
     };
     if (!win) return fail(TEXT.popup);
-    var res = await pp.fetchRaw('/documents/' + encodeURIComponent(docId) + '/print');
+    var res = await pp.fetchRaw(path || '/documents/' + encodeURIComponent(docId) + '/print');
     if (!res || !res.ok) return fail(TEXT.printFailed);
     var html = await res.text();
     win.document.open();
@@ -1742,6 +1754,9 @@
         removePhoto(O, id);
       } else if (act === 'print') {
         openPrint(O, id);
+      } else if (act === 'order') {
+        // 제작의뢰서 — 제작 의뢰 줄 (팩토리를 고른 뒤)
+        openPrint(O, id, '/production-requests/' + encodeURIComponent(id) + '/order');
       } else if (act === 'work' && pp && typeof pp.openWork === 'function') {
         // 작업 배정 — 이 창의 「관리」 칸에서 펼친다. 다음 할 일 단추(data-id = 수주)는 못 열면 수주 창으로 (2026-12-04 4차)
         if (!pp.openWork(btn.getAttribute('data-for') || '') && id && typeof pp.runNext === 'function')

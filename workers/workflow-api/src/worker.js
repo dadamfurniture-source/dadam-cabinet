@@ -355,6 +355,7 @@ import {
 } from './planner-drafts.js';
 import { deleteSeed, listSeeds, panelOf, putSeed, rebuildPanel, runDailyPanelRebuild } from './planner-panel.js';
 import { createRequest, listMyRequests, getMyRequest, chooseFactory, startRequest, cancelMyRequest } from './production-requests/manager.js';
+import { printMakeOrder } from './production-requests/order.js';
 import { listRequestsAdmin, reviewRequest, suggestionsFor, recommendFactories } from './production-requests/admin.js';
 import {
   listFactoryRequests,
@@ -2044,6 +2045,7 @@ const router = createRouter([
   { method: 'POST', path: '/production-requests/:id/choose',      auth: 'jwt', handler: workRoute(chooseFactory) },
   { method: 'POST', path: '/production-requests/:id/start',       auth: 'jwt', handler: workRoute(startRequest) },
   { method: 'POST', path: '/production-requests/:id/cancel',      auth: 'jwt', handler: workRoute(cancelMyRequest) },
+  { method: 'GET',  path: '/production-requests/:id/order',       auth: 'jwt', handler: htmlRoute(printMakeOrder) },
   { method: 'GET',  path: '/admin/production-requests',           auth: 'jwt', handler: workRoute(listRequestsAdmin) },
   { method: 'POST', path: '/admin/production-requests/:id/review', auth: 'jwt', handler: workRoute(reviewRequest) },
   { method: 'GET',  path: '/admin/production-requests/:id/suggestions', auth: 'jwt', handler: workRoute(suggestionsFor) },

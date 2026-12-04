@@ -14,7 +14,7 @@ import { PRINT_CSS, PRINT_TOOLBAR } from './print-css.js';
 import { elevationSvg } from './elevation.js';
 import { isCornerItem, isoSvg } from './isometric.js';
 
-const CATEGORY_NAMES = {
+export const CATEGORY_NAMES = {
   sink: '싱크대',
   island: '아일랜드',
   wardrobe: '붙박이장',
@@ -28,6 +28,17 @@ const CATEGORY_NAMES = {
   custom: '비규격장',
 };
 
+/**
+ * 품목의 도어 마감 · 색 글 — 하부 · 상부 (간편 플래너가 색상 탭 값의 이름을 보낸다 — 2026-12-03 견적 정확도 4단계). 상부가 다르면 둘 다.
+ *   없으면 ''. 제작의뢰서(templates/make-order.js)도 같이 쓴다.
+ */
+export function doorFinishOfItem(item) {
+  const specs = (item && item.specs) || {};
+  const lower = [specs.doorFinishLower, specs.doorColorLower].filter(Boolean).join(' · ');
+  const upper = [specs.doorFinishUpper, specs.doorColorUpper].filter(Boolean).join(' · ');
+  return upper && lower && upper !== lower ? `하부 ${lower} / 상부 ${upper}` : lower || upper;
+}
+
 /** 고객이 이해할 수 있는 수준의 사양 요약 — 부재 목록은 넣지 않는다. */
 function specSheet(doc, snapshot) {
   const design = snapshot.design_payload || {};
@@ -35,11 +46,7 @@ function specSheet(doc, snapshot) {
 
   const rows = items
     .map((item, i) => {
-      const specs = item.specs || {};
-      // 하부 · 상부 도어 마감 · 색 (간편 플래너가 색상 탭 값의 이름을 보낸다 — 2026-12-03 견적 정확도 4단계). 상부가 다르면 둘 다
-      const lower = [specs.doorFinishLower, specs.doorColorLower].filter(Boolean).join(' · ');
-      const upper = [specs.doorFinishUpper, specs.doorColorUpper].filter(Boolean).join(' · ');
-      const finish = upper && lower && upper !== lower ? `하부 ${lower} / 상부 ${upper}` : lower || upper;
+      const finish = doorFinishOfItem(item);
       return tr(
         [
           esc(item.labelName || CATEGORY_NAMES[item.categoryId] || `품목 ${i + 1}`),
@@ -65,7 +72,7 @@ function specSheet(doc, snapshot) {
  * 없으면 예전대로 정면도 · 코너 품목은 아이소메트릭. 그릴 것이 없는 품목은 건너뛴다.
  * renderUrls = 고정한 그림의 서명 주소 (documents.js resolvePrintAssets — 고객 확인서는 입체도만)
  */
-function exteriorSheet(snapshot, doc, renderUrls) {
+export function exteriorSheet(snapshot, doc, renderUrls, { note = true } = {}) {
   const design = snapshot.design_payload || {};
   const items = Array.isArray(design.items) ? design.items : [];
   const rp = (doc && doc.render_payload) || {};
@@ -93,7 +100,7 @@ function exteriorSheet(snapshot, doc, renderUrls) {
   return `
   <div class="section-title">외관 도면</div>
   ${boxes}
-  <p class="note">동그라미 번호는 모듈 순서입니다. 수정을 요청하실 때 번호로 알려 주세요.</p>`;
+  ${note ? '<p class="note">동그라미 번호는 모듈 순서입니다. 수정을 요청하실 때 번호로 알려 주세요.</p>' : ''}`;
 }
 
 /**
