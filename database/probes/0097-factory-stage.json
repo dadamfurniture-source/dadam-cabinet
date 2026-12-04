@@ -1,0 +1,128 @@
+{
+  "title": "0097 팩토리 진행 단계 — 받은 의뢰에서만 앞으로만, 때는 지킴이가 찍음, 완료 보고 표시 둘 다 있거나 없거나, 알림 종류 둘 (scripts/rls-probe.mjs --migration database/migrations/0097_factory_stage.sql --probe database/probes/0097-factory-stage.json)",
+  "ids": [
+    "company_m",
+    "company_f",
+    "cust_f",
+    "proj_f",
+    "req_n",
+    "req_p",
+    "req_d",
+    "req_h"
+  ],
+  "users": [
+    "m_owner_user",
+    "f_owner_user"
+  ],
+  "setup": [
+    "INSERT INTO public.companies (id, kind, name, plan, status) VALUES ({{company_m}}, 'partner', 'probe M', 'manager', 'active'), ({{company_f}}, 'partner', 'probe F', 'agent', 'active')",
+    "INSERT INTO public.company_members (company_id, user_id, role, status) VALUES ({{company_m}}, {{m_owner_user}}, 'owner', 'active'), ({{company_f}}, {{f_owner_user}}, 'owner', 'active')",
+    "INSERT INTO public.planner_drafts (company_id, id, name, item, model, rev, created_by) VALUES ({{company_m}}, 'd-probe-n', 'probe', 'sink', '{\"id\":\"d-probe-n\"}'::jsonb, 1, {{m_owner_user}}), ({{company_m}}, 'd-probe-p', 'probe', 'sink', '{\"id\":\"d-probe-p\"}'::jsonb, 1, {{m_owner_user}}), ({{company_m}}, 'd-probe-d', 'probe', 'sink', '{\"id\":\"d-probe-d\"}'::jsonb, 1, {{m_owner_user}}), ({{company_m}}, 'd-probe-h', 'probe', 'sink', '{\"id\":\"d-probe-h\"}'::jsonb, 1, {{m_owner_user}})",
+    "INSERT INTO public.customers (id, company_id, name) VALUES ({{cust_f}}, {{company_f}}, 'probe M')",
+    "INSERT INTO public.projects (id, company_id, customer_id, title) VALUES ({{proj_f}}, {{company_f}}, {{cust_f}}, 'probe')",
+    "INSERT INTO public.production_requests (id, company_id, draft_id, draft_rev, item, created_by) VALUES ({{req_n}}, {{company_m}}, 'd-probe-n', 1, 'sink', {{m_owner_user}}), ({{req_p}}, {{company_m}}, 'd-probe-p', 1, 'sink', {{m_owner_user}}), ({{req_d}}, {{company_m}}, 'd-probe-d', 1, 'sink', {{m_owner_user}}), ({{req_h}}, {{company_m}}, 'd-probe-h', 1, 'sink', {{m_owner_user}})",
+    "UPDATE public.production_requests SET status = 'recommended', round = 1 WHERE company_id = {{company_m}}",
+    "UPDATE public.production_requests SET status = 'chosen', factory_company_id = {{company_f}} WHERE company_id = {{company_m}}",
+    "UPDATE public.production_requests SET status = 'held' WHERE company_id = {{company_m}}",
+    "UPDATE public.production_requests SET status = 'accepted' WHERE id IN ({{req_n}}, {{req_p}}, {{req_d}})",
+    "UPDATE public.production_requests SET work_stage = 'in_production' WHERE id IN ({{req_p}}, {{req_d}})",
+    "UPDATE public.production_requests SET work_stage = 'done' WHERE id = {{req_d}}"
+  ],
+  "roles": {
+    "service_role": {
+      "role": "service_role"
+    }
+  },
+  "checks": [
+    {
+      "name": "받은 의뢰 — 처음에는 단계 없음 · 때 없음",
+      "sql": "select coalesce(work_stage, '-') || '/' || (stage_at is null)::text || '/' || (installed_at is null)::text || '/' || (done_at is null)::text from public.production_requests where id = {{req_n}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "-/true/true/true" }
+    },
+    {
+      "name": "받음 → 생산 중",
+      "sql": "update public.production_requests set work_stage = 'in_production' where id = {{req_n}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "rows:1" }
+    },
+    {
+      "name": "생산 중 — 때를 찍었고 설치 · 완료 때는 비어 있음",
+      "sql": "select work_stage || '/' || (stage_at is not null)::text || '/' || (installed_at is null)::text || '/' || (done_at is null)::text from public.production_requests where id = {{req_p}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "in_production/true/true/true" }
+    },
+    {
+      "name": "생산 중 → 출고",
+      "sql": "update public.production_requests set work_stage = 'shipped' where id = {{req_p}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "rows:1" }
+    },
+    {
+      "name": "건너뛰기 생산 중 → 설치 완료 — 설치 때를 찍는다",
+      "sql": "update public.production_requests set work_stage = 'installed' where id = {{req_p}}; select work_stage || '/' || (installed_at is not null)::text || '/' || (done_at is null)::text from public.production_requests where id = {{req_p}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "installed/true/true" }
+    },
+    {
+      "name": "뒤로 가기 생산 중 → 받음(NULL) 안 됨",
+      "sql": "update public.production_requests set work_stage = NULL where id = {{req_p}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "err:22023" }
+    },
+    {
+      "name": "같은 단계 다시 적기는 바뀐 것이 없어 그대로 (때도 그대로)",
+      "sql": "update public.production_requests set work_stage = 'in_production' where id = {{req_p}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "rows:1" }
+    },
+    {
+      "name": "완료 보고(done) — 완료 때 · 설치 때 둘 다 찍힘",
+      "sql": "select work_stage || '/' || (installed_at is not null)::text || '/' || (done_at is not null)::text from public.production_requests where id = {{req_d}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "done/true/true" }
+    },
+    {
+      "name": "완료 보고 뒤에는 단계를 못 바꾼다",
+      "sql": "update public.production_requests set work_stage = 'installed' where id = {{req_d}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "err:22023" }
+    },
+    {
+      "name": "때 칸을 직접 적어도 무시 (지킴이가 옛 값으로)",
+      "sql": "update public.production_requests set stage_at = now() - interval '9 days', done_at = NULL where id = {{req_d}}; select (stage_at > now() - interval '1 day')::text || '/' || (done_at is not null)::text from public.production_requests where id = {{req_d}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "true/true" }
+    },
+    {
+      "name": "제작 대기(held) 의뢰에는 단계를 못 적는다",
+      "sql": "update public.production_requests set work_stage = 'in_production' where id = {{req_h}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "err:22023" }
+    },
+    {
+      "name": "모르는 단계 이름은 막힌다",
+      "sql": "update public.production_requests set work_stage = 'ready' where id = {{req_n}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "err:23514" }
+    },
+    {
+      "name": "받은 의뢰의 다른 칸(상태)은 여전히 못 바꾼다 (0088)",
+      "sql": "update public.production_requests set status = 'cancelled' where id = {{req_n}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "err:22023" }
+    },
+    {
+      "name": "완료 보고 표시 — 의뢰 · 팩토리 둘 다 있거나 둘 다 없거나 (제약 정의)",
+      "sql": "select (pg_get_constraintdef(oid) like '%production_request_id IS NULL) = (factory_company_id IS NULL)%')::text from pg_constraint where conname = 'order_reports_factory_check'",
+      "roles": ["service_role"],
+      "expect": { "service_role": "true" }
+    },
+    {
+      "name": "알림 종류 — production_stage · production_install 이 들어 있고 topup_expiring 도 그대로",
+      "sql": "select (d like '%production_stage%' and d like '%production_install%' and d like '%topup_expiring%' and d like '%install_change%')::text from (select pg_get_constraintdef(oid) as d from pg_constraint where conname = 'notification_outbox_kind_check') x",
+      "roles": ["service_role"],
+      "expect": { "service_role": "true" }
+    }
+  ]
+}
