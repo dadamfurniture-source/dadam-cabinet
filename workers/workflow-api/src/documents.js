@@ -43,6 +43,7 @@ import { renderInstallationOrder } from './templates/installation-order.js';
 import { renderSiteOrder } from './templates/site-order.js';
 import { getSiteInfo, listSchedulesForDoc } from './site-info.js';
 import { gatherWorkOrderPayload, workOrderTotals, collectRenders, collectPhotos, DRAWING_VERSION, hardwareOf } from './work-order-data.js';
+import { companySettings } from './production/service.js';
 import { hardwareSuppliersOf, hardwareMatchKey, noMaker } from './hardware-names.js';
 import { frozenCheckList } from './work/check-items.js';
 import { specialNotesOf, withNoteChecks } from './work/special-notes.js';
@@ -190,7 +191,23 @@ export const SHEET_LAYOUT = 2;
  *   collect(kind, items, by) = 그 종류의 그림 목록 (발행 = design_renders, 미리보기 = 본문의 그림),
  *   site = { site_info, schedules } 를 주면 읽지 않는다 · prevRev false 면 이전 판 차이를 읽지 않는다.
  */
-export async function docPayloadOf(env, { docType, snapshot, designId, body = {}, collect = null, site = null, prevRev = true }) {
+/** 설치 때 챙길 것 — 설계가 속한 팩토리(미리보기는 보낸 팩토리)의 생산 설정. 못 읽으면 빈 목록 */
+async function installConsumablesOf(env, { designId, companyId }) {
+  try {
+    let id = companyId;
+    if (!id && designId) {
+      const d = await selectOne(env, 'designs', { id: `eq.${designId}`, select: 'company_id' });
+      id = d && d.company_id ? d.company_id : null;
+    }
+    if (!id) return [];
+    return (await companySettings(env, id)).settings.install.consumables;
+  } catch (err) {
+    console.warn('[documents] 설치 때 챙길 것을 읽지 못했습니다 — 빈 목록으로 냅니다:', err && err.message);
+    return [];
+  }
+}
+
+export async function docPayloadOf(env, { docType, snapshot, designId, body = {}, collect = null, site = null, prevRev = true, companyId = null }) {
   const out = {};
   const take = collect || ((kind, items, by) => collectRenders(env, designId, items, kind, by));
   const items = snapshot.design_payload && Array.isArray(snapshot.design_payload.items) ? snapshot.design_payload.items : [];
@@ -223,6 +240,10 @@ export async function docPayloadOf(env, { docType, snapshot, designId, body = {}
       if (list.some((r) => r.path || r.stale)) out[key] = list;
     }
     out.drawing_version = DRAWING_VERSION;
+    // 챙길 것 (2026-12-04 대표님 「설치 지시서에 챙겨야할 품목 나와야함」) — 이 판부터 낸 문서만 표지에 「챙길 것」 표 (옛 문서는 그대로).
+    //   부자재(소모품) 이름은 그 팩토리 생산 설정 「설치 때 챙길 것」을 발행 때 고정한다. 못 읽으면 기본 목록 없이 빈 목록 (표는 그대로)
+    out.pack = 1;
+    out.install_consumables = await installConsumablesOf(env, { designId, companyId });
   }
   // 납품 지시서 — 벽마다 ISO · 3D 앞모습 (싣는 품목을 그림으로 알아보게), 철거 지시서 — 배치 평면 (2026-11-19). 발행 때 고정
   if (SITE_ORDER_TYPES.includes(docType)) {

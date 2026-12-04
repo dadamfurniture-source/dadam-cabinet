@@ -112,6 +112,14 @@ export const CUT_LIMITS = Object.freeze({ kerf: [0, 10], trim: [0, 100] });
  *   base   한 번 만드는 수 (원장 1장에서 18본) · reorder 남은 수가 이 이하가 되면 「밴드 만들기」 요청
  *   기본 mode 는 place (재단에 포함 — 재고를 따로 두지 않는 팩토리) — 내 판단, 사장님 확인 몫.
  */
+/**
+ * 설치 때 늘 챙길 것 (2026-12-04 대표님 「설치 지시서에 챙겨야할 품목 나와야함」 → 질문 페이지 답: 소모품은 생산 설정 칸, 내용만 표시).
+ *   설계에 없는 소모품 — 설치 지시서 「챙길 것」 부자재 줄에 이름만 싣는다 (발행 때 고정). 처음 목록은 대표님이 적은 것
+ */
+export const DEFAULT_INSTALL = Object.freeze({ consumables: Object.freeze(['실리콘', '피스', '청소도구', '마대', '앙카', '우라칩', '쫄 여유']) });
+export const INSTALL_CONSUMABLES_MAX = 40;
+export const INSTALL_CONSUMABLE_LEN = 40;
+
 export const DEFAULT_BAND = Object.freeze({ mode: 'place', width: 60, length: 2440, material: 'PB', thickness: 15, base: 18, reorder: 8 });
 export const BAND_MODES = Object.freeze(['place', 'stock']);
 /** 받는 범위 — 폭 · 길이 mm, 수는 본 */

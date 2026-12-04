@@ -20,7 +20,7 @@ import { listOwnHqOrders, listHqOrdersOfMonth, tierOf } from '../orders.js';
 import { workloadFromSnapshot } from './workload.js';
 import { planProduction } from './planner.js';
 import { buildProposalBlocks, buildInstructionBlocks, buildDailyBlocks, assignmentsFromSuggestions, actionKey } from './notify.js';
-import { DEFAULT_STANDARDS, DEFAULT_CREW, DEFAULT_COSTS, DEFAULT_LEADS, DEFAULT_QUOTE, DEFAULT_VENDORS, DEFAULT_COUNTERTOP, DEFAULT_CUT, CUT_LIMITS, DEFAULT_BAND, BAND_MODES, BAND_LIMITS } from './standards.js';
+import { DEFAULT_STANDARDS, DEFAULT_CREW, DEFAULT_COSTS, DEFAULT_LEADS, DEFAULT_QUOTE, DEFAULT_VENDORS, DEFAULT_COUNTERTOP, DEFAULT_CUT, CUT_LIMITS, DEFAULT_BAND, BAND_MODES, BAND_LIMITS, DEFAULT_INSTALL, INSTALL_CONSUMABLES_MAX, INSTALL_CONSUMABLE_LEN } from './standards.js';
 import { orderLabel, workerOrderLabel } from './redact.js';
 import { hasCountertop } from '../countertop.js';
 import { safeRecord, safeSyncStatus } from '../reports/service.js';
@@ -121,7 +121,31 @@ export function mergeSettings(saved) {
     colors: colorsOf(s.colors),
     cut: cutOf(s.cut),
     band: bandOf(s.band),
+    install: installOf(s.install),
   };
+}
+
+/** 소모품 이름 목록 다듬기 — 글만 · 앞뒤 빈칸 · 겹침 · 빈 줄 뺌, 길이 · 개수 한도 (넘으면 throwOver 일 때 400) */
+function consumablesOf(list, throwOver) {
+  const out = [];
+  for (const v of list) {
+    if (typeof v !== 'string') { if (throwOver) throw new ValidationError('install.consumables 는 글 목록이어야 합니다'); continue; }
+    const name = v.replace(/\s+/g, ' ').trim();
+    if (!name) continue;
+    if (name.length > INSTALL_CONSUMABLE_LEN) { if (throwOver) throw new ValidationError(`install.consumables 한 줄은 ${INSTALL_CONSUMABLE_LEN}자까지입니다`); continue; }
+    if (!out.includes(name)) out.push(name);
+  }
+  if (out.length > INSTALL_CONSUMABLES_MAX) {
+    if (throwOver) throw new ValidationError(`install.consumables 는 ${INSTALL_CONSUMABLES_MAX}개까지입니다`);
+    out.length = INSTALL_CONSUMABLES_MAX;
+  }
+  return out;
+}
+
+/** 저장된 설치 설정 → { consumables } — 저장한 목록이 있으면 그것(비운 목록도 그대로), 없으면 기본 목록 */
+export function installOf(saved) {
+  const s = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+  return { consumables: Array.isArray(s.consumables) ? consumablesOf(s.consumables, false) : [...DEFAULT_INSTALL.consumables] };
 }
 
 /** 저장된 소부품 · 밴드 재고 설정 → DEFAULT_BAND 모양 — 모르는 값 · 범위 밖은 기본값, 요청 수는 만드는 수보다 작게 */
@@ -259,6 +283,15 @@ export function sanitizeSettings(body) {
       throw new ValidationError('band.reorder 는 band.base 보다 작아야 합니다');
     }
   }
+  if (body && body.install !== undefined) {
+    if (typeof body.install !== 'object' || body.install === null || Array.isArray(body.install)) throw new ValidationError('install 은 객체여야 합니다');
+    for (const k of Object.keys(body.install)) if (k !== 'consumables') throw new ValidationError(`알 수 없는 설정: install.${k}`);
+    out.install = {};
+    if (body.install.consumables !== undefined) {
+      if (!Array.isArray(body.install.consumables)) throw new ValidationError('install.consumables 는 글 목록이어야 합니다');
+      out.install.consumables = consumablesOf(body.install.consumables, true);
+    }
+  }
   return out;
 }
 
@@ -347,6 +380,9 @@ export async function writeCompanySettings(env, { companyId, user, body }) {
   // 소부품 · 밴드 재고(band)도 같다 — 보내지 않았으면 그대로, 한 칸만 보냈으면 다른 칸은 저장된 값 (2026-11-20)
   const prevBand = prev && prev.settings && typeof prev.settings.band === 'object' && prev.settings.band ? prev.settings.band : null;
   if (prevBand) clean.band = { ...prevBand, ...(clean.band || {}) };
+  // 설치 때 챙길 것(install)도 같다 — 보내지 않았으면 저장된 그대로 (2026-12-04)
+  const prevInstall = prev && prev.settings && typeof prev.settings.install === 'object' && prev.settings.install ? prev.settings.install : null;
+  if (prevInstall) clean.install = { ...prevInstall, ...(clean.install || {}) };
   // 요청 수 < 만드는 수 — 저장된 값 · 기본값과 합친 결과로 본다
   const bandBase = clean.band && Number.isInteger(clean.band.base) ? clean.band.base : DEFAULT_BAND.base;
   if (clean.band && Number.isInteger(clean.band.reorder) && clean.band.reorder >= bandBase) {

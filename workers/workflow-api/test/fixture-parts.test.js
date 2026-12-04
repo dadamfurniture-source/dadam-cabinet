@@ -49,7 +49,7 @@ test('시공 지시서 「설비」 표 — 고른 상품이 있을 때만, 글�
 
 test('이어진 곳 — 시공 지시서 설치 품목 아래 · 상판 발주서 타공 줄의 모델 칸', () => {
   const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
-  assert.match(read('../src/templates/installation-order.js'), /<\/table>\$\{fixturePartsBlock\(items\)\}\$\{designAppliancesBlock\(design\)\}\$\{siteCutBlock\(snapshot\)\}\s+\$\{layout2\(doc\) \? '' : installChecks\(doc, snapshot\)\}/);   // 고른 상품이 없으면 출력이 한 글자도 달라지지 않게 붙여 쓴다
+  assert.match(read('../src/templates/installation-order.js'), /<\/table>\$\{packBlock\(doc, snapshot\)\}\$\{fixturePartsBlock\(items\)\}\$\{designAppliancesBlock\(design\)\}\$\{siteCutBlock\(snapshot\)\}\s+\$\{layout2\(doc\) \? '' : installChecks\(doc, snapshot\)\}/);   // 고른 상품이 없으면 출력이 한 글자도 달라지지 않게 붙여 쓴다
   assert.match(read('../src/countertop.js'), /const partNames = fixturePartNames\(multiWall \? plannerWalls\.map\(\(x\) => x\.it\) : \[item\]\);/);
   const tpl = read('../src/templates/countertop-order.js');
   assert.match(tpl, /part \? `\$\{esc\(part\)\} <span class="muted">설계에서 고른 상품<\/span>`/);
@@ -77,5 +77,5 @@ test('설계 가전 목록 — 시공 지시서 「가전」 표 (플래너 desi
   assert.match(html, /건조기[\s\S]*시험 건조기 &lt;20kg&gt; \(D-1\)[\s\S]*686 × 790 × 990[\s\S]*2/);
   assert.equal(html.includes('999'), false);
   const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
-  assert.match(read('../src/templates/installation-order.js'), /<\/table>\$\{fixturePartsBlock\(items\)\}\$\{designAppliancesBlock\(design\)\}/);
+  assert.match(read('../src/templates/installation-order.js'), /<\/table>\$\{packBlock\(doc, snapshot\)\}\$\{fixturePartsBlock\(items\)\}\$\{designAppliancesBlock\(design\)\}/);
 });

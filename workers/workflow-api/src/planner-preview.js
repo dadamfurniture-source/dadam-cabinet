@@ -114,7 +114,7 @@ export async function previewPlannerDoc(env, { user, body }) {
   };
   const renderPayload = {
     quote: null, price_tier: 'customer', instructions: '', issued_by: user.email || null, preview: true,
-    ...(await docPayloadOf(env, { docType, snapshot, designId, body: { notes: b.notes }, collect, site, prevRev: false })),
+    ...(await docPayloadOf(env, { docType, snapshot, designId, body: { notes: b.notes }, collect, site, prevRev: false, companyId })),
   };
   const doc = {
     id: 'preview', design_id: designId, snapshot_id: 'preview', doc_type: docType, rev: 0, doc_no: '미리보기', status: 'preview',
