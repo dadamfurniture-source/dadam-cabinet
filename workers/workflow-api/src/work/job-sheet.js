@@ -23,13 +23,17 @@
  * DB 0068 적용 전(work_jobs.sheet_memo 없음)이면 메모 쓰기는 409 db_pending, 읽기는 빈 값.
  *
  * 철거 지시서의 현장 사진 (sitePhotosOf — 2026-11-17 사장님 「철거 = … + 현장 사진」 · 처리방침 「5. 제3자 제공」 시공 작업자 줄):
- *   팩토리가 그 설계에 올려 둔 현장사진(간편 플래너 「현장사진」 칸)을 지시서를 열 때 읽어 넣는다 — 문서에 고정하지 않는다.
- *   사무실(그 설계를 보는 팩토리 구성원)에게는 늘, 작업자에게는 주소와 같은 때(수락 ~ 끝나고 7일 — reveal.js siteOpenFor)에만.
+ *   2026-12-04 대표님 — 한 장만, 차례는 ① 영업 실측 단계 사진 ② 플래너 현장사진 ③ 고객이 연출컷에서 올린 사진 (SITE_PHOTO_TIERS).
+ *   지시서를 열 때 읽어 넣는다 — 문서에 고정하지 않는다.
+ *   사무실(그 설계를 보는 팩토리 구성원)에게는 늘 세 차례, 작업자에게는 주소와 같은 때(수락 ~ 끝나고 7일 — reveal.js siteOpenFor)에만 ① · ②.
  */
 
 import { ConflictError, NotFoundError, ValidationError, assertDesignAccess, selectMany, selectOne } from '../supabase.js';
 import { isMissingRelation, partClassOfRow } from '../work-order-data.js';
 import { createSignedUrls } from '../storage.js';
+import { FILES_BUCKET } from '../company-project-files.js';
+import { roomRef } from '../distribution/consult-images.js';
+import { roomConsented } from '../distribution/company.js';
 import { getSiteInfo, listSchedulesForDoc } from '../site-info.js';
 import { hasCountertop } from '../countertop.js';
 import { DOC_PLANS, PLAN_REQUIRED_CODE, SITE_DOC_TYPES, assertCompanyPlan } from '../documents.js';
@@ -376,47 +380,159 @@ export const SITE_PHOTO_DOC_TYPE = 'demolition_order';
 /** 플래너 사진의 종류 — 현장사진 (dadam-planner-lite js/model.js PHOTO_KINDS) */
 const SITE_PHOTO_KIND = 'site';
 const PHOTO_ROW_LIMIT = '500';
+/** 실측 단계 사진이 플래너 현장사진으로 자동으로 옮겨진 것 — 플래너 사진 source.type (dadam-planner-lite js/model.js) */
+export const MEASURE_COPY_SOURCE = 'measure';
+/** 프로젝트 단계 사진 가운데 실측 단계 (pipeline.js STEPS · DB 0083 project_files.stage) */
+const MEASURE_STAGE = 'measure';
 
 /**
- * 그 설계의 현장 사진 — 1시간 서명 주소 목록 (플래너에 올린 차례).
- *   앱 설계(designs.source 'planner-lite' · source_ref = 플래너 설계 id) → 같은 팩토리의 플래너 설계(planner_drafts — 버린 것 제외)
- *   → model.photos 가운데 kind 'site' 이고 지우지 않은 것(planner_draft_photos.deleted_at 없음) → 비공개 버킷 planner-photos 서명 주소.
- *   PC 플래너로 보낸 설계는 사진이 그 PC 에 있다 → 빈 목록. 사진 글(note)은 싣지 않는다 — 사진만.
- *   못 읽으면 빈 목록 (지시서는 사진 없이 그대로 열린다 — resolvePrintAssets 와 같다).
- * 누구에게 줄지는 부르는 쪽이 정한다 (사무실 인쇄 · 현장이 열린 철거 작업자).
- * @param {object} env
- * @param {{design?:object|null, designId?:string|null, companyId?:string|null}} args  design = designs 행 (company_id · source · source_ref).
- *   companyId 를 주면 그 팩토리의 설계일 때만 (작업자 보기 — 작업을 낸 팩토리).
- * @returns {Promise<{url:string, w:number|null, h:number|null}[]>}
+ * 철거 지시서 현장 사진의 차례 (2026-12-04 대표님 「우선 순위 한 장만 올라가도록, 1. 영업 실측 단계 사진, 2. 플래너 현장사진
+ *   (플래너 현장사진은 영업 실측 단계에서 올라간 사진이 자동으로 올라가게 해줘, 수정되면 우선순위 2번으로 해줘.) 3. 연출컷에서 고객이 직접 올린 사진.」)
+ *   measure  = 그 프로젝트 실측 단계 칸에 올린 사진 (project_files stage 'measure')
+ *   planner  = 그 설계의 플래너 현장사진 — 실측 사진을 자동으로 옮긴 것은 고치기 전까지 빼고(1번과 같은 사진), 고치면 넣는다
+ *   customer = 그 프로젝트 상담의 연출컷을 만들 때 고객이 올린 방 사진 (generations.inputs.room) — 업체 제공 동의 v3 상담만 (distribution/company.js)
  */
-export async function sitePhotosOf(env, { design = null, designId = null, companyId = null } = {}) {
+export const SITE_PHOTO_TIERS = Object.freeze(['measure', 'planner', 'customer']);
+export const SITE_PHOTO_LABEL = Object.freeze({
+  measure: '영업 실측 단계 사진',
+  planner: '플래너 현장사진',
+  customer: '고객이 연출컷에서 올린 사진',
+});
+/**
+ * 작업자 보기에 싣는 차례 — 처리방침 「5. 제3자 제공」 시공 작업자 줄은 「팩토리가 올려 둔 현장 사진」까지라
+ *   고객이 올린 방 사진(customer)은 사무실 인쇄 · 미리보기에만 싣는다 (고객 동의 v3 의 받는 곳은 업체뿐).
+ */
+export const WORKER_SITE_PHOTO_TIERS = Object.freeze(['measure', 'planner']);
+
+const tsOf = (v) => {
+  const t = Date.parse(String(v || ''));
+  return Number.isFinite(t) ? t : 0;
+};
+
+/** 플래너 사진 하나가 고치지 않은 실측 자동 사본인가 */
+export function isUneditedMeasureCopy(p) {
+  const s = p && p.source;
+  return !!(s && typeof s === 'object' && s.type === MEASURE_COPY_SOURCE && s.edited !== true);
+}
+
+/** 1번 — 그 프로젝트 실측 단계 사진 가운데 가장 새 것 (서명 주소를 만든 것) */
+async function measurePhotoOf(env, d) {
+  if (!d.project_id) return null;
+  let rows;
   try {
-    const d = design || (designId ? await selectOne(env, 'designs', { id: `eq.${designId}`, select: 'id,company_id,source,source_ref' }) : null);
-    if (!d || !d.company_id || d.source !== PLANNER_SOURCE || !DRAFT_ID_RE.test(String(d.source_ref || ''))) return [];
-    if (companyId && d.company_id !== companyId) return [];
-    const draft = await selectOne(env, 'planner_drafts', {
-      company_id: `eq.${d.company_id}`, id: `eq.${d.source_ref}`, discarded_at: 'is.null', select: 'id,photos:model->photos',
+    rows = await selectMany(env, 'project_files', {
+      company_id: `eq.${d.company_id}`, project_id: `eq.${d.project_id}`, stage: `eq.${MEASURE_STAGE}`, deleted_at: 'is.null',
+      select: 'id,path,created_at', order: 'created_at.desc', limit: '5',
     });
-    const files = [];
-    for (const p of draft && Array.isArray(draft.photos) ? draft.photos : []) {
-      if (p && p.kind === SITE_PHOTO_KIND && PHOTO_FILE_RE.test(String(p.file || '')) && !files.includes(p.file)) files.push(p.file);
-    }
-    if (!files.length) return [];
-    const rows = (await selectMany(env, 'planner_draft_photos', {
-      company_id: `eq.${d.company_id}`, draft_id: `eq.${draft.id}`, deleted_at: 'is.null', select: 'file,width,height', limit: PHOTO_ROW_LIMIT,
-    })) || [];
-    const live = new Map(rows.map((r) => [r.file, r]));
-    const pathOf = (file) => `${d.company_id}/${draft.id}/${file}`;
-    const kept = files.filter((f) => live.has(f));
-    if (!kept.length) return [];
-    const urls = await createSignedUrls(env, PHOTOS_BUCKET, kept.map(pathOf));
-    return kept
-      .map((f) => ({ url: urls.get(pathOf(f)) || '', w: live.get(f).width || null, h: live.get(f).height || null }))
-      .filter((x) => x.url);
   } catch (e) {
-    console.warn('[job-sheet] 현장 사진을 읽지 못했습니다 — 사진 없이 엽니다:', e && e.message);
+    if (isMissingRelation(e)) return null;   // DB 0083 적용 전
+    throw e;
+  }
+  if (!rows || !rows.length) return null;
+  const urls = await createSignedUrls(env, FILES_BUCKET, rows.map((r) => r.path));
+  const hit = rows.find((r) => urls.get(r.path));
+  return hit ? { url: urls.get(hit.path), w: null, h: null } : null;
+}
+
+/** 2번 — 그 설계의 플래너 현장사진 가운데 가장 새 것 (고치지 않은 실측 자동 사본은 뺀다) */
+async function plannerPhotoOf(env, d) {
+  if (d.source !== PLANNER_SOURCE || !DRAFT_ID_RE.test(String(d.source_ref || ''))) return null;
+  const draft = await selectOne(env, 'planner_drafts', {
+    company_id: `eq.${d.company_id}`, id: `eq.${d.source_ref}`, discarded_at: 'is.null', select: 'id,photos:model->photos',
+  });
+  const list = [];
+  for (const p of draft && Array.isArray(draft.photos) ? draft.photos : []) {
+    if (!p || p.kind !== SITE_PHOTO_KIND || !PHOTO_FILE_RE.test(String(p.file || '')) || isUneditedMeasureCopy(p)) continue;
+    if (!list.some((x) => x.file === p.file)) list.push({ file: p.file, addedAt: p.addedAt });
+  }
+  if (!list.length) return null;
+  const rows = (await selectMany(env, 'planner_draft_photos', {
+    company_id: `eq.${d.company_id}`, draft_id: `eq.${draft.id}`, deleted_at: 'is.null', select: 'file,width,height,created_at', limit: PHOTO_ROW_LIMIT,
+  })) || [];
+  const live = new Map(rows.map((r) => [r.file, r]));
+  // 새것부터 — 넣은 때(addedAt), 없으면 올린 때. 같으면 설계에 나중에 넣은 것
+  const kept = list
+    .map((x, i) => ({ ...x, i, row: live.get(x.file) }))
+    .filter((x) => x.row)
+    .sort((a, b) => (tsOf(b.addedAt) || tsOf(b.row.created_at)) - (tsOf(a.addedAt) || tsOf(a.row.created_at)) || b.i - a.i);
+  if (!kept.length) return null;
+  const pathOf = (file) => `${d.company_id}/${draft.id}/${file}`;
+  const urls = await createSignedUrls(env, PHOTOS_BUCKET, kept.map((x) => pathOf(x.file)));
+  const hit = kept.find((x) => urls.get(pathOf(x.file)));
+  return hit ? { url: urls.get(pathOf(hit.file)), w: hit.row.width || null, h: hit.row.height || null } : null;
+}
+
+/**
+ * 3번 — 그 프로젝트 상담의 연출컷을 만들 때 고객이 올린 방 사진 (가장 새 상담부터).
+ *   본사가 나눠 준 사본이면 원래 상담의 동의가 v3 일 때만 (distribution/company.js roomConsented — 업체 상담 화면과 같은 판정).
+ *   그 업체에 바로 들어온 상담(사본 아님)은 그 상담 자체가 고객이 그 업체에 낸 것이라 그대로.
+ */
+async function customerPhotoOf(env, d) {
+  if (!d.project_id) return null;
+  const rows = (await selectMany(env, 'consultations', {
+    company_id: `eq.${d.company_id}`, project_id: `eq.${d.project_id}`,
+    select: 'id,origin_consultation_id,generation_id,third_party_agreed_at,consent_version,created_at', order: 'created_at.desc', limit: '10',
+  })) || [];
+  if (!rows.length) return null;
+  const originIds = [...new Set(rows.map((r) => r.origin_consultation_id).filter((v) => typeof v === 'string' && v))];
+  const origins = originIds.length
+    ? (await selectMany(env, 'consultations', { id: `in.(${originIds.join(',')})`, select: 'id,generation_id,third_party_agreed_at,consent_version' })) || []
+    : [];
+  const originOf = new Map(origins.map((o) => [o.id, o]));
+  const genIds = [];
+  const picks = rows
+    .map((r) => {
+      const o = r.origin_consultation_id ? originOf.get(r.origin_consultation_id) : r;
+      if (!o || !o.generation_id || (r.origin_consultation_id && !roomConsented(o))) return null;
+      if (!genIds.includes(o.generation_id)) genIds.push(o.generation_id);
+      return o.generation_id;
+    })
+    .filter(Boolean);
+  if (!picks.length) return null;
+  const gens = (await selectMany(env, 'generations', { id: `in.(${genIds.join(',')})`, select: 'id,inputs' })) || [];
+  const genOf = new Map(gens.map((g) => [g.id, g]));
+  const bucketDefault = env.GENERATIONS_BUCKET || 'generations';
+  for (const gid of picks) {
+    const ref = genOf.get(gid) ? roomRef(genOf.get(gid).inputs, bucketDefault) : null;
+    if (!ref) continue;
+    const url = (await createSignedUrls(env, ref.bucket, [ref.path])).get(ref.path);
+    if (url) return { url, w: null, h: null };
+  }
+  return null;
+}
+
+const TIER_READERS = { measure: measurePhotoOf, planner: plannerPhotoOf, customer: customerPhotoOf };
+
+/**
+ * 철거 지시서의 현장 사진 — 차례(SITE_PHOTO_TIERS)대로 보고 처음 찾은 한 장만 (1시간 서명 주소).
+ *   앱 설계(designs) → 그 프로젝트(project_id) · 플래너 설계(source 'planner-lite' · source_ref). 사진 글(note)은 싣지 않는다 — 사진만.
+ *   한 차례를 못 읽으면 다음 차례로 (지시서는 사진 없이도 그대로 열린다 — resolvePrintAssets 와 같다).
+ * 누구에게 줄지는 부르는 쪽이 정한다 (사무실 인쇄 · 미리보기 = 세 차례, 현장이 열린 철거 작업자 = worker true 로 WORKER_SITE_PHOTO_TIERS).
+ * @param {object} env
+ * @param {{design?:object|null, designId?:string|null, companyId?:string|null, worker?:boolean}} args  design = designs 행.
+ *   companyId 를 주면 그 팩토리의 설계일 때만 (작업자 보기 — 작업을 낸 팩토리).
+ * @returns {Promise<{url:string, w:number|null, h:number|null, tier:string, label:string}[]>} 0 · 1 장
+ */
+export async function sitePhotosOf(env, { design = null, designId = null, companyId = null, worker = false } = {}) {
+  let d = design;
+  try {
+    const id = d ? d.id : designId;
+    if (!d || d.project_id === undefined) d = id ? await selectOne(env, 'designs', { id: `eq.${id}`, select: 'id,company_id,source,source_ref,project_id' }) : d;
+  } catch (e) {
+    console.warn('[job-sheet] 현장 사진의 설계를 읽지 못했습니다 — 사진 없이 엽니다:', e && e.message);
     return [];
   }
+  if (!d || !d.company_id) return [];
+  if (companyId && d.company_id !== companyId) return [];
+  for (const tier of worker ? WORKER_SITE_PHOTO_TIERS : SITE_PHOTO_TIERS) {
+    try {
+      const hit = await TIER_READERS[tier](env, d);
+      if (hit && hit.url) return [{ ...hit, tier, label: SITE_PHOTO_LABEL[tier] }];
+    } catch (e) {
+      console.warn(`[job-sheet] 현장 사진(${tier})을 읽지 못했습니다 — 다음 차례로:`, e && e.message);
+    }
+  }
+  return [];
 }
 
 /** 이 설계에 지시서를 낼 수 있는 등급인가 — { allowed, block: null | 'plan_required', min_plan? } (지시서 넷은 등급이 같다 — DOC_PLANS) */

@@ -371,7 +371,7 @@ test('인쇄 — 철거 지시서 ?job= 이면 그 작업 줄의 메모가 같�
 
 // ── 인쇄 화면의 현장 사진 (철거 지시서) ──────────────────────────
 
-test('인쇄 — 철거 지시서에 그 설계의 현장 사진이 실린다 (내 팩토리 플래너 설계의 현장사진만 · 지운 것 빼고), 납품 지시서에는 없다', async () => {
+test('인쇄 — 철거 지시서에 그 설계의 현장 사진 한 장이 실린다 (내 팩토리 플래너 설계의 현장사진 가운데 가장 새 것 · 지운 것 빼고), 납품 지시서에는 없다', async () => {
   const DRAFT = 'kitchen-ab12';
   const t = tables();
   Object.assign(t.designs.find((d) => d.id === D(1)), { source: 'planner-lite', source_ref: DRAFT });
@@ -409,19 +409,19 @@ test('인쇄 — 철거 지시서에 그 설계의 현장 사진이 실린다 (�
       return new Response(JSON.stringify(body.paths.map((p) => ({ path: p, signedURL: `/object/sign/planner-photos/${p}?token=T` }))), { status: 200, headers: { 'Content-Type': 'application/json' } });
     },
   });
-  const imgs = (html) => [...html.matchAll(/<img src="([^"]+)" alt="현장 사진 \d+">/g)].map((m) => m[1]);
+  const imgs = (html) => [...html.matchAll(/<img src="([^"]+)" alt="현장 사진">/g)].map((m) => m[1]);
   const urlOf = (file) => `${SB}/storage/v1/object/sign/planner-photos/${A}/${DRAFT}/${file}?token=T`;
 
   const res = await call(fake, 't_owner', `/documents/${DOC(1)}/print`);
   assert.equal(res.status, 200);
-  assert.deepEqual(imgs(res.text), [urlOf('photo-aaaa-0001.jpg'), urlOf('photo-aaaa-0005.jpg')], '현장사진만 · 지운 것 빼고 · 올린 차례');
-  assert.deepEqual(signs, [{ expiresIn: 3600, paths: [`${A}/${DRAFT}/photo-aaaa-0001.jpg`, `${A}/${DRAFT}/photo-aaaa-0005.jpg`] }]);
-  assert.match(strip(res.text), /현장 사진 2장 — 다음 장/);
+  assert.deepEqual(imgs(res.text), [urlOf('photo-aaaa-0005.jpg')], '현장사진만 · 지운 것 빼고 · 나중에 넣은 한 장');
+  assert.deepEqual(signs, [{ expiresIn: 3600, paths: [`${A}/${DRAFT}/photo-aaaa-0005.jpg`, `${A}/${DRAFT}/photo-aaaa-0001.jpg`] }]);
+  assert.match(strip(res.text), /현장 사진 1장 — 다음 장 \(플래너 현장사진\)/);
   assert.doesNotMatch(res.text, /현관 비밀번호 같은 글|photo-bbbb/, '사진 글 · 다른 팩토리 사진은 없다');
   // 플래너 설계는 사진 목록 칸만 읽는다
   assert.ok(fake.calls.rest.some((c) => c.path === 'planner_drafts' && /select=id,photos:model->photos/.test(c.query)));
   // 직원도 본다 (설계를 볼 수 있는 사람) · 다른 팩토리는 문서부터 못 연다
-  assert.equal(imgs((await call(fake, 't_staff', `/documents/${DOC(1)}/print`)).text).length, 2);
+  assert.equal(imgs((await call(fake, 't_staff', `/documents/${DOC(1)}/print`)).text).length, 1);
   const before = signs.length;
   assert.ok([403, 404].includes((await call(fake, 't_other', `/documents/${DOC(1)}/print`)).status));
   // 납품 지시서 — 사진을 읽지 않는다

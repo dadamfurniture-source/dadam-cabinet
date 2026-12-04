@@ -12,7 +12,7 @@
  * (주소 · 연락처를 여는 판정이 한 곳에만 있다 — siteBlock). 자재 재단 목록 · 금액 · 공유 링크가 없다.
  *
  * 사무실 메모(opts.memo)는 문서에 고정하지 않는다 — 그 작업 줄에 적어 둔 글(work_jobs.sheet_memo)을 인쇄할 때 읽어 넣는다.
- * 현장 사진(opts.sitePhotos — 철거 지시서만)도 고정하지 않는다 — 팩토리가 그 설계에 올려 둔 현장사진을 열 때 읽어 온
+ * 현장 사진(opts.sitePhotos — 철거 지시서만 · 한 장)도 고정하지 않는다 — 실측 단계 → 플래너 현장사진 → 고객 연출컷 사진 차례로 고른 한 장을 열 때 읽어 온
  *   1시간 서명 주소 (work/job-sheet.js sitePhotosOf). 작업자 보기에서는 주소와 같은 때에만 싣는다 (worker.siteOpen —
  *   처리방침 「5. 제3자 제공」 시공 작업자 줄: 수락한 때부터 작업이 끝나고 7일까지).
  * 확인 항목은 발행 때 문서에 고정한 목록(work/check-items.js v3 — 철거 · 납품 역할)에서 온다.
@@ -35,27 +35,32 @@ export const SITE_ORDERS = Object.freeze({
 const SITE_ORDER_CSS =
   SITE_CSS +
   `
-      .site-photos { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6pt; margin: 4pt 0 8pt; align-items: start; }
+      .site-photos { display: grid; grid-template-columns: 1fr; gap: 6pt; margin: 4pt 0 8pt; align-items: start; }
       .site-photos figure { margin: 0; border: 0.4pt solid #000; padding: 4pt; text-align: center; font-size: 8.5pt; break-inside: avoid; }
-      .site-photos img { display: block; max-width: 100%; max-height: 100mm; object-fit: contain; margin: 0 auto 2pt; }
+      .site-photos img { display: block; max-width: 100%; max-height: 150mm; object-fit: contain; margin: 0 auto 2pt; }
     `;
 
 /**
- * 이 문서 · 이 보기에 실을 현장 사진 주소 — 싣지 않는 문서(납품)거나 작업자 보기에서 현장이 닫혀 있으면 null
- * (주소 · 연락처와 같은 판정 — siteBlock). 실을 수 있는데 사진이 없으면 빈 목록.
+ * 이 문서 · 이 보기에 실을 현장 사진 — 싣지 않는 문서(납품)거나 작업자 보기에서 현장이 닫혀 있으면 null
+ * (주소 · 연락처와 같은 판정 — siteBlock). 실을 수 있는데 사진이 없으면 빈 목록. 한 장만 (2026-12-04 대표님 「우선 순위 한 장만」 —
+ * 차례는 부르는 쪽 job-sheet.js sitePhotosOf 가 정한다). [{ url, label }] — label = 어디서 온 사진인지 (없으면 '')
  */
 function photoUrls(kind, photos, worker) {
   if (!kind.photos || (worker && worker.siteOpen !== true)) return null;
-  return (Array.isArray(photos) ? photos : []).map((p) => (p && typeof p.url === 'string' ? p.url : '')).filter(Boolean);
+  return (Array.isArray(photos) ? photos : [])
+    .filter((p) => p && typeof p.url === 'string' && p.url)
+    .slice(0, 1)
+    .map((p) => ({ url: p.url, label: typeof p.label === 'string' ? p.label : '' }));
 }
 
-/** 현장 사진 장 (철거 지시서) — 팩토리가 그 설계에 올려 둔 현장사진. 사진이 없으면 장을 만들지 않는다 (표지에 「없음」 한 줄) */
-function photoSheet(urls) {
-  if (!urls || !urls.length) return '';
+/** 현장 사진 장 (철거 지시서) — 차례대로 고른 한 장과 그 출처. 사진이 없으면 장을 만들지 않는다 (표지에 「없음」 한 줄) */
+function photoSheet(photos) {
+  if (!photos || !photos.length) return '';
+  const p = photos[0];
   return `
 <div class="sheet">
-  <h2>현장 사진 <span class="hint">철거할 자리 — 팩토리가 설계에 올려 둔 사진</span></h2>
-  <div class="site-photos">${urls.map((u, i) => `<figure><img src="${esc(u)}" alt="현장 사진 ${i + 1}">현장 사진 ${i + 1}</figure>`).join('')}</div>
+  <h2>현장 사진 <span class="hint">철거할 자리 — 영업 실측 단계 사진 → 플래너 현장사진 → 고객이 연출컷에서 올린 사진 차례로 한 장</span></h2>
+  <div class="site-photos"><figure><img src="${esc(p.url)}" alt="현장 사진">${p.label ? esc(p.label) : '현장 사진'}</figure></div>
 </div>`;
 }
 
@@ -139,7 +144,7 @@ function coverSheet(doc, snapshot, site, worker, kind, memo, photos) {
 
   ${s.notes ? `<h2>특기 사항</h2><div class="freetext">${esc(s.notes)}</div>` : ''}
 
-  ${photos ? `<h2>현장 사진</h2><div class="freetext muted">${photos.length ? `${photos.length}장 — 다음 장` : '없음'}</div>` : ''}
+  ${photos ? `<h2>현장 사진</h2><div class="freetext muted">${photos.length ? `1장 — 다음 장${photos[0].label ? ` (${esc(photos[0].label)})` : ''}` : '없음'}</div>` : ''}
 
   <h2>품목</h2>
   <table>
@@ -174,9 +179,9 @@ function loadSheet(snapshot) {
 /**
  * @param {object} doc      design_documents 행 (doc_type demolition_order | delivery_order)
  * @param {object} snapshot 동결본
- * @param {{toolbar?:boolean, site?:object, schedules?:object[], worker?:{orderLabel:string, siteOpen:boolean}, memo?:string, sitePhotos?:{url:string}[], renderUrls?:Map<string,string>}} [opts]
+ * @param {{toolbar?:boolean, site?:object, schedules?:object[], worker?:{orderLabel:string, siteOpen:boolean}, memo?:string, sitePhotos?:{url:string, label?:string}[], renderUrls?:Map<string,string>}} [opts]
  *   worker = 작업자 보기 (가린 주문 이름, 주소 · 연락처 · 현장 사진은 siteOpen 일 때만) · memo = 그 작업 줄의 사무실 메모 ·
- *   sitePhotos = 현장 사진 서명 주소 (철거 지시서만 그린다) · renderUrls = 고정한 그림의 서명 주소 (documents.js resolvePrintAssets)
+ *   sitePhotos = 현장 사진 [{ url, label }] (철거 지시서만 · 첫 장만 그린다) · renderUrls = 고정한 그림의 서명 주소 (documents.js resolvePrintAssets)
  */
 export function renderSiteOrder(doc, snapshot, { toolbar = true, site = null, schedules = null, worker = null, memo = '', sitePhotos = null, renderUrls = new Map() } = {}) {
   const kind = SITE_ORDERS[doc.doc_type];

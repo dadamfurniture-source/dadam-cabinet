@@ -128,9 +128,9 @@ async function packHtml(env, ctx, rawPack) {
   }
   // 철거 · 납품 지시서 — 현장 정보는 설치 지시서와 같은 판정, 사무실 메모는 그 작업 줄의 것
   if (ctx.roles.includes('demolition') || ctx.roles.includes('delivery')) {
-    // 철거 — 팩토리가 그 설계에 올려 둔 현장 사진. 주소와 같은 때에만 읽는다 (닫혀 있으면 서명 주소도 만들지 않는다)
+    // 철거 — 현장 사진 한 장 (실측 단계 → 플래너 현장사진, 고객 사진은 작업자에게 안 간다). 주소와 같은 때에만 읽는다 (닫혀 있으면 서명 주소도 만들지 않는다)
     const sitePhotos =
-      ctx.roles.includes('demolition') && ctx.siteOpen === true ? await sitePhotosOf(env, { designId: ctx.design.id, companyId: ctx.companyId }) : null;
+      ctx.roles.includes('demolition') && ctx.siteOpen === true ? await sitePhotosOf(env, { designId: ctx.design.id, companyId: ctx.companyId, worker: true }) : null;
     // 고정한 그림(납품 = ISO · 3D 앞모습, 철거 = 배치 평면)의 서명 주소 — 그림이 없는 옛 문서는 조회하지 않는다
     const { renderUrls } = await resolvePrintAssets(env, ctx.doc);
     return renderSiteOrder(ctx.doc, ctx.snapshot, { toolbar: true, memo: ctx.memo || '', sitePhotos, renderUrls, worker: { orderLabel: ctx.label, siteOpen: ctx.siteOpen === true } });

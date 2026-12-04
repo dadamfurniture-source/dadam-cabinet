@@ -48,6 +48,7 @@ import { REPORT_BUCKET, REPORT_KIND_LABEL } from './order-reports.js';
 import { AS_BUCKET, AS_STATE_LABEL } from './as-requests.js';
 import { CHECK_PHOTO_BUCKET } from './work/checks.js';
 import { PHOTOS_BUCKET } from './planner-drafts.js';
+import { isUneditedMeasureCopy } from './work/job-sheet.js';
 import { SCHEDULE_LABELS } from './slack.js';
 import { stageUploads } from './company-project-files.js';
 
@@ -313,6 +314,8 @@ async function plannerOf(c, designs) {
   const list = [];
   for (const d of mine) {
     for (const ph of Array.isArray(d.photos) ? d.photos : []) {
+      // 실측 단계 사진을 플래너가 자동으로 옮긴 사본(고치지 않은 것)은 실측 칸에 이미 있다 — 두 번 싣지 않는다
+      if (isUneditedMeasureCopy(ph)) continue;
       const file = ph && typeof ph === 'object' ? ph.file || ph.id : null;
       const row = typeof file === 'string' ? live.get(`${d.id}/${file}`) : null;
       if (!row) continue;
