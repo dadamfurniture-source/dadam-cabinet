@@ -177,6 +177,8 @@
     hwTitle: '철물 기본 단가',
     bandTitle: '소부품 · 밴드 재고',
     cutTitle: '재단기 설정',
+    installTitle: '설치 때 챙길 것',
+    installHelp: '설치 지시서 「챙길 것」 부자재 줄에 이름만 실립니다 (새로 낸 지시서부터). 한 줄에 하나씩 — 40자 · 40개까지.',
     cutHelp:
       '간편 플래너가 재단 배치를 셈하고 CNC 파일을 만들 때 쓰는 값입니다 (mm, 0.1 단위). 칸을 비우고 저장하면 그 칸은 저장된 값 그대로 둡니다.',
     colorsTitle: '플래너 색 목록',
@@ -351,7 +353,7 @@
    * 색 목록(colors)은 두 칸이 다 그려져 있을 때만 싣는다 — 싣지 않으면 서버가 저장된 목록을 그대로 둔다
    * 재단기 설정(cut)은 칸이 그려져 있을 때만 싣는다 (적은 칸만) — 싣지 않으면 서버가 저장된 값을 그대로 둔다
    */
-  function bodyOf(inputs, saved, areas, cutInputs, bandInputs, picks) {
+  function bodyOf(inputs, saved, areas, cutInputs, bandInputs, picks, installArea) {
     var body = {
       standards: {},
       crew: {},
@@ -389,6 +391,8 @@
     if (hasCut) body.cut = cutOf(cutInputs);
     // 소부품(band)도 칸이 그려져 있을 때만 — 싣지 않으면 서버가 저장된 값을 그대로 둔다
     if (bandInputs && bandInputs.length) body.band = bandOf(bandInputs);
+    // 설치 때 챙길 것도 칸이 그려져 있을 때만 — 비우고 저장하면 빈 목록
+    if (installArea) body.install = { consumables: namesOfText(installArea.value) };
     return body;
   }
 
@@ -539,6 +543,21 @@
         );
       }).join('') +
       '</div></div>'
+    );
+  }
+  /** 설치 때 챙길 것 — 소모품 이름 목록 (2026-12-04 대표님, 서버 settings.install.consumables). 한 줄에 이름 하나 */
+  function installHtml() {
+    var list = obj(obj(J.settings).install).consumables;
+    return (
+      '<div class="od-sec ps-sec" data-ps-install><h4 class="od-h">' +
+      esc(TEXT.installTitle) +
+      '</h4><p class="mk-note">' +
+      esc(TEXT.installHelp) +
+      '</p><label class="mk-input ps-field ps-colors" for="ps-install"><span>' +
+      esc(TEXT.installTitle) +
+      '</span><textarea id="ps-install" rows="6" data-install="consumables">' +
+      esc(Array.isArray(list) ? list.join('\n') : '') +
+      '</textarea></label></div>'
     );
   }
   /** 재단기 설정 — 톱날 두께 · 원장 가장자리 여백 (묶음 일곱 아래, 색 목록 위) */
@@ -752,6 +771,7 @@
       barHtml(true) +
       GROUPS.map(groupHtml).join('') +
       bandHtml() +
+      installHtml() +
       cutHtml() +
       colorsHtml() +
       barHtml(false) +
@@ -783,6 +803,10 @@
   function cutInputs() {
     var box = $('productionSettings');
     return box ? box.querySelectorAll('input[data-cut]') : [];
+  }
+  function installArea() {
+    var box = $('productionSettings');
+    return box ? box.querySelector('textarea[data-install]') : null;
   }
   function bandInputs() {
     var box = $('productionSettings');
@@ -826,7 +850,7 @@
     unflag();
     say(TEXT.working);
     try {
-      var r = await call('POST', '/production/settings', bodyOf(inputs(), J.saved, colorAreas(), cutInputs(), bandInputs(), colorPicks()));
+      var r = await call('POST', '/production/settings', bodyOf(inputs(), J.saved, colorAreas(), cutInputs(), bandInputs(), colorPicks(), installArea()));
       if (!r.ok) {
         say(flag(errText(r)));
         return;

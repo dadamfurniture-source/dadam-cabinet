@@ -350,6 +350,14 @@ describe('순수 함수', () => {
     expect('holidays' in body).toBe(false);
   });
 
+  test('bodyOf — 설치 때 챙길 것 칸이 있으면 한 줄에 이름 하나로 싣고, 칸이 없으면 싣지 않는다 (2026-12-04)', () => {
+    const P = names();
+    const area = { value: [' 실리콘 ', '', '피스', '실리콘', '쫄 여유'].join(String.fromCharCode(10)) };
+    expect(P.bodyOf([], null, [], [], [], [], area).install).toEqual({ consumables: ['실리콘', '피스', '쫄 여유'] });
+    expect(P.bodyOf([], null, [], [], [], [], { value: '' }).install).toEqual({ consumables: [] });
+    expect('install' in P.bodyOf([], null)).toBe(false);
+  });
+
   test('bodyOf — 이 화면에 칸이 없는 공휴일 · 원판 기준은 저장돼 있던 그대로 싣는다 (이상한 값은 싣지 않는다)', () => {
     const P = names();
     const saved = { quote: { sheetBasis: 'nested', hinge: 9 }, holidays: ['2026-12-25'] };
@@ -511,11 +519,12 @@ describe('생산 설정 화면 — 다담 공장', () => {
     // 마지막 묶음(견적) 다음에 플래너 색 목록 · 색상 탭 기본값(2026-12-03), 그 뒤가 아래 저장 줄
     expect(bars[1].previousElementSibling.hasAttribute('data-ps-code-defaults')).toBe(true);
     expect(bars[1].previousElementSibling.previousElementSibling.hasAttribute('data-ps-colors')).toBe(true);
-    // 색 목록 앞은 재단기 설정, 그 앞이 소부품 · 밴드 재고(2026-11-20), 그 앞이 마지막 묶음(견적)
+    // 색 목록 앞은 재단기 설정, 그 앞이 설치 때 챙길 것(2026-12-04), 그 앞이 소부품 · 밴드 재고(2026-11-20), 그 앞이 마지막 묶음(견적)
     const cut = bars[1].previousElementSibling.previousElementSibling.previousElementSibling;
     expect(cut.hasAttribute('data-ps-cut')).toBe(true);
-    expect(cut.previousElementSibling.hasAttribute('data-ps-band')).toBe(true);
-    expect(cut.previousElementSibling.previousElementSibling.getAttribute('data-ps-group')).toBe('quote');
+    expect(cut.previousElementSibling.hasAttribute('data-ps-install')).toBe(true);
+    expect(cut.previousElementSibling.previousElementSibling.hasAttribute('data-ps-band')).toBe(true);
+    expect(cut.previousElementSibling.previousElementSibling.previousElementSibling.getAttribute('data-ps-group')).toBe('quote');
     const [top, bottom] = bars.map((b) => b.querySelector('[data-ps="msg"]'));
     expect(top.getAttribute('role')).toBe('status');
     expect(top.hasAttribute('aria-hidden')).toBe(false);
@@ -546,6 +555,7 @@ describe('저장', () => {
       'countertop',
       'crew',
       'cut',
+      'install',
       'leads',
       'quote',
       'standards',
