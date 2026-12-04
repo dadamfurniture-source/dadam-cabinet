@@ -1,0 +1,50 @@
+{
+  "title": "0100 회사 등록 요청 — kind register 는 팩토리가 있어야 하고 등급은 expert · agent, 옛 신청은 agent 만 (scripts/rls-probe.mjs --migration database/migrations/0100_company_register_request.sql --probe database/probes/0100-company-register.json)",
+  "ids": ["company_e"],
+  "users": ["e_owner_user", "x_user"],
+  "setup": [
+    "INSERT INTO public.companies (id, kind, name, plan, status, sido, gugun) VALUES ({{company_e}}, 'partner', 'probe E', 'expert', 'active', '서울', '강남구')",
+    "INSERT INTO public.company_members (company_id, user_id, role, status) VALUES ({{company_e}}, {{e_owner_user}}, 'owner', 'active')"
+  ],
+  "roles": {
+    "service_role": { "role": "service_role" }
+  },
+  "checks": [
+    {
+      "name": "Expert 팩토리의 회사 등록 요청 — 들어감",
+      "sql": "insert into public.partner_applications (user_id, company_id, kind, plan, company_name, representative_name, contact_phone, sido, gugun, business_number, intro) values ({{e_owner_user}}, {{company_e}}, 'register', 'expert', 'probe E', '대표', '010-0000-0000', '서울', '강남구', '123-45-67890', '주방 가구')",
+      "roles": ["service_role"],
+      "expect": { "service_role": "ok" }
+    },
+    {
+      "name": "Agent 등급 회사 등록 요청 — 들어감",
+      "sql": "insert into public.partner_applications (user_id, company_id, kind, plan, company_name, representative_name, contact_phone, sido, gugun, business_number, intro) values ({{e_owner_user}}, {{company_e}}, 'register', 'agent', 'probe E', '대표', '010-0000-0000', '서울', '강남구', '123-45-67890', '주방 가구')",
+      "roles": ["service_role"],
+      "expect": { "service_role": "ok" }
+    },
+    {
+      "name": "Manager 등급 회사 등록 요청 — 막힘",
+      "sql": "insert into public.partner_applications (user_id, company_id, kind, plan, company_name, representative_name, contact_phone, sido, gugun, business_number, intro) values ({{e_owner_user}}, {{company_e}}, 'register', 'manager', 'probe E', '대표', '010-0000-0000', '서울', '강남구', '123-45-67890', '주방 가구')",
+      "roles": ["service_role"],
+      "expect": { "service_role": "err:23514" }
+    },
+    {
+      "name": "팩토리 없는 회사 등록 요청 — 막힘",
+      "sql": "insert into public.partner_applications (user_id, company_id, kind, plan, company_name, representative_name, contact_phone, sido, gugun, business_number, intro) values ({{x_user}}, NULL, 'register', 'expert', 'probe X', '대표', '010-0000-0000', '서울', '강남구', '123-45-67890', '주방 가구')",
+      "roles": ["service_role"],
+      "expect": { "service_role": "err:23514" }
+    },
+    {
+      "name": "옛 새 업체 신청은 여전히 agent 만 — expert 막힘",
+      "sql": "insert into public.partner_applications (user_id, company_id, kind, plan, company_name, representative_name, contact_phone, sido, gugun, business_number, intro) values ({{x_user}}, NULL, 'new', 'expert', 'probe X', '대표', '010-0000-0000', '서울', '강남구', '123-45-67890', '주방 가구')",
+      "roles": ["service_role"],
+      "expect": { "service_role": "err:23514" }
+    },
+    {
+      "name": "모르는 종류 — 막힘",
+      "sql": "insert into public.partner_applications (user_id, company_id, kind, plan, company_name, representative_name, contact_phone, sido, gugun, business_number, intro) values ({{e_owner_user}}, {{company_e}}, 'other', 'agent', 'probe E', '대표', '010-0000-0000', '서울', '강남구', '123-45-67890', '주방 가구')",
+      "roles": ["service_role"],
+      "expect": { "service_role": "err:23514" }
+    }
+  ]
+}
