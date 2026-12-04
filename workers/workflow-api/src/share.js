@@ -63,6 +63,23 @@ export function buildShareUrl(env, token) {
   return `${base}/confirm.html#t=${token}`;
 }
 
+/**
+ * 고객 전용 링크 (프로젝트마다 하나 — src/customer-link.js, DB 0099) 토큰 해시.
+ * 확인서 공유 토큰과 같은 pepper 를 쓰되 'customer-link' 로 갈라, 한쪽 토큰으로 다른 쪽을 열 수 없게 한다.
+ */
+export function hashCustomerLinkToken(env, token) {
+  return pepperedHash(env.SHARE_TOKEN_PEPPER, 'customer-link', token);
+}
+
+/**
+ * 고객 전용 링크 URL — 앱의 고객 화면 segan/customer.html. buildShareUrl 과 같은 까닭으로 토큰은 fragment(#t=) 에 싣는다.
+ * 화면은 location.hash 를 읽어 POST 본문 { token } 으로 보낸다 (주소 · 로그에 남지 않게).
+ */
+export function buildCustomerLinkUrl(env, token) {
+  const base = (env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  return `${base}/segan/customer.html#t=${token}`;
+}
+
 export function shareExpiryIso(env, validDays) {
   const days =
     Number(validDays) > 0

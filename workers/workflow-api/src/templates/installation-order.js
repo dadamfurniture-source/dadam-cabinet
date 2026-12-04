@@ -19,7 +19,8 @@ import { elevationBlock, renderBoxes, specialNotesBox, drawingTitle, LAYOUT2_ELE
 import { planSvg } from './countertop-order.js';
 import { countertopRequests, hasCountertop } from '../countertop.js';
 import { specialNotesOfDoc } from '../work/special-notes.js';
-import { materialsOf, isOutsourcedTopRow } from '../work-order-data.js';
+import { materialsOf, hardwareOf, isOutsourcedTopRow } from '../work-order-data.js';
+import { unitNameOf } from '../hardware-units.js';
 import { checkListOfDoc, itemsFor, itemApplies } from '../work/check-items.js';
 import { SITE_NOTE } from '../work/reveal.js';
 import { fixturePartsOfItem, fixturePartText, designAppliancesOf } from '../fixture-parts.js';
@@ -187,7 +188,7 @@ function coverSheet(doc, snapshot, site, worker) {
   <table>
     ${thead(['품목', '분류', 'W × H × D (mm)', '모듈 수'])}
     <tbody>${summaryRows || tr(['-', '-', '-', '-'])}</tbody>
-  </table>${fixturePartsBlock(items)}${designAppliancesBlock(design)}${siteCutBlock(snapshot)}
+  </table>${packBlock(doc, snapshot)}${fixturePartsBlock(items)}${designAppliancesBlock(design)}${siteCutBlock(snapshot)}
 
   ${layout2(doc) ? '' : installChecks(doc, snapshot)}<table class="sign">
     <tbody>
@@ -196,6 +197,98 @@ function coverSheet(doc, snapshot, site, worker) {
   </table>
 </div>`;
 }
+
+/**
+ * 챙길 것 — 출발 전 체크 표 (2026-12-04 대표님 「설치 지시서에 챙겨야할 품목 나와야함」 → 질문 페이지 답).
+ *   모듈 · 마감재 · 설비 · 철물 · 부자재로 나눈다. 설계 동결본에서 모으고 손으로 적지 않는다.
+ *   빼는 것 (대표님 답): 다리발 · 레일 (모듈에 조립되어 간다) · 가전 · 인조대리석 상판 (상판 업체가 시공).
+ *   부자재 = 생산 설정 「설치 때 챙길 것」(발행 때 render_payload.install_consumables 로 고정) — 수량 없이 이름만.
+ *   render_payload.pack 이 있는 문서(이 판부터 낸 것)만 그린다 — 이미 나간 지시서는 그대로다.
+ */
+export const PACK_SKIP_HARDWARE = /^(다리|레일)/;
+const box = '☐';
+const groupRow = (name) => `<tr class="pack-group"><td colspan="5">${esc(name)}</td></tr>`;
+
+export function packRowsOf(snapshot, consumables) {
+  const design = (snapshot && snapshot.design_payload) || {};
+  const items = Array.isArray(design.items) ? design.items : [];
+  const many = items.length > 1;
+  const groups = [];
+
+  // 모듈 — 품목 · 자리(하부 · 상부 …)마다 한 줄, 번호 = 설치 모듈 명세 번호
+  const mods = [];
+  items.forEach((item, i) => {
+    const byPos = new Map();
+    (Array.isArray(item.modules) ? item.modules : []).forEach((m, mi) => {
+      const pos = modulePosLabel(m);
+      if (!byPos.has(pos)) byPos.set(pos, []);
+      byPos.get(pos).push({ no: mi + 1, name: m.name || '-', doors: Number(m.doorCount) || 0 });
+    });
+    for (const [pos, list] of byPos) {
+      const doors = list.reduce((a, x) => a + x.doors, 0);
+      mods.push({ kind: `${many ? `${itemLabel(item, i)} ` : ''}${pos}`, text: list.map((x) => `${x.no} ${x.name}`).join(' · ') + (doors ? ` (도어 ${doors}장)` : ''), qty: `${list.length}개`, note: '' });
+    }
+  });
+  groups.push(['모듈', mods]);
+
+  // 마감재 — 줄 부재(EP · 몰딩 · 휠라 · 걸레받이 · 상판 …) + 현장 재단 막대. 인조대리석 상판은 뺀다, 다른 석재 상판은 「상판 업체」
+  const fin = [];
+  const seen = new Set();
+  for (const m of materialsOf(snapshot)) {
+    if (!(isLineRow(m) || m.siteBar) || seen.has(m)) continue;
+    seen.add(m);
+    if (isOutsourcedTopRow(m) && String(m.material || '').trim() === '인조대리석') continue;
+    const bar = m.siteBar && Array.isArray(m.siteBar.layout);
+    fin.push({
+      kind: m.part || '-',
+      text: bar ? `막대 ${num(m.thickness)}T × ${num(m.w)} × ${num(m.siteBar.barLen || m.h)}` : `${m.material || ''} ${num(m.thickness)}T ${num(m.w)} × ${num(m.h)}`.trim(),
+      qty: `${num(m.qty)}${bar ? '본' : ''}`,
+      note: isOutsourcedTopRow(m) ? '상판 업체' : '',
+    });
+  }
+  groups.push(['마감재', fin]);
+
+  // 설비 — 설계에서 고른 싱크볼 · 수전 · 쿡탑 · 후드
+  const fx = [];
+  items.forEach((item, i) => fixturePartsOfItem(item).forEach((p) => fx.push({ kind: `${many ? `${itemLabel(item, i)} ` : ''}${p.label}`, text: fixturePartText(p), qty: '1', note: p.vendor || '' })));
+  groups.push(['설비', fx]);
+
+  // 철물 — 분류 · 이름 · 규격 · 단위가 같으면 한 줄 (다리발 · 레일은 모듈에 조립되어 가서 뺀다)
+  const hw = new Map();
+  for (const h of hardwareOf(snapshot)) {
+    const cat = String(h.category || '').trim();
+    if (PACK_SKIP_HARDWARE.test(cat)) continue;
+    const key = [cat, h.item || '', h.spec || '', h.unit || ''].join('|');
+    const q = Number(h.qty) || 0;
+    if (hw.has(key)) hw.get(key).q += q;
+    else hw.set(key, { cat, item: h.item || '', spec: h.spec || '', unit: h.unit, q });
+  }
+  groups.push(['철물', [...hw.values()].map((h) => ({ kind: h.cat || '-', text: [h.item, h.spec].filter(Boolean).join(' '), qty: `${num(h.q)} ${unitNameOf(h.unit)}`.trim(), note: '' }))]);
+
+  return { groups, consumables: Array.isArray(consumables) ? consumables.filter((x) => typeof x === 'string' && x.trim()) : [] };
+}
+
+export function packBlock(doc, snapshot) {
+  const rp = (doc && doc.render_payload) || {};
+  if (!rp.pack) return '';
+  const { groups, consumables } = packRowsOf(snapshot, rp.install_consumables);
+  const body = groups
+    .filter(([, rows]) => rows.length)
+    .map(([name, rows]) => groupRow(name) + rows.map((r) => tr([box, esc(r.kind), esc(r.text), esc(r.qty), esc(r.note || '')], ['pack-box', '', '', 'num', ''])).join(''))
+    .join('');
+  const sub = consumables.length
+    ? groupRow('부자재') + `<tr><td colspan="5" class="pack-sub">${consumables.map((c) => `${box} ${esc(c)}`).join(' &nbsp; ')}</td></tr>`
+    : '';
+  if (!body && !sub) return '';
+  return `
+  <style>table.pack td.pack-box { width: 22px; text-align: center; } table.pack tr.pack-group td { background: #f2f2f2; font-weight: 700; } table.pack td.pack-sub { line-height: 1.9; }</style>
+  <h2>챙길 것 <span class="hint">출발 전 ${box} — 설계 r${esc(String(snapshotRev(snapshot)))} 기준</span></h2>
+  <table class="pack">
+    ${thead(['', '구분', '내용', '수량', '비고'])}
+    <tbody>${body}${sub}</tbody>
+  </table>`;
+}
+const snapshotRev = (snapshot) => (snapshot && snapshot.rev != null ? snapshot.rev : '-');
 
 /** 설치 확인 칸 — 정본 목록의 서명 아닌 항목 (v1). 조건(콘센트)은 동결본으로 거른다. v0 은 없다 */
 function installChecks(doc, snapshot) {

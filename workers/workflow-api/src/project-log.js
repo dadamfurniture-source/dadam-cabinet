@@ -27,6 +27,7 @@
  *   설치 날 고객 확인: schedule_confirmed (payload.type installation)
  *   제작 대기(2026-12-02, DB 0088): request_held (팩토리가 미리 받음) · request_started (영업 사원이 계약금 뒤 제작 시작)
  *   받은 팩토리의 진행 단계(2026-12-03, DB 0097): request_stage (팩토리 프로젝트 — from · to = 진행 단계)
+ *   고객 전용 링크(2026-12-04, DB 0099): customer_link_created · customer_link_closed (대상 customer_link, 토큰은 싣지 않는다)
  */
 
 import { insertOne, selectOne } from './supabase.js';

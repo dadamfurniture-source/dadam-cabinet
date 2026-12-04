@@ -60,6 +60,8 @@ export const NOTIFICATION_KINDS = Object.freeze([
   // 0097 (2026-12-03 전체 워크플로우 3차) — 받은 팩토리의 진행 단계 → 영업 사원 · 영업 사원이 정한 설치 날 → 받은 팩토리
   'production_stage',
   'production_install',
+  // 0099 (2026-12-04 전체 워크플로우 4차) — 실측 일정이 잡힘 · 바뀜 · 내일 실측 → 그 실측을 갈 구성원(없으면 프로젝트 담당자)
+  'measure_visit',
 ]);
 
 /** 작업자 알림 — 업체 없이(company_id 비움) 넣고 업체 없는 기기로 간다 (DB notification_outbox_company_check, 0023) */
@@ -564,6 +566,31 @@ function productionInstall({ change, item } = {}) {
   return text ? { title: text[0], body: text[1], url: FACTORY_REQUESTS_URL } : null;
 }
 
+/** 실측 날 — 한국 시간 「12.10(수) 14:00」, 모르면 '' */
+export function measureWhen(iso) {
+  const t = Date.parse(iso || '');
+  if (!Number.isFinite(t)) return '';
+  const k = new Date(t + 9 * 3600 * 1000);
+  const hh = String(k.getUTCHours()).padStart(2, '0');
+  const mm = String(k.getUTCMinutes()).padStart(2, '0');
+  return `${k.getUTCMonth() + 1}.${k.getUTCDate()}(${WEEKDAY[k.getUTCDay()]}) ${hh}:${mm}`;
+}
+
+/**
+ * 실측 일정 — 그 실측을 갈 구성원(없으면 프로젝트 담당자)에게 (0099).
+ * { change: set(새로 잡힘) | moved(날짜 바뀜) | tomorrow(하루 전), at: 실측 시각 ISO } — 고객 이름 · 주소 · 메모는 싣지 않는다
+ */
+function measureVisit({ change, at } = {}) {
+  const when = measureWhen(at);
+  if (!when) return null;
+  const text = {
+    set: ['실측 일정', `실측 일정이 잡혔습니다 · ${when}. 프로젝트에서 확인해 주세요.`],
+    moved: ['실측 일정 바뀜', `실측 일정이 바뀌었습니다 · ${when}. 프로젝트에서 확인해 주세요.`],
+    tomorrow: ['내일 실측', `내일 실측이 있습니다 · ${when}. 프로젝트에서 확인해 주세요.`],
+  }[change];
+  return text ? { title: text[0], body: text[1], url: COMPANY_PROJECT_URL } : null;
+}
+
 /** 설계 저장 · 학습 길 점검이 막힌 날 — 다담 본사 대표 · 실장에게 (막힌 걸음 수만, 무엇이 막혔는지는 화면에서) */
 function systemCheckFailed({ failed } = {}) {
   if (!Number.isInteger(failed) || failed < 1) return null;
@@ -687,6 +714,7 @@ const BUILDERS = Object.freeze({
   topup_expiring: topupExpiring,
   production_stage: productionStage,
   production_install: productionInstall,
+  measure_visit: measureVisit,
 });
 
 /**

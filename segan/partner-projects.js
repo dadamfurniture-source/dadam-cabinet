@@ -661,6 +661,8 @@
   // 제작 의뢰 곁줄 (서버 next.request_note — 2026-12-03 전체 워크플로우 잇기 2차). 계약 전에 낸 의뢰가 남을 기다리는 동안
   // 내 일(견적 · 계약 · 계약금) 단추 아래에 한 줄: 「제작 의뢰 · 팩토리 답 기다림 · 9시간 남음」. 글은 서버 것 그대로
   var REQUEST_NOTE_KEYS = { hq: 1, factory: 1, held: 1 };
+  // 수주 창을 열 때 그 칸으로 옮기는 다음 할 일 (segan/orders.js open 의 focus — 2026-12-04 4차)
+  var NEXT_FOCUS = { install_date: 'install', report: 'report' };
 
   function requestNoteHtml(n) {
     var rn = n && n.request_note && typeof n.request_note === 'object' ? n.request_note : null;
@@ -746,9 +748,19 @@
     } else if (doc && UUID_RE.test(doc)) {
       act =
         '<button type="button" class="' + cls + '" data-act="next-order" data-id="' + esc(doc) + '">' + esc(label) + '</button>';
-    } else if (go.indexOf('order:') === 0 && UUID_RE.test(go.slice(6))) {
+    } else if (n.act && typeof n.act === 'object' && n.act.kind === 'work' && p.id && canWorkOn(p)) {
+      // 작업 배정 (2026-12-04 4차) — 수주 창 대신 그 프로젝트의 「작업 배정」 칸을 바로 연다 (못 열면 수주 창 — data-id)
       act =
-        '<button type="button" class="' + cls + '" data-act="next-sheet" data-id="' + esc(go.slice(6)) + '">' + esc(label) + '</button>';
+        '<button type="button" class="' + cls + '" data-act="work" data-for="' + esc(p.id) + '" data-project="' + esc(p.id) + '"' +
+        (go.indexOf('order:') === 0 && UUID_RE.test(go.slice(6)) ? ' data-id="' + esc(go.slice(6)) + '"' : '') +
+        ' data-next="' + esc(n.key) + '">' + esc(label) + '</button>';
+    } else if (go.indexOf('order:') === 0 && UUID_RE.test(go.slice(6))) {
+      // 설치일 정하기 · 완료 보고 — 수주 창을 열고 그 칸으로 (2026-12-04 4차)
+      var focus = own(NEXT_FOCUS, n.key) ? NEXT_FOCUS[n.key] : '';
+      act =
+        '<button type="button" class="' + cls + '" data-act="next-sheet" data-id="' + esc(go.slice(6)) + '"' +
+        (focus ? ' data-focus="' + focus + '"' : '') +
+        '>' + esc(label) + '</button>';
     } else if (go.indexOf('planner') === 0) {
       var href = plannerUrl(go);
       act = href
@@ -766,17 +778,20 @@
   }
 
   /** 다른 칸에서 다음 할 일 단추를 눌렀다 — 프로젝트 줄에서 누른 것과 같다 */
-  function runNext(act, id) {
+  function runNext(act, id, focus) {
     if (J.busy || !J.data) return;
-    if (act === 'next-sheet') return nextSheet(id);
+    if (act === 'next-sheet') return nextSheet(id, focus);
     if (act === 'next-order') return nextOrder(id);
     if (act === 'next-visit-done') return doVisit(id, 'PATCH', { status: 'done' }, TEXT.doneVisitDone);
   }
 
-  /** 다음 할 일 — 수주 창 열기 (계약금 입금 적기 · 생산 시작 · 설치로 넘기기 · 설치 완료 · 승인). 못 열면 계약 화면으로 */
-  async function nextSheet(id) {
+  /**
+   * 다음 할 일 — 수주 창 열기 (계약금 입금 적기 · 생산 시작 · 설치로 넘기기 · 설치 완료 · 승인). 못 열면 계약 화면으로.
+   * focus = 'install' (설치일 정하기) · 'report' (완료 보고) — 열고 그 칸으로 옮긴다
+   */
+  async function nextSheet(id, focus) {
     var O = window.SeganOrders;
-    var ok = O && typeof O.open === 'function' ? await O.open(id) : false;
+    var ok = O && typeof O.open === 'function' ? await (focus ? O.open(id, { focus: focus }) : O.open(id)) : false;
     if (!ok) window.location.hash = '#p-contract';
   }
 
@@ -2159,7 +2174,13 @@
     var inList = !(J.detail && J.detail.el && J.detail.el.contains(el));
     if (inList && nextAct === 'visit') return openVisit(el.getAttribute('data-for') || '');
     if (inList && nextAct === 'status') return openStatus(el.getAttribute('data-for') || '');
-    if (nextAct === 'next-sheet') return nextSheet(el.getAttribute('data-id') || '');
+    // 다음 할 일 「작업 배정」 — 한 건 화면의 「작업 배정」 칸을 연다. 못 열면 수주 창 (2026-12-04 4차)
+    if (inList && nextAct === 'work') {
+      if (!openWork(el.getAttribute('data-for') || '') && el.getAttribute('data-id'))
+        nextSheet(el.getAttribute('data-id'));
+      return;
+    }
+    if (nextAct === 'next-sheet') return nextSheet(el.getAttribute('data-id') || '', el.getAttribute('data-focus') || '');
     if (nextAct === 'next-order') return nextOrder(el.getAttribute('data-id') || '');
     if (nextAct === 'next-visit-done')
       return doVisit(el.getAttribute('data-for') || '', 'PATCH', { status: 'done' }, TEXT.doneVisitDone);

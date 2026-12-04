@@ -365,6 +365,27 @@ describe('화면', () => {
     expect(calls.filter((c) => c.method !== 'GET')).toEqual([]); // 이 파일은 서버에 쓰지 않는다
   });
 
+  test('다음 할 일 4차 — 수주 창의 칸(data-focus)은 runNext 에 넘기고, 「작업 배정」은 openWork · 못 열면 수주 창', async () => {
+    const { runNext } = await load();
+    const PP = window.SeganPartnerProjects;
+    box().insertAdjacentHTML(
+      'beforeend',
+      '<div id="probe4"><button type="button" data-act="next-sheet" data-id="ord-1" data-focus="report">완료 보고</button>' +
+        '<button type="button" data-act="work" data-for="p-1" data-project="p-1" data-id="ord-2">작업 배정</button></div>'
+    );
+    const [report, work] = [...box().querySelectorAll('#probe4 button')];
+    report.click();
+    expect(runNext).toHaveBeenLastCalledWith('next-sheet', 'ord-1', 'report');
+    PP.openWork = jest.fn(() => true);
+    runNext.mockClear();
+    work.click();
+    expect(PP.openWork).toHaveBeenCalledWith('p-1');
+    expect(runNext).not.toHaveBeenCalled();
+    PP.openWork = jest.fn(() => false);
+    box().querySelector('#probe4 [data-act="work"]').click();
+    expect(runNext).toHaveBeenLastCalledWith('next-sheet', 'ord-2');
+  });
+
   test('프로젝트 이름 — 프로젝트 한 건 창이 있으면 누르는 단추, 누르면 그 창 (없으면 글자만)', async () => {
     await load();
     expect(box().querySelector('[data-act="project"]')).toBeNull();

@@ -1568,6 +1568,48 @@ describe('팩토리 — 받은 의뢰의 진행 단계 · 고객 · 완료 보�
   const row = () => fbox().querySelector(`[data-offer="${O1}"]`);
   const labels = (root) => [...root.querySelectorAll('button')].map((b) => b.textContent);
 
+  test('제작 중 묶음 (2026-12-04 4차) — 완료 보고 전 받은 의뢰는 「제작 대기」 다음 「제작 중」, 완료 보고 · 못 받음은 「지난 의뢰」. work_stage 칸이 없는 옛 서버 줄은 지난 의뢰', async () => {
+    const H1 = '55555555-5555-4555-8555-555555555581';
+    const A2 = '55555555-5555-4555-8555-555555555582';
+    const A3 = '55555555-5555-4555-8555-555555555583';
+    const D1 = '55555555-5555-4555-8555-555555555584';
+    const held = offer(H1, { state: 'held', expires_at: null, can_act: false, can_decline: true, responded_at: '2026-11-08T02:00:00Z' });
+    const making = acceptedOffer({ work_stage: 'in_production', stage_at: '2026-11-08T05:00:00Z', next_stages: ['shipped', 'installed'] });
+    const fresh = { ...acceptedOffer(), id: A2 }; // 받음 (work_stage null)
+    const done = { ...acceptedOffer({ work_stage: 'done', next_stages: [], can_stage: false, can_report: false }), id: A3 };
+    const declined = offer(D1, { state: 'declined', note: null, design: null, can_act: false });
+    await loadF({ factory: () => items([declined, done, making, offer(R1), fresh, held]) });
+    const F = window.SeganFactoryRequests;
+    const parts = F.splitItems([declined, done, making, offer(R1, { expires_at: '2026-11-10T01:00:00Z' }), fresh, held], NOW);
+    expect(parts.open.map((x) => x.id)).toEqual([R1]);
+    expect(parts.held.map((x) => x.id)).toEqual([H1]);
+    expect(parts.making.map((x) => x.id)).toEqual([O1, A2]);
+    expect(parts.past.map((x) => x.id)).toEqual([D1, A3]);
+    // 옛 서버(DB 0097 전) — 받은 줄에 work_stage 칸 자체가 없다 → 예전처럼 지난 의뢰
+    const legacy = offer(R2, { state: 'accepted', expires_at: null, can_act: false });
+    expect('work_stage' in legacy).toBe(false);
+    expect(F.isMaking(legacy)).toBe(false);
+    expect(F.splitItems([legacy], NOW).past.map((x) => x.id)).toEqual([R2]);
+    expect(F.isMaking(making)).toBe(true);
+    expect(F.isMaking(fresh)).toBe(true);
+    expect(F.isMaking(done)).toBe(false);
+    expect(F.isMaking(held)).toBe(false);
+    // 화면 — 묶음 제목 차례와 줄 차례
+    expect([...fbox().querySelectorAll('.me-pt-title')].map((t) => t.textContent)).toEqual([
+      '제작 대기 · 계약금 전',
+      '제작 중',
+      '지난 의뢰',
+    ]);
+    expect(fbox().querySelector('[data-making-title]').textContent).toBe('제작 중');
+    expect([...fbox().querySelectorAll('[data-offer]')].map((r) => r.getAttribute('data-offer'))).toEqual([R1, H1, O1, A2, D1, A3]);
+    const makingList = fbox().querySelector('[data-making-title]').nextElementSibling;
+    expect([...makingList.querySelectorAll('[data-offer]')].map((r) => r.getAttribute('data-offer'))).toEqual([O1, A2]);
+    // 제작 중이 없으면 제목도 없다
+    await loadF({ factory: () => items([done, legacy]) });
+    expect(fbox().querySelector('[data-making-title]')).toBeNull();
+    expect([...fbox().querySelectorAll('.me-pt-title')].map((t) => t.textContent)).toEqual(['지난 의뢰']);
+  }, 30000);
+
   test('순수 값 — 단계 칸 · 단추 · 설치 날 글 · 전화 주소 · 보고 칸 검사', async () => {
     await loadF();
     const F = window.SeganFactoryRequests;
