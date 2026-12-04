@@ -1,0 +1,164 @@
+{
+  "title": "0099 고객 전용 링크 — 프로젝트마다 살아 있는 링크 하나, 내용은 그대로, 닫은 링크는 다시 열지 못함, 서버만 읽음 · 알림 종류 measure_visit (scripts/rls-probe.mjs --migration database/migrations/0099_customer_link.sql --probe database/probes/0099-customer-link.json)",
+  "ids": [
+    "company_x",
+    "cust_x",
+    "proj_a",
+    "proj_b",
+    "proj_c",
+    "link_a",
+    "link_c"
+  ],
+  "users": [
+    "x_owner_user"
+  ],
+  "setup": [
+    "INSERT INTO public.companies (id, kind, name, plan, status) VALUES ({{company_x}}, 'partner', 'probe X', 'agent', 'active')",
+    "INSERT INTO public.company_members (company_id, user_id, role, status) VALUES ({{company_x}}, {{x_owner_user}}, 'owner', 'active')",
+    "INSERT INTO public.customers (id, company_id, name) VALUES ({{cust_x}}, {{company_x}}, 'probe')",
+    "INSERT INTO public.projects (id, company_id, customer_id, title) VALUES ({{proj_a}}, {{company_x}}, {{cust_x}}, 'probe a'), ({{proj_b}}, {{company_x}}, {{cust_x}}, 'probe b'), ({{proj_c}}, {{company_x}}, {{cust_x}}, 'probe c')",
+    "INSERT INTO public.project_customer_links (id, company_id, project_id, token_hash, created_by) VALUES ({{link_a}}, {{company_x}}, {{proj_a}}, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', {{x_owner_user}}), ({{link_c}}, {{company_x}}, {{proj_c}}, 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', {{x_owner_user}})",
+    "UPDATE public.project_customer_links SET closed_at = now(), closed_by = {{x_owner_user}} WHERE id = {{link_c}}"
+  ],
+  "roles": {
+    "x_owner": {
+      "role": "authenticated",
+      "user": "x_owner_user"
+    },
+    "service_role": {
+      "role": "service_role"
+    }
+  },
+  "checks": [
+    {
+      "name": "새 링크 넣기 — 된다",
+      "sql": "insert into public.project_customer_links (company_id, project_id, token_hash) values ({{company_x}}, {{proj_b}}, 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "ok"
+      }
+    },
+    {
+      "name": "한 프로젝트에 살아 있는 링크 둘 — 막힘",
+      "sql": "insert into public.project_customer_links (company_id, project_id, token_hash) values ({{company_x}}, {{proj_a}}, 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23505"
+      }
+    },
+    {
+      "name": "닫힌 링크가 있는 프로젝트에 새 링크 — 된다",
+      "sql": "insert into public.project_customer_links (company_id, project_id, token_hash) values ({{company_x}}, {{proj_c}}, 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "ok"
+      }
+    },
+    {
+      "name": "닫힌 채로 넣기 — 막힘",
+      "sql": "insert into public.project_customer_links (company_id, project_id, token_hash, closed_at) values ({{company_x}}, {{proj_b}}, 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', now())",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "해시 모양이 아니면 막힘",
+      "sql": "insert into public.project_customer_links (company_id, project_id, token_hash) values ({{company_x}}, {{proj_b}}, 'not-a-hash')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "링크 해시 바꾸기 — 막힘",
+      "sql": "update public.project_customer_links set token_hash = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' where id = {{link_a}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "연 때 적기 — 된다",
+      "sql": "update public.project_customer_links set last_opened_at = now() where id = {{link_a}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "rows:1"
+      }
+    },
+    {
+      "name": "링크 닫기 — 된다",
+      "sql": "update public.project_customer_links set closed_at = now(), closed_by = {{x_owner_user}} where id = {{link_a}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "rows:1"
+      }
+    },
+    {
+      "name": "닫은 링크 다시 열기 — 막힘",
+      "sql": "update public.project_customer_links set closed_at = NULL where id = {{link_c}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "닫은 링크에 연 때 적기 — 막힘",
+      "sql": "update public.project_customer_links set last_opened_at = now() where id = {{link_c}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:22023"
+      }
+    },
+    {
+      "name": "업체 구성원(로그인)도 표를 직접 읽지 못한다 — 서버만",
+      "sql": "select count(*) from public.project_customer_links",
+      "roles": [
+        "x_owner"
+      ],
+      "expect": {
+        "x_owner": "deny"
+      }
+    },
+    {
+      "name": "프로젝트를 줄째 지우면 링크도 같이 지워진다",
+      "sql": "delete from public.projects where id = {{proj_a}}; select count(*) from public.project_customer_links where project_id = {{proj_a}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "0"
+      }
+    },
+    {
+      "name": "알림 종류 — measure_visit 이 들어 있고 0097 둘도 그대로",
+      "sql": "select (d like '%measure_visit%' and d like '%production_stage%' and d like '%production_install%' and d like '%topup_expiring%')::text from (select pg_get_constraintdef(oid) as d from pg_constraint where conname = 'notification_outbox_kind_check') x",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "true"
+      }
+    }
+  ]
+}
