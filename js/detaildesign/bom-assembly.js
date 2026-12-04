@@ -1321,7 +1321,8 @@
     // 2026-11-20 사장님 「오픈장은 기본 570」 — 오픈 · 밥솥 상자는 몸통 깊이 + 20 (이웃 도어 자리, bom-open-cabinet-rules FRONT_PLUS).
     //   뒤끝은 몸통 뒤끝 그대로(뒤는 띄운다), 앞으로 20 나온다 — 측판 길이가 몸통 깊이(mod.d) + 20 일 때만. 홈카페장 · 빌트인 오븐장 · 옛 행은 예전처럼 가운데
     const bodyD = parseFloat(mod.d);
-    const FP = OpenRules && OpenRules.RULES && OpenRules.RULES.FRONT_PLUS;
+    //   빌트인 오븐장은 + 20 그대로 (2026-12-04 대표님 「570」 — BUILTIN_OVEN.FRONT_PLUS)
+    const FP = OpenRules && OpenRules.RULES && (bi ? OpenRules.RULES.BUILTIN_OVEN.FRONT_PLUS : OpenRules.RULES.FRONT_PLUS);
     //   빌트인 오븐장 (2026-11-21 사장님 「측판 깊이 570」 · 「오븐 칸만 뒤로」): 앞으로 20 은 같고, 니치가 깊으면 측판이 몸통 뒤끝보다 뒤로 더 나간다 (ext)
     //   2026-12-04 대표님 「도어 18T + 5」: 앞으로 23 (틈 5 + 도어 18) — 이웃 도어 앞면과 같은 면.
     //   홈카페장: 도어 없으면 오픈장처럼 + 23, 도어 있으면 측판 = 몸통 (plus 0 — 보통 장처럼 몸통 앞 + 틈 5 + 도어, bom-homecafe-rules)
