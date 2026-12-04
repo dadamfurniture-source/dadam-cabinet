@@ -243,6 +243,7 @@ import {
   keepAssigneeName, syncJobWithSchedule, recruitScheduleWorkers,
 } from './work/schedule-link.js';
 import { listProjectWork, assignProjectWork, patchProjectWork, inviteProjectWork, recruitProjectWork } from './work/project-work.js';
+import { syncMeasurePhotos } from './planner-measure-photos.js';
 import { listDesignWorkSheets, memoForPrint, putSheetMemo, sitePhotosOf, SITE_PHOTO_DOC_TYPE } from './work/job-sheet.js';
 import { issueDesignSheet } from './work/sheet-issue.js';
 import { approveCompanyApplication, rejectCompanyApplication } from './work/recruit.js';
@@ -585,7 +586,7 @@ async function handlePrintDocument(request, env, { params, user }) {
   const top = needsTop ? await loadCountertopContext(env, { doc, snapshot }) : null;
   // 철거 · 납품 지시서 — ?job= 이면 그 작업 줄의 사무실 메모를 같이 (그 문서의 설계 · 종류의 작업일 때만 — src/work/job-sheet.js)
   const memo = SITE_ORDER_TYPES.includes(doc.doc_type) ? await memoForPrint(env, { doc, jobId: new URL(request.url).searchParams.get('job') }) : '';
-  // 철거 지시서 — 팩토리가 그 설계에 올려 둔 현장 사진 (열 때 읽는 1시간 서명 주소 — src/work/job-sheet.js sitePhotosOf)
+  // 철거 지시서 — 현장 사진 한 장 (실측 단계 → 플래너 현장사진 → 고객 연출컷 사진, 열 때 읽는 1시간 서명 주소 — src/work/job-sheet.js sitePhotosOf)
   const sitePhotos = doc.doc_type === SITE_PHOTO_DOC_TYPE ? await sitePhotosOf(env, { design }) : null;
   return htmlResponse(request, env, renderDocument(doc, snapshot, { toolbar: true, pack, top, memo, sitePhotos, ...assets }));
 }
@@ -1815,6 +1816,8 @@ const router = createRouter([
   { method: 'GET',    path: '/planner/drafts/:id/app-state',       auth: 'jwt', handler: workRoute(getAppState) },
   { method: 'PUT',    path: '/planner/drafts/:id/app-state',       auth: 'jwt', handler: workRoute(putAppState) },
   { method: 'POST',   path: '/planner/drafts/:id/photos',          auth: 'jwt', handler: rawRoute(addPlannerPhoto, 201) },
+  // 실측 단계 사진 → 플래너 현장사진 자동 사본 (2026-12-04 대표님 — src/planner-measure-photos.js)
+  { method: 'POST',   path: '/planner/drafts/:id/measure-photos',  auth: 'jwt', handler: workRoute(syncMeasurePhotos) },
   { method: 'GET',    path: '/planner/drafts/:id/photos/:file',    auth: 'jwt', handler: handleReadPlannerPhoto },
   { method: 'DELETE', path: '/planner/drafts/:id/photos/:file',    auth: 'jwt', handler: workRoute(deletePlannerPhoto) },
   { method: 'GET',    path: '/planner/my-modules',                 auth: 'jwt', handler: workRoute(listMyModules) },

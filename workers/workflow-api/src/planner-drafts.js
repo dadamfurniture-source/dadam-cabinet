@@ -283,7 +283,7 @@ async function draftOf(env, companyId, id) {
   return selectOne(env, 'planner_drafts', { company_id: `eq.${companyId}`, id: `eq.${id}`, select: '*' });
 }
 
-function assertEditor(draft, user, canManage) {
+export function assertEditor(draft, user, canManage) {
   if (canManage || (draft.created_by && draft.created_by === user.id)) return;
   throw new ForbiddenError('설계를 만든 사람이나 대표 · 실장만 고칩니다', 'not_draft_editor');
 }
@@ -442,7 +442,7 @@ export async function discardDraft(env, { user, params }) {
 }
 
 /** 살아 있는 설계 — 없거나 버렸으면 404 */
-async function liveDraftOf(env, companyId, id) {
+export async function liveDraftOf(env, companyId, id) {
   const d = await draftOf(env, companyId, id);
   if (!d || d.discarded_at) throw new NotFoundError('그 설계가 없습니다');
   return d;

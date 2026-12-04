@@ -9,10 +9,10 @@
  * 앱에 이미 같은 플래너 설계가 있으면 그 현장 정보 · 일정 · 현장 사진을 읽기만 한다 (없으면 「미입력」 그대로).
  * 보내는 사람 · 등급 규칙은 보내기 · 발행과 같다 (senderCompanyOf · assertDocPlan).
  */
-import { ValidationError } from './supabase.js';
+import { ValidationError, selectOne } from './supabase.js';
 import { validateSnapshotInput, deriveCounts, crossCheckSummary, validateCutPlan, validateAssembly } from './snapshots.js';
 import { DOC_TYPES, assertDocPlan, docPayloadOf, renderDocument, SITE_ORDER_TYPES } from './documents.js';
-import { senderCompanyOf, findDesign, duplicatePartIds, plannerRendersOf, REF_RE } from './planner-handoff.js';
+import { senderCompanyOf, findDesign, duplicatePartIds, plannerRendersOf, REF_RE, PLANNER_SOURCE } from './planner-handoff.js';
 import { itemUniqueIdOf, workOrderTotals } from './work-order-data.js';
 import { normalizePack, WORK_ORDER_PACKS } from './templates/work-order.js';
 import { getSiteInfo, listSchedulesForDoc } from './site-info.js';
@@ -66,6 +66,22 @@ export function withBanner(html) {
   if (at < 0) return BANNER + s;
   const end = s.indexOf('>', at) + 1;
   return s.slice(0, end) + BANNER + s.slice(end);
+}
+
+/**
+ * 앱에 아직 안 보낸 플래너 설계의 미리보기용 설계 모양 — 현장 사진 차례(job-sheet.js sitePhotosOf)가 읽는 칸만.
+ *   프로젝트 = 플래너 설계가 이어진 프로젝트(model.projectId — 저장할 때 내 팩토리 프로젝트인지 본다). 못 읽으면 null.
+ */
+async function previewDesignOf(env, companyId, ref) {
+  if (!ref) return null;
+  try {
+    const d = await selectOne(env, 'planner_drafts', { company_id: `eq.${companyId}`, id: `eq.${ref}`, discarded_at: 'is.null', select: 'id,project_id:model->>projectId' });
+    if (!d) return null;
+    const pid = typeof d.project_id === 'string' && /^[0-9a-f-]{36}$/i.test(d.project_id) ? d.project_id : null;
+    return { id: null, company_id: companyId, source: PLANNER_SOURCE, source_ref: d.id, project_id: pid };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -125,7 +141,8 @@ export async function previewPlannerDoc(env, { user, body }) {
 
   const needsTop = (docType === 'work_order' && (pack === 'top' || pack === 'all')) || (docType === 'installation_order' && !!renderPayload.drawing_version);
   const top = needsTop ? await loadCountertopContext(env, { doc, snapshot }) : null;
-  const sitePhotos = docType === 'demolition_order' && designId ? await sitePhotosOf(env, { designId, companyId }) : null;
+  // 철거 지시서 현장 사진 한 장 — 앱에 보낸 설계면 그 설계, 아직이면 플래너 설계 · 그 설계가 이어진 프로젝트로 (사무실 미리보기 = 세 차례)
+  const sitePhotos = docType === 'demolition_order' ? await sitePhotosOf(env, designId ? { designId, companyId } : { design: await previewDesignOf(env, companyId, ref) }) : null;
   const html = renderDocument(doc, snapshot, { toolbar: false, pack: pack || 'all', top, memo: '', sitePhotos, renderUrls: urls });
   return { doc_type: docType, pack, html: withBanner(html), site: !!(site.site_info), site_order: SITE_ORDER_TYPES.includes(docType) };
 }

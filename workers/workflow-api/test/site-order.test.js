@@ -171,21 +171,24 @@ test('작업자 보기 — 가린 주문 이름, 주소 · 연락처는 열렸�
 
 const DRAFT = 'kitchen-ab12';
 const SIGNED = (file) => `https://x.supabase.co/storage/v1/object/sign/planner-photos/${HQ}/${DRAFT}/${file}?token=T`;
-const imgs = (html) => [...html.matchAll(/<img src="([^"]+)" alt="현장 사진 \d+">/g)].map((m) => m[1]);
+const imgs = (html) => [...html.matchAll(/<img src="([^"]+)" alt="현장 사진">/g)].map((m) => m[1]);
 const sheetCount = (html) => html.split('<div class="sheet">').length - 1;
 
-test('철거 지시서 — 현장 사진: 있으면 다음 장에 싣고 없으면 표지에 「없음」 한 줄, 납품 지시서에는 없다', () => {
-  const photos = [{ url: `${SIGNED('photo-aaaa-0001.jpg')}&n=1`, w: 4000, h: 3000 }, { url: SIGNED('photo-aaaa-0002.png') }, { url: '' }, null];
+test('철거 지시서 — 현장 사진: 한 장만 다음 장에 출처와 같이 싣고 없으면 표지에 「없음」 한 줄, 납품 지시서에는 없다', () => {
+  const photos = [{ url: `${SIGNED('photo-aaaa-0001.jpg')}&n=1`, w: 4000, h: 3000, tier: 'measure', label: '영업 실측 단계 사진' }, { url: SIGNED('photo-aaaa-0002.png'), label: '플래너 현장사진' }, { url: '' }, null];
   const html = renderDocument(siteDoc('demolition_order'), SNAPSHOT, { toolbar: false, sitePhotos: photos });
-  assert.deepEqual(imgs(html), [`${SIGNED('photo-aaaa-0001.jpg')}&amp;n=1`, SIGNED('photo-aaaa-0002.png')], '주소는 글자로 (& 는 바꿔 싣는다)');
-  assert.match(strip(html), /특기 사항 주말 작업 불가 현장 사진 2장 — 다음 장 품목 /);
-  assert.match(strip(html), /현장 사진 철거할 자리 — 팩토리가 설계에 올려 둔 사진 현장 사진 1 현장 사진 2 /);
+  assert.deepEqual(imgs(html), [`${SIGNED('photo-aaaa-0001.jpg')}&amp;n=1`], '첫 장만 · 주소는 글자로 (& 는 바꿔 싣는다)');
+  assert.match(strip(html), /특기 사항 주말 작업 불가 현장 사진 1장 — 다음 장 \(영업 실측 단계 사진\) 품목 /);
+  assert.match(strip(html), /현장 사진 철거할 자리 — 영업 실측 단계 사진 → 플래너 현장사진 → 고객이 연출컷에서 올린 사진 차례로 한 장 영업 실측 단계 사진 /);
   const none = renderDocument(siteDoc('demolition_order'), SNAPSHOT, { toolbar: false, sitePhotos: [] });
   assert.equal(sheetCount(html), sheetCount(none) + 1, '사진 장은 사진이 있을 때만');
   assert.match(strip(none), /현장 사진 없음 품목 /);
   assert.deepEqual(imgs(none), []);
   // 사진을 넘기지 않아도 (못 읽었을 때) 같은 「없음」
   assert.equal(renderDocument(siteDoc('demolition_order'), SNAPSHOT, { toolbar: false }), none);
+  // 출처 글이 없으면 「현장 사진」
+  const bare = renderDocument(siteDoc('demolition_order'), SNAPSHOT, { toolbar: false, sitePhotos: [{ url: SIGNED('photo-aaaa-0002.png') }] });
+  assert.match(strip(bare), /현장 사진 1장 — 다음 장 품목 /);
   // 납품 지시서는 사진을 넘겨도 싣지 않는다 (처리방침에 적은 것은 철거 작업자뿐)
   const dv = renderDocument(siteDoc('delivery_order'), SNAPSHOT, { toolbar: false, sitePhotos: photos });
   assert.equal(dv, renderDocument(siteDoc('delivery_order'), SNAPSHOT, { toolbar: false }));
@@ -345,9 +348,10 @@ async function withDb(db, fn, { rejectRole = false } = {}) {
     const hit = companyRoute(u, { members: MEMBERS }) || (u.includes('/admin_roles?') ? json([]) : null);
     if (hit) return hit;
     // 비공개 버킷 서명 주소 (현장 사진) — signFail 이면 저장소가 거절한다
-    if (method === 'POST' && u === `${ENV.SUPABASE_URL}/storage/v1/object/sign/planner-photos`) {
+    const signBucket = method === 'POST' && u.startsWith(`${ENV.SUPABASE_URL}/storage/v1/object/sign/`) ? u.slice(`${ENV.SUPABASE_URL}/storage/v1/object/sign/`.length) : null;
+    if (signBucket) {
       if (db.signFail) return json({ message: 'boom' }, 500);
-      return json(body.paths.map((p) => ({ path: p, signedURL: `/object/sign/planner-photos/${p}?token=T` })));
+      return json(body.paths.map((p) => ({ path: p, signedURL: `/object/sign/${signBucket}/${p}?token=T` })));
     }
     const m = /\/rest\/v1\/([a-z_]+)(?:\?(.*))?$/.exec(u);
     if (!m || !db[m[1]]) throw new Error(`unexpected fetch ${method} ${u}`);
@@ -458,14 +462,15 @@ function plannerDb(over = {}) {
 }
 const photoCalls = (calls) => calls.filter((c) => /planner_drafts|planner_draft_photos|\/storage\//.test(c.url));
 
-test('작업자 꾸러미 — 철거 지시서의 현장 사진: 현장사진만 · 지운 것 빼고, 주소와 같은 때에만 읽는다', async () => {
+test('작업자 꾸러미 — 철거 지시서의 현장 사진: 플래너 현장사진 가운데 가장 새 한 장 (지운 것 빼고), 주소와 같은 때에만 읽는다', async () => {
   await withDb(plannerDb(), async (calls) => {
     const dm = await pack(A_DM);
-    assert.deepEqual(imgs(dm), [SIGNED('photo-aaaa-0001.jpg'), SIGNED('photo-aaaa-0006.jpg')], '플래너에 올린 차례 · 같은 파일은 한 번');
+    assert.deepEqual(imgs(dm), [SIGNED('photo-aaaa-0006.jpg')], '한 장 — 플래너에 나중에 넣은 것');
+    assert.match(strip(dm), /현장 사진 1장 — 다음 장 \(플래너 현장사진\)/);
     assert.doesNotMatch(dm, /고객 메모가 섞일 수 있는 글/, '사진 글은 싣지 않는다');
     const sign = calls.filter((c) => /\/storage\//.test(c.url));
     assert.equal(sign.length, 1);
-    assert.deepEqual(sign[0].body, { expiresIn: 3600, paths: [`${HQ}/${DRAFT}/photo-aaaa-0001.jpg`, `${HQ}/${DRAFT}/photo-aaaa-0006.jpg`] });
+    assert.deepEqual(sign[0].body, { expiresIn: 3600, paths: [`${HQ}/${DRAFT}/photo-aaaa-0006.jpg`, `${HQ}/${DRAFT}/photo-aaaa-0001.jpg`] });
     // 플래너 설계는 사진 목록 칸만 읽는다 (설계 본문 전체를 읽지 않는다)
     assert.match(calls.find((c) => /\/planner_drafts\?/.test(c.url)).url, /select=id,photos:model->photos/);
     // 끝나고 7일이 지난 배정 — 사진을 읽지도 않는다
@@ -479,6 +484,48 @@ test('작업자 꾸러미 — 철거 지시서의 현장 사진: 현장사진만
     assert.deepEqual(imgs(await pack(A_DV)), []);
     assert.deepEqual(photoCalls(calls.slice(mark)), []);
     assert.equal(calls.filter((c) => c.method !== 'GET' && !/\/storage\//.test(c.url)).length, 0, '읽기만');
+  });
+});
+
+test('작업자 꾸러미 — 현장 사진 차례 (2026-12-04 대표님): ① 영업 실측 단계 사진 ② 플래너 현장사진(고치지 않은 실측 사본 뺌) — 고객 연출컷 사진은 작업자에게 안 간다', async () => {
+  const PROJ = 'b0000000-0000-4000-8000-000000000001';
+  const FILE_OLD = 'b0000000-0000-4000-8000-0000000000f1';
+  const FILE_NEW = 'b0000000-0000-4000-8000-0000000000f2';
+  const measureRow = (id, created_at, extra = {}) => ({ id, company_id: HQ, project_id: PROJ, stage: 'measure', path: `${HQ}/${PROJ}/${id}.jpg`, created_at, deleted_at: null, ...extra });
+  const copy = (fileId, edited) => ({ id: `m-${fileId}`, kind: 'site', file: `measure-${fileId}.jpg`, addedAt: '2026-12-04T01:00:00.000Z', source: Object.assign({ type: 'measure', fileId }, edited ? { edited: true } : {}) });
+  const photo = (file) => ({ company_id: HQ, draft_id: DRAFT, file, width: 4000, height: 3000, deleted_at: null });
+  const consult = { id: 'c-copy', company_id: HQ, project_id: PROJ, origin_consultation_id: null, generation_id: 'g1', third_party_agreed_at: '2026-12-01T00:00:00.000Z', consent_version: 'v3', created_at: '2026-12-01T00:00:00.000Z' };
+  const db = (over) => plannerDb({
+    designs: [{ id: 'D1', user_id: HQ_OWNER, company_id: HQ, source: 'planner-lite', source_ref: DRAFT, project_id: PROJ }],
+    project_files: [measureRow(FILE_OLD, '2026-12-01T00:00:00.000Z'), measureRow(FILE_NEW, '2026-12-02T00:00:00.000Z'), measureRow('b0000000-0000-4000-8000-0000000000f3', '2026-12-03T00:00:00.000Z', { stage: 'install' }), measureRow('b0000000-0000-4000-8000-0000000000f4', '2026-12-03T00:00:00.000Z', { deleted_at: '2026-12-03T01:00:00.000Z' })],
+    consultations: [consult],
+    generations: [{ id: 'g1', inputs: { room: { path: 'u1/g1/room.jpg' } } }],
+    ...over,
+  });
+  // ① 실측 단계 사진 — 가장 새 것 (다른 단계 · 지운 것 빼고)
+  await withDb(db(), async (calls) => {
+    const dm = await pack(A_DM);
+    assert.deepEqual(imgs(dm), [`${ENV.SUPABASE_URL}/storage/v1/object/sign/project-files/${HQ}/${PROJ}/${FILE_NEW}.jpg?token=T`]);
+    assert.match(strip(dm), /현장 사진 1장 — 다음 장 \(영업 실측 단계 사진\)/);
+    assert.equal(calls.filter((c) => /planner_drafts/.test(c.url)).length, 0, '1번이 있으면 플래너 사진을 읽지 않는다');
+  });
+  // ② 실측 사진이 없으면 플래너 현장사진 — 고치지 않은 실측 사본(더 새 것)은 빼고 사람이 올린 것
+  const drafts = (photos) => [{ company_id: HQ, id: DRAFT, discarded_at: null, photos }];
+  await withDb(db({ project_files: [], planner_drafts: drafts([{ id: 'p1', kind: 'site', file: 'photo-aaaa-0001.jpg', addedAt: '2026-11-01T00:00:00.000Z' }, copy(FILE_NEW, false)]), planner_draft_photos: [photo('photo-aaaa-0001.jpg'), photo(`measure-${FILE_NEW}.jpg`)] }), async () => {
+    const dm = await pack(A_DM);
+    assert.deepEqual(imgs(dm), [SIGNED('photo-aaaa-0001.jpg')]);
+    assert.match(strip(dm), /\(플래너 현장사진\)/);
+  });
+  // 고친 실측 사본은 2번 — 더 새면 그것
+  await withDb(db({ project_files: [], planner_drafts: drafts([{ id: 'p1', kind: 'site', file: 'photo-aaaa-0001.jpg', addedAt: '2026-11-01T00:00:00.000Z' }, copy(FILE_NEW, true)]), planner_draft_photos: [photo('photo-aaaa-0001.jpg'), photo(`measure-${FILE_NEW}.jpg`)] }), async () => {
+    assert.deepEqual(imgs(await pack(A_DM)), [SIGNED(`measure-${FILE_NEW}.jpg`)]);
+  });
+  // ③ 고객 연출컷 사진은 작업자 보기에 싣지 않는다 (처리방침 · 고객 동의의 받는 곳은 업체뿐) — 「없음」
+  await withDb(db({ project_files: [], planner_drafts: drafts([copy(FILE_NEW, false)]), planner_draft_photos: [photo(`measure-${FILE_NEW}.jpg`)] }), async (calls) => {
+    const dm = await pack(A_DM);
+    assert.deepEqual(imgs(dm), []);
+    assert.match(strip(dm), /현장 사진 없음/);
+    assert.equal(calls.filter((c) => /consultations|generations/.test(c.url)).length, 0, '고객 사진은 읽지도 않는다');
   });
 });
 
