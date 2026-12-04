@@ -147,7 +147,23 @@ function confirmationDecided({ approved } = {}) {
 }
 
 /** 업체 신청 — 신청한 사람에게. { status: meeting | approved | held, upgrade, rescheduled } */
-function partnerApplication({ status, upgrade = false, rescheduled = false } = {}) {
+function partnerApplication({ status, upgrade = false, register = false, rescheduled = false } = {}) {
+  // 회사 등록 요청(kind register — Expert · Agent 팩토리 → 본사 평가, 2026-12-04)
+  if (register) {
+    let text;
+    if (status === 'meeting') {
+      text = rescheduled
+        ? '회사 등록 미팅 일정이 바뀌었습니다. 내 정보에서 확인해 주세요.'
+        : '회사 등록 미팅이 잡혔습니다. 내 정보에서 일정을 확인해 주세요.';
+    } else if (status === 'approved') {
+      text = '본사 평가를 마쳤습니다. 내 정보에서 확인해 주세요.';
+    } else if (status === 'held') {
+      text = '회사 등록 요청이 보류되었습니다. 내 정보에서 확인해 주세요.';
+    } else {
+      return null;
+    }
+    return { title: '회사 등록', body: text, url: PARTNER_URL };
+  }
   let body;
   if (status === 'meeting') {
     body = rescheduled

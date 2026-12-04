@@ -48,10 +48,16 @@ const LIVE_SUBSCRIPTION = ['active', 'past_due', 'trialing'];
  * company_members.role 의 'manager'(실장)는 업체 안 직책이라 이 목록과 섞지 않는다.
  */
 const PLANS = Object.freeze(['manager', 'expert', 'agent']);
-/** 신청 없이 바로 결제해 시작하는 등급. 서로 바꾸기도 대표가 next_plan 예약으로 한다 (다음 결제일부터) */
-const SELF_SERVE_PLANS = Object.freeze(['manager', 'expert']);
-/** 업체 신청 → 미팅 → 본사 승인으로만 가는 등급 (partner_applications.plan 은 이것만) */
-const APPLICATION_PLAN = 'agent';
+/**
+ * 신청 없이 바로 결제해 시작하는 등급 — 셋 다 (2026-12-04 대표님: Agent 도 본사 확인 없이).
+ * 서로 바꾸기도 대표가 next_plan 예약으로 한다 (다음 결제일부터)
+ */
+const SELF_SERVE_PLANS = Object.freeze(['manager', 'expert', 'agent']);
+/**
+ * 회사 등록 요청(kind register → 본사 연락 · 미팅 · 평가)을 보내는 등급 — 고객 상담 분배를 받는 등급
+ * (2026-12-04 대표님 답. DB 0100 partner_applications_plan_check 와 같다)
+ */
+const REGISTER_PLANS = Object.freeze(['expert', 'agent']);
 /** 직원 초대를 만드는 등급 — 인력 관리는 Agent 만 (2026-11-09 대표님 결정). 있는 직원 · 열린 초대는 그대로 둔다 */
 export const STAFF_TOOL_PLANS = Object.freeze(['agent']);
 const planRank = (p) => (typeof p === 'string' ? PLANS.indexOf(p) : -1);
@@ -137,7 +143,9 @@ const MSG = Object.freeze({
   plan_staff: '직원 초대는 Agent 등급 팩토리에서 씁니다.',
   company_inactive: '팩토리가 활동 중이 아니어서 할 수 없습니다.',
   invalid_plan_change: '지금 등급에서는 그렇게 바꿀 수 없습니다.',
-  agent_reserved: 'Agent 승인 예약이 있습니다 — 먼저 예약을 취소해 주세요.',
+  no_company: '팩토리를 먼저 시작해 주세요.',
+  register_plan: '회사 등록 요청은 Expert · Agent 팩토리 대표가 보냅니다.',
+  already_registered: '이미 본사 평가를 마친 팩토리입니다.',
   invite_invalid: '초대 링크가 만료되었거나 더 이상 쓸 수 없습니다.',
   invalid_transition: '지금 신청 상태에서는 할 수 없는 처리입니다.',
   cannot_remove_self: '자기 자신은 내보낼 수 없습니다.',
@@ -511,38 +519,40 @@ async function getMe(env, { user }) {
   return { data };
 }
 
-/** POST /partner/apply */
+/**
+ * POST /partner/apply — 회사 등록 요청 (kind register). 활동 중인 Expert · Agent 팩토리 대표만.
+ *   팩토리 이름 · 지역은 팩토리 값(보낸 값은 보지 않는다), 대표자 · 연락처 · 사업자번호 · 소개는 보낸 값.
+ *   본사가 연락 · 현장 미팅 → 평가 마침(approved) | 보류(held). 등급 · 결제와는 상관없다.
+ *   이미 평가를 마친 팩토리는 409 already_registered (보류됐으면 다시 보낼 수 있다).
+ */
 async function apply(env, { user, body }) {
   const m = await activeMembership(env, user.id);
   if (isHq(m)) throw fail(409, 'hq_member', MSG.hq_member);
+  if (!isPartner(m)) throw fail(409, 'no_company', MSG.no_company);
+  if (m.role !== 'owner') throw fail(403, 'not_owner', MSG.not_owner);
+  const company = m.company;
+  if (company.status !== 'active') throw fail(409, 'company_inactive', MSG.company_inactive);
+  if (!REGISTER_PLANS.includes(company.plan)) throw fail(409, 'register_plan', MSG.register_plan);
   if (await hasOpenApplication(env, user.id))
     throw fail(409, 'application_open', MSG.application_open);
+  const done = await db(
+    env,
+    'GET',
+    `partner_applications?company_id=eq.${company.id}&kind=eq.register&status=eq.approved&select=id&limit=1`
+  );
+  if (done.length) throw fail(409, 'already_registered', MSG.already_registered);
 
-  // 신청은 Agent 하나 — 활동 중인 Manager · Expert 업체 대표는 upgrade 로 신청한다
-  let company = null;
-  if (m) {
-    const c = m.company;
-    if (
-      isPartner(m) &&
-      m.role === 'owner' &&
-      isLowerPlan(c.plan, APPLICATION_PLAN) &&
-      c.status === 'active'
-    )
-      company = c;
-    else throw fail(409, 'already_member', MSG.already_member);
-  }
-
-  // Manager · Expert → Agent 신청은 업체 이름 · 지역을 업체 값으로 채운다 (보낸 값은 보지 않는다)
   const b = obj(body);
   const row = {
     user_id: user.id,
-    company_id: company ? company.id : null,
-    kind: company ? 'upgrade' : 'new',
-    company_name: company ? company.name : text(b.company_name, 'company_name', 100),
+    company_id: company.id,
+    kind: 'register',
+    plan: company.plan,
+    company_name: company.name,
     representative_name: text(b.representative_name, 'representative_name', 50),
     contact_phone: shaped(b.contact_phone, 'contact_phone', PHONE_RE),
-    sido: company ? company.sido : text(b.sido, 'sido', 20),
-    gugun: company ? company.gugun : text(b.gugun, 'gugun', 40),
+    sido: company.sido,
+    gugun: company.gugun,
     business_number: shaped(b.business_number, 'business_number', BIZNO_RE),
     intro: text(b.intro, 'intro', 200),
   };
@@ -557,14 +567,12 @@ async function apply(env, { user, body }) {
   }
   if (!saved) throw new Error('apply: no row');
 
-  if (company) {
-    await addEvent(env, {
-      company_id: company.id,
-      actor_user_id: user.id,
-      actor_kind: 'member',
-      type: 'agent_applied',
-    });
-  }
+  await addEvent(env, {
+    company_id: company.id,
+    actor_user_id: user.id,
+    actor_kind: 'member',
+    type: 'register_requested',
+  });
   return { status: 201, data: { application: appView(saved) } };
 }
 
@@ -583,11 +591,9 @@ async function withdraw(env, { user }) {
 /**
  * POST /partner/plan — { next_plan: 'manager' | 'expert' | null }. 다음 결제일부터 바꿀 등급을 예약 · 취소한다.
  *   내리기: 지금보다 낮은 등급이면 무엇이든 (Agent → Expert · Manager, Expert → Manager)
- *   올리기: 신청 없이 시작하는 등급끼리만 (Manager → Expert). 일할 계산 없이 다음 결제일부터 그 금액이다
- *   Agent 로 올리기는 여기서 하지 않는다 — 신청 · 승인으로 (그래서 'agent' 는 422)
- *   승인으로 들어간 Agent 예약(next_plan agent — 이 길은 agent 를 넣지 않아 승인만 넣는다)이 있으면
- *     다른 등급 예약은 409 agent_reserved. 덮어쓰면 승인이 말없이 사라진다
- *   null: 예약 취소 (승인으로 들어간 Agent 예약도 — 취소하면 승인도 풀린다, 다시 신청)
+ *   올리기: 지금보다 높은 등급이면 무엇이든 (Manager → Expert · Agent, Expert → Agent — 2026-12-04 Agent 도 승인 없이).
+ *     일할 계산 없이 다음 결제일부터 그 금액이다
+ *   null: 예약 취소
  */
 async function changePlan(env, { user, body }) {
   const b = obj(body);
@@ -603,10 +609,8 @@ async function changePlan(env, { user, body }) {
   // 지금 등급과 같은 예약은 없다 (DB CHECK next_plan IS DISTINCT FROM plan)
   if (b.next_plan !== null && (planRank(c.plan) < 0 || c.plan === b.next_plan))
     throw fail(409, 'invalid_plan_change', MSG.invalid_plan_change);
-  if (b.next_plan !== null && c.next_plan === APPLICATION_PLAN)
-    throw fail(409, 'agent_reserved', MSG.agent_reserved);
 
-  // 읽은 등급 · 예약을 보고 판단했으니, 그사이 바뀌었으면(등급 변경 · 승인으로 Agent 예약) 쓰지 않는다
+  // 읽은 등급 · 예약을 보고 판단했으니, 그사이 바뀌었으면(등급 변경 · 다른 예약) 쓰지 않는다
   const seen =
     b.next_plan === null
       ? ''
@@ -860,7 +864,7 @@ async function adminDecide(env, { user, params, body }) {
     if (!company || company.kind !== 'partner' || company.status !== 'active') {
       throw fail(409, 'company_inactive', MSG.company_inactive);
     }
-    target = cur.plan === APPLICATION_PLAN ? cur.plan : null;
+    target = cur.plan === 'agent' ? cur.plan : null;
     if (!target || !isLowerPlan(company.plan, target))
       throw fail(409, 'invalid_plan_change', MSG.invalid_plan_change);
     const set = await db(
@@ -872,6 +876,8 @@ async function adminDecide(env, { user, params, body }) {
     if (!set.length) throw fail(409, 'invalid_plan_change', MSG.invalid_plan_change);
     patch.used_at = now;
   }
+  // 회사 등록 요청 — 평가 마침. 쓸 것이 없으니 바로 쓴 것으로 (열린 신청 하나 색인에서 빠진다)
+  if (action === 'approve' && cur.kind === 'register') patch.used_at = now;
 
   let rows = [];
   let saveError = null;
@@ -913,6 +919,14 @@ async function adminDecide(env, { user, params, body }) {
       actor_user_id: user.id,
       actor_kind: 'admin',
       type: 'agent_approved',
+    });
+  }
+  if (cur.kind === 'register' && action !== 'meeting' && UUID_RE.test(String(cur.company_id))) {
+    await addEvent(env, {
+      company_id: cur.company_id,
+      actor_user_id: user.id,
+      actor_kind: 'admin',
+      type: action === 'approve' ? 'register_evaluated' : 'register_held',
     });
   }
   // 신청한 사람에게 앱 알림 (미팅 · 승인 · 보류). 실패해도 처리는 그대로다

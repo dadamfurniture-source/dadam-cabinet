@@ -197,8 +197,10 @@ describe('목록', () => {
     const pc = read('admin/expert-requests.html');
     const P = window.SeganAdminApplications;
     for (const [k, v] of Object.entries(P.STATUS_LABEL)) expect(pc).toContain(`${k}: '${v}'`);
-    expect(pc).toContain("const KIND_LABEL = { new: '새 팩토리', upgrade: 'Agent 로 올리기' };");
-    expect(P.KIND_LABEL).toEqual({ new: '새 팩토리', upgrade: 'Agent 로 올리기' });
+    expect(pc).toContain(
+      "const KIND_LABEL = { new: '새 팩토리', upgrade: 'Agent 로 올리기', register: '회사 등록' };"
+    );
+    expect(P.KIND_LABEL).toEqual({ new: '새 팩토리', upgrade: 'Agent 로 올리기', register: '회사 등록' });
   });
 });
 
@@ -227,6 +229,29 @@ describe('처리', () => {
         'approve'
       )
     ).toBe('다라 가구 — 승인하면 다음 결제일부터 Agent 금액 · 크레딧이 됩니다.');
+  });
+
+  test('회사 등록 요청 — 단추 「평가 마침」, PC 와 같은 글, 보내면 「평가를 마쳤습니다.」 (2026-12-04)', async () => {
+    let sent = null;
+    await load({
+      list: () => ok([app(A1, { kind: 'register', plan: 'expert', company_name: '마바 가구' })]),
+      decide: (id, body) => {
+        sent = [id, body];
+        return ok({ application: {} });
+      },
+    });
+    expect(card(A1).textContent).toContain('회사 등록');
+    expect(card(A1).querySelector('[data-act="approve"]').textContent).toBe('평가 마침');
+    await click(A1, 'approve');
+    const text = '마바 가구 — 평가를 마친 것으로 닫습니다. 평가표는 「팩토리 평가」에 적습니다.';
+    expect(card(A1).querySelector('[data-panel="approve"] .mk-note').textContent).toBe(text);
+    expect(card(A1).querySelector('[data-act="approve-yes"]').textContent).toBe('평가 마침');
+    expect(read('admin/expert-requests.html')).toContain(
+      '${name} — 평가를 마친 것으로 닫습니다. 평가표는 「팩토리 평가」에 적습니다.'
+    );
+    await click(A1, 'approve-yes');
+    expect(sent).toEqual([A1, { action: 'approve' }]);
+    expect($('adApplicationsBody').querySelector('.me-pt-msg').textContent).toBe('평가를 마쳤습니다.');
   });
 
   test('보류 — 되묻고 보낸다, 취소하면 단추로 돌아간다', async () => {

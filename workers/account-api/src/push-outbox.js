@@ -3,7 +3,7 @@
  *
  * 관리자가 신청을 미팅 · 승인 · 보류로 바꾸면 신청한 사람에게 알림 한 줄을 notification_outbox 에 넣는다
  * (database/migrations/0016_app_notifications.sql). 보내기는 workflow-api 의 1분 cron 이 한다.
- *   업체 id: Manager · Expert → Agent 신청(upgrade)이면 그 업체, 새 업체 신청이면 비움 (업체 없는 기기로 간다)
+ *   업체 id: Manager · Expert → Agent 신청(upgrade) · 회사 등록 요청(register)이면 그 업체, 새 업체 신청이면 비움 (업체 없는 기기로 간다)
  *   dedupe_key: partner_application:신청 id:사람 id:상태 — 미팅은 미팅 시각까지 붙여 일정이 바뀌면 다시 알린다
  * 글은 workers/workflow-api/src/push/messages.js 와 같다 (시험이 본다) — 이름 · 연락처 · 업체 이름을 넣지 않는다.
  * 넣기가 실패해도 처리는 그대로다 — 던지지 않고 상태 코드만 로그에 남긴다.
@@ -13,7 +13,23 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export const PUSH_URL = '/segan/me.html#partner';
 
 /** 업체 신청 알림 글 — status: meeting | approved | held */
-export function partnerApplicationMessage({ status, upgrade = false, rescheduled = false }) {
+export function partnerApplicationMessage({ status, upgrade = false, register = false, rescheduled = false }) {
+  // 회사 등록 요청(kind register — Expert · Agent 팩토리 → 본사 평가, 2026-12-04)
+  if (register) {
+    let text;
+    if (status === 'meeting') {
+      text = rescheduled
+        ? '회사 등록 미팅 일정이 바뀌었습니다. 내 정보에서 확인해 주세요.'
+        : '회사 등록 미팅이 잡혔습니다. 내 정보에서 일정을 확인해 주세요.';
+    } else if (status === 'approved') {
+      text = '본사 평가를 마쳤습니다. 내 정보에서 확인해 주세요.';
+    } else if (status === 'held') {
+      text = '회사 등록 요청이 보류되었습니다. 내 정보에서 확인해 주세요.';
+    } else {
+      return null;
+    }
+    return { title: '회사 등록', body: text, url: PUSH_URL };
+  }
   let body;
   if (status === 'meeting') {
     body = rescheduled
@@ -40,9 +56,11 @@ export async function enqueuePartnerApplicationNotice(env, app, { rescheduled = 
   try {
     if (!app || !UUID_RE.test(String(app.id)) || !UUID_RE.test(String(app.user_id))) return false;
     const upgrade = app.kind === 'upgrade';
-    const companyId = upgrade && UUID_RE.test(String(app.company_id)) ? app.company_id : null;
-    if (upgrade && !companyId) return false;
-    const msg = partnerApplicationMessage({ status: app.status, upgrade, rescheduled });
+    const register = app.kind === 'register';
+    const onCompany = upgrade || register;
+    const companyId = onCompany && UUID_RE.test(String(app.company_id)) ? app.company_id : null;
+    if (onCompany && !companyId) return false;
+    const msg = partnerApplicationMessage({ status: app.status, upgrade, register, rescheduled });
     if (!msg) return false;
     const stamp =
       app.status === 'meeting' && app.meeting_at

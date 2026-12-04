@@ -18,8 +18,8 @@
      그 밖의 남은 충전분은 「환불 신청」 (POST /credit-topups/refund-request — 신청만, 본사가 확인한 뒤 돌려준다 · 2026-12-03 5단계)
      금액 · 크레딧 · 환불 비율은 서버 값 그대로 — 이 파일에 적지 않는다
 
-   가입 단추: Manager · Expert 「결제하고 시작」, Agent 「신청하기」 — 모두 me.html#partner
-   (결제 · 신청 흐름은 마이페이지 팩토리 칸 segan/partner.js. 로그인이 없으면 그 화면의 로그인 안내가
+   가입 단추: 세 등급 모두 「결제하고 시작」 (2026-12-04 Agent 도 본사 승인 없이) — 모두 me.html#partner
+   (결제 흐름은 마이페이지 팩토리 칸 segan/partner.js. 로그인이 없으면 그 화면의 로그인 안내가
    돌아올 곳에 #partner 를 붙인다 — me.js keepHashOnGate).
    ============================================================ */
 /* global window, document, fetch, location, URL, URLSearchParams, history */
