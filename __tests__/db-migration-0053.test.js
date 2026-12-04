@@ -91,6 +91,8 @@ describe('0053 — 제작 의뢰 거둠 앱 알림 종류', () => {
       'topup_charged', // 0095
       'topup_auto_stopped',
       'topup_expiring',
+      'production_stage', // 0097
+      'production_install',
     ]);
     // 거둠 알림은 제작 의뢰를 거두는 곳에서 넣는다
     expect(read('workers', 'workflow-api', 'src', 'production-requests', 'manager.js')).toContain(
