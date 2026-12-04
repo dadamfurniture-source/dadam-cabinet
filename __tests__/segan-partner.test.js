@@ -18,6 +18,9 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
+
+// 페이지를 여러 번 여는 시험(창 닫기 · 사진 올리기 · 무료 거절)은 바쁜 기계에서 5초를 넘긴다 — 한 시험 30초까지
+jest.setTimeout(30000);
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const AuthRedirect = require('../js/auth-redirect.js');
 
