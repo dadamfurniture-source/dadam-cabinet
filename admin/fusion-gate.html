@@ -90,6 +90,17 @@
       .mini img.cur { outline: 2px solid #0b2545; }
       .auto, .asked { font-size: 12px; color: rgba(45, 42, 38, 0.7); background: #f7f4ef; padding: 5px 8px; }
       .keys { font-size: 12px; color: rgba(45, 42, 38, 0.55); }
+      .pcard { background: #fff; border: 1px solid rgba(45, 42, 38, 0.15); display: flex; flex-direction: column; }
+      .pcard.ok { border-color: #1d6b3c; }
+      .pcard.bad { border-color: #93301f; }
+      .plan-view { position: relative; background: #1f1d1a; }
+      .plan-view img { width: 100%; display: block; }
+      .plan-view canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+      .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: rgba(45, 42, 38, 0.7); margin: 4px 0 8px; }
+      .legend i { display: inline-block; width: 12px; height: 12px; vertical-align: -2px; margin-right: 4px; border: 2px solid; }
+      .pbadge { font-size: 12px; padding: 1px 8px; border: 1px solid; white-space: nowrap; }
+      .pbadge.ok { color: #1d6b3c; border-color: #1d6b3c; }
+      .pbadge.blocked, .pbadge.no_fit, .pbadge.err { color: #93301f; border-color: #93301f; }
 
       @media (max-width: 768px) {
         .sidebar { display: none; }
@@ -190,6 +201,15 @@
             <div class="row"><button class="btn btn-primary" id="btnSpread">흔들림 재기</button></div>
             <div class="scroll"><table id="spreadTable"><thead></thead><tbody></tbody></table></div>
             <div class="msg" id="spreadMsg" role="status"></div>
+          </section>
+
+          <section class="box" id="planBox" style="display:none;">
+            <h3>2-가 · 설치 계획 (그림 없음)</h3>
+            <p class="hint">현장 사진마다 품목을 한 가지 정하고(대표님 답 — 품목은 현장 쪽에서), 그 품목을 사진의 어디에 놓을지 계획만 세웁니다. 그림은 그리지 않고 Claude 읽기만 두 번 합니다. 같은 가구가 이미 있으면 그 자리 · 그 모양 그대로, 없으면 창 · 문이 없는 벽 가운데 가장 넓게 보이는 벽에 놓고, 놓을 자리가 없으면 「그리지 않고 안내」로 끝냅니다. 자리와 품목이 맞으면 ○, 아니면 × 와 메모를 남겨 주세요 — 2-나(시범 그림)는 이 자리 안만 그립니다.</p>
+            <div class="legend"><span><i style="border-color:#1d9b4c;background:rgba(29,155,76,.25)"></i>새 가구 자리</span><span><i style="border-color:#2f6fd0"></i>창 · 문</span><span><i style="border-color:#e0392b;background:rgba(224,57,43,.3)"></i>자리에 덮인 창 · 문</span><span><i style="border-color:#e3b21c"></i>그대로 둘 것</span><span><i style="border-color:#bbb;border-style:dashed"></i>지금 가구</span></div>
+            <div class="row"><button class="btn btn-primary" id="btnPlan">계획 세우기 (아직 안 한 사진)</button><span class="hint" id="planSum"></span></div>
+            <div class="msg" id="planMsg" role="status"></div>
+            <div class="cards" id="planCards"></div>
           </section>
 
           <section class="box" id="startBox" style="display:none;">
@@ -386,17 +406,19 @@
           ' · 허용 오차 이동 ' + pct(p.tol && p.tol.move) + ' / 크기 ' + (p.tol ? p.tol.size : '-') + ' / 벽 ' + pct(p.tol && p.tol.wall) + ' / 틀 ' + pct(p.tol && p.tol.frame);
         $('btnClose').disabled = closed;
         $('btnDelete').disabled = !closed;
-        for (const id of ['btnSiteUpload', 'btnConsent', 'btnRefPortfolio', 'btnRefCollection', 'btnRefUpload', 'btnSpread', 'btnStartAll', 'btnStartVariants']) $(id).disabled = closed;
+        for (const id of ['btnSiteUpload', 'btnConsent', 'btnRefPortfolio', 'btnRefCollection', 'btnRefUpload', 'btnSpread', 'btnPlan', 'btnStartAll', 'btnStartVariants']) $(id).disabled = closed;
         const thumb = (ph, extra) =>
           '<div class="thumb">' + (safeUrl(ph.url) ? '<img src="' + esc(safeUrl(ph.url)) + '" alt="" loading="lazy" />' : '') + '<div><b>' + esc(ph.key) + '</b> ' + esc(ph.label || '') + (extra ? '<br />' + esc(extra) : '') + '</div></div>';
         $('siteThumbs').innerHTML = d.photos.sites.map((s) => thumb(s, (s.space ? (S.meta.spaces[s.space] ? S.meta.spaces[s.space].label : s.space) + ' · ' : '') + s.categories.map((k) => S.meta.categories[k] || k).join(' › ') + (s.source === 'consent' ? ' · 동의 사진' : '') + (s.request ? ' · 요청: ' + s.request : ''))).join('');
         $('refThumbs').innerHTML = d.photos.refs.map((x) => thumb(x, /^collection:/.test(String(x.source || '')) ? '시공사례' : String(x.source || '').replace('portfolio:', 'AI 연출 '))).join('');
         $('spreadBox').style.display = r.kind === 'spread' ? 'block' : 'none';
         $('startBox').style.display = r.kind === 'fusion' ? 'block' : 'none';
+        $('planBox').style.display = r.kind === 'fusion' ? 'block' : 'none';
         $('scoreBox').style.display = r.kind === 'fusion' && d.items.length ? 'block' : 'none';
         $('judgeBox').style.display = r.kind === 'fusion' && d.items.length ? 'block' : 'none';
         if (r.kind === 'spread') renderSpread();
         if (r.kind === 'fusion') {
+          renderPlans();
           renderScore();
           renderCards();
         }
@@ -537,6 +559,182 @@
           await loadRuns();
         } catch (e) {
           say('photoMsg', e.message, true);
+        }
+      }
+
+      // ── 2-가 · 설치 계획 ─────────────────────────────────
+      const PLAN_ITEMS = ['sink', 'island', 'fridge', 'wardrobe', 'bedroom', 'storage', 'vanity', 'shoe', 'study', 'office'];
+      const PLAN_FIT = { no_free_wall: '창 · 문 없는 벽이 안 보임', no_floor_space: '바닥 자리가 모자람', wall_not_visible: '벽이 잘 안 보임', other: '놓을 자리 없음', unreadable: '계획을 읽지 못함', no_zone: '자리를 읽지 못함' };
+      const PLAN_KIND = { kitchen: '주방 가구', wardrobe: '붙박이장', storage: '수납장', shoe: '신발장', fridge_cabinet: '냉장고장', vanity: '화장대', bookcase: '책장', desk: '책상', other: '그 밖' };
+      const PLAN_SHAPE = { straight: '일자', corner: 'ㄱ자', u: 'ㄷ자', single: '한 짝' };
+      const planResult = () => (S.detail && S.detail.run.result) || {};
+      const siteItem = (s) => s.item || (s.categories && s.categories.length === 1 ? s.categories[0] : '');
+
+      function renderPlans() {
+        const d = S.detail;
+        const closed = !!d.run.closed_at;
+        const plans = planResult().plans || {};
+        const verdicts = planResult().plan_verdicts || {};
+        const label = (k) => S.meta.categories[k] || k;
+        let made = 0, ok = 0, blocked = 0, noFit = 0, vOk = 0, vBad = 0;
+        $('planCards').innerHTML = d.photos.sites
+          .map((s) => {
+            const item = siteItem(s);
+            const e = plans[s.key];
+            const stale = e && e.item !== item;
+            const v = verdicts[s.key];
+            const c = e && e.check;
+            if (e) {
+              made += 1;
+              if (c && c.verdict === 'ok') ok += 1;
+              if (c && c.verdict === 'blocked') blocked += 1;
+              if (c && c.verdict === 'no_fit') noFit += 1;
+            }
+            if (v && v.verdict === 'ok') vOk += 1;
+            if (v && v.verdict === 'bad') vBad += 1;
+            const opts = '<option value="">품목 고르기</option>' + PLAN_ITEMS.map((k) => '<option value="' + k + '"' + (k === item ? ' selected' : '') + '>' + esc(label(k)) + '</option>').join('');
+            const badge = !e ? '<span class="pbadge">계획 없음</span>' : e.error ? '<span class="pbadge err">못 읽음</span>' : stale ? '<span class="pbadge err">품목이 바뀜 — 다시</span>' :
+              c.verdict === 'ok' ? '<span class="pbadge ok">자리 있음</span>' : c.verdict === 'blocked' ? '<span class="pbadge blocked">창 · 문을 덮음 ' + esc(c.on_openings.map((o) => o.id).join(', ')) + '</span>' : '<span class="pbadge no_fit">안내 · ' + esc(PLAN_FIT[c.code] || c.code) + '</span>';
+            let info = '';
+            if (e && e.error) info = '<div class="auto">' + esc(e.error) + '</div>';
+            else if (e && e.plan) {
+              const p = e.plan;
+              const ex = p.existing.map((x) => x.id + ' ' + (PLAN_KIND[x.kind] || x.kind) + '(' + (PLAN_SHAPE[x.shape] || x.shape) + ')').join(', ');
+              const kp = p.keep.map((x) => x.id + ' ' + x.kind).join(', ');
+              info =
+                '<div class="auto">' + (p.mode === 'replace' ? '지금 가구 자리 그대로 (' + esc(p.replace_id || '-') + ')' : '새 자리 · ' + esc({ back: '정면 벽', left: '왼쪽 벽', right: '오른쪽 벽' }[p.wall] || '-')) +
+                ' · ' + esc(p.reason || '') + '</div>' +
+                '<div class="mini">지금 가구: ' + esc(ex || '없음') + ' · 그대로 둘 것: ' + esc(kp || '없음') + ' · 창 · 문 ' + esc(((e.fingerprint && e.fingerprint.openings) || []).length) + ' · ' + esc(Math.round((e.ms || 0) / 1000)) + '초</div>';
+            }
+            const view = safeUrl(s.url) ? '<div class="plan-view"><img src="' + esc(safeUrl(s.url)) + '" alt="현장 사진" data-plan-img="' + esc(s.key) + '" /><canvas data-plan-canvas="' + esc(s.key) + '"></canvas></div>' : '<div class="view"><div class="wait">사진 없음</div></div>';
+            const judgeRow = e && !e.error
+              ? '<div class="mini"><button class="btn ' + (v && v.verdict === 'ok' ? 'on' : '') + '" data-plan-verdict="ok" data-key="' + esc(s.key) + '"' + (closed ? ' disabled' : '') + '>○ 자리 · 품목 맞음</button>' +
+                '<button class="btn ' + (v && v.verdict === 'bad' ? 'on-bad' : '') + '" data-plan-verdict="bad" data-key="' + esc(s.key) + '"' + (closed ? ' disabled' : '') + '>× 틀림</button>' +
+                '<input type="text" maxlength="500" placeholder="메모 (무엇이 틀렸나)" data-plan-memo="' + esc(s.key) + '" value="' + esc((v && v.memo) || '') + '" style="flex:1;min-width:160px;" /></div>'
+              : '';
+            return (
+              '<div class="pcard' + (v ? ' ' + v.verdict : '') + '">' +
+              '<div class="card-head"><span><b>' + esc(s.key) + '</b> ' + esc(s.label || '') + (s.space && S.meta.spaces[s.space] ? ' · ' + esc(S.meta.spaces[s.space].label) : '') + '</span>' + badge + '</div>' +
+              view +
+              '<div class="card-foot"><div class="mini"><select data-plan-item="' + esc(s.key) + '"' + (closed ? ' disabled' : '') + '>' + opts + '</select>' +
+              '<button class="btn" data-plan-redo="' + esc(s.key) + '"' + (closed || !item ? ' disabled' : '') + '>' + (e ? '이 사진 다시' : '이 사진 계획') + '</button></div>' +
+              info + judgeRow + '</div></div>'
+            );
+          })
+          .join('');
+        $('planSum').textContent = '계획 ' + made + ' / ' + d.photos.sites.length + ' · 자리 있음 ' + ok + ' · 창 · 문을 덮음 ' + blocked + ' · 안내 ' + noFit + ' · 대표님 ○ ' + vOk + ' · × ' + vBad;
+        document.querySelectorAll('[data-plan-img]').forEach((img) => {
+          const key = img.getAttribute('data-plan-img');
+          const draw = () => drawPlan(document.querySelector('[data-plan-canvas="' + key + '"]'), img, plans[key]);
+          if (img.complete && img.naturalWidth) draw();
+          else img.addEventListener('load', draw, { once: true });
+        });
+      }
+
+      /** 계획을 사진 위에 — 좌표는 0 ~ 1 비율 */
+      function drawPlan(cv, img, e) {
+        if (!cv || !img.naturalWidth) return;
+        const W = (cv.width = img.naturalWidth);
+        const H = (cv.height = img.naturalHeight);
+        const g = cv.getContext('2d');
+        g.clearRect(0, 0, W, H);
+        if (!e || e.error) return;
+        const lw = Math.max(2, Math.round(W / 300));
+        const path = (P) => {
+          g.beginPath();
+          P.forEach((p, i) => (i ? g.lineTo(p.x * W, p.y * H) : g.moveTo(p.x * W, p.y * H)));
+          g.closePath();
+        };
+        const shape = (P, stroke, fill, dash) => {
+          path(P);
+          g.setLineDash(dash ? [lw * 3, lw * 2] : []);
+          if (fill) {
+            g.fillStyle = fill;
+            g.fill();
+          }
+          g.lineWidth = lw;
+          g.strokeStyle = stroke;
+          g.stroke();
+        };
+        const p = e.plan;
+        const hit = new Set(((e.check && e.check.on_openings) || []).map((o) => o.id));
+        if (p) p.existing.forEach((x) => shape(x.poly, 'rgba(220,220,220,.95)', null, true));
+        ((e.fingerprint && e.fingerprint.openings) || []).forEach((o) => shape(o.quad, hit.has(o.id) ? '#e0392b' : o.cover ? '#9b59b6' : '#2f6fd0', hit.has(o.id) ? 'rgba(224,57,43,.3)' : null, false));
+        if (p) p.keep.forEach((k) => shape(k.poly, '#e3b21c', null, false));
+        if (p) p.zone.forEach((b) => shape(b.poly, '#1d9b4c', 'rgba(29,155,76,.25)', false));
+        g.setLineDash([]);
+        g.font = Math.max(12, Math.round(W / 45)) + 'px sans-serif';
+        g.fillStyle = '#fff';
+        if (p) p.existing.forEach((x) => {
+          for (const [k, t] of [['sink', '수전'], ['cooktop', '가스'], ['hood', '후드']]) {
+            if (!x[k]) continue;
+            g.beginPath();
+            g.arc(x[k].x * W, x[k].y * H, lw * 3, 0, Math.PI * 2);
+            g.fill();
+            g.fillText(t, x[k].x * W + lw * 4, x[k].y * H);
+          }
+        });
+      }
+
+      async function planOne(key) {
+        const r = await api('/runs/' + S.run + '/plan', { method: 'POST', body: { site_key: key } });
+        const res = (S.detail.run.result = S.detail.run.result || {});
+        res.plans = res.plans || {};
+        res.plans[key] = r.plan;
+        if (res.plan_verdicts) delete res.plan_verdicts[key];
+      }
+      async function runPlans() {
+        if (S.busy) return;
+        S.busy = true;
+        const sites = S.detail.photos.sites;
+        const plans = planResult().plans || {};
+        const todo = sites.filter((s) => siteItem(s) && !(plans[s.key] && plans[s.key].item === siteItem(s) && !plans[s.key].error));
+        const noItem = sites.filter((s) => !siteItem(s)).length;
+        let n = 0;
+        for (const s of todo) {
+          n += 1;
+          say('planMsg', '계획 세우는 중 ' + n + ' / ' + todo.length + ' (' + s.key + ')');
+          try {
+            await planOne(s.key);
+          } catch (e) {
+            say('planMsg', s.key + ': ' + e.message, true);
+            S.busy = false;
+            renderPlans();
+            return;
+          }
+          renderPlans();
+        }
+        S.busy = false;
+        say('planMsg', (todo.length ? todo.length + '장 계획을 세웠습니다.' : '새로 세울 계획이 없습니다.') + (noItem ? ' 품목을 고르지 않은 사진 ' + noItem + '장은 건너뛰었습니다.' : ''));
+      }
+      async function setPlanItem(key, item) {
+        try {
+          await api('/runs/' + S.run + '/sites/' + key, { method: 'POST', body: { item: item } });
+          const s = S.detail.photos.sites.find((x) => x.key === key);
+          if (s) {
+            s.item = item;
+            s.categories = [item];
+          }
+          say('planMsg', key + ' 품목을 ' + (S.meta.categories[item] || item) + '(으)로 정했습니다. 계획을 다시 세워 주세요.');
+          renderPlans();
+        } catch (e) {
+          say('planMsg', e.message, true);
+        }
+      }
+      /** toggle = 같은 판정을 다시 누르면 지운다 (메모만 고칠 때는 지금 판정 그대로) */
+      async function judgePlan(key, verdict, toggle) {
+        const memoEl = document.querySelector('[data-plan-memo="' + key + '"]');
+        const cur = (planResult().plan_verdicts || {})[key];
+        const next = toggle && cur && cur.verdict === verdict ? null : verdict;
+        try {
+          const r = await api('/runs/' + S.run + '/plan-verdict', { method: 'POST', body: { site_key: key, verdict: next, memo: memoEl ? memoEl.value.trim() : '' } });
+          const res = (S.detail.run.result = S.detail.run.result || {});
+          res.plan_verdicts = res.plan_verdicts || {};
+          if (r.verdict) res.plan_verdicts[key] = r.verdict;
+          else delete res.plan_verdicts[key];
+          renderPlans();
+        } catch (e) {
+          say('planMsg', e.message, true);
         }
       }
 
@@ -800,6 +998,36 @@
           if (b) addCollection(b);
         });
         $('btnSpread').addEventListener('click', runSpread);
+        $('btnPlan').addEventListener('click', runPlans);
+        $('planCards').addEventListener('change', (e) => {
+          const sel = e.target.closest('[data-plan-item]');
+          if (sel && sel.value) setPlanItem(sel.getAttribute('data-plan-item'), sel.value);
+          const memo = e.target.closest('[data-plan-memo]');
+          if (memo) {
+            const key = memo.getAttribute('data-plan-memo');
+            const cur = (planResult().plan_verdicts || {})[key];
+            judgePlan(key, cur ? cur.verdict : null, false);
+          }
+        });
+        $('planCards').addEventListener('click', async (e) => {
+          const v = e.target.closest('[data-plan-verdict]');
+          if (v) return judgePlan(v.getAttribute('data-key'), v.getAttribute('data-plan-verdict'), true);
+          const redo = e.target.closest('[data-plan-redo]');
+          if (redo && !S.busy) {
+            const key = redo.getAttribute('data-plan-redo');
+            S.busy = true;
+            redo.disabled = true;
+            say('planMsg', key + ' 계획 세우는 중…');
+            try {
+              await planOne(key);
+              say('planMsg', key + ' 계획을 세웠습니다.');
+            } catch (err) {
+              say('planMsg', key + ': ' + err.message, true);
+            }
+            S.busy = false;
+            renderPlans();
+          }
+        });
         $('btnStartAll').addEventListener('click', () => startPairs('main', false, 0));
         $('btnStartVariants').addEventListener('click', () => startPairs('variants', true, Math.max(1, Math.min(30, Number($('variantN').value) || 10))));
         $('filter').addEventListener('change', renderCards);

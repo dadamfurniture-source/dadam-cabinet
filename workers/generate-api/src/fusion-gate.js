@@ -15,6 +15,9 @@
  *   POST   /api/admin/fusion-gate/items/:id           판정 { verdict:'ok'|'bad'|null, reason?, memo? } (CORS 가 GET · POST · DELETE 만 연다)
  *   GET    /api/admin/fusion-gate/consented?before=   「AI 학습 허용」을 켠 연출컷의 방 사진 목록
  *   GET    /api/admin/fusion-gate/collection?before=  참고 사진 후보 — 시공사례 중 직접 올린 실제 시공 사진 (AI 연출컷 게시물은 뺀다)
+ *   POST   /api/admin/fusion-gate/runs/:id/sites/:key 현장 사진 한 장의 품목 정하기 { item } (2026-12-04 대표님 q1 「품목은 현장 쪽에서」)
+ *   POST   /api/admin/fusion-gate/runs/:id/plan       2-가 — 현장 사진 한 장의 설치 계획 (그림 없음) { site_key } (fusion-plan.js)
+ *   POST   /api/admin/fusion-gate/runs/:id/plan-verdict  계획 판정 { site_key, verdict:'ok'|'bad'|null, memo? }
  *
  * 누가: 다담 본사 대표 · 실장 또는 사이트 관리자 (hq-collection.js assertHqPicker). 아니면 403.
  * 관문 연출컷은 크레딧을 차감하지 않고 「한 사람 한 건」 제한도 받지 않는다 — 행에 options.gate 표시가 붙고,
@@ -34,6 +37,7 @@ import { cleanCustomerRequest } from './prompts.js';
 import { COLLECTION_PLACE_LABEL } from './collection-post.js';
 import { FUSION_PROMPT_VERSION, SITE_STRUCTURE_SCHEMA, buildSiteStructurePrompt, fusionCategories } from './fusion-prompts.js';
 import { STRUCTURE_TOL, parseFingerprint, readSpread } from './fusion-structure.js';
+import { FUSION_PLAN_VERSION, SITE_PLAN_SCHEMA, buildSitePlanPrompt, checkPlan, parseSitePlan, planItemOf } from './fusion-plan.js';
 import { OWNER_SIGNED_TTL_SEC, createSignedUrls } from './storage-urls.js';
 import {
   ConflictError,
@@ -394,6 +398,82 @@ async function runSpread(env, id, body) {
   return { site_key: site.key, result };
 }
 
+// ─── 2-가 — 품목 정하기 · 설치 계획 (그림 없음) ───
+
+/** 현장 사진 한 장의 품목을 한 가지로 정한다 — 그림 잡은 이 한 가지만 그린다 (fusion.js 는 categories[0]) */
+async function setSiteItem(env, id, key, body) {
+  const run = await loadRun(env, id);
+  assertOpen(run);
+  const photos = photosOf(run);
+  const site = photos.sites.find((s) => s.key === key);
+  if (!site) throw bad('그 현장 사진이 없습니다', 'bad_key');
+  const [item] = fusionCategories([body.item]);
+  if (!item) throw bad('item 은 연출컷 품목 가운데 하나', 'bad_item');
+  site.item = item;
+  site.categories = [item];
+  await db(() => updateById(env, 'fusion_gate_runs', run.id, { photos }));
+  return { site_key: key, item };
+}
+
+/**
+ * 현장 사진 한 장의 설치 계획 — 구조 지문(창 · 문)을 먼저 읽고, 그 목록을 주고 자리를 정하게 한 뒤 코드가 덮는지 잰다.
+ * 회차 결과(result.plans[site_key])에 적는다 — 2-나 그림 잡이 같은 사진의 계획을 다시 읽지 않고 쓴다.
+ * 화면이 사진을 차례로 부른다 (한 번에 하나).
+ */
+async function runPlan(env, id, body) {
+  const run = await loadRun(env, id);
+  assertOpen(run);
+  if (run.kind !== 'fusion') throw bad('그림 회차에서만 계획을 세웁니다', 'bad_kind');
+  const site = photosOf(run).sites.find((s) => s.key === body.site_key);
+  if (!site) throw bad('그 현장 사진이 없습니다', 'bad_key');
+  const item = planItemOf(site);
+  if (!item) throw bad('이 사진의 품목을 먼저 정해 주세요', 'no_item');
+  const canvas = await prepareGuideCanvas(await fetchObjectBase64(env, site.path));
+  if (!canvas) throw bad('사진을 풀지 못했습니다', 'bad_image');
+  const size = { width: canvas.width, height: canvas.height };
+  const params = run.params || {};
+  const model = (params.structure_model && [claudeModel(env), env.GUIDE_MODEL || 'claude-haiku-5-5'].includes(params.structure_model)) ? params.structure_model : claudeModel(env);
+  const opts = { model, fallbacks: !/haiku/i.test(model), maxTokens: 6000 };
+  const t0 = Date.now();
+  const entry = { v: FUSION_PLAN_VERSION, item, at: new Date().toISOString(), by: model };
+  try {
+    const request = cleanCustomerRequest(site.request);
+    const fp = await callClaudeJson(env, { prompt: buildSiteStructurePrompt(size, { request }), image: canvas.png, schema: SITE_STRUCTURE_SCHEMA, ...opts });
+    const fingerprint = parseFingerprint(fp.json, size, { cover: !!request });
+    const pl = await callClaudeJson(env, { prompt: buildSitePlanPrompt({ item, size, fingerprint }), image: canvas.png, schema: SITE_PLAN_SCHEMA, ...opts });
+    const plan = parseSitePlan(pl.json, size);
+    Object.assign(entry, { fingerprint, plan, check: checkPlan(plan, fingerprint) });
+  } catch (e) {
+    entry.error = String((e && e.message) || e).slice(0, 200);
+  }
+  entry.ms = Date.now() - t0;
+  const fresh = await loadRun(env, id);
+  const sum = fresh.result && typeof fresh.result === 'object' ? fresh.result : {};
+  const plans = { ...(sum.plans || {}), [site.key]: entry };
+  // 계획을 다시 세우면 앞 판정은 지운다 — 다른 계획에 붙은 ○ / × 가 남지 않게
+  const verdicts = { ...(sum.plan_verdicts || {}) };
+  delete verdicts[site.key];
+  await db(() => updateById(env, 'fusion_gate_runs', id, { result: { ...sum, plans, plan_verdicts: verdicts } }));
+  return { site_key: site.key, plan: entry };
+}
+
+/** 계획 판정 — 대표님 ○ / × 와 메모 */
+async function judgePlan(env, user, id, body) {
+  const run = await loadRun(env, id);
+  assertOpen(run);
+  const key = String(body.site_key || '');
+  if (!photosOf(run).sites.some((s) => s.key === key)) throw bad('그 현장 사진이 없습니다', 'bad_key');
+  const verdict = body.verdict === 'ok' || body.verdict === 'bad' ? body.verdict : body.verdict == null ? null : undefined;
+  if (verdict === undefined) throw bad('verdict 는 ok | bad | null', 'bad_verdict');
+  const sum = run.result && typeof run.result === 'object' ? run.result : {};
+  if (!(sum.plans && sum.plans[key])) throw bad('이 사진의 계획이 아직 없습니다', 'no_plan');
+  const verdicts = { ...(sum.plan_verdicts || {}) };
+  if (verdict === null && !body.memo) delete verdicts[key];
+  else verdicts[key] = { verdict, memo: cleanText(body.memo, 500) || null, by: user.id, at: new Date().toISOString() };
+  await db(() => updateById(env, 'fusion_gate_runs', id, { result: { ...sum, plan_verdicts: verdicts } }));
+  return { site_key: key, verdict: verdicts[key] || null };
+}
+
 // ─── 조합 띄우기 ───
 
 async function startPairs(env, user, id, body) {
@@ -541,7 +621,7 @@ async function getRun(env, id) {
   return {
     run: { id: run.id, round: run.round, kind: run.kind, label: run.label, params: run.params, result: run.result, created_at: run.created_at, closed_at: run.closed_at },
     photos: {
-      sites: photos.sites.map((p) => ({ key: p.key, label: p.label, space: p.space || null, categories: p.categories || [], request: p.request || null, source: String(p.source || '').split(':')[0], url: url(p.path) })),
+      sites: photos.sites.map((p) => ({ key: p.key, label: p.label, space: p.space || null, categories: p.categories || [], item: p.item || null, request: p.request || null, source: String(p.source || '').split(':')[0], url: url(p.path) })),
       refs: photos.refs.map((p) => ({ key: p.key, label: p.label, source: p.source, url: url(p.path) })),
     },
     items: outItems,
@@ -638,6 +718,12 @@ export async function fusionGate(request, env, url) {
     if (seg[2] === 'spread') return { success: true, ...(await runSpread(env, seg[1], await readJson(request))) };
     if (seg[2] === 'start') return { success: true, ...(await startPairs(env, user, seg[1], await readJson(request))) };
     if (seg[2] === 'close') return { success: true, ...(await closeRun(env, seg[1])) };
+    if (seg[2] === 'plan') return { success: true, ...(await runPlan(env, seg[1], await readJson(request))) };
+    if (seg[2] === 'plan-verdict') return { success: true, ...(await judgePlan(env, user, seg[1], await readJson(request))) };
+  }
+  if (seg[0] === 'runs' && seg.length === 4 && seg[2] === 'sites' && m === 'POST') {
+    if (!KEY_RE.test(seg[3])) throw bad('bad site key', 'bad_key');
+    return { success: true, ...(await setSiteItem(env, seg[1], seg[3], await readJson(request))) };
   }
   if (seg[0] === 'items' && seg.length === 2 && m === 'POST') return { success: true, ...(await judge(env, user, seg[1], await readJson(request))) };
   if (seg[0] === 'consented' && seg.length === 1 && m === 'GET') return { success: true, ...(await listConsented(env, url.searchParams.get('before') || '')) };
