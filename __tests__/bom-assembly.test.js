@@ -226,30 +226,30 @@ describe('sink15 자리 (확정 사실)', () => {
     expect(bare.unplaced.filter((u) => u.part === '선반').every((u) => u.reason === 'shelf-height-unknown')).toBe(true);
   });
 
-  test('도어 — 측판 앞선에 붙어 밖으로, 좌우 갭 2 · 양문 가운데 4 (플래너 addFrontPanel)', () => {
+  test('도어 — 측판 앞선에서 틈 5 앞 (2026-12-04), 좌우 갭 2 · 양문 가운데 4 (플래너 addFrontPanel)', () => {
     const doors = (id) => mod(id).parts.filter((p) => p.part === '도어').map((p) => p.box);
     const D = (id) => mod(id).box.D;
     // 상부장 양문 900 — 윗변 = 몸통 상단, 내림 15
     expect(doors('u1')).toEqual([
-      { min: [-448, -15, D('u1') / 2], max: [-2, 720, D('u1') / 2 + 18] },
-      { min: [2, -15, D('u1') / 2], max: [448, 720, D('u1') / 2 + 18] },
+      { min: [-448, -15, D('u1') / 2 + 5], max: [-2, 720, D('u1') / 2 + 23] },
+      { min: [2, -15, D('u1') / 2 + 5], max: [448, 720, D('u1') / 2 + 23] },
     ]);
     // 하부장 양문 900 — 밑단 = 몸통 바닥, 윗변 = 장H − 30 (목찬넬 손 넣는 틈)
     expect(doors('l3')).toEqual([
-      { min: [-448, 0, 275], max: [-2, 678, 293] },
-      { min: [2, 0, 275], max: [448, 678, 293] },
+      { min: [-448, 0, 280], max: [-2, 678, 298] },
+      { min: [2, 0, 280], max: [448, 678, 298] },
     ]);
     // 외문 400
-    expect(doors('l4')).toEqual([{ min: [-198, 0, 275], max: [198, 678, 293] }]);
+    expect(doors('l4')).toEqual([{ min: [-198, 0, 280], max: [198, 678, 298] }]);
   });
 
   test('서랍장 l2 — 도어·서랍 전면·중간 목찬넬·측판 중간 따내기가 서랍 레이아웃 자리에', () => {
     const m = mod('l2');
     const box = (name, k = 0) => part(m, name, k).box;
     // 전면 (위→아래): 도어 434..678 (상단 슬롯 30) · 서랍 230..430 (갭 4) · 서랍 0..200 (중간 슬롯 30)
-    expect(box('도어')).toEqual({ min: [-398, 434, 275], max: [398, 678, 293] });
-    expect(box('서랍도어', 0)).toEqual({ min: [-398, 230, 275], max: [398, 430, 293] });
-    expect(box('서랍도어', 1)).toEqual({ min: [-398, 0, 275], max: [398, 200, 293] });
+    expect(box('도어')).toEqual({ min: [-398, 434, 280], max: [398, 678, 298] });
+    expect(box('서랍도어', 0)).toEqual({ min: [-398, 230, 280], max: [398, 430, 298] });
+    expect(box('서랍도어', 1)).toEqual({ min: [-398, 0, 280], max: [398, 200, 298] });
     // 중간 목찬넬 ㄴ자 — 따낸 자리(90×40) 바닥 160 에 지면판, 그 위 안쪽 끝에 전면판 72 (앞 22 가 손 자리)
     expect(box('목찬넬(중간 지면)')).toEqual({ min: [-400, 160, 235], max: [400, 178, 275] });
     expect(box('목찬넬(중간 전면)')).toEqual({ min: [-400, 178, 235], max: [400, 250, 253] });
@@ -448,16 +448,16 @@ describe('wardrobe 자리 — 몸통 쌓기', () => {
     const m = spec.items[0].modules.find((x) => x.moduleId === 'w1');
     const doors = m.parts.filter((p) => p.part === '도어');
     expect(doors.map((p) => p.box)).toEqual([
-      { min: [-448, -40, 300], max: [-2, 2280, 318] },
-      { min: [2, -40, 300], max: [448, 2280, 318] },
+      { min: [-448, -40, 305], max: [-2, 2280, 323] },
+      { min: [2, -40, 305], max: [448, 2280, 323] },
     ]);
     // 외부 서랍 통 — 도어 1580 은 서랍 몸통 상단(700)부터 몸통 상단까지 (2026-10-20 카드 "도어 1580")
     const w2 = spec.items[0].modules.find((x) => x.moduleId === 'w2');
     expect(w2.parts.filter((p) => p.part === '도어').map((p) => [p.box.min[1], p.box.max[1], p.cut.h])).toEqual([[700, 2280, 1580], [700, 2280, 1580]]);
     // 외부 서랍 2단 전면 340 — 바닥에서 20 (좌대 60 을 40 덮음), 서랍마다 위에 목찬넬 틈 30, 맨 위 틈이 서랍 몸통 상단 700 에서 끝남
     expect(w2.parts.filter((p) => p.part === '서랍도어').map((p) => p.box)).toEqual([
-      { min: [-448, -40, 300], max: [448, 300, 318] },
-      { min: [-448, 330, 300], max: [448, 670, 318] },
+      { min: [-448, -40, 305], max: [448, 300, 323] },
+      { min: [-448, 330, 305], max: [448, 670, 323] },
     ]);
   });
 
@@ -611,15 +611,15 @@ describe('오픈장·밥솥장 자리 — 18T 상자', () => {
       .toEqual(['0-oc1', '0-oc1', '0-oc1'].concat(Array(9).fill('0-rc1')));
   });
 
-  test('오픈장 — 상자 깊이 = 몸통 + 20 (2026-11-20 「오픈장은 기본 570」): 뒤끝 = 몸통 뒤끝, 앞으로 20 · 천지판 앞선 맞춤 · 뒷판 측판 사이 뒤끝', () => {
-    const m = mod('oc1');   // 몸통 깊이 570 (픽스처) → 상자 590
+  test('오픈장 — 상자 깊이 = 몸통 + 23 (2026-11-20 「오픈장은 기본 570」 → 2026-12-04 이웃 도어 앞면까지 573): 뒤끝 = 몸통 뒤끝, 앞으로 23 · 천지판 앞선 맞춤 · 뒷판 측판 사이 뒤끝', () => {
+    const m = mod('oc1');   // 몸통 깊이 570 (픽스처) → 상자 593 (2026-12-04 몸통 + 23)
     expect(m.kind).toBe('open');
-    expect(m.box).toEqual({ W: 500, H: 450, D: 590, T: 18 });
-    expect(m.frontPlus).toBe(20);
-    expect(box(m, '측판', 0)).toEqual({ min: [-250, 0, -285], max: [-232, 450, 305] });
-    expect(box(m, '측판', 1)).toEqual({ min: [232, 0, -285], max: [250, 450, 305] });
-    expect(box(m, '천지판', 0)).toEqual({ min: [-232, 0, -265], max: [232, 18, 305] });
-    expect(box(m, '천지판', 1)).toEqual({ min: [-232, 432, -265], max: [232, 450, 305] });
+    expect(m.box).toEqual({ W: 500, H: 450, D: 593, T: 18 });
+    expect(m.frontPlus).toBe(23);
+    expect(box(m, '측판', 0)).toEqual({ min: [-250, 0, -285], max: [-232, 450, 308] });
+    expect(box(m, '측판', 1)).toEqual({ min: [232, 0, -285], max: [250, 450, 308] });
+    expect(box(m, '천지판', 0)).toEqual({ min: [-232, 0, -265], max: [232, 18, 308] });
+    expect(box(m, '천지판', 1)).toEqual({ min: [-232, 432, -265], max: [232, 450, 308] });
     expect(box(m, '뒷판', 0)).toEqual({ min: [-232, 0, -285], max: [232, 450, -267] });
   });
 
@@ -627,7 +627,7 @@ describe('오픈장·밥솥장 자리 — 18T 상자', () => {
     const m = mod('rc1');
     expect(m.parts.map((p) => p.part)).toEqual(['측판', '측판', '지판', '천판', '뒷판', '도어',
       '밥솥장 보강목', '밥솥장 보강목', '밥솥장 추가 목대', '밥솥장 선반', '밥솥장 마이다']);
-    expect(box(m, '도어', 0)).toEqual({ min: [-298, 2, 275], max: [298, 698, 293] });
+    expect(box(m, '도어', 0)).toEqual({ min: [-298, 2, 280], max: [298, 698, 298] });
     // 천판 — 측판 사이 맨 위 (윗면 = 몸통 상단), 깊이 = 지판과 같다
     const top = box(m, '천판', 0), bot = box(m, '지판', 0);
     expect(top.max[1]).toBe(700);
@@ -699,8 +699,8 @@ describe('라인 부재 runs[] — 상판 · 상몰딩 · 목찬넬 EP · 걸레
     const s = specWith('shoerack', { 0: linesOf(FIXTURES.shoerack) });
     const mold = runOf(s, '상몰딩');
     expect([mold.lineKey, mold.hostModuleKey]).toEqual(['wall', '0-u1']);
-    // 상부장 900×720, 앞선 z 147.5 (D 295): 몸통 위 y 720…780 … 이 픽스처는 상부 H 705 — 띠 앞면 = 도어 앞면
-    expect(mold.parts[0].box).toEqual({ min: [-450, 705, 147.5], max: [1050, 765, 165.5] });
+    // 상부장 900×720, 앞선 z 147.5 (D 295) · 도어 152.5…170.5 (틈 5): 몸통 위 y 720…780 … 이 픽스처는 상부 H 705 — 띠 앞면 = 도어 앞면
+    expect(mold.parts[0].box).toEqual({ min: [-450, 705, 152.5], max: [1050, 765, 170.5] });
     expect(mold.parts[0].tags).toEqual({ run: 'molding' });
     const face = runOf(s, '목찬넬(전면)'), base = runOf(s, '목찬넬(지면)');
     expect(face.hostModuleKey).toBe('0-l1');
@@ -727,12 +727,12 @@ describe('라인 부재 runs[] — 상판 · 상몰딩 · 목찬넬 EP · 걸레
     // 목찬넬 — 쿡탑장 600 은 뺀 3500 = l1 · l2 (1800) + l3 · EL · 오픈 (1700), 모듈 경계 조각 (2026-10-26 사장님 확정 "자르는 건 모듈길이별로")
     expect(runOf(s, '목찬넬(전면)').parts[0].box).toEqual({ min: [-500, 656, 235], max: [1300, 708, 253] });
     // 2026-10-25 사장님 확정 "상몰딩은 후드라고 해서 구별 하지 않음": 상부 900 · 600 · 후드 800 · 1200 = 3500 — 후드 뒤 경계에서 2300 + 1200,
-    //   두 조각 모두 호스트 u1 900 가운데 (몸통 위 y 720…780, 앞면 = 도어 앞면 z 147.5…165.5). 후드에는 명세 모듈이 없지만 자리의 단위다
+    //   두 조각 모두 호스트 u1 900 가운데 (몸통 위 y 720…780, 앞면 = 도어 앞면 z 152.5…170.5). 후드에는 명세 모듈이 없지만 자리의 단위다
     const molds = s.items[0].runs.filter((r) => r.parts[0].part === '상몰딩')
       .map((r) => [r.lineKey, r.hostModuleKey, r.parts[0].cut.h, r.parts[0].box.min, r.parts[0].box.max]);
     expect(molds).toEqual([
-      ['wall', '0-u1', 2300, [-450, 720, 147.5], [1850, 780, 165.5]],
-      ['wall', '0-u1', 1200, [1850, 720, 147.5], [3050, 780, 165.5]],
+      ['wall', '0-u1', 2300, [-450, 720, 152.5], [1850, 780, 170.5]],
+      ['wall', '0-u1', 1200, [1850, 720, 152.5], [3050, 780, 170.5]],
     ]);
     expect(epOf(s).filter((e) => e[0] === '상몰딩')).toEqual([]);
     // 걸레받이 — BOM 은 쿡탑장 600 을 뺀 3500 = 1800 + 1700 (모듈 경계 — 예전 2440 + 1060). 호스트 l1 1000 가운데 → 왼쪽 끝 x −500
@@ -742,17 +742,17 @@ describe('라인 부재 runs[] — 상판 · 상몰딩 · 목찬넬 EP · 걸레
     expect(epOf(s)).toContainEqual(['휠라(좌)', 'finish-drawn-pending']);   // D9: 도면 마감재 — 명세 자리는 다음 단계
   });
 
-  test('2026-10-24 D3: 몸통이 벽에서 back 만큼 떠 있으면 상판 뒤 = 벽 (호스트 back), 앞선 = 도어 앞면 + 12 — 다른 라인 부재는 그대로', () => {
-    // 플래너 배치 650 = 물끊기 10 + 도어 자리 20 + 몸통 550 + 뒤 여유 70 (seatModuleDepth)
+  test('2026-10-24 D3: 몸통이 벽에서 back 만큼 떠 있으면 상판 뒤 = 벽 (호스트 back), 앞선 = 도어 앞면 + 10 (2026-12-04 상판 있는 줄 — 도어 앞면 = 배치 깊이 − 10) — 다른 라인 부재는 그대로', () => {
+    // 플래너 배치 650 = 물끊기 10 + 도어 18 + 틈 5 + 몸통 550 + 뒤 여유 67 (frontSeatOf)
     const ln = linesOf(FIXTURES.sink15)[0];
-    const back = 650 - 10 - 20 - 550;
+    const back = 650 - 10 - 18 - 5 - 550;
     const s = specWith('sink15', { 0: [Object.assign({}, ln, { modules: ln.modules.map((e) => Object.assign({ back }, e)) })] });
     const plain = specWith('sink15', { 0: linesOf(FIXTURES.sink15) });
     const top = runOf(s, '상판');
     expect(top.parts[0].cut).toEqual({ w: 4160, h: 650 });
-    expect(top.parts[0].box).toEqual({ min: [-560, 708, -345], max: [3600, 720, 305] });
+    expect(top.parts[0].box).toEqual({ min: [-560, 708, -342], max: [3600, 720, 308] });
     const doorFront = Math.max(...s.items[0].modules.find((m) => m.moduleKey === top.hostModuleKey).parts.filter((p) => p.tags && (p.tags.doorIdx != null || p.tags.drawerIdx != null)).map((p) => p.box.max[2]));
-    expect(top.parts[0].box.max[2] - doorFront).toBe(12);   // 물끊기 10 + 도어 자리 20 − 도어 18
+    expect(top.parts[0].box.max[2] - doorFront).toBe(10);   // 물끊기 10
     const others = (x) => x.items[0].runs.filter((r) => r.parts[0].part !== '상판').map((r) => r.parts[0].box);
     expect(others(s)).toEqual(others(plain));
     expect(epOf(s)).toEqual(epOf(plain));
@@ -863,7 +863,7 @@ describe('라인 부재 runs[] — 상판 · 상몰딩 · 목찬넬 EP · 걸레
       expect(epMold(materials)).toEqual([['0-ep-molding-0', 60, 2300, 1], ['0-ep-molding-1', 60, 1600, 1]]);
       // 호스트 u1 900 가운데 — 이음매는 후드 끝(벽 x 2300), 뒤 조각이 빈 자리 400 위를 지나 u4 끝까지
       expect(moldAt(s)).toEqual([['0-ep-molding-0#0', '0-u1', 2300, -450, 1850], ['0-ep-molding-1#0', '0-u1', 1600, 1850, 3450]]);
-      expect(runOf(s, '상몰딩').parts[0].box).toEqual({ min: [-450, 720, 147.5], max: [1850, 780, 165.5] });
+      expect(runOf(s, '상몰딩').parts[0].box).toEqual({ min: [-450, 720, 152.5], max: [1850, 780, 170.5] });
       expect(epOf(s).filter((e) => e[0] === '상몰딩')).toEqual([]);
     });
 
@@ -1108,13 +1108,13 @@ describe('옛 냉장고장 화면 모듈 (type, pos 없음) — 2026-10-22 사�
     expect(box(m, '밴드(보강목)', 0)).toEqual({ min: [-335, 15, -350], max: [335, 75, -335] });
     expect(box(m, '밴드(보강목)', 1)).toEqual({ min: [-335, 325, -350], max: [335, 385, -335] });
     expect(box(m, '뒷판')).toEqual({ min: [-340, 0.5, -335], max: [340, 399.5, -332] });
-    expect(box(m, '도어')).toEqual({ min: [-348, -20, 350], max: [348, 400, 368] });
+    expect(box(m, '도어')).toEqual({ min: [-348, -20, 355], max: [348, 400, 373] });
   });
 
   test('키큰장(r2)·EL장(r6)은 사쿠리 몸통에 천판, 보강목 없음 — 키큰장 도어도 아래로 20, 선반은 높이 모름', () => {
     const tall = modOf('r2'), el = modOf('r6');
     expect(tall.parts.filter((p) => p.part !== '선반').map((p) => p.part)).toEqual(['측판', '측판', '천판', '지판', '뒷판', '도어']);
-    expect(box(tall, '도어')).toEqual({ min: [-298, -20, 350], max: [298, 2290, 368] });
+    expect(box(tall, '도어')).toEqual({ min: [-298, -20, 355], max: [298, 2290, 373] });
     expect(el.parts.map((p) => p.part)).toEqual(['측판', '측판', '천판', '지판', '뒷판']);
     expect(tall.parts.filter((p) => p.part === '선반')).toHaveLength(3);   // specOf 가 선반 높이를 넘긴다
   });
@@ -1124,17 +1124,17 @@ describe('옛 냉장고장 화면 모듈 (type, pos 없음) — 2026-10-22 사�
     expect(m.sakuri).toBe(false);
     expect(box(m, '천판')).toEqual({ min: [-235, 782, -350], max: [235, 797, 350] });
     expect(m.parts.find((p) => p.part === '뒷판').tags).toEqual({ mount: 'behind-sides' });
-    expect(box(m, '도어')).toEqual({ min: [-248, 0, 350], max: [248, 767, 368] });
+    expect(box(m, '도어')).toEqual({ min: [-248, 0, 355], max: [248, 767, 373] });
   });
 
-  test('홈카페장(r3 900×2290×700): 18T 상자 — 측판 D+20, 천지판 앞선 맞춤, 18T 뒷판 측판 사이 뒤끝, 도어 2장 아래로 20', () => {
+  test('홈카페장(r3 900×2290×700): 18T 상자 — 측판 D (도어 있음 — 2026-12-04, 예전 D+20), 천지판 앞선 맞춤, 18T 뒷판 측판 사이 뒤끝, 도어 2장 아래로 20 · 측판 앞 틈 5', () => {
     const m = modOf('r3');
     expect(m.kind).toBe('homecafe');
-    expect(m.box).toEqual({ W: 900, H: 2290, D: 720, T: 18 });
-    expect(box(m, '지판')).toEqual({ min: [-432, 0, -340], max: [432, 18, 360] });
-    expect(box(m, '뒷판')).toEqual({ min: [-432, 0, -360], max: [432, 2290, -342] });
-    expect(box(m, '도어', 0)).toEqual({ min: [-448, -20, 360], max: [-2, 2290, 378] });
-    expect(box(m, '도어', 1)).toEqual({ min: [2, -20, 360], max: [448, 2290, 378] });
+    expect(m.box).toEqual({ W: 900, H: 2290, D: 700, T: 18 });
+    expect(box(m, '지판')).toEqual({ min: [-432, 0, -330], max: [432, 18, 350] });
+    expect(box(m, '뒷판')).toEqual({ min: [-432, 0, -350], max: [432, 2290, -332] });
+    expect(box(m, '도어', 0)).toEqual({ min: [-448, -20, 355], max: [-2, 2290, 373] });
+    expect(box(m, '도어', 1)).toEqual({ min: [2, -20, 355], max: [448, 2290, 373] });
   });
 
   test('냉장고 자체(r1)는 모듈이 없고, 선반 말고 못 놓은 행 없음 · 조립 검사 오류 없음', () => {
@@ -1176,7 +1176,7 @@ describe('키큰장 단 자리 — 좌대 뒤 맞춤 · 걸레받이 · 목찬�
     expect(box(m, '좌대 측', 1)).toEqual({ min: [285, -60, -185], max: [300, 0, 135] });
     expect(box(m, '좌대 걸레받이', 0)).toEqual({ min: [-300, -60, 150], max: [300, 0, 168] });
     expect(m.parts.find((p) => p.part === '좌대 걸레받이').tags).toEqual({ pedestal: true, kick: true });
-    expect(box(m, '도어', 0)).toEqual({ min: [-298, 0, 200], max: [-2, 2160, 218] });
+    expect(box(m, '도어', 0)).toEqual({ min: [-298, 0, 205], max: [-2, 2160, 223] });
   });
 
   test('warehouse planner-x-0 — 목찬넬 단: 따내기 · 밴드 · ㄴ자 · 좌대(중간보강 가운데) · 처짐방지목이 앞 밴드 아랫면까지', () => {
@@ -1204,11 +1204,11 @@ describe('키큰장 단 자리 — 좌대 뒤 맞춤 · 걸레받이 · 목찬�
     });
   });
 
-  test('상몰딩 띠 — 몸통 위 y H…H+60, 앞면 = 도어 앞면(D/2+18), 뒷면 = 몸통 앞선 (2026-10-20 카드 "도어 앞면 맞춤")', () => {
+  test('상몰딩 띠 — 몸통 위 y H…H+60, 앞면 = 도어 앞면(D/2+5+18), 뒷면 = 도어 뒷면 (2026-12-04 틈 5) (2026-10-20 카드 "도어 앞면 맞춤")', () => {
     const t1 = modOf(st, 't1'), x2 = modOf(wh, 'planner-x-2');
-    expect(box(t1, '상몰딩', 0)).toEqual({ min: [-300, 2190, 200], max: [300, 2250, 218] });
-    expect(box(t1, '도어', 0).max[2]).toBe(218);
-    expect(box(x2, '상몰딩', 0)).toEqual({ min: [-400, 600, 225], max: [400, 660, 243] });
+    expect(box(t1, '상몰딩', 0)).toEqual({ min: [-300, 2190, 205], max: [300, 2250, 223] });
+    expect(box(t1, '도어', 0).max[2]).toBe(223);
+    expect(box(x2, '상몰딩', 0)).toEqual({ min: [-400, 600, 230], max: [400, 660, 248] });
     expect(t1.parts.find((p) => p.part === '상몰딩').tags).toEqual({ molding: true });
     expect(modOf(wh, 'planner-x-0').parts.filter((p) => p.part === '상몰딩')).toEqual([]);
   });
@@ -1231,9 +1231,9 @@ describe('멍장 자리 — corner.md §3.5 (멍가림판 · 마감재 · 도어
     const m = modOf('corner-blind-lower');
     expect(m.box).toEqual({ W: 1076, H: 708, D: 650, T: 15 });
     expect(m.blind).toEqual({ zoneW: 665, doorW: 411, doorRight: true });
-    expect(box(m, '멍가림판')).toEqual({ min: [-538, 0, 325], max: [112, 708, 328] });
-    expect(box(m, '휠라(멍판)')).toEqual({ min: [-38, 0, 328], max: [112, 678, 346] });   // 휠라 = 옆 멍장 도어 높이 (2026-10-27 사장님)
-    expect(box(m, '도어')).toEqual({ min: [114, 0, 325], max: [536, 678, 343] });
+    expect(box(m, '멍가림판')).toEqual({ min: [-538, 0, 327], max: [112, 708, 330] });
+    expect(box(m, '휠라(멍판)')).toEqual({ min: [-38, 0, 330], max: [112, 678, 348] });   // 휠라 = 옆 멍장 도어 높이 (2026-10-27 사장님)
+    expect(box(m, '도어')).toEqual({ min: [114, 0, 330], max: [536, 678, 348] });
     expect(m.parts.find((p) => p.part === '도어').tags).toEqual({ doorIdx: 0, blind: 'door' });
     // 몸통은 하부장 짜임 그대로 — 밴드 두 장 눕힘. 2026-10-26 사장님: 가운데 처짐방지목은 없다 — ㄱ자 기둥 앞판이 처짐방지 밴드
     expect(box(m, '밴드')).toEqual({ min: [-523, 693, 265], max: [523, 708, 325] });
@@ -1244,9 +1244,9 @@ describe('멍장 자리 — corner.md §3.5 (멍가림판 · 마감재 · 도어
   test('상부 멍장 790 = 멍 345 + 도어 445 — 사쿠리 몸통, 멍가림판 330, 몰딩(멍판) 150, 도어 456 × H+15', () => {
     const m = modOf('corner-blind-upper');
     expect(m.box).toEqual({ W: 790, H: 720, D: 295, T: 15 });
-    expect(box(m, '멍가림판')).toEqual({ min: [-395, 0, 147.5], max: [-65, 720, 150.5] });
-    expect(box(m, '몰딩(멍판)')).toEqual({ min: [-215, 0, 150.5], max: [-65, 720, 168.5] });
-    expect(box(m, '도어')).toEqual({ min: [-63, -15, 147.5], max: [393, 720, 165.5] });
+    expect(box(m, '멍가림판')).toEqual({ min: [-395, 0, 149.5], max: [-65, 720, 152.5] });
+    expect(box(m, '몰딩(멍판)')).toEqual({ min: [-215, 0, 152.5], max: [-65, 720, 170.5] });
+    expect(box(m, '도어')).toEqual({ min: [-63, -15, 152.5], max: [393, 720, 170.5] });
     expect(box(m, '뒷판').tags).toBeUndefined();
     expect(m.parts.find((p) => p.part === '뒷판').tags).toEqual({ mount: 'groove' });
   });
@@ -1258,9 +1258,9 @@ describe('멍장 자리 — corner.md §3.5 (멍가림판 · 마감재 · 도어
     const r = Asm.of(design, { materials: new MaterialExtractor().extract(design).materials });
     const m = r.items[0].modules.find((x) => x.moduleId === 'corner-blind-lower');
     expect(m.blind.doorRight).toBe(false);
-    expect(box(m, '멍가림판')).toEqual({ min: [-112, 0, 325], max: [538, 708, 328] });
-    expect(box(m, '휠라(멍판)')).toEqual({ min: [-112, 0, 328], max: [38, 678, 346] });
-    expect(box(m, '도어')).toEqual({ min: [-536, 0, 325], max: [-114, 678, 343] });
+    expect(box(m, '멍가림판')).toEqual({ min: [-112, 0, 327], max: [538, 708, 330] });
+    expect(box(m, '휠라(멍판)')).toEqual({ min: [-112, 0, 330], max: [38, 678, 348] });
+    expect(box(m, '도어')).toEqual({ min: [-536, 0, 330], max: [-114, 678, 348] });
   });
 
   test('플래너 멍장은 모듈의 blindDoorRight 가 품목 설정보다 먼저다 — 벽이 오른쪽인 멍장 · 멍장마다 따로 (2026-10-25)', () => {
@@ -1274,9 +1274,9 @@ describe('멍장 자리 — corner.md §3.5 (멍가림판 · 마감재 · 도어
     const r = Asm.of(design, { materials: new MaterialExtractor().extract(design).materials });
     const m = (id) => r.items[0].modules.find((x) => x.moduleId === id);
     expect(m('corner-blind-lower').blind.doorRight).toBe(false);
-    expect(box(m('corner-blind-lower'), '도어')).toEqual({ min: [-536, 0, 325], max: [-114, 678, 343] });
+    expect(box(m('corner-blind-lower'), '도어')).toEqual({ min: [-536, 0, 330], max: [-114, 678, 348] });
     expect(m('corner-blind-upper').blind.doorRight).toBe(true);
-    expect(box(m('corner-blind-upper'), '멍가림판')).toEqual({ min: [-395, 0, 147.5], max: [-65, 720, 150.5] });
+    expect(box(m('corner-blind-upper'), '멍가림판')).toEqual({ min: [-395, 0, 149.5], max: [-65, 720, 152.5] });
     // 경첩은 목대 쪽 — 벽이 오른쪽이면 도어 오른 변
     const hinge = (key) => r.items[0].modules.find((x) => x.moduleKey === key).hardware.filter((h) => h.kind === 'hinge');
     expect(new Set(hinge('0-corner-blind-lower').map((h) => h.edge))).toEqual(new Set(['right']));
@@ -1398,7 +1398,7 @@ describe('철물 hardware[] — 다리발 · 레일 · 경첩 컵 자리 (2026-1
     expect(h.map((x) => x.at)).toEqual([
       [door(0).min[0] + 21.5, door(0).max[1] - 110, door(0).min[2]], [door(0).min[0] + 21.5, door(0).max[1] - 568, door(0).min[2]],
       [door(1).max[0] - 21.5, door(1).max[1] - 110, door(1).min[2]], [door(1).max[0] - 21.5, door(1).max[1] - 568, door(1).min[2]]]);
-    expect(h[0].at).toEqual([-426.5, 568, 175]);
+    expect(h[0].at).toEqual([-426.5, 568, 180]);
     expect(h[0].partId).toBe(m.parts.find((p) => p.tags.doorIdx === 0).id);
     // 경첩 행 수량 = 컵 항목 수
     expect(h).toHaveLength(4);

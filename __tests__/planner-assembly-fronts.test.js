@@ -41,6 +41,10 @@ function partsOf(p, id) {
 
 const fronts = (list) => list.filter((x) => x.ud.side === 'front' && x.ud.areaType !== 'open');
 const sameBox = (a, b) => [0, 1, 2].every((i) => Math.abs(a.min[i] - b.min[i]) < EPS && Math.abs(a.max[i] - b.max[i]) < EPS);
+// 2026-12-04 대표님 「도어는 18T + 5(도어와 모듈의 틈)」 — 명세 앞판은 몸통 앞선에서 틈 5 앞에 선다. 예전 그리기(옛 플래너 화면)는 틈이 없어
+//   앞판만 깊이(z)로 그만큼 밀어 견준다 (assembly-rules CARCASS.DOOR_FRONT_GAP).
+const GAP = require('../js/detaildesign/assembly-rules.js').CARCASS.DOOR_FRONT_GAP;
+const pushed = (x) => Object.assign({}, x, { min: [x.min[0], x.min[1], x.min[2] + GAP], max: [x.max[0], x.max[1], x.max[2] + GAP] });
 const sortByKey = (list) => list.slice().sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : a.min[0] - b.min[0]));
 
 describe('straight — 도어는 명세 판재, 자리·크기·칠하기 이름은 예전과 같다', () => {
@@ -61,9 +65,9 @@ describe('straight — 도어는 명세 판재, 자리·크기·칠하기 이름
     expect(n).toBeGreaterThan(10);
   });
 
-  test.each(['lower-0', 'lower-1', 'lower-2', 'lower-3', 'lower-4', 'upper-0', 'upper-1', 'upper-2', 'upper-3'])('%s 앞판 AABB · partKey = 예전 그리기', (id) => {
+  test.each(['lower-0', 'lower-1', 'lower-2', 'lower-3', 'lower-4', 'upper-0', 'upper-1', 'upper-2', 'upper-3'])('%s 앞판 AABB · partKey = 예전 그리기 (+ 틈 5)', (id) => {
     const a = sortByKey(fronts(partsOf(asm, id)));
-    const o = sortByKey(fronts(partsOf(old, id)));
+    const o = sortByKey(fronts(partsOf(old, id))).map(pushed);
     expect(a.map((x) => x.key)).toEqual(o.map((x) => x.key));
     a.forEach((x, i) => expect(sameBox(x, o[i])).toBe(true));
   });
@@ -110,9 +114,9 @@ describe('서랍장 (도어 + 서랍 2단, 목찬넬) — 서랍 전면 · 중�
     expect(drawers.map((d) => d.ud.drawerIdx).sort()).toEqual([0, 1]);
   });
 
-  test('앞판 AABB · partKey = 예전 그리기 (도어 2 · 서랍 2)', () => {
+  test('앞판 AABB · partKey = 예전 그리기 + 틈 5 (도어 2 · 서랍 2)', () => {
     const a = sortByKey(fronts(partsOf(asm, ID)));
-    const o = sortByKey(fronts(partsOf(old, ID)));
+    const o = sortByKey(fronts(partsOf(old, ID))).map(pushed);
     expect(a).toHaveLength(4);
     expect(a.map((x) => x.key)).toEqual(o.map((x) => x.key));
     a.forEach((x, i) => expect(sameBox(x, o[i])).toBe(true));

@@ -148,12 +148,12 @@ describe('키큰장끼리 코너 — 트리밍된 ㄱ자', () => {
 });
 
 describe('키큰장끼리 코너 — 겹친 ㄱ자', () => {
-  test('멍장 셋 · 원장 0 · 겹침 0 · 밀림 638(주인 도어 면)', () => {
+  test('멍장 셋 · 원장 0 · 겹침 0 · 밀림 640(주인 도어 면)', () => {
     const p = boot([tallH(0), tallVOver()]); p.g('autoCalcAllAreas')();
     expect(blinds(p).length).toBe(3);
     const c = p.g('cornerPairs')()[0];
-    // W12-72: 주인 **도어 면**까지 민다 — 배치 공간 앞선(650)에서 공기층 12 를 뺀 638.
-    expect(p.g('adjCornerOffsetOf')(c.adj.id).offset).toBe(TD - 12);
+    // W12-72: 주인 **도어 면**까지 민다 — 배치 공간 앞선(650)에서 공기층 10 을 뺀 640 (2026-12-04, 예전 12 → 638).
+    expect(p.g('adjCornerOffsetOf')(c.adj.id).offset).toBe(TD - 10);
     (p.g('areas') || []).filter((a) => !a.isFinishing).forEach((a) => {
       const Lg = p.g('cornerLedger')(a.id);
       // W12-73: 모듈당 1mm 조립 여유가 있으므로 missing 은 보지 않는다 (withinSlack 만 지킨다).
@@ -164,7 +164,7 @@ describe('키큰장끼리 코너 — 겹친 ㄱ자', () => {
 });
 
 describe('혼합 코너 — 키큰장 ↔ 하부장', () => {
-  test('키큰장이 주인이면 멍 715(하부 기준) · EP 700 · 밀림 638', () => {
+  test('키큰장이 주인이면 멍 715(하부 기준) · EP 700 · 밀림 640', () => {
     // 하부(가로, 잘라냄) + 키큰(세로) — 세로가 코너 사각형을 갖게 배치한다
     const p = boot([
       { section: 'lower', x: 0, y: 0, w: 3600 - TD, h: 700, moduleH: 870, rotation: 180, finishings: [] },
@@ -178,7 +178,7 @@ describe('혼합 코너 — 키큰장 ↔ 하부장', () => {
     const m = blinds(p)[0];
     expect(m.blind.zoneW).toBe(715);
     expect(m.blind.ep.W).toBe(700);
-    expect(p.g('adjCornerOffsetOf')(c.adj.id).need).toBe(TD - 12);   // W12-72
+    expect(p.g('adjCornerOffsetOf')(c.adj.id).need).toBe(TD - 10);   // W12-72 · 2026-12-04 공기층 10
   });
 });
 

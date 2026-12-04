@@ -26,9 +26,9 @@ const { _convertPlannerModules } = loadConverter();
 const rows = (r, mod) => r.materials.filter((m) => m.module === mod).map((m) => [m.part, m.material, m.thickness, m.w, m.h, m.qty, m.edge]);
 
 describe('규칙 파일 — fridge.md §11 부재표', () => {
-  test('W600 × H979 × D620', () => {
+  test('W600 × H979 × D620 (도어 있음 — 측판 = D, 2026-12-04)', () => {
     expect(HC.partsOf({ W: 600, H: 979, D: 620 }).map((p) => [p.part, p.w, p.h, p.qty])).toEqual([
-      ['측판', 640, 979, 2], ['천판', 564, 620, 1], ['지판', 564, 620, 1], ['뒷판', 564, 979, 1], ['선반', 564, 605, 2],
+      ['측판', 620, 979, 2], ['천판', 564, 600, 1], ['지판', 564, 600, 1], ['뒷판', 564, 979, 1], ['선반', 564, 585, 2],
     ]);
     expect(HC.doorOf({ W: 600, H: 979 }, 1)).toEqual({ w: 596, h: 999, qty: 1 });
     expect(HC.doorOf({ W: 900, H: 979 }, 2)).toEqual({ w: 446, h: 999, qty: 2 });
@@ -46,11 +46,11 @@ describe('예전 냉장고장 화면의 홈카페장 — 규칙 파일로 옮겨
     const r = snapshotOf({ items: [{ categoryId: 'fridge', w: 1900, h: 2310, d: 700, specs: {},
       modules: [{ id: 3, type: 'homecafe', name: '홈카페장', w: 600, h: 2140, d: 550, doorCount: 2 }] }] });
     expect(rows(r, '홈카페장')).toEqual([
-      ['측판', 'MDF', 18, 570, 2140, 2, '3면'],
-      ['천판', 'MDF', 18, 564, 550, 1, '2면(가로)'],
-      ['지판', 'MDF', 18, 564, 550, 1, '2면(가로)'],
+      ['측판', 'MDF', 18, 550, 2140, 2, '3면'],
+      ['천판', 'MDF', 18, 564, 530, 1, '2면(가로)'],
+      ['지판', 'MDF', 18, 564, 530, 1, '2면(가로)'],
       ['뒷판', 'MDF', 18, 564, 2140, 1, '2면(가로)'],
-      ['선반', 'MDF', 18, 564, 535, 2, '1면(전)'],
+      ['선반', 'MDF', 18, 564, 515, 2, '1면(전)'],
       ['도어', 'MDF', 18, 296, 2160, 2, '4면'],
     ]);
   });
@@ -72,11 +72,11 @@ describe('플래너 홈카페장 — 브리지 → BOM', () => {
     const { modules } = _convertPlannerModules(payload, { moldingH: 60 });
     const r = snapshotOf({ items: [{ categoryId: 'fridge', w: 1900, h: 2310, d: 700, specs: { bodyThickness: 15 }, modules }] });
     expect(rows(r, '홈카페장')).toEqual([
-      ['측판', 'MDF', 18, 640, 979, 2, '3면'],
-      ['천판', 'MDF', 18, 564, 620, 1, '2면(가로)'],
-      ['지판', 'MDF', 18, 564, 620, 1, '2면(가로)'],
+      ['측판', 'MDF', 18, 620, 979, 2, '3면'],
+      ['천판', 'MDF', 18, 564, 600, 1, '2면(가로)'],
+      ['지판', 'MDF', 18, 564, 600, 1, '2면(가로)'],
       ['뒷판', 'MDF', 18, 564, 979, 1, '2면(가로)'],
-      ['선반', 'MDF', 18, 564, 605, 2, '1면(전)'],
+      ['선반', 'MDF', 18, 564, 585, 2, '1면(전)'],
       ['도어', 'MDF', 18, 596, 999, 1, '4면'],
     ]);
     expect(r.materials.filter((m) => m.material === 'PB')).toEqual([]);
@@ -203,7 +203,7 @@ describe('홈카페장 경첩 방향 · 선반 자리 (2026-10-29 — 간편 플
     const m = spec.items[0].modules.find((x) => x.moduleKey === mk);
     const shelves = m.parts.filter((p) => p.part === '선반');
     expect(shelves.map((p) => p.frame.o[1] + p.t / 2)).toEqual(ys);
-    expect(shelves.map((p) => p.frame.o[2])).toEqual([640 / 2 - 620, 640 / 2 - 620]);   // 측판 D+20 = 640 · 천지판 깊이 620 뒤끝
+    expect(shelves.map((p) => p.frame.o[2])).toEqual([620 / 2 - 600, 620 / 2 - 600]);   // 측판 D = 620 (도어 있음, 2026-12-04) · 천지판 깊이 600 뒤끝
     expect(spec.unplaced.filter((u) => u.moduleKey === mk)).toEqual([]);   // 줄 부재(걸레받이 · 상판)는 줄을 안 넘겨 자리 미정 — 이 시험 몫 아님
     expect((m.hardware || []).filter((h) => h.kind === 'hinge' && h.pending)).toEqual([]);
     const none = Asm.of({ items: [item] }, { materials, hardware });

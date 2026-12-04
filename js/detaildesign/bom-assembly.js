@@ -395,6 +395,8 @@
     // 띄움 시공 (2026-10-28 사장님 — 신발장): 바닥 줄 사쿠리 몸통은 상부장 짜임 — 도어가 몸통 밑으로 내려온다 (extractors addSimpleSakuriBox)
     const doorPos = sakuri && mod.pos === 'lower' && AsmRules.floatHOf(item && item.specs) > 0 ? 'upper' : mod.pos;
     const zBack = -D / 2, zFront = D / 2;
+    // 2026-12-04 대표님 「도어는 18T + 5(도어와 모듈의 틈)」 — 도어 · 서랍 앞판 · 멍판 마감재 · 상몰딩 띠는 몸통 앞선에서 5 떨어진다
+    const zDoor = zFront + C.DOOR_FRONT_GAP;
     const blind = String(mod.id).indexOf('corner-blind-') === 0;   // 멍장 — 정면은 멍가림판·마감재·도어, 안쪽에 ㄱ자 목대
     const bl = blind ? blindGeomOf(mod, W, item) : null;
     const panelZ0 = sakuri ? zBack + C.SAKURI_PANEL_D_MINUS : zBack;   // 천지판 뒤끝 (앞선 맞춤)
@@ -531,7 +533,7 @@
             const yb = doorYOf(doorPos, H, row.h);
             if (!bl || row.qty !== 1 || row.w !== bl.doorW + C.BLIND_BATTEN_T - C.DOOR_GAP || yb == null) { skip(row, 'blind-layout-unknown'); return; }
             const u0 = bl.coverEnd + C.DOOR_GAP / 2;
-            parts.push(makePart(row, 0, { o: [bl.xOf(u0, u0 + row.w), yb, zFront], u: '+x', v: '+y', n: '+z' }, [], 'exterior', { doorIdx: 0, blind: 'door' }));
+            parts.push(makePart(row, 0, { o: [bl.xOf(u0, u0 + row.w), yb, zDoor], u: '+x', v: '+y', n: '+z' }, [], 'exterior', { doorIdx: 0, blind: 'door' }));
             return;
           }
           const xs = doorXsOf(W, row);
@@ -542,14 +544,14 @@
             y0 = f.length === 1 && f[0].h === row.h ? H - f[0].y1 : null;
           }
           if (!xs || y0 == null) { skip(row, 'door-layout-unknown'); return; }
-          xs.forEach((x0, k) => parts.push(makePart(row, k, { o: [x0, y0, zFront], u: '+x', v: '+y', n: '+z' }, [], 'exterior', { doorIdx: k })));
+          xs.forEach((x0, k) => parts.push(makePart(row, k, { o: [x0, y0, zDoor], u: '+x', v: '+y', n: '+z' }, [], 'exterior', { doorIdx: k })));
           return;
         }
         case 'drawer': {
           // 서랍 전면 — 레이아웃 전면 중 같은 높이의 것을 위에서부터 (BOM 은 같은 높이끼리 한 행). 가로 W − 4 가운데.
           const fs = frontsOf('drawer').filter((f) => f.h === row.h);
           if (!layout || row.w !== W - C.DOOR_GAP || fs.length !== row.qty) { skip(row, 'drawer-layout-unknown'); return; }
-          fs.forEach((f, k) => parts.push(makePart(row, k, { o: [-W / 2 + C.DOOR_GAP / 2, H - f.y1, zFront], u: '+x', v: '+y', n: '+z' }, [], 'exterior', { drawerIdx: layout.fronts.indexOf(f) })));
+          fs.forEach((f, k) => parts.push(makePart(row, k, { o: [-W / 2 + C.DOOR_GAP / 2, H - f.y1, zDoor], u: '+x', v: '+y', n: '+z' }, [], 'exterior', { drawerIdx: layout.fronts.indexOf(f) })));
           return;
         }
         case 'channel:mid-front':
@@ -603,21 +605,26 @@
           if (!placeRiceTopBattens(parts, row, { W, H, zFront, zBack })) skip(row, 'rice-top-batten-layout-unknown');
           return;
         case 'blind': {
-          // 멍가림판 MDF 3T — 멍 W − 목대 15 × 몸통 H, 벽 쪽 끝부터 앞선에 붙어 밖으로 (z D/2 … D/2 + 3)
+          // 멍가림판 MDF 3T — 멍 W − 목대 15 × 몸통 H, 벽 쪽 끝부터. 2026-12-04: 도어 틈 5 안, 마감재 바로 뒤 (z D/2 + 2 … D/2 + 5)
           //   2026-10-27 사장님: 목찬넬 하부 멍장은 따내기 아래까지 (H − 70, 밑단 = 몸통 바닥) — 목찬넬이 멍 구간을 지나 코너까지
           const coverLow = chanTop && row.h === H - DR.CHANNEL_TOP_NOTCH_H;
           if (!bl || row.qty !== 1 || row.w !== bl.coverEnd || (row.h !== H && !coverLow)) { skip(row, 'blind-layout-unknown'); return; }
-          parts.push(makePart(row, 0, { o: [bl.xOf(0, bl.coverEnd), 0, zFront], u: '+x', v: '+y', n: '+z' }, [], 'exterior', { blind: 'cover' }));
+          //   마감재가 없는 멍판(키큰장 EP 18T)은 그 자체가 앞면 — 도어 앞면에 맞춘다 (도어 행 두께, 없으면 마감재 뒤 자리)
+          const finOn = keyed.some((x) => x.key && x.key.family === 'blindfin');
+          const doorRow = keyed.find((x) => x.key && x.key.family === 'door');
+          const coverZ = !finOn && doorRow ? zDoor + doorRow.row.thickness - row.thickness : zDoor - row.thickness;
+          parts.push(makePart(row, 0, { o: [bl.xOf(0, bl.coverEnd), 0, coverZ], u: '+x', v: '+y', n: '+z' }, [], 'exterior', { blind: 'cover' }));
           return;
         }
         case 'blindfin': {
           // 멍판 마감재 (휠라·몰딩) 150 × H × 18 — 멍가림판 위에 겹쳐 붙는다, 도어 쪽 끝 맞춤 (자리 60 + 겹침 90, §3.3.1·§3.5.1)
+          //   2026-12-04: 앞면 = 도어 앞면 (z D/2 + 5 … D/2 + 23)
           //   2026-10-27 사장님: 휠라는 옆 멍장 도어와 같은 높이 — 하부 멍장은 도어처럼 밑단 = 몸통 바닥, H − 30 (목찬넬 틈). 몰딩은 H 그대로
           //   상부 멍장 휠라는 도어처럼 윗변 = 몸통 상단, 밑단이 내림만큼 아래 (H + 15, doorYOf 상부와 같다)
           const fillerLow = mod.pos === 'lower' && row.part === '휠라(멍판)' && row.h > 0 && row.h < H;
           const fillerDrop = mod.pos === 'upper' && row.part === '휠라(멍판)' && row.h > H;
           if (!bl || row.qty !== 1 || row.w !== C.BLIND_FINISH_W || (row.h !== H && !fillerLow && !fillerDrop)) { skip(row, 'blind-layout-unknown'); return; }
-          parts.push(makePart(row, 0, { o: [bl.xOf(bl.coverEnd - row.w, bl.coverEnd), fillerDrop ? H - row.h : 0, zFront + C.BLIND_COVER_T], u: '+x', v: '+y', n: '+z' }, [], 'exterior', { blind: 'finish' }));
+          parts.push(makePart(row, 0, { o: [bl.xOf(bl.coverEnd - row.w, bl.coverEnd), fillerDrop ? H - row.h : 0, zDoor], u: '+x', v: '+y', n: '+z' }, [], 'exterior', { blind: 'finish' }));
           return;
         }
         case 'body:batten-front':
@@ -641,11 +648,11 @@
           return;
         case 'molding': {
           // 키큰장 상부단 상몰딩 띠 (MDF 18T, 몰딩H × W) — 2026-10-20 카드 "도어 앞면 맞춤":
-          //   몸통 위에 올라서고(y H…H+몰딩H), 띠 앞면 = 도어 앞면(z D/2+18), 띠 뒷면 = 몸통 앞선(z D/2).
+          //   몸통 위에 올라서고(y H…H+몰딩H), 띠 앞면 = 도어 앞면(z D/2+5+18), 띠 뒷면 = 도어 뒷면(z D/2+5 — 2026-12-04 도어 틈).
           //   도어 두께 = 띠 두께 18 이라 도어 바로 위에 같은 면으로 선다. 3D(addCrownMolding)가 D+18 통판으로 그리는 것은
           //   BOM 과 다른 그림이고 자재 근거가 아니다.
           if (row.qty !== 1 || row.h !== W) { skip(row, 'molding-layout-unknown'); return; }
-          parts.push(makePart(row, 0, { o: [-W / 2, H, zFront], u: '+y', v: '+x', n: '+z' }, [], 'exterior', { molding: true }));
+          parts.push(makePart(row, 0, { o: [-W / 2, H, zDoor], u: '+y', v: '+x', n: '+z' }, [], 'exterior', { molding: true }));
           return;
         }
         default:
@@ -1033,14 +1040,14 @@
       const xs = doorXsOf(W, row);
       const y0 = drawerCar ? drawerCar.y0 + drawerCar.H : DR.SUPPORT_PEDESTAL_GAP - pedH;   // 서랍 규칙: 좌대가 있으면 바닥에서 20
       if (!xs || (!pedH && !drawerCar) || row.h !== doorTop - y0) return;
-      xs.forEach((x0, k) => parts.push(makePart(row, k, { o: [x0, y0, D / 2], u: '+x', v: '+y', n: '+z' }, [], 'exterior', { doorIdx: k })));
+      xs.forEach((x0, k) => parts.push(makePart(row, k, { o: [x0, y0, D / 2 + C.DOOR_FRONT_GAP], u: '+x', v: '+y', n: '+z' }, [], 'exterior', { doorIdx: k })));
       doorRows.add(row);
     });
 
     // 외부 서랍 전면 — 위에서 푼 자리 (extFronts)
     if (extFronts) {
       const { row, ys } = extFronts;
-      ys.forEach((y0, k) => parts.push(makePart(row, k, { o: [-W / 2 + C.DOOR_GAP / 2, y0, D / 2], u: '+x', v: '+y', n: '+z' }, [], 'exterior', { drawerIdx: ys.length - 1 - k })));
+      ys.forEach((y0, k) => parts.push(makePart(row, k, { o: [-W / 2 + C.DOOR_GAP / 2, y0, D / 2 + C.DOOR_FRONT_GAP], u: '+x', v: '+y', n: '+z' }, [], 'exterior', { drawerIdx: ys.length - 1 - k })));
       doorRows.add(row);
     }
 
@@ -1316,7 +1323,9 @@
     const bodyD = parseFloat(mod.d);
     const FP = OpenRules && OpenRules.RULES && OpenRules.RULES.FRONT_PLUS;
     //   빌트인 오븐장 (2026-11-21 사장님 「측판 깊이 570」 · 「오븐 칸만 뒤로」): 앞으로 20 은 같고, 니치가 깊으면 측판이 몸통 뒤끝보다 뒤로 더 나간다 (ext)
-    const plus = !homecafe && FP && bodyD > 0 && (bi ? D >= bodyD + FP - 0.5 : Math.abs(D - bodyD - FP) < 0.5) ? FP : 0;
+    //   2026-12-04 대표님 「도어 18T + 5」: 앞으로 23 (틈 5 + 도어 18) — 이웃 도어 앞면과 같은 면.
+    //   홈카페장: 도어 없으면 오픈장처럼 + 23, 도어 있으면 측판 = 몸통 (plus 0 — 보통 장처럼 몸통 앞 + 틈 5 + 도어, bom-homecafe-rules)
+    const plus = FP && bodyD > 0 && (bi ? D >= bodyD + FP - 0.5 : Math.abs(D - bodyD - FP) < 0.5) ? FP : 0;
     const ext = bi && plus ? Math.max(0, D - bodyD - plus) : 0;
     const zBack = plus ? -bodyD / 2 - ext : -(D - plus) / 2, zFront = zBack + D;
     const zBodyFront = zFront - plus;   // 몸통 앞선 — 상몰딩 · 밥솥장 위 목대 · 좌대가 이웃 장과 같은 자리
@@ -1342,12 +1351,12 @@
           //   2026-12-02 하부장 위(상판 위) 홈카페장은 도어 = H — 밑단 = 몸통 바닥 (y0 0)
           const y0 = row.h >= H ? H - row.h : null;
           if (!xs || y0 == null) { skip(row, 'door-layout-unknown'); return; }
-          xs.forEach((x0, k) => parts.push(makePart(row, k, { o: [x0, y0, zFront], u: '+x', v: '+y', n: '+z' }, [], 'exterior', { doorIdx: k })));
+          xs.forEach((x0, k) => parts.push(makePart(row, k, { o: [x0, y0, zBodyFront + C.DOOR_FRONT_GAP], u: '+x', v: '+y', n: '+z' }, [], 'exterior', { doorIdx: k })));
           return;
         }
         const y0 = doorYOf(mod.pos, H, row.h);
         if (!xs || xs.length !== 1 || y0 == null || row.h !== H - C.DOOR_GAP) { skip(row, 'door-layout-unknown'); return; }
-        parts.push(makePart(row, 0, { o: [xs[0], y0, zFront], u: '+x', v: '+y', n: '+z' }, [], 'exterior', { doorIdx: 0 }));
+        parts.push(makePart(row, 0, { o: [xs[0], y0, zBodyFront + C.DOOR_FRONT_GAP], u: '+x', v: '+y', n: '+z' }, [], 'exterior', { doorIdx: 0 }));
         return;
       }
       if (key.family === 'shelf') {
@@ -1361,7 +1370,7 @@
         // 2026-10-24 (키큰장 조합): 키큰장 맨 위 단을 상자로 바꿔도 상몰딩은 그 단이 낸다 — 몸통 단과 같은 자리
         //   (몸통 위 y H…H+몰딩H, 앞면 = 도어 앞면 z D/2+18, 뒷면 = 몸통 앞선 — shellOf 'molding')
         if (row.qty !== 1 || row.h !== W) { skip(row, 'molding-layout-unknown'); return; }
-        parts.push(makePart(row, 0, { o: [-W / 2, H, zBodyFront], u: '+y', v: '+x', n: '+z' }, [], 'exterior', { molding: true }));
+        parts.push(makePart(row, 0, { o: [-W / 2, H, zBodyFront + C.DOOR_FRONT_GAP], u: '+y', v: '+x', n: '+z' }, [], 'exterior', { molding: true }));
         return;
       }
       skip(row, 'not-yet');
@@ -1621,7 +1630,7 @@
           if (!mine) { skip(row, 'run-layout-unknown'); return; }
           mine.forEach((pc, k) => {
             const b = pc.at.host.spec.box;
-            put(pieceRow(row, pc, 'h'), pc.at, { o: [xOf(pc.at, pc.x0), b.H, b.D / 2], u: '+y', v: '+x', n: '+z' }, 'exterior',
+            put(pieceRow(row, pc, 'h'), pc.at, { o: [xOf(pc.at, pc.x0), b.H, b.D / 2 + C.DOOR_FRONT_GAP], u: '+y', v: '+x', n: '+z' }, 'exterior',
               pieceTags(row, pc, 'h', { run: 'molding' }), k);
           });
           return;

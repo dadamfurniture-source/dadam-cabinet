@@ -13,7 +13,8 @@
  *                               (홈에 끼우든 뒤에 덮든). #832 이전처럼 측판 사이에 끼운 옛 크기 (W−2T) 뒷판을 잡는다.
  *   back-contact       error    뒷판이 붙을 자리에 없다 — mount 'groove' 면 측판 홈의 깊이 방향 범위 안,
  *                               'behind-sides' 면 측판 뒤끝 면에 맞닿아야 한다.
- *   part-detached      error    어느 판재에도 닿지 않고 떠 있는 판재 (모듈 안).
+ *   part-detached      error    어느 판재에도 닿지 않고 떠 있는 판재 (모듈 안). 앞에 거는 판(도어 · 서랍 앞판 · 상몰딩 띠 · 멍판)은
+ *                               몸통 앞선과 틈 DOOR_FRONT_GAP(5 — 2026-12-04) 안이면 닿은 것으로 본다.
  *   assembly-unplaced  warning  명세가 아직 자리를 못 정한 BOM 행 — 모듈마다 한 줄 (사유별 개수).
  *
  * 아직 두지 않는 검사: clearance (도어·서랍 틈 문턱이 정본에 없다 — 문턱이 정해지면 넣는다), dfm-*.
@@ -308,6 +309,24 @@
     return [0, 1, 2].every((i) => a.min[i] <= b.max[i] + eps && b.min[i] <= a.max[i] + eps);
   }
 
+  /** 축마다 다른 거리로 — boxTouch 와 같고 eps 가 [x, y, z] */
+  function boxTouchAxes(a, b, eps) {
+    return [0, 1, 2].every((i) => a.min[i] <= b.max[i] + eps[i] && b.min[i] <= a.max[i] + eps[i]);
+  }
+
+  /** 앞에 거는 판 — 도어 · 서랍 앞판 · 상몰딩 띠 · 멍판(멍가림판 · 마감재 · 멍장 도어) (bom-assembly 태그) */
+  function isHung(p) {
+    const t = p.tags || {};
+    return t.doorIdx != null || t.drawerIdx != null || !!t.molding || t.blind === 'door' || t.blind === 'finish' || t.blind === 'cover';
+  }
+
+  /** 도어 ↔ 몸통 앞선 틈 (assembly-rules CARCASS.DOOR_FRONT_GAP — 없으면 0, 예전처럼 맞닿아야 한다) */
+  function hungGapOf() {
+    const AR = root.DadamAssemblyRules || (typeof require === 'function' ? require('./assembly-rules.js') : null);
+    const g = AR && AR.CARCASS ? Number(AR.CARCASS.DOOR_FRONT_GAP) : 0;
+    return Number.isFinite(g) && g > 0 ? g : 0;
+  }
+
   const AXES = { '+x': [1, 0, 0], '-x': [-1, 0, 0], '+y': [0, 1, 0], '-y': [0, -1, 0], '+z': [0, 0, 1], '-z': [0, 0, -1] };
 
   /**
@@ -404,9 +423,14 @@
     });
 
     // 떠 있는 판재
+    //   앞에 거는 판(도어 · 서랍 앞판 · 상몰딩 띠 · 멍판)은 몸통 앞선에서 틈 DOOR_FRONT_GAP 앞에 선다 — 경첩 · 레일로 단다
+    //   (2026-12-04 대표님 「도어는 18T + 5(도어와 모듈의 틈)」, assembly-rules CARCASS). 깊이 방향으로 그 틈 안이면 닿은 것으로 본다.
     if (parts.length > 1) {
+      const gap = hungGapOf();
+      const touches = (p, q) => boxTouch(p.box, q.box, 0.1)
+        || (gap > 0 && (isHung(p) || isHung(q)) && boxTouchAxes(p.box, q.box, [0.1, 0.1, gap + 0.1]));
       parts.forEach((p) => {
-        if (!parts.some((q) => q !== p && boxTouch(p.box, q.box, 0.1))) {
+        if (!parts.some((q) => q !== p && touches(p, q))) {
           issues.push({ level: 'error', code: 'part-detached', message: `${mk}: ${name(p)} 가 어느 판재에도 닿지 않습니다`, partId: p.id, moduleKey: mk });
         }
       });
