@@ -2399,7 +2399,8 @@
         addHomecafeParts(materials, name, mod, dims) {
           const R = HomecafeRules;
           if (!R) return;
-          R.partsOf(dims).forEach((p) => {
+          // 2026-12-04: 도어 없는 홈카페장은 측판 + 23 (앞선 맞춤 — bom-homecafe-rules sideDOf)
+          R.partsOf(dims, { open: !!mod.homecafeOpen }).forEach((p) => {
             this.add(materials, name, p.part, p.material, p.t, p.w, p.h, p.qty, p.edge, p.note || '');
           });
           // 2026-10-29: 도어 없는 홈카페장 (mod.homecafeOpen — bom-homecafe-rules.js) 은 도어 행이 없다
@@ -3457,6 +3458,11 @@
             const topW = topLineW + (Array.isArray(specs.drawnFinishes) ? specs.drawnFinishes : [])
               .filter((f) => f && f.area === 'lower').reduce((s, f) => s + (Number(f.W) > 0 ? Number(f.W) : 0), 0);
             const bodyD = Math.max(...lineLowerModules.map((m) => bomSimpleDepthOf(m, 'lower', item, rules)));
+            // 2026-12-04 대표님 앞선 맞춤 — 도어 앞면을 배치 앞선 − 10 에 맞추려 몸통을 10 씩 줄이면(planner-engine frontSeatOf) 몸통 + 앞 자리가
+            //   배치 깊이보다 짧다. 상판은 배치 깊이(벽까지 — 2026-10-24 D3)라 품목 깊이(배치 공간 — 모듈 라이브러리 itemBaseOf)가 더 깊으면 그 값.
+            const itemD = parseFloat(item && item.d);
+            const topD = Number.isFinite(itemD) && itemD > bodyD + BOM_SIMPLE_TOP_FRONT ? itemD : bodyD + BOM_SIMPLE_TOP_FRONT;
+            const topDNote = topD === bodyD + BOM_SIMPLE_TOP_FRONT ? `깊이 = 몸통 + 앞 자리 ${BOM_SIMPLE_TOP_FRONT}` : `깊이 = 배치 깊이 ${topD} (몸통 ${bodyD} — 앞선 맞춤 2026-12-04)`;
             const topMat = String(specs.topMaterial);
             const topTs = BOM_TOP_MATERIALS[topMat];
             const topOk = !!topTs && topTs.includes(topT);
@@ -3464,11 +3470,11 @@
             // 2026-11-05 사장님: 하부장 위 수납장 칸에서 끊기면 끊긴 자리마다 한 장 (싱크와 같다 — bomTopRunsOf)
             const topRuns = bomTopRunsOf(lineLowerModules, specs.drawnFinishes);
             if (topRuns && topRuns.length > 1) {
-              topRuns.forEach((r, k) => this.add(materials, `${prefix}상판`, '상판', topMat, topT, r.w, bodyD + BOM_SIMPLE_TOP_FRONT, 1, '-',
-                `하부 라인 ${k + 1}/${topRuns.length} 장 — 하부장 위 수납장 자리에서 끊김 (2026-11-05 사장님) · 도면 마감재 폭 포함 · 깊이 = 몸통 + 앞 자리 ${BOM_SIMPLE_TOP_FRONT}` + topWarn));
+              topRuns.forEach((r, k) => this.add(materials, `${prefix}상판`, '상판', topMat, topT, r.w, topD, 1, '-',
+                `하부 라인 ${k + 1}/${topRuns.length} 장 — 하부장 위 수납장 자리에서 끊김 (2026-11-05 사장님) · 도면 마감재 폭 포함 · ${topDNote}` + topWarn));
             } else {
-              this.add(materials, `${prefix}상판`, '상판', topMat, topT, topRuns && topRuns.length ? topRuns[0].w : topW, bodyD + BOM_SIMPLE_TOP_FRONT, 1, '-',
-                `하부 라인 한 장(도면 마감재 폭 포함) · 깊이 = 몸통 + 앞 자리 ${BOM_SIMPLE_TOP_FRONT} (2026-10-28 사장님)` + topWarn);
+              this.add(materials, `${prefix}상판`, '상판', topMat, topT, topRuns && topRuns.length ? topRuns[0].w : topW, topD, 1, '-',
+                `하부 라인 한 장(도면 마감재 폭 포함) · ${topDNote} (2026-10-28 사장님)` + topWarn);
             }
           }
 

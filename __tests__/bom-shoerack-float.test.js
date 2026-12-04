@@ -104,6 +104,18 @@ describe('띄움 시공 — 자재', () => {
     mats.forEach((m) => expect(X.bomPartDefOf(m.part).fallback).toBeUndefined());
   });
 
+  test('2026-12-04 앞선 맞춤 — 몸통을 10 씩 줄여 몸통 + 30 이 품목(배치) 깊이보다 짧으면 상판 깊이 = 품목 깊이 (벽까지)', () => {
+    // 상판 있는 신발장 배치 380: 몸통 350 → 330 (frontSeatOf — 도어 앞면 370, 뒤 17). 상판은 벽 ~ 배치 앞선 380 그대로
+    const seat = engine.frontSeatOf({ areaD: 380, bodyD: 350, hasTop: true });
+    expect([seat.bodyD, seat.back]).toEqual([330, 17]);
+    const d = shoeDesign();
+    d.items[0].d = 380;
+    d.items[0].modules.forEach((m) => { if (m.d) m.d = seat.bodyD; });
+    const top = new MaterialExtractor().extract(d).materials.find((m) => m.part === '상판');
+    expect(top).toMatchObject({ w: 1350, h: 380 });
+    expect(top.note).toMatch(/배치 깊이 380 \(몸통 330/);
+  });
+
   test('좌우 가림판 깊이는 끝 모듈 몸통 기준 — 끝이 오픈장 상자(걷어 낸 모듈)여도', () => {
     const d = shoeDesign();
     d.items[0].modules = [

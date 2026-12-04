@@ -32,11 +32,11 @@ describe('BOM 골든 — 냉장고장 (fridge)', () => {
     expect(snap.materials.some((m) => /LG|냉장고$/.test(m.module))).toBe(false);
     expect(parts('키큰장')).toEqual(['측판', '천판', '지판', '뒷판', '선반', '도어']);
     expect(snap.materials.find((m) => m.module === '키큰장' && m.part === '선반').qty).toBe(3);
-    // 홈카페장: 전체 MDF 18T, 뒷판도 18T, 측판 D+20
+    // 홈카페장: 전체 MDF 18T, 뒷판도 18T, 측판 D (도어 있음 — 2026-12-04, 예전 D+20)
     const cafe = snap.materials.filter((m) => m.module === '홈카페장');
     expect(cafe.map((m) => m.part)).toEqual(['측판', '천판', '지판', '뒷판', '선반', '도어']);
     cafe.forEach((m) => { expect(m.material).toBe('MDF'); expect(m.thickness).toBe(18); });
-    expect(cafe.find((m) => m.part === '측판').w).toBe(700 + 20);
+    expect(cafe.find((m) => m.part === '측판').w).toBe(700);
     // 2026-10-22 사장님: 냉장고상부장은 15T 사쿠리 + 보강목 (냉장고 상부장에만) — 키큰장·EL장은 없다
     expect(parts('냉장고상부장')).toEqual(['측판', '천판', '지판', '뒷판', '밴드(보강목)', '도어']);
     expect(snap.materials.find((m) => m.module === '냉장고상부장' && m.part === '밴드(보강목)')).toMatchObject({ thickness: 15, w: 670, h: 60, qty: 2 });

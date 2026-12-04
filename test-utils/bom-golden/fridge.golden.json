@@ -161,7 +161,7 @@
       "part": "측판",
       "material": "MDF",
       "thickness": 18,
-      "w": 720,
+      "w": 700,
       "h": 2290,
       "qty": 2,
       "edge": "3면",
@@ -175,7 +175,7 @@
         "T": true,
         "B": true
       },
-      "edgeLen": 3730,
+      "edgeLen": 3690,
       "edgeT": 0.6,
       "edgeCode": null,
       "zone": "lower",
@@ -188,7 +188,7 @@
       "material": "MDF",
       "thickness": 18,
       "w": 864,
-      "h": 700,
+      "h": 680,
       "qty": 1,
       "edge": "2면(가로)",
       "note": "",
@@ -214,7 +214,7 @@
       "material": "MDF",
       "thickness": 18,
       "w": 864,
-      "h": 700,
+      "h": 680,
       "qty": 1,
       "edge": "2면(가로)",
       "note": "",
@@ -266,7 +266,7 @@
       "material": "MDF",
       "thickness": 18,
       "w": 864,
-      "h": 685,
+      "h": 665,
       "qty": 2,
       "edge": "1면(전)",
       "note": "",
@@ -719,13 +719,13 @@
     "MDF_18": {
       "material": "MDF",
       "thickness": 18,
-      "totalArea": 11779472,
+      "totalArea": 11618752,
       "panelCount": 4
     }
   },
   "edgeBanding": {
     "1": 21594,
-    "0.6": 33462
+    "0.6": 33382
   },
   "hardware": [
     {
