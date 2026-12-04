@@ -61,7 +61,7 @@ import {
   updateBy,
   deleteBy,
 } from './supabase.js';
-import { PLAN_NAMES, PLAN_LABELS, PAID_PLANS, APPROVAL_PLANS, priceFor } from './plans.js';
+import { PLAN_NAMES, PLAN_LABELS, PAID_PLANS, priceFor } from './plans.js';
 import {
   TopupError,
   topupOpen,
@@ -261,49 +261,13 @@ function refuse(status, code, message, extra = {}) {
   return { refuse: { status, body: { success: false, code, message, ...extra } } };
 }
 
-function agentNotApproved(plan) {
-  // 코드는 화면이 읽는 값이라 그대로 둔다 (승인 등급은 지금 Agent 하나)
-  return refuse(
-    403,
-    'agent_not_approved',
-    `${PLAN_LABELS[plan]} 는 본사 승인을 받은 뒤 결제할 수 있습니다.`
-  );
-}
-
 /**
- * 다시 시작할 때 남길 예약 (next_plan).
- *   승인으로 생긴 예약(승인 등급 — Agent)은 남긴다: 다른 등급으로 다시 시작해도 다음 결제일부터 Agent 로 간다
- *     (승인은 신청 · 미팅을 거친 것이라 말없이 지우지 않는다. 대표가 예약 취소로 지운다 — account-api POST /partner/plan null)
- *   Manager · Expert 예약(대표가 해지 전에 넣은 내리기 · 올리기)은 지운다: 등급을 새로 골라 결제했으니 옛 예약은 뜻이 없다
- *   새 등급과 같은 예약은 지운다 (DB CHECK next_plan IS DISTINCT FROM plan — 예약을 이번 결제로 쓴 것)
+ * 해지 · 정지된(active 아닌) 업체를 다른 등급으로 다시 시작할 때 — 세 등급 모두 승인 없이 (2026-12-04 Agent 도).
+ * 예약(next_plan)은 지운다: 등급을 새로 골라 결제했으니 옛 예약은 뜻이 없다.
+ * 돌려주는 값: { planChange: { nextPlan } }
  */
-function keptReservation(c, plan) {
-  const next = c.next_plan ?? null;
-  if (!next || next === plan) return null;
-  return APPROVAL_PLANS.includes(next) ? next : null;
-}
-
-/**
- * 해지 · 정지된(active 아닌) 업체를 다른 등급으로 다시 시작할 때의 판단.
- *   Manager · Expert(승인 없는 등급) → 그 등급으로
- *   승인 등급(Agent) → 승인으로 생긴 예약이 있을 때만: 업체 next_plan 이 그 등급이고 그 업체의 승인된 upgrade 신청이 있다
- * 예약(next_plan)은 승인 예약(Agent)만 남긴다 — keptReservation.
- * 돌려주는 값: { refuse } | { planChange: { nextPlan } }
- */
-async function restartWithOtherPlan(env, c, plan) {
-  if (APPROVAL_PLANS.includes(plan)) {
-    const approved =
-      c.next_plan === plan &&
-      (await selectOne(env, 'partner_applications', {
-        company_id: `eq.${c.id}`,
-        kind: 'eq.upgrade',
-        plan: `eq.${plan}`,
-        status: 'eq.approved',
-        select: 'id',
-      }));
-    if (!approved) return agentNotApproved(plan);
-  }
-  return { planChange: { nextPlan: keptReservation(c, plan) } };
+function restartWithOtherPlan() {
+  return { planChange: { nextPlan: null } };
 }
 
 /**
@@ -312,8 +276,8 @@ async function restartWithOtherPlan(env, c, plan) {
  *   협력업체 구성원 → 대표만, 살아 있는 구독이 없을 때 그 업체로 (다시 시작 · 관리자가 만든 업체).
  *     업체 등급과 같은 plan 이면 그대로. 다른 plan 은 해지 · 정지된(active 아닌) 업체만 (restartWithOtherPlan),
  *     active 업체의 등급 바꾸기는 예약(account-api POST /partner/plan · 승인)으로만 → plan_mismatch
- *   구성원 아님 → 새 업체. Manager · Expert 는 신청 없이 body.company (이름 · 시·도 · 시·군·구),
- *                 승인 등급(APPROVAL_PLANS — Agent)은 승인된 새 업체 신청(아직 안 씀)이 있어야 하고 이름 · 지역은 신청 값.
+ *   구성원 아님 → 새 업체. 세 등급 모두 신청 없이 body.company (이름 · 시·도 · 시·군·구 — 2026-12-04 Agent 도).
+ *                 옛 Agent 신청이 승인된 채 남아 있으면(아직 안 씀) 그 신청을 쓴 것으로 적는다 — body.company 가 없으면 이름 · 지역도 신청 값.
  * 돌려주는 값: { refuse } | { company, planChange? } (기존 업체) | { create, application? } (새 업체)
  */
 async function resolveCompanyForPayment(env, user, plan, body) {
@@ -333,32 +297,29 @@ async function resolveCompanyForPayment(env, user, plan, body) {
     if (c.status === 'active') {
       return refuse(409, 'plan_mismatch', '팩토리 등급과 같은 등급으로만 결제할 수 있습니다.');
     }
-    const change = await restartWithOtherPlan(env, c, plan);
-    if (change.refuse) return change;
-    return { company: c, planChange: change.planChange };
+    return { company: c, planChange: restartWithOtherPlan().planChange };
   }
-  if (APPROVAL_PLANS.includes(plan)) {
-    const application = await selectOne(env, 'partner_applications', {
-      user_id: `eq.${user.id}`,
-      kind: 'eq.new',
-      status: 'eq.approved',
-      used_at: 'is.null',
-      select: 'id,company_name,sido,gugun',
-      order: 'created_at.desc',
-    });
-    if (!application) return agentNotApproved(plan);
+  const application = await selectOne(env, 'partner_applications', {
+    user_id: `eq.${user.id}`,
+    kind: 'eq.new',
+    status: 'eq.approved',
+    used_at: 'is.null',
+    select: 'id,company_name,sido,gugun',
+    order: 'created_at.desc',
+  });
+  const input = readCompanyInput(body.company);
+  if (!input.value && application) {
     return {
       create: { name: application.company_name, sido: application.sido, gugun: application.gugun },
       application,
     };
   }
-  const input = readCompanyInput(body.company);
   if (!input.value) {
     return refuse(422, 'invalid', '팩토리 이름과 지역(시·도, 시·군·구)을 확인해 주세요.', {
       field: input.field,
     });
   }
-  return { create: input.value };
+  return application ? { create: input.value, application } : { create: input.value };
 }
 
 async function handleIssueBillingKey(request, env) {
