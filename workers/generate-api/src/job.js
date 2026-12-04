@@ -81,7 +81,7 @@ import { plannerPlaceBlocks, plannerPlaceFaces, plannerPlaceRef } from './planne
 import { loadFridgeModelPhoto } from './appliance-image.js';
 import { positionSkipped, startPositionCheck } from './position.js';
 import { fillSkipped, startFillCheck } from './fill-check.js';
-import { collectionPostPlan, postToCollection } from './collection-post.js';
+import { COLLECTION_PLACE_LABEL, collectionPostPlan, postToCollection } from './collection-post.js';
 import { runFusionPipeline } from './fusion.js';
 import { fusionGuidance } from './fusion-guide.js';
 
@@ -1473,6 +1473,7 @@ function drawnBy(r) {
   };
 }
 
+/** 결과 그림 이름의 품목 — 화면 이름 (2026-12-04 서재 → 책장 · 사무실 → 책상장 · 침실 → 헤드보드장) */
 function labelOf(category) {
-  return (CATEGORIES[category] && CATEGORIES[category].label) || category;
+  return COLLECTION_PLACE_LABEL[category] || (CATEGORIES[category] && CATEGORIES[category].label) || category;
 }

@@ -30,6 +30,7 @@
 import { aspectRatioOf, callGemini, imageDimensions, imageModel } from './gemini.js';
 import { CATEGORIES, KITCHEN_CATEGORIES, buildAnalysisPrompt, clampWall, cleanCustomerRequest, parseAnalysis, resolveCategory } from './prompts.js';
 import { buildQuote } from './quote.js';
+import { COLLECTION_PLACE_LABEL } from './collection-post.js';
 import { extOf, fetchObjectBase64, updateById, uploadObject } from './supabase.js';
 import { callClaudeJson, claudeModel } from './claude.js';
 import { FURNITURE_MASK_SCHEMA, buildFurnitureMaskPrompt, parseFurnitureMask } from './furniture-mask.js';
@@ -289,7 +290,7 @@ export async function runFusionPipeline(env, job, ck, save) {
   const F = wall.fusion;
   const category = F.category;
   const ctx = { ...wall, category, style: F.style, fingerprint: F.fingerprint };
-  const labelOf = (CATEGORIES[category] && CATEGORIES[category].label) || category;
+  const labelOf = COLLECTION_PLACE_LABEL[category] || (CATEGORIES[category] && CATEGORIES[category].label) || category;
 
   // ═══ 2 · 3. 1안 + 구조 검수 (틀어지면 다시 그리고 다시 검수) ═══
   let base = null; // {base64, mimeType}

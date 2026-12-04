@@ -302,7 +302,13 @@ describe('0049 — 시공사례 사진 정보 · 좋아요', () => {
     const ai = {};
     for (const m of html.matchAll(/key: '(\w+)',\s*label: '([^']+)'/g)) ai[m[1]] = m[2];
     expect(ai).toEqual(kinds);
-    expect(casePairs(top, 'g.category')).toEqual(kinds);
+    // 2026-12-04 품목 이름 셋을 바꿨다(DB 0098) — 0049 표는 그 셋만 옛 이름
+    expect({
+      ...casePairs(top, 'g.category'),
+      office: '책상장',
+      study: '책장',
+      bedroom: '헤드보드장',
+    }).toEqual(kinds);
   });
 
   test('채우기 — 빈 칸만, 다른 값만 (다시 돌려도 된다), 업체 ② 는 게시물보다 먼저 생긴 구성원 줄만, 좋아요 수는 다시 센다', () => {

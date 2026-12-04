@@ -289,18 +289,25 @@ test('사진 정보: 품목 이름 · 문짝 색 이름 — 모르는 값이면 
   assert.deepEqual(collectionPostInfo({ category: 'sink' }), { place_label: '싱크대', door_color: null });
 });
 
-test('사진 정보: 이름 표는 품목 · 문짝 색 전부를 덮고, DB 0049 채우기 표 · 화면 글과 같다', () => {
+test('사진 정보: 이름 표는 품목 · 문짝 색 전부를 덮고, DB 채우기 표(품목 = 0098 · 문짝 색 = 0049) · 화면 글과 같다', () => {
   assert.deepEqual(Object.keys(COLLECTION_PLACE_LABEL).sort(), Object.keys(CATEGORIES).sort(), '빠진 품목이 없다');
   assert.deepEqual(Object.keys(COLLECTION_DOOR_COLOR), [...DOOR_COLORS], '받는 문짝 색 전부');
   const sql = fs.readFileSync(new URL('../../../database/migrations/0049_collection_info.sql', import.meta.url), 'utf8');
-  const pairs = (expr) => {
-    const at = sql.indexOf(`CASE ${expr}`);
+  // 2026-12-04 품목 이름 셋을 바꿨다 — 품목 표의 정본은 0098 (열 가지 전부)
+  const names = fs.readFileSync(new URL('../../../database/migrations/0098_item_names.sql', import.meta.url), 'utf8');
+  const pairs = (expr, src = sql) => {
+    const at = src.indexOf(`CASE ${expr}`);
     assert.ok(at > 0, expr);
     const out = {};
-    for (const m of sql.slice(at, sql.indexOf('END', at)).matchAll(/WHEN '([^']+)' THEN '([^']+)'/g)) out[m[1]] = m[2];
+    for (const m of src.slice(at, src.indexOf('END', at)).matchAll(/WHEN '([^']+)' THEN '([^']+)'/g)) out[m[1]] = m[2];
     return out;
   };
-  assert.deepEqual(pairs('g.category'), { ...COLLECTION_PLACE_LABEL });
+  assert.deepEqual(pairs('g.category', names), { ...COLLECTION_PLACE_LABEL });
+  assert.deepEqual(
+    { ...pairs('g.category'), office: '책상장', study: '책장', bedroom: '헤드보드장' },
+    { ...COLLECTION_PLACE_LABEL },
+    '0049 에서 셋만 바뀜',
+  );
   assert.deepEqual(pairs("g.options ->> 'door_color'"), { ...COLLECTION_DOOR_COLOR });
   const html = fs.readFileSync(new URL('../../../ai-design.html', import.meta.url), 'utf8');
   const sel = /<select id="doorColor">([\s\S]*?)<\/select>/.exec(html)[1];

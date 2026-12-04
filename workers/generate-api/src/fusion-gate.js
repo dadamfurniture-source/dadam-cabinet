@@ -29,7 +29,8 @@ import { callClaudeJson, claudeModel } from './claude.js';
 import { imageModel } from './gemini.js';
 import { prepareGuideCanvas } from './guide.js';
 import { jobStub } from './job.js';
-import { CATEGORIES, cleanCustomerRequest } from './prompts.js';
+import { cleanCustomerRequest } from './prompts.js';
+import { COLLECTION_PLACE_LABEL } from './collection-post.js';
 import { FUSION_PROMPT_VERSION, SITE_STRUCTURE_SCHEMA, buildSiteStructurePrompt, fusionCategories } from './fusion-prompts.js';
 import { STRUCTURE_TOL, parseFingerprint, readSpread } from './fusion-structure.js';
 import { OWNER_SIGNED_TTL_SEC, createSignedUrls } from './storage-urls.js';
@@ -66,6 +67,7 @@ export const GATE_SPACES = Object.freeze({
   kids: { label: '아이방', categories: ['wardrobe', 'study', 'storage'] },
   dressroom: { label: '드레스룸', categories: ['wardrobe', 'vanity'] },
   study: { label: '서재', categories: ['study', 'office'] },
+  office: { label: '사무실', categories: ['office', 'study', 'storage'] },
   laundry: { label: '세탁실', categories: ['storage'] },
   entrance: { label: '현관', categories: ['shoe'] },
   other: { label: '기타', categories: [] },
@@ -203,7 +205,7 @@ async function listRuns(env) {
       };
     }),
     spaces: GATE_SPACES,
-    categories: Object.fromEntries(Object.entries(CATEGORIES).map(([k, v]) => [k, v.label])),
+    categories: { ...COLLECTION_PLACE_LABEL }, // 화면 이름 (2026-12-04 — 그림 지시문 이름과 따로)
     defaults: cleanGateParams({}, env),
     models: [claudeModel(env), env.GUIDE_MODEL || 'claude-haiku-5-5'],
   };

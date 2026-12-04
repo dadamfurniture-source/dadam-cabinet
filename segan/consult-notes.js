@@ -49,9 +49,9 @@
     fridge: '냉장고장',
     vanity: '화장대',
     shoe: '신발장',
-    office: '사무실',
-    study: '서재',
-    bedroom: '침실',
+    office: '책상장',
+    study: '책장',
+    bedroom: '헤드보드장',
   };
 
   function kindLabel(key) {

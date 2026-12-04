@@ -190,12 +190,15 @@ test('목록 — 회차마다 사진 수 · 조합 수 · 판정 수, 공간 →
     { id: RUN, round: 1, kind: 'fusion', label: '첫 회차', params: undefined, created_at: '2026-12-02T01:00:00.000Z', closed_at: null, sites: 2, refs: 1, items: 3, ok: 1, bad: 1 }
   );
   // 2026-12-03 대표님 — 거실 · 아이방 · 세탁실 · 기타를 더했다 (기타는 미리 켜는 품목이 없다)
-  assert.deepEqual(Object.keys(j.spaces), ['kitchen', 'living', 'bedroom_main', 'bedroom_small', 'kids', 'dressroom', 'study', 'laundry', 'entrance', 'other']);
+  assert.deepEqual(Object.keys(j.spaces), ['kitchen', 'living', 'bedroom_main', 'bedroom_small', 'kids', 'dressroom', 'study', 'office', 'laundry', 'entrance', 'other']);
   assert.deepEqual(GATE_SPACES.other.categories, []);
   assert.deepEqual(j.spaces, GATE_SPACES);
   // 공간의 품목 후보는 모두 지금 있는 품목 열 가지 안이다 (새 품목을 만들지 않는다)
   for (const s of Object.values(GATE_SPACES)) assert.ok(s.categories.every((k) => k in CATEGORIES));
   assert.deepEqual(Object.keys(j.categories), Object.keys(CATEGORIES));
+  // 화면 이름 (2026-12-04 서재 → 책장 · 사무실 → 책상장 · 침실 → 헤드보드장), 사무실은 공간
+  assert.deepEqual([j.categories.study, j.categories.office, j.categories.bedroom], ['책장', '책상장', '헤드보드장']);
+  assert.deepEqual(GATE_SPACES.office, { label: '사무실', categories: ['office', 'study', 'storage'] });
   assert.deepEqual(j.defaults, { prompt_version: FUSION_PROMPT_VERSION, image_model: 'gemini-3-pro-image', structure_model: 'claude-fable-5-2', tol: STRUCTURE_TOL });
 });
 

@@ -82,7 +82,7 @@ describe('맵', () => {
     ]);
   });
 
-  test('더하기 — 열 가지 공간에서, 같은 종류는 「작은방 2」, 열 개까지', () => {
+  test('더하기 — 열한 가지 공간에서, 같은 종류는 「작은방 2」, 열 개까지', () => {
     boot();
     expect([...$('hmAddKind').options].map((o) => o.textContent)).toEqual([
       '주방',
@@ -92,6 +92,7 @@ describe('맵', () => {
       '아이방',
       '드레스룸',
       '서재',
+      '사무실',
       '세탁실',
       '현관',
       '기타',
@@ -149,7 +150,9 @@ describe('맵', () => {
     expect(nodes().at(-1).querySelector('.hm-name').textContent).toBe('아들 방');
     expect($('hmCenter').textContent).toBe('아들 방');
     expect($('hmEdit').textContent).toContain('종류: 작은방');
-    expect($('hmEdit').textContent).toContain('그릴 품목 후보 (잠정): 붙박이장 · 침실 · 화장대');
+    expect($('hmEdit').textContent).toContain(
+      '그릴 품목 후보 (잠정): 붙박이장 · 헤드보드장 · 화장대'
+    );
     // 빈 이름은 받지 않는다 · 길이는 20자까지
     expect(H.rename(H.state.sel, '   ')).toBe(false);
     expect(H.rename(H.state.sel, '가'.repeat(30))).toBe(true);
@@ -203,7 +206,7 @@ describe('공간 하나 — 사진 두 장 → 퓨전 → 고르기', () => {
     const rows = [
       ...block.matchAll(/(\w+): \{ label: '([^']+)', categories: \[([^\]]*)\] \}/g),
     ].map((m) => [m[1], m[2], m[3] ? m[3].split(',').map((s) => s.trim().replace(/'/g, '')) : []]);
-    expect(rows).toHaveLength(10);
+    expect(rows).toHaveLength(11);
     const D = window.SeganHouseData;
     expect(D.ORDER.map((k) => [k, D.SPACES[k].label, D.SPACES[k].categories])).toEqual(rows);
     // 품목 이름은 연출컷 화면과 같은 글
