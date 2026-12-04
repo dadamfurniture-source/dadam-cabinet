@@ -333,7 +333,7 @@ test('구독 저장이 실패하면 모두 되돌린다 — 무료 준 기록도
   assert.equal(be.db.subscriptions[0].status, 'trialing');
 });
 
-test('Agent — 승인된 신청이 있으면 같은 길로 무료 시작 (이름 · 지역은 신청 값, 신청은 쓴 것으로)', async () => {
+test('Agent — 남은 승인 신청이 있으면 같은 길로 무료 시작 (업체 값이 없으면 이름 · 지역은 신청 값, 신청은 쓴 것으로)', async () => {
   seed();
   seedCert();
   be.db.partner_applications.push({
@@ -359,7 +359,7 @@ test('Agent — 승인된 신청이 있으면 같은 길로 무료 시작 (이�
   assert.equal(be.db.subscriptions[0].amount_krw, 299000);
   assert.ok(be.db.partner_applications[0].used_at);
   assert.equal(body.data.first_charge_amount_krw, 299000);
-  // 승인이 없으면 무료 여부를 보기 전에 막힌다
+  // 승인 신청도 업체 값도 없으면 무료 여부를 보기 전에 막힌다 (Agent 도 업체 이름 · 지역만 있으면 된다 — 2026-12-04)
   be.db.partner_applications[0].used_at = null;
   be.db.partner_applications[0].status = 'meeting';
   be.state.users['user-token'] = { id: U2, email: 'd@example.com' };
@@ -369,7 +369,7 @@ test('Agent — 승인된 신청이 있으면 같은 길로 무료 시작 (이�
     plan: 'agent',
     trial: true,
   });
-  assert.equal((await no.json()).code, 'agent_not_approved');
+  assert.equal((await no.json()).code, 'invalid');
 });
 
 // ───────────── 30일째 첫 결제 · 알림 ─────────────

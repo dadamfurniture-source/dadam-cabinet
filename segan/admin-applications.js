@@ -23,8 +23,9 @@
     held: '보류',
     withdrawn: '거둠',
   }; // admin/expert-requests.html
-  // 종류 — upgrade 는 Manager · Expert 업체의 Agent 신청 (2026-11-08 등급 Manager) — admin/expert-requests.html
-  var KIND_LABEL = { new: '새 팩토리', upgrade: 'Agent 로 올리기' };
+  // 종류 — upgrade 는 Manager · Expert 업체의 Agent 신청(옛 신청), register 는 회사 등록 요청 → 본사 평가
+  // (2026-12-04 — Agent 는 승인 없이 결제, Expert · Agent 대표가 따로 요청한다) — admin/expert-requests.html
+  var KIND_LABEL = { new: '새 팩토리', upgrade: 'Agent 로 올리기', register: '회사 등록' };
   var OPEN = ['applied', 'meeting'];
   var PC_PAGE = '../admin/expert-requests.html';
   var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -127,12 +128,19 @@
   function decideText(a, action) {
     var name = (a && a.company_name) || '이 팩토리';
     if (action === 'approve') {
+      if (a && a.kind === 'register')
+        return name + ' — 평가를 마친 것으로 닫습니다. 평가표는 「팩토리 평가」에 적습니다.';
       return a && a.kind === 'upgrade'
         ? name + ' — 승인하면 다음 결제일부터 Agent 금액 · 크레딧이 됩니다.'
         : name +
             ' — 승인하면 대표가 앱에서 카드를 등록하고 첫 달을 결제할 때 Agent 팩토리가 시작됩니다.';
     }
     return name + ' — 보류하면 이 신청은 닫힙니다. 신청자는 다시 신청할 수 있습니다.';
+  }
+
+  /** 승인 단추 글 — 회사 등록 요청은 「평가 마침」 */
+  function approveLabel(a) {
+    return a && a.kind === 'register' ? '평가 마침' : '승인';
   }
 
   // ── 그리기 ─────────────────────────────────────────────
@@ -205,7 +213,7 @@
       '</p>' +
       err +
       '<div class="rd-acts">' +
-      btn(o.action + '-yes', a.id, o.action === 'approve' ? '승인' : '보류', true) +
+      btn(o.action + '-yes', a.id, o.action === 'approve' ? approveLabel(a) : '보류', true) +
       btn('cancel', a.id, '취소') +
       '</div></div>'
     );
@@ -230,7 +238,7 @@
         ? panelHtml(a)
         : '<div class="rd-acts">' +
           btn('meeting', a.id, a.status === 'meeting' ? '미팅 바꾸기' : '미팅 잡기') +
-          btn('approve', a.id, '승인', true) +
+          btn('approve', a.id, approveLabel(a), true) +
           btn('hold', a.id, '보류') +
           '</div>')
     );
@@ -364,7 +372,11 @@
       );
       return;
     }
-    if (act === 'approve-yes') return send(id, { action: 'approve' }, '승인했습니다.');
+    if (act === 'approve-yes') {
+      var target = find(id);
+      var reg = target && target.kind === 'register';
+      return send(id, { action: 'approve' }, reg ? '평가를 마쳤습니다.' : '승인했습니다.');
+    }
     if (act === 'hold-yes') return send(id, { action: 'hold' }, '보류했습니다.');
   }
 

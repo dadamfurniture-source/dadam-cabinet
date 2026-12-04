@@ -355,11 +355,21 @@ function cornerAdjAir(o) {
  * @param {number} p.areaD   배치 깊이 (벽 → 앞선)
  * @param {number} p.bodyD   몸통 깊이 — 품목 · 섹션 규칙으로 셈한 값 (상한과 깊이 − 앞 자리 30 가운데 작은 것 등)
  * @param {boolean} [p.hasTop=true]  줄에 상판이 있는가
+ * @param {boolean} [p.wallHung=false]  벽에 거는 장 (상부장 · 냉장고 위장) — 뒤 여유 0, 몸통 뒷면이 벽에 붙는다.
+ *   2026-12-04 대표님 확인 페이지 답 「벽에 거는 모듈이면 뒤 여유 0으로」 · 「깊이가 배치 공간보다 튀어 나오게 설치 되면 안된다」:
+ *   도어 앞면 = 몸통 + 23 (배치 앞선보다 들어갈 수 있다 — 상부 325 · 295 → 318). 앞면이 배치 깊이를 넘으면 몸통을 10 씩 줄인다.
  * @returns {{bodyD:number, back:number, face:number, trimmed:number}}  trimmed = 줄인 깊이 (0 이면 그대로)
  */
 function frontSeatOf(p) {
   const R = MASTER_RULES;
   const areaD = Number(p && p.areaD) || 0;
+  if (p && p.wallHung === true) {
+    const front = R.DOOR_FRONT_GAP + R.DOOR_T;
+    const b0 = Math.max(0, Number(p.bodyD) || 0);
+    const over = b0 + front - areaD;
+    const bd = over > 0 ? Math.max(0, b0 - Math.ceil(over / R.SEAT_TRIM_STEP) * R.SEAT_TRIM_STEP) : b0;
+    return { bodyD: bd, back: 0, face: bd + front, trimmed: b0 - bd };
+  }
   const face = areaD - cornerFrontAir({ hasTop: !(p && p.hasTop === false) });
   const body0 = Math.max(0, Number(p && p.bodyD) || 0);
   const back0 = face - (R.DOOR_FRONT_GAP + R.DOOR_T) - body0;

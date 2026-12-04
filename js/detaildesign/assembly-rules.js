@@ -64,7 +64,7 @@
     // 도어 갭 — 도어 가로 = 칸 폭 − 4 (extractors.js floor(W/n) − 4 · 플래너 MASTER_RULES.DOOR_GAP). 좌우 2 씩, 양문 가운데 4.
     DOOR_GAP: 4,
     // 도어 ↔ 몸통 앞선 틈 — 2026-12-04 대표님 「도어는 18T + 5(도어와 모듈의 틈)을 고려해야함」. 도어 · 서랍 앞판 · 멍판 마감재 · 상몰딩 띠가
-    //   몸통 앞선에서 5 앞에 선다 (앞면 = 몸통 + 23). 오픈 상자는 그만큼 길다 (bom-open-cabinet-rules FRONT_PLUS 23).
+    //   몸통 앞선에서 5 앞에 선다 (앞면 = 몸통 + 23). 오픈 상자는 + 20 (bom-open-cabinet-rules FRONT_PLUS — 같은 날 「오픈장, 밥솥장도 570」).
     DOOR_FRONT_GAP: 5,
     // 멍장 (corner.md §3.3·§3.5) — data-constants.js CORNER_* 와 같은 값 (drift 금지).
     //   멍가림판 MDF 3T (2026-10-26 사장님, 예전 2.7T) 는 멍 W − 목대 15, 마감재(휠라·몰딩) 150 은 멍판 위에 겹쳐 붙는다 (자리 60 + 겹침 90).

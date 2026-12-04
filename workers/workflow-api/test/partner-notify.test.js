@@ -1,7 +1,7 @@
 /**
  * 새 팩토리 신청 Slack 알림 (src/consult-notify.js 의 runPartnerApplicationNotices · 상담 알림과 같은 5분 cron).
  *
- *   - 메시지: 「새 팩토리 신청 N건 (새 팩토리 a · Expert→Agent b) — 관리자 화면에서 확인」 + 관리자 화면 링크
+ *   - 메시지: 「새 팩토리 신청 N건 (새 팩토리 a · Expert→Agent b · 회사 등록 c — 있는 종류만) — 관리자 화면에서 확인」 + 관리자 화면 링크
  *   - 업체 이름 · 대표자 · 연락처 · 사업자번호 · 소개는 없다 — 칸이 넘어와도
  *   - 잡기: DB 함수 claim_partner_application_notices 를 service_role 로 한 번, 상담과 같은 24시간 창 · 건수 상한
  *   - 0건이면 보내지 않는다 / Slack 실패는 건수만 로그, 다시 보내지 않는다 / 웹훅이 없으면 잡지 않는다
@@ -92,12 +92,14 @@ test('메시지: 건수 · 종류별 건수 · 관리자 화면 링크', () => {
   assert.deepEqual(msg.blocks.map((b) => b.type), ['section', 'actions']);
   assert.equal(msg.blocks[0].text.text, line);
   assert.equal(msg.blocks[1].elements[0].url, ADMIN_URL);
-  assert.deepEqual(PARTNER_KIND_LABELS, { new: '새 팩토리', upgrade: 'Expert→Agent' });
+  assert.deepEqual(PARTNER_KIND_LABELS, { new: '새 팩토리', upgrade: 'Expert→Agent', register: '회사 등록' });
 });
 
-test('메시지: 한 종류만 있어도 두 종류를 다 적는다 · 링크가 없으면 글만', () => {
+test('메시지: 있는 종류만 적는다 (회사 등록 요청 — 2026-12-04) · 링크가 없으면 글만', () => {
   const msg = buildPartnerApplicationNotice([UP_ROW]);
-  assert.equal(msg.text, '새 팩토리 신청 1건 (새 팩토리 0 · Expert→Agent 1) — 관리자 화면에서 확인');
+  assert.equal(msg.text, '새 팩토리 신청 1건 (Expert→Agent 1) — 관리자 화면에서 확인');
+  const reg = buildPartnerApplicationNotice([{ ...UP_ROW, kind: 'register' }, { ...UP_ROW, kind: 'register' }]);
+  assert.equal(reg.text, '새 팩토리 신청 2건 (회사 등록 2) — 관리자 화면에서 확인');
   assert.deepEqual(msg.blocks.map((b) => b.type), ['section']);
   assert.equal(partnerAdminUrl({}), '');
   assert.equal(partnerAdminUrl({ PUBLIC_BASE_URL: 'https://dadamfurniture.com' }), ADMIN_URL);
@@ -221,7 +223,7 @@ test('5분 cron: 상담 · 업체 신청을 각각 한 메시지로 보낸다', 
   const texts = slackCalls(out.calls).map((c) => c.body.text).sort();
   assert.equal(texts.length, 2);
   assert.ok(texts.some((t) => t.startsWith('[다담] 새 상담 1건')));
-  assert.ok(texts.some((t) => t.startsWith('새 팩토리 신청 1건 (새 팩토리 1 · Expert→Agent 0)')));
+  assert.ok(texts.some((t) => t.startsWith('새 팩토리 신청 1건 (새 팩토리 1)')));
 });
 
 test('5분 cron: 업체 신청 쪽이 실패해도(함수 없음 · 네트워크 오류) 상담 알림은 그대로 보낸다', async () => {
@@ -241,5 +243,5 @@ test('5분 cron: 상담 쪽이 실패해도 업체 신청 알림은 보낸다', 
   );
   const posts = slackCalls(out.calls);
   assert.equal(posts.length, 1);
-  assert.ok(posts[0].body.text.startsWith('새 팩토리 신청 1건 (새 팩토리 0 · Expert→Agent 1)'));
+  assert.ok(posts[0].body.text.startsWith('새 팩토리 신청 1건 (Expert→Agent 1)'));
 });

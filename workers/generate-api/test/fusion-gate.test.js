@@ -19,6 +19,8 @@ import { pickable } from '../src/hq-collection.js';
 import { CATEGORIES } from '../src/prompts.js';
 import { STRUCTURE_TOL } from '../src/fusion-structure.js';
 import { FUSION_PROMPT_VERSION } from '../src/fusion-prompts.js';
+import { FUSION_PLAN_VERSION } from '../src/fusion-plan.js';
+import jpeg from 'jpeg-js';
 
 const SB = 'https://example.supabase.co';
 const HQ = '11111111-1111-4111-8111-111111111111';
@@ -62,7 +64,8 @@ const jsonRes = (body, status = 200) => new Response(JSON.stringify(body), { sta
  * @param {object} o  admin(역할) · members · run · items · gens · missing(표 없음) · noAuth
  */
 function install(o = {}) {
-  const seen = { inserts: [], patches: [], deletes: [], uploads: [], removed: [], rpc: [], genQueries: [], colQueries: [], jobs: [] };
+  const seen = { inserts: [], patches: [], deletes: [], uploads: [], removed: [], rpc: [], genQueries: [], colQueries: [], jobs: [], claude: [] };
+  let claudeN = 0;
   let genSeq = 0;
   globalThis.fetch = async (url, init = {}) => {
     const u = decodeURIComponent(String(url));
@@ -141,9 +144,16 @@ function install(o = {}) {
         seen.removed.push(...JSON.parse(init.body).prefixes);
         return jsonRes([]);
       }
-      return new Response(Buffer.from('JPEGBYTES'), { headers: { 'Content-Type': o.roomMime || 'image/jpeg' } });
+      return new Response(o.realJpeg ? REAL_JPEG : Buffer.from('JPEGBYTES'), { headers: { 'Content-Type': o.roomMime || 'image/jpeg' } });
     }
     if (u.includes('/app/portfolio/')) return new Response(Buffer.from('PORTFOLIO'), { headers: { 'Content-Type': 'image/jpeg' } });
+    if (u.startsWith('https://api.anthropic.com/')) {
+      const body = JSON.parse(init.body);
+      seen.claude.push(body);
+      const answer = (o.claude || [])[claudeN++];
+      if (answer === 'error') return jsonRes({ type: 'error', error: { type: 'invalid_request_error', message: 'Your credit balance is too low' } }, 400);
+      return jsonRes({ id: 'm', type: 'message', role: 'assistant', model: body.model, content: [{ type: 'text', text: JSON.stringify(answer || {}) }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } });
+    }
     throw new Error(`unexpected fetch ${m} ${u}`);
   };
   return seen;
@@ -172,6 +182,8 @@ const call = (path, { method = 'GET', body, token = 'tok', env = {} } = {}) =>
     { ...ENV, ...env }
   );
 const B64 = Buffer.from('JPEGBYTES').toString('base64');
+/** 진짜 JPEG — 계획은 사진을 풀어 줄인 뒤 Claude 에 보낸다 (400 × 300) */
+const REAL_JPEG = Buffer.from(jpeg.encode({ data: Buffer.alloc(400 * 300 * 4, 190), width: 400, height: 300 }, 80).data);
 
 // ─── 1) 누가 ───
 
@@ -400,6 +412,106 @@ test('같은 조합은 두 번 띄우지 않는다 · 한 번에 10개까지 · 
   assert.equal((await (await call(`/runs/${RUN}/start`, { method: 'POST', body: { pairs: [{ site_key: 's01', ref_key: 'r01' }] } })).json()).code, 'bad_kind');
 });
 
+// ─── 4-2) 2-가 — 품목 정하기 · 설치 계획 (2026-12-04 대표님 「품목은 현장 쪽에서」) ───
+
+test('품목 정하기 — 사진 한 장에 품목 한 가지 (그림 잡은 이 한 가지만 그린다), 모르는 품목 · 없는 사진 · 끝낸 회차는 거절', async () => {
+  const seen = install({ admin: 'admin' });
+  const res = await call(`/runs/${RUN}/sites/s01`, { method: 'POST', body: { item: 'fridge' } });
+  assert.equal(res.status, 200);
+  const site = seen.patches[0].body.photos.sites.find((s) => s.key === 's01');
+  assert.deepEqual([site.item, site.categories], ['fridge', ['fridge']]);
+  const codes = [];
+  for (const [path, body, o] of [
+    ['/sites/s01', { item: 'sofa' }, {}],
+    ['/sites/s09', { item: 'sink' }, {}],
+    ['/sites/s01', { item: 'sink' }, { run: runRow({ closed_at: '2026-12-03T00:00:00Z' }) }],
+  ]) {
+    install({ admin: 'admin', ...o });
+    codes.push((await (await call(`/runs/${RUN}${path}`, { method: 'POST', body })).json()).code);
+  }
+  assert.deepEqual(codes, ['bad_item', 'bad_key', 'run_closed']);
+});
+
+test('품목 정하기 — TV장은 계획 품목이지만 그림 품목이 아니라 categories 는 그대로 둔다', async () => {
+  const seen = install({ admin: 'admin' });
+  await call(`/runs/${RUN}/sites/s01`, { method: 'POST', body: { item: 'tv' } });
+  const site = seen.patches[0].body.photos.sites.find((s) => s.key === 's01');
+  assert.deepEqual([site.item, site.categories], ['tv', ['sink', 'island']]);
+});
+
+test('계획 — 세탁실 수납장은 구성 차례를 무작위로 주고 적어 둔다, 고른 구성은 차례 안의 것만', async () => {
+  const site = { ...SITE, space: 'laundry', item: 'storage', categories: ['storage'] };
+  const answer = { ...PLAN_ANSWER([[20, 20], [200, 20], [200, 290], [20, 290]]), composition: 'above_tall' };
+  const seen = install({ admin: 'admin', realJpeg: true, run: runRow({ photos: { sites: [site], refs: [REF] } }), claude: [PLAN_FP, answer] });
+  await call(`/runs/${RUN}/plan`, { method: 'POST', body: { site_key: 's01' } });
+  const entry = seen.patches[0].body.result.plans.s01;
+  assert.deepEqual([...entry.order].sort(), ['above', 'above_tall', 'tall']);
+  assert.equal(entry.plan.composition, 'above_tall');
+  const prompt = seen.claude[1].messages[0].content.find((c) => c.type === 'text').text;
+  assert.match(prompt, new RegExp('1\\. "' + entry.order[0] + '"'));
+});
+
+const PLAN_FP = { openings: [{ id: 'w1', kind: 'window', wall: 'target', flag: 'visible', label: 'window', quad: [[240, 60], [320, 60], [320, 150], [240, 150]] }], corners: [], camera: 'center', cover: [] };
+const PLAN_ANSWER = (zone) => ({ existing: [], keep: [], mode: 'new', replace_id: '', wall: 'back', zone: [{ name: 'tall', outline: zone }], composition: '', fits: true, fit_code: 'ok', reason: 'Free wall left of the window.' });
+
+test('계획 — 지문을 먼저 읽고 그 창 · 문을 주고 자리를 묻는다, 덮는지는 코드가 재서 회차 결과에 적는다 (그림 없음)', async () => {
+  const site = { ...SITE, item: 'wardrobe', categories: ['wardrobe'] };
+  const seen = install({ admin: 'admin', realJpeg: true, run: runRow({ photos: { sites: [site], refs: [REF] }, result: { plan_verdicts: { s01: { verdict: 'bad' } } } }), claude: [PLAN_FP, PLAN_ANSWER([[20, 20], [200, 20], [200, 290], [20, 290]])] });
+  const res = await call(`/runs/${RUN}/plan`, { method: 'POST', body: { site_key: 's01' } });
+  assert.equal(res.status, 200);
+  assert.equal(seen.claude.length, 2);
+  assert.equal(seen.claude[0].model, 'claude-fable-5-2', '회차가 얼린 구조 모델');
+  const second = seen.claude[1].messages[0].content.find((c) => c.type === 'text').text;
+  assert.match(second, /w1: window on the main wall/, '찾은 창을 주고 자리를 묻는다');
+  assert.match(second, /붙박이장/);
+  assert.equal(seen.inserts.length, 0, '그림 잡을 만들지 않는다');
+  const result = seen.patches[0].body.result;
+  const entry = result.plans.s01;
+  assert.deepEqual([entry.v, entry.item, entry.check.verdict], [FUSION_PLAN_VERSION, 'wardrobe', 'ok']);
+  assert.equal(entry.plan.zone.length, 1);
+  assert.deepEqual(result.plan_verdicts, {}, '계획을 다시 세우면 앞 판정은 지운다');
+
+  // 자리가 창을 덮으면 blocked
+  const seen2 = install({ admin: 'admin', realJpeg: true, run: runRow({ photos: { sites: [site], refs: [REF] } }), claude: [PLAN_FP, PLAN_ANSWER([[20, 20], [380, 20], [380, 290], [20, 290]])] });
+  await call(`/runs/${RUN}/plan`, { method: 'POST', body: { site_key: 's01' } });
+  const blocked = seen2.patches[0].body.result.plans.s01.check;
+  assert.deepEqual([blocked.verdict, blocked.on_openings.map((o) => o.id)], ['blocked', ['w1']]);
+
+  // Claude 가 막히면 (크레딧 등) 그 사유를 적고 200 — 화면이 다음 사진으로 간다
+  const seen3 = install({ admin: 'admin', realJpeg: true, run: runRow({ photos: { sites: [site], refs: [REF] } }), claude: ['error'] });
+  assert.equal((await call(`/runs/${RUN}/plan`, { method: 'POST', body: { site_key: 's01' } })).status, 200);
+  assert.match(seen3.patches[0].body.result.plans.s01.error, /credit balance/);
+});
+
+test('계획 — 품목이 정해지지 않은 사진 · 흔들림 회차 · 없는 사진은 거절', async () => {
+  const codes = [];
+  for (const o of [
+    { run: runRow({ photos: { sites: [{ ...SITE, categories: [] }], refs: [] } }), body: { site_key: 's01' } },
+    { run: runRow({ kind: 'spread' }), body: { site_key: 's01' } },
+    { body: { site_key: 's09' } },
+  ]) {
+    install({ admin: 'admin', realJpeg: true, ...o });
+    codes.push((await (await call(`/runs/${RUN}/plan`, { method: 'POST', body: o.body })).json()).code);
+  }
+  assert.deepEqual(codes, ['no_item', 'bad_kind', 'bad_key']);
+});
+
+test('계획 판정 — ○ · × · 메모 · 지우기, 계획이 없으면 거절', async () => {
+  const withPlan = runRow({ result: { plans: { s01: { item: 'sink' } } } });
+  let seen = install({ admin: 'admin', run: withPlan });
+  await call(`/runs/${RUN}/plan-verdict`, { method: 'POST', body: { site_key: 's01', verdict: 'bad', memo: ' 냉장고 자리 ' } });
+  const v = seen.patches[0].body.result.plan_verdicts.s01;
+  assert.deepEqual([v.verdict, v.memo, v.by], ['bad', '냉장고 자리', HQ]);
+  assert.deepEqual(seen.patches[0].body.result.plans, { s01: { item: 'sink' } }, '계획은 그대로');
+  seen = install({ admin: 'admin', run: runRow({ result: { plans: { s01: { item: 'sink' } }, plan_verdicts: { s01: { verdict: 'ok' } } } }) });
+  await call(`/runs/${RUN}/plan-verdict`, { method: 'POST', body: { site_key: 's01', verdict: null } });
+  assert.deepEqual(seen.patches[0].body.result.plan_verdicts, {});
+  install({ admin: 'admin' });
+  assert.equal((await (await call(`/runs/${RUN}/plan-verdict`, { method: 'POST', body: { site_key: 's01', verdict: 'ok' } })).json()).code, 'no_plan');
+  install({ admin: 'admin', run: withPlan });
+  assert.equal((await (await call(`/runs/${RUN}/plan-verdict`, { method: 'POST', body: { site_key: 's01', verdict: 'maybe' } })).json()).code, 'bad_verdict');
+});
+
 // ─── 5) 판정 ───
 
 test('판정 — ok · bad(사유 · 메모) · 지우기, 사유는 bad 일 때만, 끝낸 회차는 받지 않는다', async () => {
@@ -449,7 +561,7 @@ test('회차 한 건 — 통과율 · 그림이 안 나온 건 · 사진별 집�
   assert.deepEqual(g.auto, { passed: true, verdict: 'pass', issues: [], rules: [], draws: 2, warns: [], cover: [], guidance: null });
   assert.deepEqual(g.attempts.map((a) => [a.n, a.verdict, a.codes]), [[1, 'fail', ['moved']], [2, 'pass', []]]);
   assert.ok(g.images[0].url.includes('/object/sign/') && g.attempts[0].url.includes('/object/sign/'));
-  assert.deepEqual(j.photos.sites[0], { key: 's01', label: '주방 1', space: 'kitchen', categories: ['sink', 'island'], request: null, source: 'upload', url: `${SB}/storage/v1/object/sign/generations/gate/${RUN}/s01.jpg?token=t` });
+  assert.deepEqual(j.photos.sites[0], { key: 's01', label: '주방 1', space: 'kitchen', categories: ['sink', 'island'], item: null, request: null, source: 'upload', url: `${SB}/storage/v1/object/sign/generations/gate/${RUN}/s01.jpg?token=t` });
   assert.ok(!text.includes('"path"'), '버킷 경로 칸 없음');
   assert.ok(!text.includes('user_id') && !text.includes('judged_by'));
 });

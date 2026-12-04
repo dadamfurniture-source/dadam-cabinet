@@ -10,7 +10,7 @@
    칸째 감춘다 — 내 프로젝트와 같다. 「팩토리로 시작하기」도 없다 (서버도 409 already_member).
 
    등급 (낮은 것부터, DB 0047 · payments-api src/plans.js): Manager < Expert < Agent
-     Manager · Expert 는 신청 없이 결제하고 시작, Agent 는 신청 → 현장 미팅 → 본사 승인.
+     세 등급 모두 신청 없이 결제하고 시작 (2026-12-04 대표님 — Agent 도 본사 확인 없이).
      ★ company.plan 의 manager(등급 「Manager」)와 company.role 의 manager(직책 「실장」)는 다른 낱말이다 — 섞지 않는다.
 
    화면 (위에서부터 먼저 맞는 것)
@@ -22,22 +22,20 @@
                        실장 · 직원: 업체 이름 · 내 역할 · 크레딧만
                        정지(suspended) 「결제가 멈춰 있어 읽기만 됩니다」, 해지(closed) 「해지된 업체입니다」
      등급 바꾸기(대표 · 이용 중) — 다음 결제일부터 (일할 계산 없음, account-api POST /partner/plan)
-                       낮은 등급이면 무엇이든 「내리기」, Manager → Expert 「올리기」, Agent 는 「Agent 신청」(kind upgrade)
-                       승인으로 들어간 Agent 예약이 있으면 다른 예약은 막힌다 (409 agent_reserved) — 「예약 취소」 먼저
-     다시 시작(대표 · 정지 · 해지) — Manager · Expert 중 고르고 결제 (Agent 는 지금 Agent 이거나 승인된 Agent 예약이 있을 때만)
-     신청 접수 · 미팅   단계 3칸 (신청 접수 → 미팅 예정 → 승인), 미팅 시각은 한국 시간, 「신청 거두기」
-     승인(새 업체)      「결제하고 시작」 (Agent)
-     보류              안내 + 상담 신청 링크, 아래에 「팩토리로 시작하기」 카드 (다시 신청할 수 있다)
+                       낮은 등급이면 「내리기」, 높은 등급이면 「올리기」 (Agent 도 예약으로)
+     회사 등록 요청(Expert · Agent 대표 · 이용 중) — 2026-12-04 대표님 답 ②(단추를 따로) · 평가 받는 등급 Expert · Agent
+                       「회사 등록 요청」 → 대표자 · 연락처 · 사업자번호 · 하는 일 → POST /partner/apply (kind register)
+                       단계 3칸 (요청 접수 → 미팅 예정 → 평가 마침), 미팅 시각은 한국 시간, 「요청 거두기」 · 보류면 다시 요청
+     다시 시작(대표 · 정지 · 해지) — 세 등급 중 고르고 결제
      그 밖             「팩토리로 시작하기」 카드 셋 + 등급 비교(segan/plans.html) 링크
-                       Manager · Expert — 결제하고 시작: 업체 이름 · 시·도 · 시·군·구 → 카드 등록
-                       Agent  — 신청 → 현장 미팅 → 본사 승인: 신청 칸 7개 → POST /partner/apply
+                       결제하고 시작: 업체 이름 · 시·도 · 시·군·구 → 카드 등록
 
    사업자등록증 첫 달 무료 (2026-11-21 대표님 계획 승인 — 새 업체 · 모든 등급 / 카드 먼저 · 30일 뒤 자동 결제 /
    자동 확인 + 의심 건 본사 검토 / 사업자번호당 1회 · 계속사업자만. DB 0077)
      account-api  GET /partner/cert            내 사업자등록증 · 무료를 받을 수 있는가 { cert, trial: { eligible, reason, days } }
                   POST /partner/cert           사진 바이트(JPEG) — 올리면 AI 가 읽은 값(extracted)이 함께 온다
                   POST /partner/cert/confirm   { biz_no, company_name, representative_name, open_date } — 사람이 확인한 값으로 자동 확인
-     업체가 아직 없는 사람의 화면(시작하기 · 신청 진행 · 승인 · 보류) 맨 위에 사업자등록증 칸(.me-pt-cert)을 둔다.
+     업체가 아직 없는 사람의 화면(시작하기) 맨 위에 사업자등록증 칸(.me-pt-cert)을 둔다.
        없음 → 「사업자등록증 사진 올리기」 / 올림(uploaded) → 읽은 값 확인 칸 / 검토(review) · 반려(rejected) → 안내 + 다시 올리기 /
        확인됨(verified) · 받을 수 있음 → 「첫 달 무료」 — 아래 결제 칸의 글 · 단추가 「오늘 0원 · 첫 결제일 · 금액」으로 바뀌고
        카드 등록 때 partnerSignup 에 trial: true 를 싣는다 (payments-api 가 받을 수 있는지 다시 본다 — 못 받으면 결제 없이 멈춘다).
@@ -48,7 +46,7 @@
      떠나기 전에 sessionStorage partnerSignup 에 { plan, company?, returnTo, trial? } 를 둔다 (billing-success.html 이 읽는다).
      returnTo = 결제 뒤 앱으로 돌아올 곳 (이 업체 칸, 같은 사이트 안 경로).
      창을 닫았거나 못 열었으면 지운다. 실패해 돌아오면(me.html?failed=1) 그 안내를 업체 칸에 보인다.
-   지우는 동작(신청 거두기 · 내보내기 · 초대 취소 · 등급 예약)은 페이지 안에서 한 번 더 묻는다.
+   지우는 동작(요청 거두기 · 내보내기 · 초대 취소 · 등급 예약)은 페이지 안에서 한 번 더 묻는다.
    ============================================================ */
 /* global window, document, location, history, navigator, sessionStorage, fetch */
 (function () {
@@ -57,12 +55,12 @@
   // 등급 이름 (company.plan) — 직책 이름 ROLE_LABEL 의 manager(실장)와 다르다
   var PLAN_LABEL = { manager: 'Manager', expert: 'Expert', agent: 'Agent' };
   var PLAN_LADDER = ['manager', 'expert', 'agent']; // 낮은 것부터 (DB 0047)
-  var SELF_SERVE = ['manager', 'expert']; // 신청 없이 결제하고 시작 · 서로 예약으로 바꾸기 (payments-api APPROVAL_PLANS 밖)
-  var APPLY_PLAN = 'agent'; // 신청 → 미팅 → 본사 승인으로만
+  var SELF_SERVE = ['manager', 'expert', 'agent']; // 신청 없이 결제하고 시작 · 서로 예약으로 바꾸기 (2026-12-04 Agent 도)
+  var REGISTER_PLANS = ['expert', 'agent']; // 회사 등록 요청 → 본사 평가 (account-api REGISTER_PLANS · DB 0100)
   var ROLE_LABEL = { owner: '대표', manager: '실장', staff: '직원' };
   var COMPANY_STATUS = { active: '이용 중', suspended: '결제 멈춤', closed: '해지됨' };
   var MEMBER_STATUS = { active: '활동 중', removed: '내보냄' };
-  var APP_STEPS = ['신청 접수', '미팅 예정', '승인'];
+  var APP_STEPS = ['요청 접수', '미팅 예정', '평가 마침'];
   var INVITE_ROLES = ['manager', 'staff'];
   var STAFF_PLANS = ['agent']; // 직원 · 초대를 보이는 등급 — account-api STAFF_TOOL_PLANS 와 같다
 
@@ -83,10 +81,8 @@
   var GENERIC_ERR = '처리하지 못했습니다. 잠시 후 다시 시도해 주세요.';
   var PAY_MODULE_ERR = '결제 모듈을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.';
   var FAILED_MSG = '결제가 완료되지 않았습니다. 다시 시도해 주세요.'; // pricing.html 과 같은 글
-  // account-api partner.js MSG.agent_reserved 와 같은 글 (서버 글이 없을 때만)
-  var AGENT_RESERVED_MSG = 'Agent 승인 예약이 있습니다 — 먼저 예약을 취소해 주세요.';
 
-  // Agent 신청 칸 — company: 업그레이드(Manager · Expert 업체 → Agent)면 업체 값을 쓴다 (서버도 업체 값으로 채운다)
+  // 회사 등록 요청 칸 — company: 업체 값을 쓰는 칸 (서버도 업체 값으로 채운다 — 화면에는 보이지 않는다)
   var APPLY_FIELDS = [
     { name: 'company_name', label: '팩토리 이름', max: 100, company: 'name' },
     { name: 'representative_name', label: '대표자 이름', max: 50 },
@@ -142,7 +138,6 @@
     open: null, // 'manager' | 'expert' | 'agent' | 'upgrade' | 'invite'
     // 한 번 더 묻는 동작 키 ('withdraw' · 'remove:<id>' · 'revoke:<id>' · 'plan:manager' · 'plan:expert' · 'plan:cancel')
     ask: null,
-    planErr: '', // 등급 바꾸기 칸의 서버 안내 (409 agent_reserved — 「예약 취소」를 함께 보인다)
     invite: null, // 방금 만든 초대 { id, role, expires_at, link }
     msg: '',
     err: '',
@@ -219,33 +214,27 @@
   /**
    * 이용 중인 업체의 등급 바꾸기 — [{ plan, how }] (낮은 것부터). how:
    *   down  지금보다 낮은 등급 — 다음 결제일부터 내리기 (예약)
-   *   up    신청 없이 시작하는 등급끼리 올리기 (Manager → Expert) — 다음 결제일부터 (예약)
-   *   apply Agent — 신청 → 현장 미팅 → 본사 승인 (kind upgrade)
-   * 이미 예약한 등급은 뺀다. 승인으로 들어간 Agent 예약이 있으면 아무것도 없다 (서버 409 agent_reserved — 예약 취소 먼저).
-   * account-api POST /partner/plan · /partner/apply 와 같은 판단 (서버가 다시 본다).
+   *   up    지금보다 높은 등급 — 다음 결제일부터 올리기 (예약 · 2026-12-04 Agent 도 신청 없이)
+   * 이미 예약한 등급은 뺀다. account-api POST /partner/plan 과 같은 판단 (서버가 다시 본다).
    */
   function planChanges(c) {
-    if (!c || planRank(c.plan) < 0 || c.next_plan === APPLY_PLAN) return [];
+    if (!c || planRank(c.plan) < 0) return [];
     var out = [];
     PLAN_LADDER.forEach(function (p) {
       if (p === c.plan || p === c.next_plan) return;
-      if (planRank(p) < planRank(c.plan)) out.push({ plan: p, how: 'down' });
-      else if (SELF_SERVE.indexOf(p) >= 0) out.push({ plan: p, how: 'up' });
-      else if (p === APPLY_PLAN) out.push({ plan: p, how: 'apply' });
+      out.push({ plan: p, how: planRank(p) < planRank(c.plan) ? 'down' : 'up' });
     });
     return out;
   }
 
-  /**
-   * 정지 · 해지된 업체가 다시 시작할 수 있는 등급 (낮은 것부터) — payments-api restartWithOtherPlan 과 같은 판단:
-   * Manager · Expert 는 언제나, Agent 는 지금 등급이 Agent 이거나 승인된 Agent 예약(next_plan agent)이 있을 때만
-   */
+  /** 정지 · 해지된 업체가 다시 시작할 수 있는 등급 (낮은 것부터) — 셋 다 (payments-api restartWithOtherPlan) */
   function restartPlans(c) {
-    if (!c) return [];
-    return PLAN_LADDER.filter(function (p) {
-      if (SELF_SERVE.indexOf(p) >= 0) return true;
-      return c.plan === p || c.next_plan === p;
-    });
+    return c ? PLAN_LADDER.slice() : [];
+  }
+
+  /** 회사 등록 요청을 보이는가 — 이용 중인 Expert · Agent 팩토리 대표 (account-api POST /partner/apply 와 같은 판단) */
+  function canRegister(c) {
+    return !!(c && c.role === 'owner' && c.status === 'active' && REGISTER_PLANS.indexOf(c.plan) >= 0);
   }
 
   function region(x) {
@@ -253,20 +242,15 @@
   }
 
   // ── 판정 · 신청 본문 (순수 함수 — 시험이 직접 부른다) ─────────
-  /** 보일 화면 — hidden | company | pending | approved | held | start */
+  /** 보일 화면 — hidden | company | start (2026-12-04 — 업체 없이 신청을 기다리는 화면은 없다, 바로 결제하고 시작) */
   function viewOf(d) {
     if (!d || typeof d !== 'object' || d.hq_member || d.platform_member) return 'hidden';
-    if (d.company) return 'company';
-    var a = d.application;
-    if (a && (a.status === 'applied' || a.status === 'meeting')) return 'pending';
-    if (a && a.status === 'approved' && a.kind === 'new' && !a.used_at) return 'approved';
-    if (a && a.status === 'held') return 'held';
-    return 'start';
+    return d.company ? 'company' : 'start';
   }
 
   /**
-   * Agent 신청 본문 — 앞뒤 공백을 자르고 형식을 본다. → { body } | { field, error }
-   * company 가 있으면(업그레이드) 업체 이름 · 지역은 업체 값을 넣는다 (서버도 업체 값으로 채운다)
+   * 회사 등록 요청 본문 — 앞뒤 공백을 자르고 형식을 본다. → { body } | { field, error }
+   * company 가 있으면 업체 이름 · 지역은 업체 값을 넣는다 (서버도 업체 값으로 채운다)
    */
   function applyBody(values, company) {
     var v = values || {};
@@ -296,7 +280,7 @@
     return c >= 0 && c < 11172 && c % 28 !== 0 ? '을' : '를';
   }
 
-  /** Manager · Expert 시작 — 업체 이름 · 시·도 · 시·군·구 → { company } | { field, error } */
+  /** 팩토리 시작 (세 등급) — 업체 이름 · 시·도 · 시·군·구 → { company } | { field, error } */
   function startCompany(values) {
     var v = values || {};
     var name = String(v.name == null ? '' : v.name).trim();
@@ -716,7 +700,7 @@
     );
   }
 
-  /** Manager · Expert 시작 — 업체 이름 · 지역 → 카드 등록 (data-form 은 등급) */
+  /** 팩토리 시작 (세 등급) — 업체 이름 · 지역 → 카드 등록 (data-form 은 등급) */
   function startFormHtml(plan) {
     return (
       '<form class="me-pt-form" data-form="' +
@@ -741,15 +725,11 @@
     );
   }
 
-  /** Agent 신청 — company 가 있으면 업그레이드(Manager · Expert 업체 → Agent): 업체 이름 · 지역 칸이 없다 */
-  function applyFormHtml(company) {
-    var up = !!company;
+  /** 회사 등록 요청 칸 — 업체 이름 · 지역은 업체 값 (칸이 없다) */
+  function registerFormHtml() {
     return (
       '<form class="me-pt-form" data-form="apply" novalidate>' +
-      '<p class="me-pt-title">' +
-      (up ? 'Agent 로 바꾸기 신청' : 'Agent 팩토리 신청') +
-      '</p>' +
-      (up ? '' : input('company_name', '팩토리 이름', { max: 100, auto: 'organization' })) +
+      '<p class="me-pt-title">회사 등록 요청</p>' +
       input('representative_name', '대표자 이름', { max: 50, auto: 'name' }) +
       input('contact_phone', '연락처', {
         type: 'tel',
@@ -758,17 +738,12 @@
         auto: 'tel',
         ph: '010-1234-5678',
       }) +
-      (up ? '' : regionHtml()) +
       input('business_number', '사업자등록번호', { mode: 'numeric', max: 12, ph: '123-45-67890' }) +
       input('intro', '하는 일 한 줄', { max: 200, ph: '예: 주방 · 붙박이장 시공' }) +
-      '<p class="mk-note">' +
-      (up
-        ? '신청을 받으면 본사가 연락해 현장 미팅을 잡습니다. 승인되면 다음 결제일부터 Agent 금액 · 크레딧으로 바뀝니다.'
-        : '신청을 받으면 본사가 연락해 현장 미팅을 잡습니다. 승인되면 이 화면에서 결제하고 시작합니다.') +
-      '</p>' +
+      '<p class="mk-note">요청을 받으면 본사가 연락해 현장 미팅을 잡고 팩토리를 평가합니다.</p>' +
       errBox() +
       acts(
-        '<button type="submit" class="mk-btn mk-btn--solid">신청 보내기</button>' +
+        '<button type="submit" class="mk-btn mk-btn--solid">요청 보내기</button>' +
           btn('close', '닫기')
       ) +
       '</form>'
@@ -785,19 +760,18 @@
       '<div class="me-pt-cards">' +
       card('manager', how, go, 'open-manager') +
       card('expert', how, go, 'open-expert') +
-      card('agent', '신청 → 현장 미팅 → 본사 승인', '신청하기', 'open-agent') +
+      card('agent', how, go, 'open-agent') +
       '</div>' +
       compareLink() +
-      (SELF_SERVE.indexOf(P.open) >= 0 ? startFormHtml(P.open) : '') +
-      (P.open === 'agent' ? applyFormHtml(null) : '')
+      (SELF_SERVE.indexOf(P.open) >= 0 ? startFormHtml(P.open) : '')
     );
   }
 
-  // ── 화면: 신청 진행 · 승인 · 보류 ────────────────────────
+  // ── 화면: 회사 등록 요청 ──────────────────────────────────
   function appStepsHtml(a) {
-    var at = a.status === 'meeting' ? 1 : 0;
+    var at = a.status === 'meeting' ? 1 : a.status === 'approved' ? 2 : 0;
     return (
-      '<ol class="me-steps me-steps--3" aria-label="신청 단계">' +
+      '<ol class="me-steps me-steps--3" aria-label="요청 단계">' +
       APP_STEPS.map(function (label, i) {
         return (
           '<li class="me-step' +
@@ -813,25 +787,18 @@
     );
   }
 
-  /** 신청 접수 · 미팅 — upgrade 면 업체 칸 안에서 (업체 이름 · 지역은 위에 이미 있다) */
-  function pendingHtml(a, upgrade) {
+  /** 요청 접수 · 미팅 (옛 Agent 신청이 열려 있어도 같은 칸 — 거두면 회사 등록을 요청할 수 있다) */
+  function pendingHtml(a) {
     var facts = [];
-    if (!upgrade) {
-      facts.push(fact('팩토리 이름', a.company_name));
-      if (region(a)) facts.push(fact('지역', region(a)));
-    }
-    if (kstDay(a.created_at)) facts.push(fact('신청일', kstDay(a.created_at)));
+    if (kstDay(a.created_at)) facts.push(fact('요청일', kstDay(a.created_at)));
     if (a.status === 'meeting' && kstTime(a.meeting_at))
       facts.push(fact('미팅', kstTime(a.meeting_at)));
     var note =
       a.status === 'meeting'
-        ? '본사와 현장 미팅 뒤 승인 여부를 정합니다.'
-        : '신청을 받았습니다. 본사가 연락해 현장 미팅을 잡습니다.';
+        ? '본사와 현장 미팅 뒤 팩토리를 평가합니다.'
+        : '요청을 받았습니다. 본사가 연락해 현장 미팅을 잡습니다.';
     return (
       '<div class="me-pt-box" data-view="pending">' +
-      '<p class="me-pt-title">' +
-      (upgrade ? 'Agent 로 바꾸기 신청' : 'Agent 팩토리 신청') +
-      '</p>' +
       appStepsHtml(a) +
       '<dl class="me-facts">' +
       facts.join('') +
@@ -841,42 +808,50 @@
       '</p>' +
       askOr(
         'withdraw',
-        acts(btn('ask-withdraw', '신청 거두기')),
-        '신청을 거둘까요? 거둔 뒤에도 다시 신청할 수 있습니다.',
-        '신청 거두기'
+        acts(btn('ask-withdraw', '요청 거두기')),
+        '요청을 거둘까요? 거둔 뒤에도 다시 요청할 수 있습니다.',
+        '요청 거두기'
       ) +
       '</div>'
     );
   }
 
-  function approvedHtml(a) {
-    var facts = [fact('팩토리 이름', a.company_name)];
-    if (region(a)) facts.push(fact('지역', region(a)));
-    facts.push(fact('등급', planName('agent')));
+  /**
+   * 회사 등록 요청 칸 (이용 중인 Expert · Agent 대표) — 내 가장 최근 신청으로:
+   *   열린 신청 → 단계 · 거두기 / 평가 마침(register approved) → 평가일 / 보류 → 안내 + 다시 요청 / 그 밖 → 「회사 등록 요청」
+   */
+  function registerHtml(c, a) {
+    var mine = a && typeof a === 'object' ? a : null;
+    var body;
+    if (mine && (mine.status === 'applied' || mine.status === 'meeting')) {
+      body = pendingHtml(mine);
+    } else if (mine && mine.kind === 'register' && mine.status === 'approved') {
+      body =
+        '<div class="me-pt-box" data-view="registered">' +
+        appStepsHtml(mine) +
+        '<dl class="me-facts">' +
+        (kstDay(mine.decided_at) ? fact('평가일', kstDay(mine.decided_at)) : '') +
+        '</dl>' +
+        '<p class="mk-note">본사 평가를 마쳤습니다.</p>' +
+        '</div>';
+    } else {
+      var held = mine && mine.kind === 'register' && mine.status === 'held';
+      body =
+        (held
+          ? '<div class="me-pt-box" data-view="held"><p class="mk-note">회사 등록 요청이 보류되었습니다. 궁금한 점은 상담으로 물어봐 주세요. 다시 요청할 수도 있습니다.</p>' +
+            acts('<a class="mk-btn" href="' + CONSULT_PAGE + '">상담 신청</a>') +
+            '</div>'
+          : '') +
+        (P.open === 'register'
+          ? registerFormHtml()
+          : '<div class="me-pt-box" data-view="register">' +
+            '<p class="mk-note">본사가 연락해 현장 미팅을 잡고 팩토리를 평가합니다.</p>' +
+            acts(btn('open-register', '회사 등록 요청')) +
+            '</div>');
+    }
     return (
-      '<div class="me-pt-box" data-view="approved">' +
-      '<p class="me-pt-title">승인되었습니다</p>' +
-      '<dl class="me-facts">' +
-      facts.join('') +
-      '</dl>' +
-      infoLine('agent') +
-      '<p class="mk-note">' +
-      esc(payNote('agent', '카드를 등록하고 첫 달을 결제하면 바로 Agent 팩토리로 시작합니다.')) +
-      '</p>' +
-      errBox() +
-      acts(btn('pay-agent', trialOn() ? '카드 등록하고 무료로 시작' : '결제하고 시작', true)) +
-      '</div>'
-    );
-  }
-
-  function heldHtml(upgrade) {
-    return (
-      '<div class="me-pt-box" data-view="held">' +
-      '<p class="me-pt-title">보류되었습니다</p>' +
-      '<p class="mk-note">' +
-      (upgrade ? 'Agent 로 바꾸기 신청이' : '팩토리 신청이') +
-      ' 보류되었습니다. 궁금한 점은 상담으로 물어봐 주세요. 다시 신청할 수도 있습니다.</p>' +
-      acts('<a class="mk-btn" href="' + CONSULT_PAGE + '">상담 신청</a>') +
+      '<div class="me-pt-group" data-group="register"><p class="me-pt-sub">회사 등록</p>' +
+      body +
       '</div>'
     );
   }
@@ -1014,14 +989,12 @@
     );
   }
 
-  /** 예약 취소 단추 (한 번 더 묻는다) — Agent 예약이면 다시 신청해야 한다고 알린다 */
-  function cancelPlanHtml(next) {
+  /** 예약 취소 단추 (한 번 더 묻는다) */
+  function cancelPlanHtml() {
     return askOr(
       'plan:cancel',
       acts(btn('ask-plan-cancel', '예약 취소')),
-      next === APPLY_PLAN
-        ? '예약을 취소할까요? Agent 로 바꾸려면 다시 신청해야 합니다.'
-        : '예약을 취소할까요? 지금 등급 그대로 이어집니다.',
+      '예약을 취소할까요? 지금 등급 그대로 이어집니다.',
       '예약 취소'
     );
   }
@@ -1062,56 +1035,19 @@
     );
   }
 
-  /** Agent 신청 한 칸 — 열린 신청이면 단계, 보류면 안내 + 다시 신청 */
-  function applyChangeHtml(c, a) {
-    var up = a && a.kind === 'upgrade' ? a : null;
-    if (up && (up.status === 'applied' || up.status === 'meeting')) return pendingHtml(up, true);
-    return (
-      (up && up.status === 'held' ? heldHtml(true) : '') +
-      (P.open === 'upgrade'
-        ? applyFormHtml(c)
-        : '<div class="me-pt-box" data-change="' +
-          APPLY_PLAN +
-          '">' +
-          infoLine(APPLY_PLAN) +
-          '<p class="mk-note">Agent 는 신청 → 현장 미팅 → 본사 승인 뒤 다음 결제일부터 바뀝니다.</p>' +
-          acts(btn('open-upgrade', 'Agent 신청')) +
-          '</div>')
-    );
-  }
-
-  /**
-   * 등급 바꾸기 (대표 · 이용 중) — 예약 · 예약 취소, 낮은 등급으로 내리기 · Manager → Expert 올리기 (다음 결제일부터),
-   * Agent 신청 (kind upgrade). 승인된 Agent 예약이 있으면 예약 취소만 (다른 예약은 서버가 409 agent_reserved).
-   */
+  /** 등급 바꾸기 (대표 · 이용 중) — 예약 · 예약 취소, 낮은 등급으로 내리기 · 높은 등급으로 올리기 (다음 결제일부터) */
   function planHtml(d) {
     var c = d.company;
     var body = '';
-    if (P.planErr) {
-      // 409 agent_reserved — 서버 글 + 예약 취소 (예약이 아래에 보이면 그 단추를 쓴다)
-      body +=
-        '<p class="mk-error" role="alert">' +
-        esc(P.planErr) +
-        '</p>' +
-        (c.next_plan ? '' : cancelPlanHtml(APPLY_PLAN));
-    }
     if (c.next_plan) {
       body +=
         '<p class="mk-note">' +
-        esc(
-          (c.next_plan === APPLY_PLAN ? '본사 승인으로 ' : '') +
-            '다음 결제일부터 ' +
-            planName(c.next_plan) +
-            ' 로 바뀝니다.'
-        ) +
+        esc('다음 결제일부터 ' + planName(c.next_plan) + ' 로 바뀝니다.') +
         '</p>' +
-        (c.next_plan === APPLY_PLAN
-          ? '<p class="mk-note">다른 등급으로 바꾸려면 먼저 이 예약을 취소해 주세요.</p>'
-          : '') +
-        cancelPlanHtml(c.next_plan);
+        cancelPlanHtml();
     }
     planChanges(c).forEach(function (x) {
-      body += x.how === 'apply' ? applyChangeHtml(c, d.application) : changeHtml(c, x);
+      body += changeHtml(c, x);
     });
     return body
       ? '<div class="me-pt-group" data-group="plan"><p class="me-pt-sub">등급 바꾸기</p>' +
@@ -1142,7 +1078,7 @@
             '</b>' +
             infoLine(p) +
             '<p class="me-pt-how">' +
-            esc(p === c.plan ? '지금 등급' : p === APPLY_PLAN ? '승인된 예약' : '바로 시작') +
+            esc(p === c.plan ? '지금 등급' : '바로 시작') +
             '</p>' +
             btn('restart', planName(p) + ' 로 다시 시작', p === c.plan, ' data-plan="' + p + '"') +
             '</div>'
@@ -1194,6 +1130,7 @@
           membersHtml(d, active) +
           (active ? invitesHtml(d) : '') +
           '</div>';
+      if (canRegister(c)) out += registerHtml(c, d.application);
       if (active) out += planHtml(d);
       else if (c.status === 'suspended' || c.status === 'closed') out += restartHtml(c);
       out +=
@@ -1217,12 +1154,7 @@
     var html =
       (P.msg ? '<p class="me-pt-msg" role="status">' + esc(P.msg) + '</p>' : '') +
       (P.err ? '<p class="mk-error me-pt-err" role="alert">' + esc(P.err) + '</p>' : '');
-    var a = P.me.application;
     if (view === 'company') html += companyHtml(P.me);
-    // 신청 진행 · 승인 화면에도 사업자등록증 칸 — 미팅을 기다리는 동안 올려 두면 승인 뒤 첫 달 무료로 시작한다
-    else if (view === 'pending') html += certHtml() + pendingHtml(a, false);
-    else if (view === 'approved') html += certHtml() + approvedHtml(a);
-    else if (view === 'held') html += heldHtml(false) + startHtml();
     else html += startHtml();
     root.innerHTML = html; // 모양이 틀린 응답은 여기서 던진다 → load 가 칸째 감춘다
     section.hidden = false;
@@ -1338,13 +1270,12 @@
     return out;
   }
 
-  /** 다시 읽고 그린다 — planErr 는 등급 바꾸기 칸 안에 (예약 취소와 함께) */
-  async function refresh(err, msg, planErr) {
+  /** 다시 읽고 그린다 */
+  async function refresh(err, msg) {
     var d = await fetchMe();
     if (d) P.me = d;
     P.err = err || '';
     P.msg = msg || '';
-    P.planErr = planErr || '';
     P.ask = null;
     P.open = null;
     render();
@@ -1449,7 +1380,7 @@
       P.me.application = app;
       P.open = null;
       P.err = '';
-      P.msg = '신청을 받았습니다. 본사가 연락드립니다.';
+      P.msg = '요청을 받았습니다. 본사가 연락드립니다.';
       render();
       return;
     }
@@ -1510,7 +1441,7 @@
     boxError(form, errText(res), res.status === 422 ? res.body.field : null);
   }
 
-  /** Manager · Expert 시작 — 새 업체 이름 · 지역을 partnerSignup 에 두고 카드 등록 */
+  /** 팩토리 시작 (세 등급) — 새 업체 이름 · 지역을 partnerSignup 에 두고 카드 등록 */
   function submitStart(form, plan) {
     var r = startCompany({
       name: form.elements.name ? form.elements.name.value : '',
@@ -1583,7 +1514,7 @@
         P.me.application = app;
         P.ask = null;
         P.err = '';
-        P.msg = '신청을 거두었습니다.';
+        P.msg = '요청을 거두었습니다.';
         render();
         return;
       }
@@ -1601,21 +1532,13 @@
       ok = m[1] === 'remove' ? '내보냈습니다.' : '초대를 취소했습니다.';
       return res.ok ? refresh('', ok) : refresh(errText(res));
     }
-    var plan = /^plan:(manager|expert|cancel)$/.exec(key);
+    var plan = /^plan:(manager|expert|agent|cancel)$/.exec(key);
     if (plan) {
       var next = plan[1] === 'cancel' ? null : plan[1];
       res = await call('/partner/plan', { method: 'POST', body: { next_plan: next } });
       setBusy(false);
       ok = next ? '다음 결제일부터 ' + planName(next) + ' 로 바뀝니다.' : '예약을 취소했습니다.';
-      if (res.ok) return refresh('', ok);
-      // 승인된 Agent 예약이 그사이 들어왔다 — 그 칸에 서버 글과 「예약 취소」
-      if (res.status === 409 && res.body.code === 'agent_reserved')
-        return refresh(
-          '',
-          '',
-          (typeof res.body.error === 'string' && res.body.error) || AGENT_RESERVED_MSG
-        );
-      return refresh(errText(res));
+      return res.ok ? refresh('', ok) : refresh(errText(res));
     }
     setBusy(false);
     P.ask = null;
@@ -1632,7 +1555,6 @@
       P.ask = null;
       P.msg = '';
       P.err = '';
-      P.planErr = '';
       render();
       var f = $('mePartner').querySelector('[data-form] input, [data-form] select');
       if (P.open && f && f.focus) f.focus();
@@ -1641,7 +1563,7 @@
       'open-manager': 'manager',
       'open-expert': 'expert',
       'open-agent': 'agent',
-      'open-upgrade': 'upgrade',
+      'open-register': 'register',
       'open-invite': 'invite',
     }[act];
     if (open) return toggle(open);
@@ -1649,7 +1571,6 @@
       P.open = null;
       return render();
     }
-    if (act === 'pay-agent') return startBilling('agent', signupOf('agent', null), box);
     if (act === 'restart') return restart(el.getAttribute('data-plan'), box);
     if (act === 'make-invite') return makeInvite(box);
     if (act === 'copy-invite') return copyInvite(box);
@@ -1671,8 +1592,6 @@
       P.ask = ask;
       P.msg = '';
       P.err = '';
-      // agent_reserved 안내의 「예약 취소」는 그 안내 곁에서 묻는다 — 안내를 지우지 않는다
-      if (ask !== 'plan:cancel') P.planErr = '';
       render();
     }
   }
@@ -1790,6 +1709,7 @@
     CERT_FIELDS: CERT_FIELDS,
     planChanges: planChanges,
     restartPlans: restartPlans,
+    canRegister: canRegister,
     inviteLink: inviteLink,
     openInvites: openInvites,
     kstTime: kstTime,
