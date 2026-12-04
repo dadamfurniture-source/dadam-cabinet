@@ -143,8 +143,11 @@ test('목록 — 진행 중인 줄에 stay: 상담 날수 · 계약은 수주를
   // 계약 — 프로젝트는 20일 전에 만들었지만 수주는 4일 전
   assert.deepEqual([by[P_PACT].step, by[P_PACT].stay], ['contract', { days: 4, state: 'slow' }]);
   // 일정은 생산 · 설치 단계 프로젝트의 설계로만 묻는다 (계약 단계 설계의 지난 설치 일정은 읽지 않는다)
-  const asked = fake.calls.filter((c) => c.table === 'design_schedules');
+  //   (다음 할 일의 「설치일 정하기」(2026-12-04 4차)가 생산 중 수주 설계의 설치 일정이 있나를 따로 묻는다 — 그것도 생산 중 설계만)
+  const asked = fake.calls.filter((c) => c.table === 'design_schedules' && c.params.get('type') !== 'eq.installation');
   assert.equal(asked.length, 1);
+  const flowAsked = fake.calls.filter((c) => c.table === 'design_schedules' && c.params.get('type') === 'eq.installation');
+  assert.deepEqual(flowAsked.map((c) => c.params.get('design_id')), [`in.(${D_MAKE})`]);
   assert.deepEqual(writesOf(fake), []);
 });
 

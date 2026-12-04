@@ -8,7 +8,10 @@
  *   order_events       대표 승인을 기다리는 수주 요청 (pending)
  *   production_requests Manager 업체 = 내가 낸 제작 의뢰(거둔 것 뺌) · 팩토리 = 내가 받은 의뢰(프로젝트 · 초안 짝). DB 0050 전이면 없다
  *                      받은 팩토리의 진행 단계 work_stage · stage_at (DB 0097) — 칸이 없으면 예전 칸만 (값이 undefined → 예전 판정)
- *   design_schedules   받은 팩토리가 이끄는 영업 사원 수주 설계의 설치 일정이 있나 (「설치일 정하기」)
+ *   design_schedules   받은 팩토리가 이끄는 영업 사원 수주 · 생산 중 수주 설계의 설치 일정이 있나 (「설치일 정하기」)
+ *   work_jobs          작업자를 쓰는 팩토리의 생산 중 프로젝트에 끝나지 않은 작업이 있나 (「작업 배정」 — 2026-12-04 4차)
+ *                      프로젝트에 붙은 작업(project_id) · 그 수주에 붙은 일정 작업(order_id) 둘 다 센다
+ *   order_reports      완료된 수주에 설치 완료 보고(install_done)가 있나 (「완료 보고」 — 2026-12-04 4차)
  *   planner_drafts     플래너 초안 — 프로젝트에 이어진 것(요약의 projectId) · 앱으로 보낸 설계의 원본(designs.source_ref)
  *   as_requests        팩토리의 처리 중 A/S (접수 · 받음). DB 0045 전이면 없다
  *   order_payments     접수 상태 수주의 계약금 줄 · 완료된 수주의 잔금 줄 — 입금됐나 (금액은 읽지 않는다 — 직원도 보는 값)
@@ -33,7 +36,10 @@ import { isMissingRelation } from './work-order-data.js';
 import { STEP_LABEL, nextStep, stepOf } from './pipeline.js';
 import { itemsOf, numberLabels, trackLabelOf } from './pipeline-items.js';
 import { visitsOf } from './company-project-visits.js';
+import { canHoldPeople } from './work-shifts.js';
 
+/** 「완료 보고」를 다음 할 일로 묻는 수주 — 이때 뒤에 완료된 것만 (2026-12-04 대표님: 예전 완료 수주는 잔금 안내 그대로) */
+export const REPORT_FROM_MS = Date.parse('2026-12-04T00:00:00+09:00');
 /** 한 번에 읽는 행 수 상한 (company-projects.js STAGE_ROW_LIMIT 와 같다) */
 const ROW_LIMIT = '500';
 /** 플래너 초안 수 (planner-drafts.js 목록과 같다) */
@@ -44,6 +50,8 @@ export const FACTORY_PLANS = Object.freeze(['expert', 'agent']);
 const PLANNER_SOURCE = 'planner-lite';
 /** 처리 중인 A/S (segan/me.js AS_OPEN 과 같다) */
 const AS_OPEN = 'in.(requested,received)';
+/** 끝난 작업 — 「작업 배정」을 낼 때 세지 않는다 (work/job-links.js ENDED_JOB_STATUSES + 취소) */
+const WORK_OVER = 'not.in.(done,closed,cancelled)';
 
 /** 표가 아직 없으면(DB 적용 전) 빈 목록 — 그 밖의 오류는 그대로 던진다 */
 async function orEmpty(promise) {
@@ -70,6 +78,23 @@ async function withStage(read, base, extra) {
 
 /** 주소가 길어지지 않게 id 목록을 나눠 묻는 크기 */
 const ID_CHUNK = 100;
+
+/** id 목록을 ID_CHUNK 씩 나눠 묻고 행을 모은다 — ask(그 조각) 은 selectMany 약속 */
+async function inChunks(ids, ask) {
+  const parts = [];
+  for (let i = 0; i < ids.length; i += ID_CHUNK) parts.push(ids.slice(i, i + ID_CHUNK));
+  return (await Promise.all(parts.map((part) => ask(part)))).flat();
+}
+
+/** 표 · 칸이 없으면(DB 적용 전) null(모름) — 그 밖의 오류는 그대로 던진다 */
+async function orUnknown(promise) {
+  try {
+    return (await promise) || [];
+  } catch (e) {
+    if (isMissingRelation(e)) return null;
+    throw e;
+  }
+}
 
 /** 다담 공장 · Expert · Agent — 생산을 하는 업체 */
 export function isFactory(company) {
@@ -194,6 +219,7 @@ export async function pipelineOf(env, { company, viewer, projects, designs, stag
   // 설계(품목)마다 가장 새 취소 아닌 수주 — 품목이 여럿이면 품목마다 묻는다 (프로젝트의 가장 새 수주는 늘 그 안에 있다)
   const confirmedIds = [];
   const completedIds = [];
+  const reportIds = [];
   for (const list of liveByProject.values()) {
     const seen = new Set();
     for (const o of list) {
@@ -201,7 +227,11 @@ export async function pipelineOf(env, { company, viewer, projects, designs, stag
       if (seen.has(key)) continue;
       seen.add(key);
       if (o.status === 'confirmed') confirmedIds.push(o.id);
-      else if (o.status === 'completed') completedIds.push(o.id);
+      else if (o.status === 'completed') {
+        completedIds.push(o.id);
+        // 완료 보고를 물을 수주 — 4차 배포 뒤에 완료된 것만 (대표님 12-04 「이제부터 완료된 것만」)
+        if (o.completed_at && Date.parse(o.completed_at) >= REPORT_FROM_MS) reportIds.push(o.id);
+      }
     }
   }
   const paymentsOf = async (ids, stage) => {
@@ -269,26 +299,78 @@ export async function pipelineOf(env, { company, viewer, projects, designs, stag
     else if (!balanceOf.has(p.order_id)) balanceOf.set(p.order_id, 'paid');
   }
 
-  // 설치 일정 — 받은 팩토리가 이끄는 영업 사원 수주만 (DB 0097 — 「설치일 정하기」를 낼지 본다). 그 수주 설계에 취소 아닌 설치 일정이 있나
-  const ledDesignIds = [];
-  if (!factory && (requests || []).some((r) => r.status === 'accepted' && r.work_stage !== undefined)) {
-    for (const list of liveByProject.values()) for (const o of list) if (o.design_id && o.status !== 'completed') ledDesignIds.push(o.design_id);
-  }
-  const installDesigns = new Set();
-  const uniqueLed = [...new Set(ledDesignIds)];
-  for (let i = 0; i < uniqueLed.length; i += ID_CHUNK) {
-    const rows = await orEmpty(
+  // 설치 일정 — 그 수주 설계에 취소 아닌 설치 일정이 있나. 묻는 수주:
+  //   받은 팩토리가 이끄는 영업 사원 수주 (DB 0097 — 「설치일 정하기」) · 생산 중 수주 (「설치로 넘기기」 앞 「설치일 정하기」, 2026-12-04 4차)
+  const askDesigns = new Set();
+  const led = !factory && (requests || []).some((r) => r.status === 'accepted' && r.work_stage !== undefined);
+  for (const list of liveByProject.values())
+    for (const o of list) if (o.design_id && (o.status === 'in_production' || (led && o.status !== 'completed'))) askDesigns.add(o.design_id);
+  const installAsk = inChunks([...askDesigns], (part) =>
+    orEmpty(
       selectMany(env, 'design_schedules', {
-        design_id: `in.(${uniqueLed.slice(i, i + ID_CHUNK).join(',')})`,
+        design_id: `in.(${part.join(',')})`,
         type: 'eq.installation',
         status: 'neq.cancelled',
         select: 'design_id',
         limit: ROW_LIMIT,
       })
-    );
-    for (const r of rows) installDesigns.add(r.design_id);
+    )
+  );
+
+  // 작업 배정 (2026-12-04 4차) — 작업자를 쓰는 팩토리의 생산 중 프로젝트만 묻는다. 끝나지 않은 작업이 있는 프로젝트
+  //   프로젝트 작업(project_id)과 그 수주의 일정 작업(order_id — 납품 · 설치 · A/S 는 프로젝트 칸이 비어 있다)을 같이 센다.
+  //   표 · 칸이 없으면(0064 · 0065 전) 모름 → 예전 그대로
+  const people = canHoldPeople(company);
+  const makingProjects = new Set();
+  const makingOrders = new Map(); // 수주 id → 프로젝트 id
+  if (people) {
+    for (const [pid, list] of liveByProject)
+      for (const o of list)
+        if (o.status === 'in_production') {
+          makingProjects.add(pid);
+          makingOrders.set(o.id, pid);
+        }
   }
-  const hasInstall = (o) => !!o && !!o.design_id && installDesigns.has(o.design_id);
+  const workAsk = (col, part) =>
+    orUnknown(
+      selectMany(env, 'work_jobs', {
+        company_id: co,
+        [col]: `in.(${part.join(',')})`,
+        status: WORK_OVER,
+        select: col,
+        limit: ROW_LIMIT,
+      })
+    );
+  const projectAsk = inChunks([...makingProjects], (part) => workAsk('project_id', part).then((r) => r || [null]));
+  const orderAsk = inChunks([...makingOrders.keys()], (part) => workAsk('order_id', part).then((r) => r || [null]));
+
+  // 완료 보고 (2026-12-04 4차) — 완료된 수주(설계마다 가장 새 것)에 설치 완료 보고가 있나. 표가 없으면(0043 전) 모름
+  const reportAsk = inChunks(reportIds, (part) =>
+    orUnknown(
+      selectMany(env, 'order_reports', {
+        order_id: `in.(${part.join(',')})`,
+        kind: 'eq.install_done',
+        select: 'order_id',
+        limit: ROW_LIMIT,
+      })
+    ).then((r) => r || [null])
+  );
+  // 설치 일정 · 작업 · 완료 보고 — 한 번에 나란히
+  const [installRows, byProject, byOrder, reportRows] = await Promise.all([installAsk, projectAsk, orderAsk, reportAsk]);
+  const installDesigns = new Set(installRows.map((r) => r.design_id));
+  /** 그 수주 설계에 설치 일정이 있나 — 묻지 않은 수주(설계 없음 포함)는 null (모름) */
+  const hasInstall = (o) => (o && o.design_id && askDesigns.has(o.design_id) ? installDesigns.has(o.design_id) : null);
+  const workKnown = !byProject.includes(null) && !byOrder.includes(null);
+  const workProjects = new Set();
+  for (const r of byProject) if (r && r.project_id) workProjects.add(r.project_id);
+  for (const r of byOrder) if (r && makingOrders.has(r.order_id)) workProjects.add(makingOrders.get(r.order_id));
+  /** 그 프로젝트에 끝나지 않은 작업이 있나 — 묻지 않았거나 모르면 undefined */
+  const workOf = (pid) => (workKnown && makingProjects.has(pid) ? workProjects.has(pid) : undefined);
+  const reportKnown = !reportRows.includes(null);
+  const reportedOrders = new Set(reportRows.filter(Boolean).map((r) => r.order_id));
+  const askedReport = new Set(reportIds);
+  /** 완료된 그 수주에 설치 완료 보고가 있나 — 묻지 않았거나 모르면 undefined */
+  const reportedOf = (o) => (reportKnown && o && askedReport.has(o.id) ? reportedOrders.has(o.id) : undefined);
 
   // 견적(고객 확인서) — 프로젝트마다 가장 새 살아 있는 것 (새 판에 밀린 것은 뺀다)
   const projectOfDesign = new Map(designs.map((d) => [d.id, d.project_id]));
@@ -475,6 +557,7 @@ export async function pipelineOf(env, { company, viewer, projects, designs, stag
       install: hasInstall(t.orderRow),
       work_stage: t.work_stage,
       stage_at: t.stage_at || null,
+      reported: reportedOf(t.orderRow),
     }));
   };
 
@@ -532,6 +615,10 @@ export async function pipelineOf(env, { company, viewer, projects, designs, stag
       install: hasInstall(order),
       work_stage: born ? (bornStage.get(p.id) || {}).work_stage : undefined,
       stage_at: born ? (bornStage.get(p.id) || {}).stage_at || null : null,
+      // 본선 빈칸 (2026-12-04 4차) — 작업 배정 · 완료 보고
+      people,
+      work: workOf(p.id),
+      reported: reportedOf(order),
     };
     // 품목이 둘 이상이면 가장 늦은 품목 줄이 프로젝트의 단계 · 다음 할 일이다. 하나(또는 없음)면 예전 그대로
     const tracks = tracksFor(p.id);

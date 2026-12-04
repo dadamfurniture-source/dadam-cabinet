@@ -54,6 +54,8 @@ const D_HQ_CUSTOMER = rid(23); // 일반 고객이 만든 다담 공장 설계
 const D_HQ_OWNER = rid(24); // 다담 공장 대표가 만든 설계
 
 const at = (d) => `2026-10-${String(d).padStart(2, '0')}T09:00:00.000Z`;
+/** 4차(완료 보고) 배포 뒤 — company-pipeline.js REPORT_FROM_MS 뒤의 완료 때 */
+const AFTER_REPORT_FROM = '2026-12-04T01:00:00.000Z';
 
 function tables() {
   return {
@@ -687,13 +689,22 @@ test('품목 줄 — 싱크대는 생산 중 · 붙박이장은 아직 설계: �
   // 가장 늦은 품목 = 붙박이장(설계). 예전에는 수주 하나만 따라가 「생산 · 배송으로 넘기기」였고 붙박이장은 보이지 않았다
   assert.deepEqual([p.step, p.next.key, p.next.go, p.next.item], ['design', 'design', 'planner?draft=d-ward', '붙박이장 안방']);
   assert.deepEqual(itemBrief(p), [
-    ['싱크대', 'make', 'deliver', `order:${O_SINK}`],
+    // 싱크대 설계에 설치 일정이 아직 없다 — 「설치로 넘기기」 앞에 「설치일 정하기」 (2026-12-04 4차)
+    ['싱크대', 'make', 'install_date', `order:${O_SINK}`],
     ['붙박이장 안방', 'design', 'design', 'planner?draft=d-ward'],
   ]);
   assert.deepEqual(p.items.map((x) => [x.draft_id, x.design_id, x.order_id]), [
     ['d-sink', D_SINK, O_SINK],
     ['d-ward', null, null],
   ]);
+  // 싱크대 설치 일정을 잡았다(취소한 일정 · 실측 일정은 세지 않는다) — 이제 「설치로 넘기기」
+  fake.db.design_schedules.push(
+    { id: rid(178), design_id: D_SINK, type: 'installation', status: 'cancelled', scheduled_at: at(30) },
+    { id: rid(179), design_id: D_SINK, type: 'measurement', status: 'scheduled', scheduled_at: at(30) }
+  );
+  assert.deepEqual(itemBrief(await rowOf(fake, FACTORY_OWNER, PRJ_F1))[0], ['싱크대', 'make', 'install_date', `order:${O_SINK}`]);
+  fake.db.design_schedules.push({ id: rid(180), design_id: D_SINK, type: 'installation', status: 'scheduled', scheduled_at: at(31) });
+  assert.deepEqual(itemBrief(await rowOf(fake, FACTORY_OWNER, PRJ_F1))[0], ['싱크대', 'make', 'deliver', `order:${O_SINK}`]);
 
   // 붙박이장도 보내고 견적을 냈다 (답 기다림) — 프로젝트는 「견적」, 싱크대는 그대로 생산
   const D_WARD = rid(174);
@@ -722,9 +733,13 @@ test('품목 줄 — 싱크대는 생산 중 · 붙박이장은 아직 설계: �
   assert.ok(asked.some((v) => v.includes(O_WARD)), JSON.stringify(asked));
 
   // 싱크대가 먼저 끝났다 — 프로젝트는 끝나지 않는다 (붙박이장이 남았다). 예전에는 프로젝트 전체가 「끝」이 되고 다음 할 일이 사라졌다
-  Object.assign(fake.db.orders.find((o) => o.id === O_SINK), { status: 'completed', delivered_at: at(21), completed_at: at(22) });
+  Object.assign(fake.db.orders.find((o) => o.id === O_SINK), { status: 'completed', delivered_at: at(21), completed_at: AFTER_REPORT_FROM });
   q = await rowOf(fake, FACTORY_OWNER, PRJ_F1);
   assert.deepEqual([q.step, q.next.key, q.next.go], ['contract', 'deposit', `order:${O_WARD}`]);
+  // 끝난 싱크대 — 설치 완료 보고가 없으면 그 품목 줄에 「완료 보고」 (2026-12-04 4차), 보고가 있으면 할 일 없음
+  assert.deepEqual(itemBrief(q)[0], ['싱크대', 'done', 'report', `order:${O_SINK}`]);
+  fake.db.order_reports.push({ id: rid(181), company_id: FACTORY, order_id: O_SINK, kind: 'install_done', note: null, photos: [], created_at: at(22) });
+  q = await rowOf(fake, FACTORY_OWNER, PRJ_F1);
   assert.deepEqual(itemBrief(q)[0], ['싱크대', 'done', null, null]);
   // 끝난 싱크대에 안 받은 잔금 줄 — 그 품목 줄에 「잔금 입금 적기」
   fake.db.order_payments.push({ id: rid(177), order_id: O_SINK, stage: 'balance', paid_on: null });
@@ -733,9 +748,11 @@ test('품목 줄 — 싱크대는 생산 중 · 붙박이장은 아직 설계: �
   assert.equal(q.next.key, 'deposit', '프로젝트의 다음 할 일은 늦은 품목 것 그대로');
 
   // 붙박이장까지 끝나면 프로젝트가 끝 — 남은 잔금이 다음 할 일
-  Object.assign(fake.db.orders.find((o) => o.id === O_WARD), { status: 'completed', delivered_at: at(23), completed_at: at(24) });
+  Object.assign(fake.db.orders.find((o) => o.id === O_WARD), { status: 'completed', delivered_at: at(23), completed_at: AFTER_REPORT_FROM });
   q = await rowOf(fake, FACTORY_OWNER, PRJ_F1);
   assert.deepEqual([q.step, q.next.key, q.next.item], ['done', 'balance', '싱크대']);
+  // 붙박이장은 아직 설치 완료 보고가 없다 — 그 품목 줄에 「완료 보고」
+  assert.deepEqual(itemBrief(q)[1], ['붙박이장 안방', 'done', 'report', `order:${O_WARD}`]);
 });
 
 test('품목 줄 — 같은 품목이 둘이면 이름으로 가르고(없으면 번호), 대표 승인이 걸린 품목이 있으면 그것부터', async () => {
@@ -876,6 +893,34 @@ test('목록 — 계약 → 생산 → 설치 → 끝: 계약금(수금 기록�
   order.status = 'delivered';
   assert.deepEqual((await flowOf(fake, STAFF_A, PRJ_A1)).brief, ['install', 'complete', go]);
   order.status = 'completed';
+  // 4차 배포 전에 완료된 수주는 「완료 보고」를 묻지 않는다 (대표님 12-04 「이제부터 완료된 것만」) — 예전처럼 잔금 쪽
+  order.completed_at = at(30);
+  assert.notEqual(((await flowOf(fake, OWNER_A, PRJ_A1)).next || {}).key, 'report');
+  order.completed_at = AFTER_REPORT_FROM;
+  // 완료 — 설치 완료 보고가 없으면 「완료 보고」가 먼저 (2026-12-04 4차 — 대표 · 실장 · 그 프로젝트 담당자).
+  //   안 받은 잔금 줄이 있어도 보고가 먼저다
+  let rp = await flowOf(fake, OWNER_A, PRJ_A1);
+  assert.deepEqual([...rp.brief, rp.next.label, rp.next.allowed], ['done', 'report', go, '완료 보고', true]);
+  rp = await flowOf(fake, STAFF_A, PRJ_A1);
+  assert.deepEqual([rp.next.key, rp.next.allowed], ['report', true], '직원이라도 그 프로젝트 담당자면 보고한다');
+  const project = fake.db.projects.find((x) => x.id === PRJ_A1);
+  project.assignee_id = null;
+  rp = await flowOf(fake, STAFF_A, PRJ_A1);
+  assert.deepEqual([rp.next.key, rp.next.allowed], ['report', false], '담당자가 아닌 직원은 할 수 없다고만');
+  project.assignee_id = STAFF_A;
+  fake.db.order_payments.push({ id: rid(88), order_id: O, stage: 'balance', paid_on: null });
+  assert.deepEqual((await flowOf(fake, OWNER_A, PRJ_A1)).brief, ['done', 'report', go]);
+  fake.db.order_payments.pop();
+  const askedReport = fake.calls.filter((c) => c.method === 'GET' && c.table === 'order_reports').pop();
+  assert.deepEqual(
+    [askedReport.params.get('order_id'), askedReport.params.get('kind'), askedReport.params.get('select')],
+    [`in.(${O})`, 'eq.install_done', 'order_id'],
+    '완료된 수주의 설치 완료 보고만, 있나만 묻는다'
+  );
+  // A/S 완료 보고는 세지 않는다 — 설치 완료 보고가 있어야 예전 그대로
+  fake.db.order_reports.push({ id: rid(89), company_id: A, order_id: O, kind: 'as_done', note: null, photos: [], created_at: at(17) });
+  assert.deepEqual((await flowOf(fake, OWNER_A, PRJ_A1)).brief, ['done', 'report', go]);
+  fake.db.order_reports.push({ id: rid(90), company_id: A, order_id: O, kind: 'install_done', note: null, photos: [], created_at: at(17) });
   // 완료 — 잔금 줄(rid 82)은 이미 받았다 → 할 일 없음. 잔금은 완료된 수주만, 금액 없이 묻는다
   assert.deepEqual((await flowOf(fake, OWNER_A, PRJ_A1)).brief, ['done', null, null]);
   const askedBalance = fake.calls
@@ -899,6 +944,66 @@ test('목록 — 계약 → 생산 → 설치 → 끝: 계약금(수금 기록�
   assert.deepEqual((await flowOf(fake, OWNER_A, PRJ_A1)).brief, ['done', null, null]);
   fake.db.as_requests.push({ id: rid(86), company_id: A, order_id: O, state: 'received' });
   assert.deepEqual((await flowOf(fake, OWNER_A, PRJ_A1)).brief, ['done', 'as', 'p-as']);
+});
+
+test('목록 — 생산 중인데 끝나지 않은 작업이 없으면 「작업 배정」(작업자를 쓰는 팩토리), 설치 일정이 없으면 「설치일 정하기」 (2026-12-04 4차)', async () => {
+  const fake = fakeOf();
+  const O = rid(31);
+  const go = `order:${O}`;
+  const order = fake.db.orders.find((o) => o.id === O);
+  order.status = 'in_production';
+  fake.db.work_jobs = [];
+  // Agent 팩토리 · 작업이 없다 — 작업 배정 (대표 · 실장). 가는 곳은 수주 창, act 는 작업 배정 칸 표시
+  let f = await flowOf(fake, OWNER_A, PRJ_A1);
+  assert.deepEqual([...f.brief, f.next.label, f.next.allowed, f.next.act], ['make', 'assign_work', go, '작업 배정', true, { kind: 'work' }]);
+  f = await flowOf(fake, STAFF_A, PRJ_A1);
+  assert.deepEqual([f.next.key, f.next.allowed], ['assign_work', false]);
+  const asked = fake.calls.filter((c) => c.method === 'GET' && c.table === 'work_jobs');
+  assert.deepEqual(
+    asked.slice(-2).map((c) => [c.params.get('company_id'), c.params.get('status'), c.params.get('select')]),
+    [
+      [`eq.${A}`, 'not.in.(done,closed,cancelled)', 'project_id'],
+      [`eq.${A}`, 'not.in.(done,closed,cancelled)', 'order_id'],
+    ],
+    '내 업체의 끝나지 않은 작업만, 있나만 묻는다'
+  );
+  assert.deepEqual(asked.slice(-2).map((c) => c.params.get('project_id') || c.params.get('order_id')), [`in.(${PRJ_A1})`, `in.(${O})`]);
+  // 끝난 · 마감 · 취소 작업 · 다른 업체 작업은 세지 않는다
+  fake.db.work_jobs.push(
+    { id: rid(91), company_id: A, project_id: PRJ_A1, kind: 'cutting', status: 'done' },
+    { id: rid(92), company_id: A, project_id: PRJ_A1, kind: 'edge', status: 'closed' },
+    { id: rid(93), company_id: A, project_id: PRJ_A1, kind: 'assembly', status: 'cancelled' },
+    { id: rid(94), company_id: B, project_id: PRJ_A1, kind: 'assembly', status: 'open' }
+  );
+  assert.equal((await flowOf(fake, OWNER_A, PRJ_A1)).next.key, 'assign_work');
+  // 그 수주의 일정 작업(설치 — 프로젝트 칸이 비어 있다)이 진행 중이면 배정된 것으로 본다 → 설치로 넘기기
+  fake.db.work_jobs.push({ id: rid(95), company_id: A, project_id: null, order_id: O, schedule_id: rid(41), kind: 'install', status: 'filled' });
+  assert.deepEqual((await flowOf(fake, OWNER_A, PRJ_A1)).brief, ['make', 'deliver', go]);
+  fake.db.work_jobs.pop();
+  // 프로젝트 작업이 열려 있어도 같다
+  fake.db.work_jobs.push({ id: rid(96), company_id: A, project_id: PRJ_A1, kind: 'cutting', status: 'open' });
+  assert.deepEqual((await flowOf(fake, OWNER_A, PRJ_A1)).brief, ['make', 'deliver', go]);
+  // 설치 일정(취소 아닌 installation)이 없으면 「설치로 넘기기」 앞에 「설치일 정하기」 (대표 · 실장)
+  fake.db.design_schedules = fake.db.design_schedules.filter((x) => !(x.type === 'installation' && x.status !== 'cancelled'));
+  f = await flowOf(fake, OWNER_A, PRJ_A1);
+  assert.deepEqual([...f.brief, f.next.label, f.next.allowed], ['make', 'install_date', go, '설치일 정하기', true]);
+  f = await flowOf(fake, STAFF_A, PRJ_A1);
+  assert.deepEqual([f.next.key, f.next.allowed], ['install_date', false]);
+  // 작업 배정이 설치일보다 먼저
+  fake.db.work_jobs.pop();
+  assert.equal((await flowOf(fake, OWNER_A, PRJ_A1)).next.key, 'assign_work');
+  // Expert 팩토리는 작업을 묻지 않는다 — 예전 그대로 (설치일 · 설치로 넘기기)
+  fake.db.companies.find((c) => c.id === A).plan = 'expert';
+  const before = fake.calls.filter((c) => c.table === 'work_jobs').length;
+  assert.equal((await flowOf(fake, OWNER_A, PRJ_A1)).next.key, 'install_date');
+  assert.equal(fake.calls.filter((c) => c.table === 'work_jobs').length, before, 'Expert 는 work_jobs 를 읽지 않는다');
+});
+
+test('목록 — 작업 표를 못 읽으면(0064 · 0065 전) 「작업 배정」을 내지 않는다 (예전 그대로)', async () => {
+  const fake = fakeOf();
+  fake.db.orders.find((o) => o.id === rid(31)).status = 'in_production';
+  // work_jobs 를 넣지 않은 가짜 DB 는 「없는 표」로 답한다
+  assert.deepEqual((await flowOf(fake, OWNER_A, PRJ_A1)).brief, ['make', 'deliver', `order:${rid(31)}`]);
 });
 
 test('목록 — 영업 사원(Manager 업체): 제작 의뢰 보내기 → 본사 추천 → 팩토리 고르기 · 팩토리가 받은 의뢰 프로젝트는 생산', async () => {

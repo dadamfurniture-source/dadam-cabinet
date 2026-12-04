@@ -564,7 +564,7 @@ test('me/projects — 원가 · 마진 · 수금 합계 · 내부 메모 · 담�
   const fake = myDb();
   const r = await call(fake, '/me/projects', MEMBER);
   for (const p of r.json.data) {
-    assert.deepEqual(Object.keys(p).sort(), ['company_name', 'created_at', 'id', 'install', 'install_at', 'order', 'payments', 'reports', 'stage', 'status', 'title']);
+    assert.deepEqual(Object.keys(p).sort(), ['company_name', 'confirmations', 'created_at', 'id', 'install', 'install_at', 'order', 'payments', 'reports', 'stage', 'status', 'title']);
     if (p.order) assert.deepEqual(Object.keys(p.order).sort(), ['completed_at', 'contract_amount', 'id', 'order_no', 'ordered_at', 'status']);
     for (const x of p.payments) assert.deepEqual(Object.keys(x).sort(), ['amount', 'due_on', 'id', 'online', 'paid_on', 'payable', 'stage']);
   }
@@ -607,6 +607,40 @@ test('me/projects — 다담 공장 수주의 안 받은 줄만 결제할 수 �
   assert.equal(txRead.q.get('status'), 'in.(waiting_deposit,check_needed)');
   assert.ok(!/note|amount/.test(txRead.q.get('select')), '사유 · 금액 칸은 읽지 않는다');
   assert.ok(!JSON.stringify(r.json).includes('내부 사유'));
+});
+
+test('me/projects — 고객 확인서 줄: 설계마다 가장 새 살아 있는 것 · 답 · 기한 지남, 링크는 null (토큰은 해시만 남는다) (2026-12-04 4차)', async () => {
+  const fake = myDb();
+  fake.db.designs.push({ id: 'd4b', project_id: 'p-4' });
+  fake.db.design_documents.push(
+    // p-4 의 첫 설계 — 옛 판(밀림)과 새 판(답 기다림)
+    { id: 'doc4-old', design_id: 'd4', doc_type: 'customer_confirmation', status: 'approved', decision: 'approved', superseded_by: 'doc4', title: '옛 판', created_at: '2026-10-01T00:00:00Z', expires_at: '2099-01-01T00:00:00Z' },
+    // p-4 의 둘째 설계 — 수정 요청
+    { id: 'doc4b', design_id: 'd4b', doc_type: 'customer_confirmation', status: 'rejected', decision: 'rejected', decided_at: '2026-10-06T00:00:00Z', title: '붙박이장', created_at: '2026-10-05T00:00:00Z', expires_at: '2099-01-01T00:00:00Z', customer_name: '김고객', share_token_hash: 'h', access_pin_hash: 'pin', totals: { total: 1 } },
+    // p-5 — 답 없이 기한 지남
+    { id: 'doc5', design_id: 'd5', doc_type: 'customer_confirmation', status: 'issued', decision: null, title: '싱크대', created_at: '2026-10-02T00:00:00Z', expires_at: '2026-10-10T00:00:00Z' },
+    // p-6 — 승인
+    { id: 'doc6', design_id: 'd6', doc_type: 'customer_confirmation', status: 'approved', decision: 'approved', decided_at: '2026-10-09T00:00:00Z', title: '현관', created_at: '2026-10-08T00:00:00Z', expires_at: '2026-10-20T00:00:00Z' },
+    // 남의 프로젝트
+    { id: 'doc-other', design_id: 'd-other', doc_type: 'customer_confirmation', status: 'issued', title: '남의 것', created_at: '2026-10-08T00:00:00Z' }
+  );
+  const doc4 = fake.db.design_documents.find((d) => d.id === 'doc4');
+  Object.assign(doc4, { title: '싱크대', created_at: '2026-10-03T00:00:00Z', expires_at: '2099-01-01T00:00:00Z', decision: null });
+  const r = await call(fake, '/me/projects', MEMBER);
+  const by = Object.fromEntries(r.json.data.map((p) => [p.id, p.confirmations]));
+  assert.deepEqual(by['p-4'], [
+    { id: 'doc4b', title: '붙박이장', sent_at: '2026-10-05T00:00:00Z', expires_at: '2099-01-01T00:00:00Z', status: 'change_requested', decided_at: '2026-10-06T00:00:00Z', url: null },
+    { id: 'doc4', title: '싱크대', sent_at: '2026-10-03T00:00:00Z', expires_at: '2099-01-01T00:00:00Z', status: 'sent', decided_at: null, url: null },
+  ]);
+  assert.deepEqual(by['p-5'].map((c) => [c.id, c.status]), [['doc5', 'expired']]);
+  assert.deepEqual(by['p-6'].map((c) => [c.id, c.status]), [['doc6', 'approved']], '승인한 확인서는 기한이 지나도 승인');
+  // 거둔 확인서(p-7) · 새 판에 밀린 확인서뿐(p-8) · 확인서 없는 프로젝트는 빈 줄
+  assert.deepEqual([by['p-7'], by['p-8'], by['p-1']], [[], [], []]);
+  const text = JSON.stringify(r.json);
+  for (const word of ['김고객', 'share_token', 'pin', '옛 판', '남의 것', 'doc-other']) assert.ok(!text.includes(word), `${word} 없음`);
+  const docRead = fake.calls.find((c) => c.path === '/rest/v1/design_documents');
+  assert.ok(!/customer_name|token|pin|totals|\*/.test(docRead.q.get('select')), docRead.q.get('select'));
+  assert.equal(docRead.q.get('order'), 'created_at.desc');
 });
 
 test('me/projects — 고객 행이 없거나 프로젝트가 없으면 빈 목록 (더 읽지 않는다)', async () => {
