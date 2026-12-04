@@ -1,0 +1,971 @@
+/* ============================================================
+   segan/customer.js — 고객 전용 링크 화면 (segan/customer.html)
+
+   2026-12-04 대표님 「고객 링크는 별도로 고객 전용으로 고객 확인서와 진행 사항 알 수 있도록 만들어줘」
+   (전체 워크플로우 4차 · 워커 workflow-api src/customer-link.js · DB 0099).
+
+   업체가 프로젝트 한 건 화면의 「관리」 칸 「고객 링크」로 만든 주소  customer.html#t=<토큰>
+   고객은 로그인 없이 연다. 토큰은 주소에서 바로 지우고 이 탭의 sessionStorage 에만 둔다
+   (새로 고침해도 이어 보게 — 링크가 없다는 답이면 지운다). 토큰은 POST 본문으로만 보낸다 (주소 · 쿼리 · 로그에 두지 않는다).
+
+   서버 (로그인 없음, 응답은 { success, data } · 오류는 { success:false, message, code })
+     POST /public/project                               { token } → 진행 화면
+          { company{name}, project{title, stage, stage_label, customer_name_masked}, steps[{key,label,done,current}],
+            schedules{ measure{scheduled_at}|null, install{id, scheduled_at, status, confirmed_at, change_requested_at}|null },
+            confirmations[{id,title,sent_at,expires_at,status,decided_at,pin_required}], reports[{created_at,note,photos,by}] }
+          404 「링크가 없습니다. 업체에 새 링크를 요청해 주세요.」 (닫힘 · 모름 · 휴지통을 가르지 않는다)
+     POST /public/project/confirmations/:id             { token, pin? } → { html, exterior_glb_url, doc_no, title, decision, expires_at }
+          401 접근 번호가 필요하거나 틀림 · 429 잠김 · 410 기한 지남 · 거둠 (공개 확인서 /confirm.html 과 같다)
+     POST /public/project/confirmations/:id/decide      { token, decision, signer_name, memo, reasons, pin? }
+     POST /public/project/install/:id/confirm | change  { token, note? } → { customer_confirmed_at, customer_change_requested_at, … }
+
+   화면 (위에서 아래로)  업체 이름 · 프로젝트 이름 · 「고객 이름 님」(가린 이름)
+                        진행 단계 띠 · 지금 단계 / 일정(실측 · 설치 날 — 「이 날 좋아요」 · 「바꿔 주세요」는 segan/customer-install.js 와 같은 말)
+                        확인서 목록(누르면 그 확인서 — 접근 번호 · 본문 · 「확인합니다」 · 「수정 요청」) / 완료 보고(메모 · 사진)
+   확인서 본문 · 답하기 칸은 공개 확인서(/confirm.html)와 같은 꼴이다 (사유 여섯 가지 · 「수정 요청」 첫 누름은 사유 칸을 펴기만).
+   전화 · 주소는 서버가 싣지 않는다. 고객 이름은 가린 것만.
+   ============================================================ */
+/* global window, document, fetch, location, sessionStorage, history */
+(function () {
+  'use strict';
+
+  var KEY = 'segan.customerLink'; // 이 탭의 sessionStorage — 새로 고침해도 이어 보게
+  var TOKEN_RE = /^[A-Za-z0-9_-]{20,100}$/; // 워커 customer-link.js TOKEN_RE
+  var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  var NOTE_MAX = 200; // 워커 my-schedules.js CHANGE_NOTE_MAX
+  var OPEN = ['scheduled', 'confirmed', 'in_progress']; // 고객이 답할 수 있는 설치 일정
+  var WEEK = ['일', '월', '화', '수', '목', '금', '토'];
+  // 수정 요청 사유 — 공개 확인서(/confirm.html)와 같은 값 · 같은 말
+  var REASONS = [
+    ['dimension', '치수'],
+    ['layout', '배치·구성'],
+    ['color', '색상·마감'],
+    ['price', '금액'],
+    ['schedule', '일정·납기'],
+    ['other', '기타'],
+  ];
+  var CONFIRM_STATUS = {
+    sent: '답을 기다립니다',
+    approved: '확인함',
+    change_requested: '수정 요청함',
+    expired: '기한 지남',
+  };
+
+  var TEXT = {
+    loading: '불러오는 중…',
+    goneTitle: '링크가 없습니다',
+    goneHint: '업체에 새 링크를 요청해 주세요.',
+    failTitle: '불러오지 못했습니다',
+    failHint: '잠시 후 다시 열어 주세요.',
+    retry: '다시 불러오기',
+    sir: ' 님',
+    steps: '진행 단계',
+    now: '지금 ',
+    schedule: '일정',
+    measure: '실측 날',
+    install: '설치 날',
+    noSchedule: '날짜가 정해지면 여기에 보입니다.',
+    // 설치 날 — segan/customer-install.js 와 같은 말
+    ok: '이 날 좋아요',
+    change: '바꿔 주세요',
+    confirmed: '확인했습니다',
+    asked: '바꿔 달라고 했습니다 — 업체가 날짜를 고치면 알려 드립니다',
+    noteLabel: '바라는 날 · 시간 (선택)',
+    noteLong: '바라는 것은 ' + NOTE_MAX + '자까지 적을 수 있습니다.',
+    send: '보내기',
+    sentOk: '이 날로 확인했습니다.',
+    sentChange: '업체에 바꿔 달라고 알렸습니다.',
+    confirms: '확인서',
+    noConfirms: '아직 받은 확인서가 없습니다.',
+    confirmTitle: '확인서',
+    sentAt: '보낸 날 ',
+    until: '까지',
+    pinNeed: '접근 번호 필요',
+    reports: '완료 보고',
+    noReports: '설치를 마치면 업체가 사진과 함께 알려 드립니다.',
+    photo: '완료 보고 사진 ',
+    back: '진행 화면으로',
+    docLoading: '확인서를 불러오는 중…',
+    pinTitle: '접근 번호',
+    pinLead: '담당자에게 안내받으신 번호(연락처 뒤 4자리)를 적어 주세요.',
+    pinBtn: '확인',
+    pinWrong: '접근 번호가 맞지 않습니다.',
+    locked: '잠시 잠겼습니다. 30분 뒤 다시 해 주세요.',
+    docGone: '기한이 지났거나 업체가 거둔 확인서입니다. 업체에 문의해 주세요.',
+    docMissing: '확인서를 찾을 수 없습니다.',
+    decideTitle: '확인',
+    decideLead:
+      '내용을 확인하셨으면 성함을 적고 「확인합니다」를 눌러 주세요. 고칠 곳이 있으면 「수정 요청」을 눌러 적어 주세요.',
+    signer: '성함',
+    reasonLabel: '고칠 부분 (선택, 여럿 고를 수 있습니다)',
+    memo: '요청 사항 (선택)',
+    approve: '확인합니다',
+    reject: '수정 요청',
+    rejectSend: '수정 요청 보내기',
+    print: '인쇄 · PDF 저장',
+    nameEmpty: '성함을 적어 주세요.',
+    doneApproved: '확인이 끝났습니다',
+    doneRejected: '수정 요청을 보냈습니다',
+    doneHint: '담당자가 확인한 뒤 연락드립니다.',
+    expired: '답할 수 있는 기한이 지났습니다. 업체에 문의해 주세요.',
+    foot: '이 주소는 고객님만 보시는 링크입니다. 다른 사람에게 보내지 마세요.',
+    generic: '처리하지 못했습니다. 잠시 후 다시 시도해 주세요.',
+  };
+
+  var S = {
+    base: '',
+    token: '',
+    data: null, // POST /public/project 의 data
+    state: 'loading', // loading | ready | gone | fail
+    busy: false,
+    changeOpen: false, // 「바꿔 주세요」 칸
+    msg: null, // 설치 날 칸 글 { text, err }
+    doc: null, // 연 확인서 { id, item, pin, needPin, pinErr, loading, err, data, reasonsOpen, done, decErr }
+    bound: false,
+  };
+
+  // ── 글자 ───────────────────────────────────────────────
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function two(n) {
+    return String(n).padStart(2, '0');
+  }
+  /** 한국 날짜 「2026.12.10」 */
+  function kstDay(iso) {
+    var ms = Date.parse(iso || '');
+    if (!Number.isFinite(ms)) return '';
+    var d = new Date(ms + 9 * 3600000);
+    return d.getUTCFullYear() + '.' + two(d.getUTCMonth() + 1) + '.' + two(d.getUTCDate());
+  }
+  /** 한국 시각 「12.10 (목) 09:00」 */
+  function kstText(iso) {
+    var ms = Date.parse(iso || '');
+    if (!Number.isFinite(ms)) return '';
+    var d = new Date(ms + 9 * 3600000);
+    return (
+      two(d.getUTCMonth() + 1) +
+      '.' +
+      two(d.getUTCDate()) +
+      ' (' +
+      WEEK[d.getUTCDay()] +
+      ') ' +
+      two(d.getUTCHours()) +
+      ':' +
+      two(d.getUTCMinutes())
+    );
+  }
+  function obj(v) {
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : null;
+  }
+  function list(v) {
+    return Array.isArray(v) ? v.filter(obj) : [];
+  }
+
+  // ── 토큰 ───────────────────────────────────────────────
+  function store() {
+    try {
+      return sessionStorage.getItem(KEY) || '';
+    } catch {
+      return '';
+    }
+  }
+  function put(val) {
+    try {
+      if (val) sessionStorage.setItem(KEY, val);
+      else sessionStorage.removeItem(KEY);
+    } catch {
+      /* 저장소를 못 쓰면 이 페이지에서만 */
+    }
+  }
+  /**
+   * 주소의 #t= 토큰을 꺼내 이 탭 저장소로 옮기고 주소에서 지운다 (보이는 주소 · 방문 기록에 남지 않게).
+   * 주소에 없으면 저장소의 것 (새로 고침).
+   */
+  function takeToken() {
+    var h = String(location.hash || '').replace(/^#/, '');
+    var m = /(?:^|&)t=([^&]*)/.exec(h);
+    if (m) {
+      var t = '';
+      try {
+        t = decodeURIComponent(m[1]);
+      } catch {
+        t = '';
+      }
+      try {
+        history.replaceState(null, '', location.pathname + location.search);
+      } catch {
+        location.hash = '';
+      }
+      if (TOKEN_RE.test(t)) {
+        put(t);
+        return t;
+      }
+      put('');
+      return '';
+    }
+    var kept = store();
+    return TOKEN_RE.test(kept) ? kept : '';
+  }
+
+  // ── 서버 ───────────────────────────────────────────────
+  /** POST — 본문에 토큰을 넣는다 → { ok, status, body } (끊기면 status 0) */
+  async function post(path, extra) {
+    if (!S.base) return { ok: false, status: 0, body: {} };
+    var payload = Object.assign({}, extra || {}, { token: S.token });
+    try {
+      var res = await fetch(S.base + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        cache: 'no-store',
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+      });
+      var json = {};
+      try {
+        json = (await res.json()) || {};
+      } catch {
+        json = {};
+      }
+      return { ok: res.ok && json.success === true, status: res.status, body: json };
+    } catch {
+      return { ok: false, status: 0, body: {} };
+    }
+  }
+  function errText(r, fallback) {
+    return (r && r.body && typeof r.body.message === 'string' && r.body.message) || fallback || TEXT.generic;
+  }
+
+  // ── 판정 (순수 — 시험이 직접 부른다) ───────────────────
+  /** 고객이 답할 수 있는 설치 일정 | null */
+  function installOf(data) {
+    var s = obj(data) && obj(data.schedules);
+    var i = s && obj(s.install);
+    if (!i || !UUID_RE.test(String(i.id || '')) || !Number.isFinite(Date.parse(i.scheduled_at || ''))) return null;
+    if (i.status && OPEN.indexOf(i.status) < 0) return null;
+    return i;
+  }
+  /** 연 확인서에 지금 답할 수 있나 — 답이 없고 기한이 남았다 */
+  function canDecide(d, nowMs) {
+    if (!obj(d) || d.decision) return false;
+    var exp = Date.parse(d.expires_at || '');
+    return !(Number.isFinite(exp) && exp <= (nowMs == null ? Date.now() : nowMs));
+  }
+
+  // ── 그리기 ─────────────────────────────────────────────
+  function root() {
+    return document.getElementById('cuMain');
+  }
+
+  function centerHtml(title, hint, retry) {
+    return (
+      '<section class="cu-center" data-cu="' +
+      (retry ? 'fail' : 'gone') +
+      '" role="alert"><h1 class="cu-center-title">' +
+      esc(title) +
+      '</h1><p class="cu-note">' +
+      esc(hint) +
+      '</p>' +
+      (retry
+        ? '<div class="cu-acts"><button type="button" class="mk-btn" data-cu-act="retry">' + esc(TEXT.retry) + '</button></div>'
+        : '') +
+      '</section>'
+    );
+  }
+
+  function headHtml(d) {
+    var c = obj(d.company) || {};
+    var p = obj(d.project) || {};
+    return (
+      '<header class="cu-head" data-cu="head">' +
+      (c.name ? '<p class="cu-company">' + esc(c.name) + '</p>' : '') +
+      '<h1 class="cu-title">' +
+      esc(p.title || '프로젝트') +
+      '</h1>' +
+      (p.customer_name_masked ? '<p class="cu-who">' + esc(p.customer_name_masked + TEXT.sir) + '</p>' : '') +
+      '</header>'
+    );
+  }
+
+  function stepsHtml(d) {
+    var steps = list(d.steps);
+    var p = obj(d.project) || {};
+    if (!steps.length && !p.stage_label) return '';
+    return (
+      '<section class="cu-sec" data-cu="steps"><h2 class="cu-h2">' +
+      esc(TEXT.steps) +
+      '</h2>' +
+      (steps.length
+        ? '<ol class="cu-steps" style="--cu-n:' +
+          steps.length +
+          '">' +
+          steps
+            .map(function (s) {
+              return (
+                '<li class="cu-step' +
+                (s.done ? ' is-done' : '') +
+                (s.current ? ' is-current' : '') +
+                '"' +
+                (s.current ? ' aria-current="step"' : '') +
+                '><span>' +
+                esc(s.label || '') +
+                '</span></li>'
+              );
+            })
+            .join('') +
+          '</ol>'
+        : '') +
+      (p.stage_label ? '<p class="cu-stage">' + esc(TEXT.now) + '<b>' + esc(p.stage_label) + '</b></p>' : '') +
+      '</section>'
+    );
+  }
+
+  function installHtml(i) {
+    var asked = !!i.change_requested_at;
+    var ok = !asked && !!i.confirmed_at;
+    var open = S.changeOpen;
+    var btn = function (act, label, solid) {
+      return (
+        '<button type="button" class="mk-btn' +
+        (solid ? ' mk-btn--solid' : '') +
+        '" data-cu-act="' +
+        act +
+        '"' +
+        (act === 'change' ? ' aria-expanded="' + open + '"' : '') +
+        (S.busy ? ' disabled' : '') +
+        '>' +
+        esc(label) +
+        '</button>'
+      );
+    };
+    return (
+      '<div class="cu-install" data-cu="install"><p class="cu-line"><span>' +
+      esc(TEXT.install) +
+      '</span> <b>' +
+      esc(kstText(i.scheduled_at)) +
+      '</b>' +
+      (ok ? ' <small data-cu="confirmed">' + esc(TEXT.confirmed) + '</small>' : '') +
+      (asked ? ' <small data-cu="asked">' + esc(TEXT.asked) + '</small>' : '') +
+      '</p><div class="cu-acts">' +
+      (ok ? '' : btn('ok', TEXT.ok, false)) +
+      btn('change', TEXT.change, open) +
+      '</div>' +
+      (open
+        ? '<form class="cu-form" data-cu-form="change" novalidate><label class="mk-input"><span>' +
+          esc(TEXT.noteLabel) +
+          '</span><textarea name="note" rows="2" maxlength="' +
+          NOTE_MAX +
+          '"></textarea></label><div class="cu-acts"><button type="submit" class="mk-btn mk-btn--solid"' +
+          (S.busy ? ' disabled' : '') +
+          '>' +
+          esc(TEXT.send) +
+          '</button></div></form>'
+        : '') +
+      (S.msg
+        ? '<p class="' +
+          (S.msg.err ? 'mk-error' : 'cu-note') +
+          '" data-cu="install-msg"' +
+          (S.msg.err ? ' role="alert"' : ' role="status"') +
+          '>' +
+          esc(S.msg.text) +
+          '</p>'
+        : '') +
+      '</div>'
+    );
+  }
+
+  function scheduleHtml(d) {
+    var s = obj(d.schedules) || {};
+    var m = obj(s.measure);
+    var mAt = m && Number.isFinite(Date.parse(m.scheduled_at || '')) ? m.scheduled_at : '';
+    var raw = obj(s.install);
+    var i = installOf(d);
+    var rawAt = raw && Number.isFinite(Date.parse(raw.scheduled_at || '')) ? raw.scheduled_at : '';
+    var body =
+      (mAt
+        ? '<p class="cu-line" data-cu="measure"><span>' + esc(TEXT.measure) + '</span> <b>' + esc(kstText(mAt)) + '</b></p>'
+        : '') +
+      (i
+        ? installHtml(i)
+        : rawAt
+          ? '<p class="cu-line" data-cu="install"><span>' + esc(TEXT.install) + '</span> <b>' + esc(kstText(rawAt)) + '</b></p>'
+          : '');
+    return (
+      '<section class="cu-sec" data-cu="schedules"><h2 class="cu-h2">' +
+      esc(TEXT.schedule) +
+      '</h2>' +
+      (body || '<p class="cu-note">' + esc(TEXT.noSchedule) + '</p>') +
+      '</section>'
+    );
+  }
+
+  function confirmsHtml(d) {
+    var items = list(d.confirmations).filter(function (c) {
+      return UUID_RE.test(String(c.id || ''));
+    });
+    return (
+      '<section class="cu-sec" data-cu="confirmations"><h2 class="cu-h2">' +
+      esc(TEXT.confirms) +
+      '</h2>' +
+      (items.length
+        ? '<ul class="cu-list">' +
+          items
+            .map(function (c) {
+              var bits = [];
+              if (c.sent_at) bits.push(TEXT.sentAt + kstDay(c.sent_at));
+              if (CONFIRM_STATUS[c.status]) bits.push(CONFIRM_STATUS[c.status]);
+              if (c.status === 'sent' && c.expires_at && kstDay(c.expires_at)) bits.push(kstDay(c.expires_at) + TEXT.until);
+              if (c.pin_required) bits.push(TEXT.pinNeed);
+              return (
+                '<li><button type="button" class="cu-row" data-cu-act="open" data-id="' +
+                esc(c.id) +
+                '"><b>' +
+                esc(c.title || TEXT.confirmTitle) +
+                '</b><small>' +
+                esc(bits.join(' · ')) +
+                '</small><span class="cu-chev" aria-hidden="true">›</span></button></li>'
+              );
+            })
+            .join('') +
+          '</ul>'
+        : '<p class="cu-note">' + esc(TEXT.noConfirms) + '</p>') +
+      '</section>'
+    );
+  }
+
+  function reportsHtml(d) {
+    var items = list(d.reports);
+    return (
+      '<section class="cu-sec" data-cu="reports"><h2 class="cu-h2">' +
+      esc(TEXT.reports) +
+      '</h2>' +
+      (items.length
+        ? items
+            .map(function (r) {
+              var photos = (Array.isArray(r.photos) ? r.photos : []).filter(function (u) {
+                return typeof u === 'string' && /^https:\/\//.test(u);
+              });
+              var note = typeof r.note === 'string' ? r.note : '';
+              var head = [kstDay(r.created_at), typeof r.by === 'string' ? r.by : ''].filter(Boolean).join(' · ');
+              return (
+                '<article class="cu-report" data-cu="report">' +
+                (head ? '<p class="cu-line"><b>' + esc(head) + '</b></p>' : '') +
+                (note ? '<p class="cu-body">' + esc(note) + '</p>' : '') +
+                (photos.length
+                  ? '<div class="cu-photos">' +
+                    photos
+                      .map(function (u, n) {
+                        return (
+                          '<a href="' +
+                          esc(u) +
+                          '" target="_blank" rel="noopener noreferrer"><img src="' +
+                          esc(u) +
+                          '" alt="' +
+                          esc(TEXT.photo + (n + 1)) +
+                          '" loading="lazy" referrerpolicy="no-referrer" /></a>'
+                        );
+                      })
+                      .join('') +
+                    '</div>'
+                  : '') +
+                '</article>'
+              );
+            })
+            .join('')
+        : '<p class="cu-note">' + esc(TEXT.noReports) + '</p>') +
+      '</section>'
+    );
+  }
+
+  /** 진행 화면 전체 (data → HTML) */
+  function pageHtml(d) {
+    return (
+      headHtml(d) +
+      stepsHtml(d) +
+      scheduleHtml(d) +
+      confirmsHtml(d) +
+      reportsHtml(d) +
+      '<p class="cu-foot">' +
+      esc(TEXT.foot) +
+      '</p>'
+    );
+  }
+
+  /** 지금 상태대로 그린다 (확인서를 연 동안은 그 화면 — 문서 칸은 다시 그리지 않는다) */
+  function render() {
+    var el = root();
+    if (!el) return;
+    if (S.doc) return;
+    el.setAttribute('aria-busy', S.state === 'loading' ? 'true' : 'false');
+    if (S.state === 'loading') el.innerHTML = '<p class="cu-note cu-loading">' + esc(TEXT.loading) + '</p>';
+    else if (S.state === 'gone') el.innerHTML = centerHtml(TEXT.goneTitle, TEXT.goneHint, false);
+    else if (S.state === 'fail') el.innerHTML = centerHtml(TEXT.failTitle, TEXT.failHint, true);
+    else el.innerHTML = pageHtml(S.data);
+  }
+
+  /** 설치 날 칸만 다시 (적던 글이 없는 때만 부른다) */
+  function repaintInstall() {
+    var box = root() && root().querySelector('[data-cu="schedules"]');
+    if (!box || !S.data) return render();
+    var tmp = document.createElement('div');
+    tmp.innerHTML = scheduleHtml(S.data);
+    box.replaceWith(tmp.firstChild);
+  }
+
+  // ── 진행 화면 읽기 ─────────────────────────────────────
+  async function load() {
+    if (!S.token) {
+      S.state = 'gone';
+      render();
+      return;
+    }
+    var r = await post('/public/project');
+    if (r.ok && obj(r.body.data)) {
+      S.data = r.body.data;
+      S.state = 'ready';
+    } else if (r.status === 404 || r.status === 422) {
+      put('');
+      S.data = null;
+      S.state = 'gone'; // 서버 글(「링크가 없습니다. …」)은 제목과 겹쳐 안내 한 줄만 쓴다
+    } else if (!S.data) {
+      S.state = 'fail';
+    }
+    render();
+  }
+
+  // ── 설치 날 ─────────────────────────────────────────────
+  async function sendInstall(what, note) {
+    var i = installOf(S.data);
+    if (!i || S.busy) return;
+    S.busy = true;
+    S.msg = null;
+    repaintInstall();
+    var r = await post(
+      '/public/project/install/' + i.id + '/' + (what === 'ok' ? 'confirm' : 'change'),
+      what === 'ok' ? null : { note: note || null }
+    );
+    S.busy = false;
+    if (r.ok && obj(r.body.data)) {
+      var d = r.body.data;
+      S.data.schedules.install = Object.assign({}, i, {
+        scheduled_at: d.scheduled_at || i.scheduled_at,
+        confirmed_at: d.customer_confirmed_at || null,
+        change_requested_at: d.customer_change_requested_at || null,
+      });
+      S.changeOpen = false;
+      S.msg = { text: what === 'ok' ? TEXT.sentOk : TEXT.sentChange, err: false };
+    } else {
+      if (r.status === 404 && !installOf(S.data)) put('');
+      S.msg = { text: errText(r), err: true };
+    }
+    repaintInstall();
+  }
+
+  // ── 확인서 ─────────────────────────────────────────────
+  function docItem(id) {
+    return (
+      list(S.data && S.data.confirmations).filter(function (c) {
+        return c.id === id;
+      })[0] || null
+    );
+  }
+
+  /** 확인서 화면의 뼈대 — 문서 칸 · 답하기 칸은 따로 채운다 */
+  function docShellHtml(doc) {
+    return (
+      '<div class="cu-doc" data-cu="doc"><div class="cu-bar"><button type="button" class="mk-btn" data-cu-act="back">‹ ' +
+      esc(TEXT.back) +
+      '</button></div><h1 class="cu-title" data-cu="doc-title">' +
+      esc((doc.item && doc.item.title) || TEXT.confirmTitle) +
+      '</h1><div data-cu="doc-body"></div><div data-cu="decide"></div></div>'
+    );
+  }
+
+  function pinHtml(doc) {
+    return (
+      '<form class="cu-sec cu-form" data-cu-form="pin" novalidate><h2 class="cu-h2">' +
+      esc(TEXT.pinTitle) +
+      '</h2><p class="cu-note">' +
+      esc(TEXT.pinLead) +
+      '</p><label class="mk-input"><span>' +
+      esc(TEXT.pinTitle) +
+      '</span><input name="pin" type="tel" inputmode="numeric" autocomplete="off" maxlength="12" /></label>' +
+      (doc.pinErr ? '<p class="mk-error" role="alert" data-cu="pin-err">' + esc(doc.pinErr) + '</p>' : '') +
+      '<div class="cu-acts"><button type="submit" class="mk-btn mk-btn--solid"' +
+      (doc.loading ? ' disabled' : '') +
+      '>' +
+      esc(TEXT.pinBtn) +
+      '</button></div></form>'
+    );
+  }
+
+  function decideHtml(doc) {
+    var d = doc.data;
+    if (!d) return '';
+    var done = doc.done || d.decision;
+    if (done)
+      return (
+        '<section class="cu-sec" data-cu="done" role="status"><h2 class="cu-h2">' +
+        esc(done === 'approved' ? TEXT.doneApproved : TEXT.doneRejected) +
+        '</h2><p class="cu-note">' +
+        esc(TEXT.doneHint) +
+        '</p><div class="cu-acts"><button type="button" class="mk-btn" data-cu-act="print">' +
+        esc(TEXT.print) +
+        '</button></div></section>'
+      );
+    if (!canDecide(d))
+      return (
+        '<section class="cu-sec" data-cu="expired"><p class="cu-note">' +
+        esc(TEXT.expired) +
+        '</p><div class="cu-acts"><button type="button" class="mk-btn" data-cu-act="print">' +
+        esc(TEXT.print) +
+        '</button></div></section>'
+      );
+    return (
+      '<form class="cu-sec cu-form" data-cu-form="decide" novalidate><h2 class="cu-h2">' +
+      esc(TEXT.decideTitle) +
+      '</h2><p class="cu-note">' +
+      esc(TEXT.decideLead) +
+      '</p><label class="mk-input"><span>' +
+      esc(TEXT.signer) +
+      '</span><input name="signer_name" type="text" autocomplete="name" maxlength="50" /></label>' +
+      '<fieldset class="cu-reasons" data-cu="reasons"' +
+      (doc.reasonsOpen ? '' : ' hidden') +
+      '><legend>' +
+      esc(TEXT.reasonLabel) +
+      '</legend>' +
+      REASONS.map(function (r) {
+        return (
+          '<label><input type="checkbox" name="reason" value="' + esc(r[0]) + '" /> ' + esc(r[1]) + '</label>'
+        );
+      }).join('') +
+      '</fieldset><label class="mk-input"><span>' +
+      esc(TEXT.memo) +
+      '</span><textarea name="memo" rows="3" maxlength="2000"></textarea></label>' +
+      '<p class="mk-error" role="alert" data-cu="decide-err"' +
+      (doc.decErr ? '' : ' hidden') +
+      '>' +
+      esc(doc.decErr || '') +
+      '</p><div class="cu-acts"><button type="button" class="mk-btn mk-btn--solid" data-cu-act="approve">' +
+      esc(TEXT.approve) +
+      '</button><button type="button" class="mk-btn" data-cu-act="reject">' +
+      esc(doc.reasonsOpen ? TEXT.rejectSend : TEXT.reject) +
+      '</button><button type="button" class="mk-btn" data-cu-act="print">' +
+      esc(TEXT.print) +
+      '</button></div></form>'
+    );
+  }
+
+  function docPart(name) {
+    var el = root();
+    return el && el.querySelector('[data-cu="' + name + '"]');
+  }
+
+  /** 문서 칸 — 접근 번호 · 오류 · 불러오는 중 · 본문(iframe 은 한 번만 넣는다) */
+  function paintDocBody() {
+    var doc = S.doc;
+    var body = docPart('doc-body');
+    if (!doc || !body) return;
+    if (doc.data) {
+      if (body.querySelector('iframe')) return;
+      body.innerHTML = '';
+      var frame = document.createElement('iframe');
+      frame.className = 'cu-frame';
+      frame.title = (doc.data.title || TEXT.confirmTitle) + '';
+      // 본문은 서버가 그린 문서 HTML 뿐 — 스크립트는 돌리지 않는다 (높이 재기 · 인쇄만 바깥에서)
+      frame.setAttribute('sandbox', 'allow-same-origin allow-modals');
+      frame.setAttribute('referrerpolicy', 'no-referrer');
+      frame.addEventListener('load', function () {
+        try {
+          var h = frame.contentDocument.documentElement.scrollHeight;
+          if (h) frame.style.height = h + 24 + 'px';
+        } catch {
+          frame.style.height = '120vh';
+        }
+      });
+      frame.srcdoc = String(doc.data.html || '');
+      body.appendChild(frame);
+      return;
+    }
+    if (doc.needPin) body.innerHTML = pinHtml(doc);
+    else if (doc.err) body.innerHTML = '<p class="mk-error cu-sec" role="alert" data-cu="doc-err">' + esc(doc.err) + '</p>';
+    else body.innerHTML = '<p class="cu-note cu-loading">' + esc(TEXT.docLoading) + '</p>';
+  }
+
+  function paintDecide() {
+    var box = docPart('decide');
+    if (box && S.doc) box.innerHTML = decideHtml(S.doc);
+  }
+
+  async function fetchDoc() {
+    var doc = S.doc;
+    if (!doc) return;
+    doc.loading = true;
+    doc.err = '';
+    paintDocBody();
+    var r = await post('/public/project/confirmations/' + doc.id, doc.pin ? { pin: doc.pin } : null);
+    if (S.doc !== doc) return;
+    doc.loading = false;
+    if (r.ok && obj(r.body.data) && typeof r.body.data.html === 'string') {
+      doc.data = r.body.data;
+      doc.needPin = false;
+      doc.pinErr = '';
+      var t = docPart('doc-title');
+      if (t && doc.data.title) t.textContent = doc.data.title;
+    } else if (r.status === 401) {
+      doc.needPin = true;
+      doc.pinErr = doc.pin ? errText(r, TEXT.pinWrong) : '';
+      doc.pin = '';
+    } else {
+      doc.needPin = false;
+      doc.err =
+        r.status === 429
+          ? errText(r, TEXT.locked)
+          : r.status === 410
+            ? errText(r, TEXT.docGone)
+            : r.status === 404
+              ? errText(r, TEXT.docMissing)
+              : errText(r);
+    }
+    paintDocBody();
+    paintDecide();
+    if (doc.needPin) {
+      var input = root() && root().querySelector('[data-cu-form="pin"] input');
+      if (input && input.focus) input.focus();
+    }
+  }
+
+  /** 확인서를 연다 — 접근 번호가 필요한 확인서는 번호 칸부터 */
+  function openDoc(id) {
+    var item = docItem(id);
+    if (!item) return;
+    S.doc = {
+      id: id,
+      item: item,
+      pin: '',
+      needPin: item.pin_required === true,
+      pinErr: '',
+      loading: false,
+      err: '',
+      data: null,
+      reasonsOpen: false,
+      done: '',
+      decErr: '',
+    };
+    var el = root();
+    el.setAttribute('aria-busy', 'false');
+    el.innerHTML = docShellHtml(S.doc);
+    try {
+      history.pushState({ cu: 'doc' }, '', location.pathname + location.search);
+    } catch {
+      /* 뒤로 가기 없이도 「진행 화면으로」 단추가 있다 */
+    }
+    if (window.scrollTo) window.scrollTo(0, 0);
+    if (S.doc.needPin) {
+      paintDocBody();
+      var input = el.querySelector('[data-cu-form="pin"] input');
+      if (input && input.focus) input.focus();
+    } else fetchDoc();
+  }
+
+  /** 진행 화면으로 — 답했으면 다시 읽어 확인서 줄을 고친다 */
+  function closeDoc(fromHistory) {
+    if (!S.doc) return;
+    var answered = !!S.doc.done;
+    S.doc = null;
+    if (!fromHistory) {
+      try {
+        if (history.state && history.state.cu === 'doc') history.back();
+      } catch {
+        /* 그대로 */
+      }
+    }
+    render();
+    if (window.scrollTo) window.scrollTo(0, 0);
+    if (answered) load();
+  }
+
+  function decideForm() {
+    return root() && root().querySelector('form[data-cu-form="decide"]');
+  }
+
+  async function decide(decision) {
+    var doc = S.doc;
+    var form = decideForm();
+    if (!doc || !form || S.busy) return;
+    var nameEl = form.querySelector('[name="signer_name"]');
+    var memoEl = form.querySelector('[name="memo"]');
+    var name = nameEl ? String(nameEl.value || '').trim() : '';
+    var errEl = form.querySelector('[data-cu="decide-err"]');
+    var showErr = function (text) {
+      doc.decErr = text;
+      if (errEl) {
+        errEl.textContent = text;
+        errEl.hidden = !text;
+      }
+    };
+    showErr('');
+    if (!name) {
+      showErr(TEXT.nameEmpty);
+      if (nameEl && nameEl.focus) nameEl.focus();
+      return;
+    }
+    var reasons = [].slice
+      .call(form.querySelectorAll('input[name="reason"]'))
+      .filter(function (b) {
+        return b.checked;
+      })
+      .map(function (b) {
+        return b.value;
+      });
+    var buttons = [].slice.call(form.querySelectorAll('button'));
+    S.busy = true;
+    buttons.forEach(function (b) {
+      b.disabled = true;
+    });
+    var body = {
+      decision: decision,
+      signer_name: name,
+      memo: memoEl ? memoEl.value : '',
+      reasons: decision === 'rejected' ? reasons : [],
+    };
+    if (doc.pin) body.pin = doc.pin;
+    var r = await post('/public/project/confirmations/' + doc.id + '/decide', body);
+    S.busy = false;
+    if (S.doc !== doc) return;
+    if (r.ok) {
+      doc.done = decision;
+      paintDecide();
+      return;
+    }
+    buttons.forEach(function (b) {
+      b.disabled = false;
+    });
+    showErr(errText(r));
+  }
+
+  function printDoc() {
+    var frame = root() && root().querySelector('iframe.cu-frame');
+    try {
+      if (frame && frame.contentWindow) {
+        frame.contentWindow.focus();
+        frame.contentWindow.print();
+      }
+    } catch {
+      /* 인쇄를 못 하는 브라우저 */
+    }
+  }
+
+  // ── 듣기 ───────────────────────────────────────────────
+  function onClick(e) {
+    var b = e.target && e.target.closest ? e.target.closest('[data-cu-act]') : null;
+    if (!b || b.disabled) return;
+    var act = b.getAttribute('data-cu-act');
+    if (act === 'retry') {
+      S.state = 'loading';
+      render();
+      load();
+    } else if (act === 'open') openDoc(b.getAttribute('data-id') || '');
+    else if (act === 'back') closeDoc(false);
+    else if (act === 'print') printDoc();
+    else if (act === 'approve') decide('approved');
+    else if (act === 'reject') {
+      // 첫 누름은 사유 칸을 펴기만 한다 — 고른 뒤 다시 누르면 보낸다 (사유는 골라도 안 골라도 된다)
+      if (S.doc && !S.doc.reasonsOpen) {
+        S.doc.reasonsOpen = true;
+        var form = decideForm();
+        var rs = form && form.querySelector('[data-cu="reasons"]');
+        if (rs) rs.hidden = false;
+        b.textContent = TEXT.rejectSend;
+        return;
+      }
+      decide('rejected');
+    } else if (act === 'ok') {
+      if (!S.busy) sendInstall('ok');
+    } else if (act === 'change') {
+      if (S.busy) return;
+      S.changeOpen = !S.changeOpen;
+      S.msg = null;
+      repaintInstall();
+      var t = S.changeOpen && root().querySelector('[data-cu-form="change"] textarea');
+      if (t && t.focus) t.focus();
+    }
+  }
+
+  function onSubmit(e) {
+    var f = e.target && e.target.closest ? e.target.closest('form[data-cu-form]') : null;
+    if (!f) return;
+    e.preventDefault();
+    var kind = f.getAttribute('data-cu-form');
+    if (kind === 'change') {
+      var el = f.querySelector('textarea[name="note"]');
+      var note = el ? String(el.value || '').trim() : '';
+      if ([...note].length > NOTE_MAX) {
+        S.msg = { text: TEXT.noteLong, err: true };
+        repaintInstall();
+        return;
+      }
+      sendInstall('change', note);
+    } else if (kind === 'pin' && S.doc) {
+      var p = f.querySelector('input[name="pin"]');
+      var pin = p ? String(p.value || '').trim() : '';
+      if (!pin) {
+        if (p && p.focus) p.focus();
+        return;
+      }
+      S.doc.pin = pin;
+      S.doc.pinErr = '';
+      fetchDoc();
+    } else if (kind === 'decide') {
+      // 엔터로 보내지 않는다 — 단추로만
+    }
+  }
+
+  function bind() {
+    if (S.bound) return;
+    var el = root();
+    if (!el) return;
+    S.bound = true;
+    el.addEventListener('click', onClick);
+    el.addEventListener('submit', onSubmit);
+    window.addEventListener('popstate', function () {
+      if (S.doc) closeDoc(true);
+    });
+  }
+
+  /** 시작 — 토큰을 주소에서 빼고, 진행 화면을 읽는다 */
+  function start() {
+    var cfg = window.DADAM_CONFIG || {};
+    S.base = ((cfg.workflowApi && cfg.workflowApi.url) || '').replace(/\/+$/, '');
+    S.token = takeToken();
+    S.data = null;
+    S.doc = null;
+    S.state = 'loading';
+    S.busy = false;
+    S.changeOpen = false;
+    S.msg = null;
+    bind();
+    render();
+    S.ready = load();
+    return S.ready;
+  }
+
+  window.SeganCustomer = {
+    KEY: KEY,
+    TEXT: TEXT,
+    NOTE_MAX: NOTE_MAX,
+    state: S,
+    kstText: kstText,
+    kstDay: kstDay,
+    installOf: installOf,
+    canDecide: canDecide,
+    pageHtml: pageHtml,
+    takeToken: takeToken,
+    start: start,
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+})();

@@ -1,0 +1,348 @@
+/* ============================================================
+   segan/customer.css — 고객 전용 링크 화면 (segan/customer.html · customer.js)
+   로그인 없이 여는 한 장 — 위 막대 · 아래 탭이 없다. 폰 먼저, 넓으면 가운데 한 줄 (640px).
+   v5 그대로: 각진 모서리 · 그림자 없음 · 가는 선. 토큰은 segan/shell.css, 단추 · 입력 칸은 segan/make.css.
+   움직임 없음 (상태가 바뀌어도 그 자리에서 바로 — 누름의 0.97배는 shell.css 의 .mk-btn 그대로).
+   ============================================================ */
+
+.cu {
+  --mk-dim: rgba(45, 42, 38, 0.72); /* make.css 의 보조 글자색 (같은 값) */
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: max(28px, env(safe-area-inset-top)) max(var(--sg-px), env(safe-area-inset-right))
+    max(40px, env(safe-area-inset-bottom)) max(var(--sg-px), env(safe-area-inset-left));
+}
+
+.cu-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--v5-ink-60);
+}
+
+.cu-loading {
+  padding: 40px 0;
+  text-align: center;
+}
+
+/* ── 머리: 업체 · 프로젝트 · 고객 ── */
+.cu-head {
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--v5-line-18);
+}
+
+.cu-company {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  color: var(--v5-tan);
+}
+
+.cu-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 300;
+  letter-spacing: 0.02em;
+  line-height: 1.4;
+}
+
+.cu-who {
+  margin: 6px 0 0;
+  font-size: 14px;
+  color: var(--v5-ink-62);
+}
+
+/* ── 칸 ── */
+.cu-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+}
+
+.cu-h2 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.12em;
+  color: var(--v5-ink-55);
+}
+
+.cu-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cu-line {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.cu-line > span {
+  display: inline-block;
+  min-width: 52px;
+  color: var(--v5-ink-60);
+}
+
+.cu-line b {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.cu-line small {
+  display: block;
+  font-size: 12.5px;
+  color: var(--v5-tan);
+}
+
+.cu-body {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.7;
+  white-space: pre-line;
+}
+
+/* ── 진행 단계 띠 — 칸마다 한 줄 굵기, 지난 단계는 채우고 지금 단계는 진하게 ── */
+.cu-steps {
+  display: grid;
+  grid-template-columns: repeat(var(--cu-n, 6), minmax(0, 1fr));
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cu-step {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--v5-ink-45);
+}
+
+.cu-step::before {
+  content: '';
+  display: block;
+  height: 3px;
+  background: var(--v5-line-16);
+}
+
+.cu-step.is-done {
+  color: var(--v5-ink-62);
+}
+
+.cu-step.is-done::before {
+  background: var(--v5-ink-45);
+}
+
+.cu-step.is-current {
+  color: var(--v5-ink);
+  font-weight: 400;
+}
+
+.cu-step.is-current::before {
+  background: var(--v5-ink);
+}
+
+.cu-stage {
+  margin: 0;
+  font-size: 14px;
+  color: var(--v5-ink-60);
+}
+
+.cu-stage b {
+  font-weight: 400;
+  color: var(--v5-ink);
+}
+
+/* ── 설치 날 · 바꿔 주세요 ── */
+.cu-install {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--v5-line);
+}
+
+.cu-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* ── 확인서 목록 — 줄은 줄이지 않고 바탕만 바로 바꾼다 ── */
+.cu-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--v5-line-18);
+}
+
+.cu-list li {
+  border-bottom: 1px solid var(--v5-line-18);
+}
+
+.cu-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'title chev' 'sub chev';
+  align-items: center;
+  gap: 2px 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 12px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--v5-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cu-row:active {
+  background: var(--v5-well);
+}
+
+.cu-row b {
+  grid-area: title;
+  font-size: 15px;
+  font-weight: 400;
+}
+
+.cu-row small {
+  grid-area: sub;
+  font-size: 12.5px;
+  color: var(--v5-ink-60);
+}
+
+.cu-chev {
+  grid-area: chev;
+  font-size: 20px;
+  color: var(--v5-ink-45);
+}
+
+/* ── 완료 보고 ── */
+.cu-report {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 0;
+  border-top: 1px solid var(--v5-line-18);
+}
+
+.cu-photos {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cu-photos a {
+  display: block;
+  aspect-ratio: 1;
+  background: var(--v5-photo);
+}
+
+.cu-photos img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cu-foot {
+  margin: 8px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--v5-line);
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--v5-ink-55);
+}
+
+/* ── 링크 없음 · 못 읽음 ── */
+.cu-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 18vh 0 0;
+  text-align: center;
+}
+
+.cu-center-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 400;
+}
+
+/* ── 확인서 한 장 ── */
+.cu-doc {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.cu-bar .mk-btn {
+  padding: 0 12px;
+  border-color: transparent;
+  margin-left: -12px;
+}
+
+.cu-frame {
+  display: block;
+  width: 100%;
+  min-height: 60vh;
+  border: 1px solid var(--v5-line-18);
+  background: var(--v5-paper);
+}
+
+.cu-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.cu-reasons legend {
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 0;
+  font-size: 12.5px;
+  color: var(--mk-dim);
+}
+
+.cu-reasons label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.cu-reasons[hidden] {
+  display: none;
+}
+
+@media (min-width: 720px) {
+  .cu {
+    padding-top: 56px;
+  }
+
+  .cu-title {
+    font-size: 26px;
+  }
+
+  .cu-step {
+    font-size: 12.5px;
+  }
+}

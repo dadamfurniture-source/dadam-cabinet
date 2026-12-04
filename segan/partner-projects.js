@@ -17,6 +17,11 @@
                PUT  /company/projects/:id/assignee  { assignee_id | null } (대표 · 실장 — DB 0042)
                POST /company/projects/:id/trash     { reason? } → { project_id, trashed_at, purge_after, designs }
                                         (대표 · 실장 · 담당자 — 「관리」 칸의 「지우기」. 수주 · 제작 의뢰가 있으면 422 reason_required)
+               GET  /company/projects/:id/customer-link        → { ready, live { created_at, created_by_name, last_opened_at } | null, can_manage }
+               POST /company/projects/:id/customer-link        → 201 { url, created_at } (주소는 이 응답에서 한 번만 · 앞 링크는 닫힌다)
+               POST /company/projects/:id/customer-link/close  → { closed, closed_at }
+                                        (「관리」 칸의 「고객 링크」 — 보기는 구성원 모두, 만들기 · 닫기는 대표 · 실장 · 담당자(can_manage).
+                                         고객은 로그인 없이 segan/customer.html#t= 로 진행 · 확인서를 본다 — DB 0099 전이면 ready false)
    2026-11-23 대표님 승인 「프로젝트 관리 새 틀」 (답: 반복 목록 뺌 · 줄을 누르면 한 건 화면 · 작업 분배 뺌):
              줄 = 이름 · 고객 · 담당 · 작은 단계 띠 · 지금 단계와 머문 날(느림 · 멈춤) · 다음 할 일 단추 하나.
              목록 위에 보기 고르기 — 전체 · 단계마다 · 멈춘 것 · 보류 · 담당자 없음 (수와 함께).
@@ -171,6 +176,27 @@
     trashGo: '휴지통으로',
     trashKeep: '그대로 두기',
     doneTrash: '프로젝트를 휴지통으로 옮겼습니다.',
+    // 고객 링크 (2026-12-04 대표님 「고객 링크는 별도로 고객 전용으로 고객 확인서와 진행 사항 알 수 있도록」 — 워커 customer-link.js, DB 0099)
+    linkBtn: '고객 링크',
+    linkLead:
+      '고객이 로그인 없이 진행 단계 · 일정 · 확인서 · 완료 보고를 보는 링크입니다. 링크 주소는 만들 때 한 번만 보입니다.',
+    linkNone: '아직 없음',
+    linkLive: '보낸 링크',
+    linkMadeAt: '만든 날 ',
+    linkSeen: '마지막으로 본 때 ',
+    linkUnseen: '고객이 아직 열어 보지 않았습니다',
+    linkPending: '준비 중 — 고객 링크는 곧 쓸 수 있습니다.',
+    linkMine: '링크는 대표 · 실장 · 담당자가 만들고 닫습니다.',
+    linkMake: '링크 만들기',
+    linkRemake: '새 링크 만들기 — 앞 링크는 닫힙니다',
+    linkShut: '링크 닫기',
+    linkCopy: '복사',
+    linkShare: '공유',
+    linkMade: '링크를 만들었습니다. 지금 복사해 고객에게 보내 주세요 — 이 칸을 닫으면 다시 볼 수 없습니다.',
+    linkCopied: '링크를 복사했습니다. 문자 · 메신저로 고객에게 보내 주세요.',
+    linkCopyFail: '복사하지 못했습니다. 칸의 링크를 길게 눌러 복사해 주세요.',
+    linkShut1: '링크를 닫았습니다. 고객은 그 링크로 더 볼 수 없습니다.',
+    linkShut0: '닫을 링크가 없습니다.',
     today: '오늘',
     days: '일째',
     views: '번 열어 봄',
@@ -206,6 +232,8 @@
     detail: null, // 한 건 화면이 준 「관리」 칸 자리 { el, id, onChange } (mountDetail)
     trashFor: '', // 「지우기」 칸을 펼친 프로젝트 id
     trashUi: null, // { reason, err } — 다시 그려도 적던 사유가 남게
+    linkFor: '', // 「고객 링크」 칸을 펼친 프로젝트 id
+    linkUi: null, // { loading, ready, live, can, url, err, msg, loadErr }
   };
 
   var $ = function (id) {
@@ -547,6 +575,8 @@
     var assigning = canAssign && J.assignFor === p.id;
     var canTrashed = canTrash(p);
     var trashing = canTrashed && J.trashFor === p.id;
+    // 고객 링크 — 구성원 모두 본다 (만들기 · 닫기 단추는 서버의 can_manage 일 때만)
+    var linking = J.linkFor === p.id;
     var acts =
       (canMeasure && p.visit
         ? '<button type="button" class="mk-btn' +
@@ -604,6 +634,15 @@
           esc(p.status === 'on_hold' ? TEXT.statusBtnHeld : p.status === 'cancelled' ? TEXT.statusBtnCancelled : TEXT.statusBtn) +
           '</button>'
         : '') +
+      '<button type="button" class="mk-btn' +
+      (linking ? ' mk-btn--solid' : '') +
+      '" data-act="clink" data-for="' +
+      esc(p.id) +
+      '" aria-expanded="' +
+      linking +
+      '">' +
+      esc(TEXT.linkBtn) +
+      '</button>' +
       // 지우기 — 휴지통으로. 대표 · 실장 · 그 프로젝트의 담당자, 같은 단추로 펼치고 접는다
       (canTrashed
         ? '<button type="button" class="mk-btn' +
@@ -622,6 +661,7 @@
       (trashing ? trashPanelHtml(p) : '') +
       (measuring ? visitPanelHtml(p) : '') +
       (inviting ? invitePanelHtml(p) : '') +
+      (linking ? linkPanelHtml(p) : '') +
       (working ? '<div class="pjw" data-pj-work="' + esc(p.id) + '"></div>' : '');
     if (!acts && !panels && !J.msg) return '';
     return (
@@ -1049,6 +1089,7 @@
     J.inviteFor = '';
     J.inviteUi = null;
     closeTrash();
+    foldLink();
     J.err = '';
   }
   /** 한 건 화면에 알린다 — 여기서 한 일로 프로젝트가 바뀌었다 (그 화면이 띠 · 단계 칸을 다시 읽는다) */
@@ -1606,6 +1647,7 @@
     J.inviteFor = open ? id : '';
     J.inviteUi = open ? { url: '', err: '', msg: '' } : null;
     closeTrash();
+    foldLink();
     J.open = false;
     J.assignFor = '';
     J.visitFor = '';
@@ -1663,6 +1705,203 @@
     render();
   }
 
+  // ── 고객 링크 (2026-12-04 대표님 「고객 링크는 별도로 고객 전용으로 고객 확인서와 진행 사항 알 수 있도록」) ──
+  //   고객이 로그인 없이 segan/customer.html#t= 로 진행 단계 · 일정 · 확인서 · 완료 보고를 본다 (워커 customer-link.js, DB 0099).
+  //   펼치면 지금 상태를 읽는다 (GET — 구성원 모두). 만들기 · 닫기는 서버가 can_manage 라고 답할 때만 (대표 · 실장 · 담당자).
+  //   만든 주소는 이 칸에서 한 번만 보인다 — 저장소에 두지 않고, 칸을 접으면 화면에서도 지운다.
+
+  /** 「고객 링크」 칸을 접는다 (다른 칸을 펼칠 때) */
+  function foldLink() {
+    J.linkFor = '';
+    J.linkUi = null;
+  }
+
+  /** 한국 날짜 「2026.12.04」 */
+  function kstDayText(iso) {
+    var k = kstParts(iso);
+    return k ? k.day.replace(/-/g, '.') : '';
+  }
+
+  /** 펼친 고객 링크 칸 — 상태 · (만든 주소 · 복사 · 공유) · 만들기 · 닫기 */
+  function linkPanelHtml() {
+    var u = J.linkUi || {};
+    var out = '<div class="pj-status pj-clink" data-pj="clink">';
+    if (u.loading) return out + '<p class="mk-note">' + esc(TEXT.statusLoading) + '</p></div>';
+    if (u.loadErr) return out + '<p class="mk-error" role="alert">' + esc(u.loadErr) + '</p></div>';
+    if (!u.ready) return out + '<p class="mk-note" data-pj="clink-pending">' + esc(TEXT.linkPending) + '</p></div>';
+    var live = u.live;
+    var state = live
+      ? esc(TEXT.linkLive) +
+        ' · ' +
+        esc(TEXT.linkMadeAt + kstDayText(live.created_at)) +
+        (live.created_by_name ? ' (' + esc(live.created_by_name) + ')' : '') +
+        ' · ' +
+        (live.last_opened_at
+          ? esc(TEXT.linkSeen + ((kstParts(live.last_opened_at) || {}).text || ''))
+          : esc(TEXT.linkUnseen))
+      : esc(TEXT.linkNone);
+    var canShare = !!(window.navigator && typeof window.navigator.share === 'function');
+    return (
+      out +
+      '<p class="mk-note">' +
+      esc(TEXT.linkLead) +
+      '</p><p class="pj-visit-line" data-pj="clink-state"><b>' +
+      state +
+      '</b></p>' +
+      (u.url
+        ? '<label class="mk-input"><span>링크</span><input type="text" readonly data-pj="clink-url" value="' +
+          esc(u.url) +
+          '" /></label><div class="rd-acts"><button type="button" class="mk-btn mk-btn--solid" data-act="clink-copy">' +
+          esc(TEXT.linkCopy) +
+          '</button>' +
+          (canShare ? '<button type="button" class="mk-btn" data-act="clink-share">' + esc(TEXT.linkShare) + '</button>' : '') +
+          '</div>'
+        : '') +
+      (u.err ? '<p class="mk-error" role="alert">' + esc(u.err) + '</p>' : '') +
+      (u.msg ? '<p class="mk-note" data-pj="clink-msg" role="status">' + esc(u.msg) + '</p>' : '') +
+      (u.can
+        ? '<div class="rd-acts"><button type="button" class="mk-btn' +
+          (live || u.url ? '' : ' mk-btn--solid') +
+          '" data-act="clink-make"' +
+          (J.busy ? ' disabled' : '') +
+          '>' +
+          esc(live || u.url ? TEXT.linkRemake : TEXT.linkMake) +
+          '</button>' +
+          (live
+            ? '<button type="button" class="mk-btn" data-act="clink-shut"' +
+              (J.busy ? ' disabled' : '') +
+              '>' +
+              esc(TEXT.linkShut) +
+              '</button>'
+            : '') +
+          '</div>'
+        : '<p class="mk-note" data-pj="clink-mine">' + esc(TEXT.linkMine) + '</p>') +
+      '</div>'
+    );
+  }
+
+  /** GET /company/projects/:id/customer-link — 칸의 상태를 채운다 (만든 주소 · 글은 그대로 둔다) */
+  async function readLink(ui, id) {
+    var r = await call('GET', '/company/projects/' + id + '/customer-link');
+    if (J.linkUi !== ui) return;
+    ui.loading = false;
+    var d = r.ok && r.body.data && typeof r.body.data === 'object' ? r.body.data : null;
+    if (d) {
+      ui.loadErr = '';
+      ui.ready = d.ready !== false;
+      ui.live = d.live && typeof d.live === 'object' ? d.live : null;
+      ui.can = d.can_manage === true;
+    } else if (!ui.url) ui.loadErr = errText(r);
+    render();
+  }
+
+  /** 「고객 링크」 칸을 펼치거나 접는다 (같은 단추) — 펼치면 다른 칸은 접고 지금 상태를 읽는다 */
+  function toggleLink(id) {
+    if (!id || !UUID_RE.test(id)) return;
+    if (J.linkFor === id) {
+      foldLink();
+      render();
+      return;
+    }
+    var ui = { loading: true, ready: true, live: null, can: false, url: '', err: '', msg: '', loadErr: '' };
+    J.linkFor = id;
+    J.linkUi = ui;
+    closeTrash();
+    J.inviteFor = '';
+    J.inviteUi = null;
+    J.open = false;
+    J.assignFor = '';
+    J.statusFor = '';
+    J.statusUi = null;
+    J.visitFor = '';
+    J.visitUi = null;
+    J.err = '';
+    J.msg = '';
+    render();
+    return readLink(ui, id);
+  }
+
+  /** POST /company/projects/:id/customer-link → 주소 (이 응답에서만 보인다 · 앞 링크는 서버가 닫는다) */
+  async function makeLink() {
+    var ui = J.linkUi;
+    var id = J.linkFor;
+    if (!ui || !id || !UUID_RE.test(id) || J.busy || !ui.can) return;
+    J.busy = true;
+    ui.err = '';
+    ui.msg = '';
+    render();
+    var r = await call('POST', '/company/projects/' + id + '/customer-link');
+    J.busy = false;
+    if (J.linkUi !== ui) return;
+    var d = r.ok && r.body.data && typeof r.body.data === 'object' ? r.body.data : null;
+    var url = d && typeof d.url === 'string' ? d.url : '';
+    if (url && /\/customer\.html#t=[A-Za-z0-9_-]{20,100}$/.test(url)) {
+      ui.url = url;
+      ui.msg = TEXT.linkMade;
+      ui.live = { created_at: d.created_at || null, created_by_name: null, last_opened_at: null };
+      render();
+      await readLink(ui, id); // 만든 사람 이름 · 상태를 서버 값으로
+      return;
+    }
+    ui.err = r.ok ? TEXT.generic : errText(r);
+    render();
+    if (r.body && r.body.code === 'stale') await readLink(ui, id);
+  }
+
+  /** POST /company/projects/:id/customer-link/close — 살아 있는 링크를 닫는다 (만든 주소도 화면에서 지운다) */
+  async function shutLink() {
+    var ui = J.linkUi;
+    var id = J.linkFor;
+    if (!ui || !id || !UUID_RE.test(id) || J.busy || !ui.can) return;
+    J.busy = true;
+    ui.err = '';
+    ui.msg = '';
+    render();
+    var r = await call('POST', '/company/projects/' + id + '/customer-link/close');
+    J.busy = false;
+    if (J.linkUi !== ui) return;
+    var d = r.ok && r.body.data && typeof r.body.data === 'object' ? r.body.data : null;
+    if (d) {
+      ui.url = '';
+      ui.live = null;
+      ui.msg = d.closed ? TEXT.linkShut1 : TEXT.linkShut0;
+    } else ui.err = errText(r);
+    render();
+  }
+
+  async function copyLink() {
+    var u = J.linkUi;
+    if (!u || !u.url) return;
+    var ok = false;
+    try {
+      if (window.navigator && window.navigator.clipboard && window.navigator.clipboard.writeText) {
+        await window.navigator.clipboard.writeText(u.url);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
+      var el = scopeEl() && scopeEl().querySelector('[data-pj="clink-url"]');
+      if (el && el.select) el.select();
+    }
+    if (J.linkUi !== u) return;
+    u.msg = ok ? TEXT.linkCopied : TEXT.linkCopyFail;
+    render();
+  }
+
+  /** 폰의 공유 창 (문자 · 메신저) — 닫거나 못 하면 그대로 */
+  async function shareLink() {
+    var u = J.linkUi;
+    var nav = window.navigator;
+    if (!u || !u.url || !nav || typeof nav.share !== 'function') return;
+    try {
+      await nav.share({ title: TEXT.linkBtn, url: u.url });
+    } catch {
+      /* 닫음 · 못 함 — 복사 단추가 있다 */
+    }
+  }
+
   /** 줄의 실측 칸을 펼치거나 접는다 (같은 단추) */
   function toggleVisit(id) {
     if (!id) return;
@@ -1670,6 +1909,7 @@
     J.visitFor = open ? id : '';
     J.visitUi = open ? { err: '', values: null } : null;
     closeTrash();
+    foldLink();
     J.inviteFor = '';
     J.inviteUi = null;
     J.open = false;
@@ -1820,6 +2060,7 @@
     J.statusFor = id;
     J.statusUi = ui;
     closeTrash();
+    foldLink();
     J.inviteFor = '';
     J.inviteUi = null;
     J.open = false;
@@ -1944,6 +2185,7 @@
     var open = J.trashFor !== id;
     J.trashFor = open ? id : '';
     J.trashUi = open ? { reason: '', err: '' } : null;
+    foldLink();
     J.open = false;
     J.assignFor = '';
     J.statusFor = '';
@@ -2204,6 +2446,16 @@
       makeInvite();
     } else if (act === 'invite-copy') {
       copyInvite();
+    } else if (act === 'clink') {
+      toggleLink(el.getAttribute('data-for') || '');
+    } else if (act === 'clink-make') {
+      makeLink();
+    } else if (act === 'clink-shut') {
+      shutLink();
+    } else if (act === 'clink-copy') {
+      copyLink();
+    } else if (act === 'clink-share') {
+      shareLink();
     } else if (act === 'visit') {
       toggleVisit(el.getAttribute('data-for') || '');
     } else if (act === 'visit-done') {
@@ -2233,6 +2485,7 @@
       var aid = el.getAttribute('data-for') || '';
       J.assignFor = J.assignFor === aid ? '' : aid; // 펼친 줄의 단추를 다시 누르면 접는다
       closeTrash();
+      foldLink();
       J.visitFor = '';
       J.visitUi = null;
       J.open = false;
@@ -2244,6 +2497,7 @@
       if (PW) PW.unmount();
       J.workFor = act === 'work' ? el.getAttribute('data-for') || '' : '';
       closeTrash();
+      foldLink();
       J.open = false;
       J.assignFor = '';
       J.err = '';
@@ -2323,6 +2577,7 @@
     J.visitFor = '';
     J.visitUi = null;
     closeTrash();
+    foldLink();
     if (window.SeganProjectWork) window.SeganProjectWork.unmount();
     J.mode = 'new';
     J.err = '';
