@@ -496,14 +496,14 @@ describe('수주 창 — 설치 일정 · 고객 확인 (2026-11-23)', () => {
     expect(part('install').querySelector('[data-od-confirm]')).toBeNull();
     expect(part('install').querySelector('.mk-note')).toBeNull();
 
-    for (const designSchedules of [
-      () => ok({ items: [inst({ type: 'delivery' })] }),
-      () => fail(403, 'forbidden', 'x'),
+    // 설치 일정이 없다 — 직원(금액 · 원가 권한 없음)에게는 칸째 없다 (대표 · 실장은 「설치일 정하기」 — 아래 4차 시험)
+    // 못 읽었으면 누구에게나 칸째 없다
+    const { margin, ...noMoney } = detail1(); // eslint-disable-line @typescript-eslint/no-unused-vars
+    for (const [designSchedules, d] of [
+      [() => ok({ items: [inst({ type: 'delivery' })] }), { ...noMoney, order: { ...noMoney.order, design_id: D1 } }],
+      [() => fail(403, 'forbidden', 'x'), detail1({ order: { ...detail1().order, design_id: D1 } })],
     ]) {
-      await load({
-        detail: () => ok(detail1({ order: { ...detail1().order, design_id: D1 } })),
-        designSchedules,
-      });
+      await load({ detail: () => ok(d), designSchedules });
       await open(O1);
       expect(part('install').hidden).toBe(true);
       expect(part('install').innerHTML).toBe('');
@@ -513,6 +513,144 @@ describe('수주 창 — 설치 일정 · 고객 확인 (2026-11-23)', () => {
     await open(O1);
     expect(calls.fetch.some((c) => c.url.startsWith(WORK + '/designs/'))).toBe(false);
     expect(part('install').hidden).toBe(true);
+  }, 30000);
+});
+
+describe('수주 창 — 설치일 정하기 · 완료 보고로 옮기기 (2026-12-04 4차)', () => {
+  const D1 = '99999999-9999-4999-8999-999999999991';
+  const withDesign = (order = {}) => () => ok(detail1({ order: { ...detail1().order, design_id: D1, ...order } }));
+
+  test('설치 일정이 없는 진행 중 수주 — 대표 · 실장에게 「설치일 정하기」(날짜 · 시각 · 메모) → POST /designs/:id/schedules installation, 칸 · 프로젝트 목록 · 달력을 다시 읽는다', async () => {
+    let items = [];
+    const designSchedules = jest.fn((url, method) => {
+      if (method === 'POST') {
+        items = [{ id: 'n1', type: 'installation', status: 'scheduled', scheduled_at: '2026-12-09T01:30:00Z' }];
+        return ok({ batch_id: 'b', schedules: items, slack: null }, 201);
+      }
+      return ok({ items });
+    });
+    const calls = await load({ detail: withDesign({ status: 'in_production' }), designSchedules });
+    await open(O1);
+    const box = part('install');
+    expect(box.hidden).toBe(false);
+    expect(text(box.querySelector('.me-pt-sub'))).toBe('설치 일정');
+    expect(text(box.querySelector('summary'))).toBe('설치일 정하기');
+    const f = form('install');
+    expect(text(f.querySelector('.mk-note'))).toBe('정한 날은 업무 달력에 「설치」로 들어갑니다.');
+    expect([...f.querySelectorAll('.mk-input > span')].map(text)).toEqual(['날짜', '시각', '메모']);
+    expect(f.elements.time.value).toBe('09:00');
+    // 날짜를 고르지 않으면 보내지 않는다
+    await submit(f);
+    expect(err()).toBe('설치 날짜를 골라 주세요.');
+    expect(designSchedules.mock.calls.filter((c) => c[1] === 'POST')).toHaveLength(0);
+    // 정하기 — 한국 시각으로, 메모는 notes
+    window.SeganPartnerProjects.reload = jest.fn(async () => true);
+    window.SeganCalendar = { reload: jest.fn() };
+    f.elements.date.value = '2026-12-09';
+    f.elements.time.value = '10:30';
+    f.elements.notes.value = '  엘리베이터 예약  ';
+    const before = listReads(calls);
+    await submit(f);
+    const posts = calls.fetch.filter((c) => c.url.startsWith(WORK + '/designs/') && c.method === 'POST');
+    expect(posts).toEqual([
+      expect.objectContaining({
+        url: WORK + '/designs/' + D1 + '/schedules',
+        auth: 'Bearer tok-1',
+        body: { items: [{ type: 'installation', scheduled_at: '2026-12-09T10:30:00+09:00', notes: '엘리베이터 예약' }] },
+      }),
+    ]);
+    expect(note()).toBe('설치일을 정했습니다.');
+    // 설치 칸을 다시 읽어 그 날이 보이고, 넣는 칸은 없어진다
+    expect([...part('install').querySelectorAll('[data-install]')].map((li) => li.getAttribute('data-install'))).toEqual(['n1']);
+    expect(text(part('install'))).toContain('2026.12.09 10:30');
+    expect(form('install')).toBeNull();
+    expect(listReads(calls)).toBe(before); // 수주 목록은 그대로
+    expect(window.SeganPartnerProjects.reload).toHaveBeenCalledTimes(1);
+    expect(window.SeganCalendar.reload).toHaveBeenCalledTimes(1);
+    delete window.SeganCalendar;
+  });
+
+  test('서버가 막으면 그 글을 그 자리에 · 끝나거나 취소된 수주에는 칸이 없다', async () => {
+    await load({
+      detail: withDesign(),
+      designSchedules: (url, method) =>
+        method === 'POST' ? fail(403, 'not_manager', '일정은 팩토리 대표 · 실장만 넣고 고칠 수 있습니다') : ok({ items: [] }),
+    });
+    await open(O1);
+    form('install').elements.date.value = '2026-12-09';
+    form('install').elements.time.value = '25:00';
+    await submit(form('install'));
+    expect(err()).toBe('시각을 골라 주세요.');
+    form('install').elements.time.value = '09:00';
+    await submit(form('install'));
+    expect(err()).toBe('일정은 팩토리 대표 · 실장만 넣고 고칠 수 있습니다');
+    expect(form('install').elements.date.value).toBe('2026-12-09');
+
+    for (const order of [{ status: 'completed' }, { status: 'cancelled' }]) {
+      await load({ detail: withDesign(order), designSchedules: () => ok({ items: [] }) });
+      await open(O1);
+      expect(part('install').hidden).toBe(true);
+    }
+  }, 30000);
+
+  test('installBodyOf — 서버와 같은 검사', () => {
+    const O = lib();
+    expect(O.installBodyOf({ date: '2026-12-09', time: '09:00', notes: '' })).toEqual({
+      body: { items: [{ type: 'installation', scheduled_at: '2026-12-09T09:00:00+09:00' }] },
+    });
+    expect(O.installBodyOf({ date: '2026-13-40', time: '09:00' }).error).toBe('설치 날짜를 골라 주세요.');
+    expect(O.installBodyOf({ date: '', time: '09:00' }).error).toBe('설치 날짜를 골라 주세요.');
+    expect(O.installBodyOf({ date: '2026-12-09', time: '9:00' }).error).toBe('시각을 골라 주세요.');
+    expect(O.installBodyOf({ date: '2026-12-09', time: '09:00', notes: 'x'.repeat(2001) }).error).toBe('메모는 2000자까지 적을 수 있습니다.');
+  });
+
+  test('open(id, { focus }) — 설치 칸 · 완료 보고 칸을 펼치고 그리로 옮긴다 (이미 열린 창이어도), 모르는 칸 · 못 그린 칸은 그대로', async () => {
+    await load({
+      detail: withDesign({ status: 'in_production' }),
+      designSchedules: () => ok({ items: [] }),
+      reports: () => ok({ ready: true, can_report: true, items: [] }),
+    });
+    Element.prototype.scrollIntoView.mockClear();
+    expect(await window.SeganOrders.open(O1, { focus: 'install' })).toBe(true);
+    await flush();
+    const inst = part('install');
+    expect(inst.querySelector('details').open).toBe(true);
+    expect(document.activeElement).toBe(form('install').elements.date);
+    expect(Element.prototype.scrollIntoView.mock.instances).toContain(inst);
+    // 같은 창 — 완료 보고 칸으로
+    Element.prototype.scrollIntoView.mockClear();
+    await window.SeganOrders.open(O1, { focus: 'report' });
+    await flush();
+    expect(part('report').querySelector('details').open).toBe(true);
+    expect(document.activeElement).toBe(form('report').elements.kind);
+    expect(Element.prototype.scrollIntoView.mock.instances).toEqual([part('report')]);
+    // 처음 여는 창 · 완료 보고 칸 (보고 칸을 읽은 뒤)
+    await load({ reports: () => ok({ ready: true, can_report: true, items: [] }) });
+    await window.SeganOrders.open(O1, { focus: 'report' });
+    await flush();
+    expect(part('report').querySelector('details').open).toBe(true);
+    // 칸이 없으면(설치 일정을 못 읽음) 옮기지 않는다 · 모르는 칸은 무시
+    await load({ detail: withDesign({ status: 'in_production' }) });
+    Element.prototype.scrollIntoView.mockClear();
+    await window.SeganOrders.open(O1, { focus: 'install' });
+    await flush();
+    expect(part('install').hidden).toBe(true);
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+    await load();
+    await window.SeganOrders.open(O1, { focus: 'nope' });
+    await flush();
+    expect(part('report').querySelector('details') && part('report').querySelector('details').open).toBeFalsy();
+  }, 30000);
+
+  test('완료 보고를 남기면 프로젝트 목록도 다시 읽는다 (다음 할 일이 넘어가게)', async () => {
+    await load({
+      reports: (method) => (method === 'POST' ? ok({ id: 'rep-1' }, 201) : ok({ ready: true, can_report: true, items: [] })),
+    });
+    await open(O1);
+    window.SeganPartnerProjects.reload = jest.fn(async () => true);
+    await submit(form('report'));
+    expect(note()).toBe('설치 완료 보고를 남겼습니다.');
+    expect(window.SeganPartnerProjects.reload).toHaveBeenCalledTimes(1);
   });
 });
 

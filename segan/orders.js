@@ -38,14 +38,20 @@
                GET   /designs/:design_id/schedules  { items[{ id, type, status, scheduled_at, customer_confirmed_at?,
                                                     customer_change_requested_at? }] } — 설치 일정 칸 (2026-11-23).
                                                     설계를 보는 사람 모두 — 못 읽으면 칸째 뺀다
+               POST  /designs/:design_id/schedules  { items: [{ type: 'installation', scheduled_at, notes? }] } —
+                                                    「설치일 정하기」(대표 · 실장 = 원가 · 수금 권한, 2026-12-04 4차).
+                                                    설치 일정이 없는 진행 중 수주에만 칸이 있다
    화면      계약 화면 #orders        — 「대표 승인 기다림」(승인 · 반려 · 열기) + 수주 표 (번호 · 고객 · 상태 · 수주일 · 금액)
              수금 화면 #ordersCollect — 계약금액 · 받은 돈 · 미수금 합, 받을 날(지난 60일 ~ 앞으로 30일), 수주마다 표
              줄을 누르면 상세 — SeganShell.sheet kind 'sheet' (폰은 아래 시트 · PC 1100px~ 는 오른쪽 옆 패널):
-               금액 요약 · 상태 바꾸기(사유 · 대표 승인 요청) · 설치 일정(고객 확인됨 · 확인 전 · 변경 요청 — 보기만) ·
+               금액 요약 · 상태 바꾸기(사유 · 대표 승인 요청) · 설치 일정(고객 확인됨 · 확인 전 · 변경 요청 — 보기만.
+               없으면 대표 · 실장에게 「설치일 정하기」 날짜 · 시각 · 메모) ·
                수주 정보(수금액 · 구분 · 거래처) ·
                수금 일정(넣기 · 받음 · 되돌리기 · 삭제) · 실적 원가(넣기 · 냈음 · 삭제) · 재작업 · A/S(기록 · 삭제) ·
                설치 · A/S 완료 보고(사진 10장까지) · 설치 후 한 문항(링크 만들기 · 복사) · 상태 기록
                넣는 칸은 접어 둔다(「원가 넣기」 …). 안 바뀐 부분은 다시 그리지 않아 적던 칸이 남는다.
+             open(id, { focus: 'install' | 'report' }) — 프로젝트의 다음 할 일(설치일 정하기 · 완료 보고)이 열면 그 칸을 펼치고 옮긴다.
+             설치일을 정하거나 완료 보고를 남기면 프로젝트 목록 · 업무 달력도 다시 읽는다 (다음 할 일이 넘어가게).
    이름      상태 · 수금 단계 · 온라인 결제 · 원가 분류 · 증빙 · 재작업 원인 이름은 erp.html 과 같다 (워커의 축)
    못 읽으면  처음(403 · 404 · 오류 · 끊김 · 모양이 틀림) → 칸째 감춘다. 승인 요청 · 받을 날만 못 읽으면 그 부분만 뺀다.
              상세에서 못 하면 서버 글을 그 자리에.
@@ -67,10 +73,15 @@
   var DUE_AHEAD = 30; // 받을 날 — 며칠 뒤까지
   var REASON_MAX = 200;
   var NOTE_MAX = 500; // 완료 보고 메모
+  var TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+  var INSTALL_TIME = '09:00'; // 설치일 정하기 시각 기본값 (segan/calendar.js DEFAULT_TIME 과 같다)
+  var INSTALL_NOTES_MAX = 2000; // 워커 schedules.js toRow notes
+  var INSTALL_OPEN = ['confirmed', 'in_production', 'delivered']; // 설치일을 정하는 수주 — 끝나거나 취소되지 않은 것
   var PHOTOS_MAX = 10; // 완료 보고 한 번에 올리는 사진
   var PHOTO_EDGE = 2048; // 사진 긴 변 — 넘으면 줄여 올린다
   var PHOTO_BYTES = 4 * 1024 * 1024;
   var REPORTS_URL = '../admin/work-reports.html';
+  var FOCUS_PARTS = ['install', 'report']; // open(id, { focus }) 가 옮길 수 있는 칸
 
   // erp.html 과 같은 이름 (워커 orders.js ORDER_STATUSES · payments.js)
   var STATUS = {
@@ -219,6 +230,14 @@
     installChange: '고객 변경 요청',
     installDone: '설치 끝',
     installHint: '고객 확인 표시는 업무 달력 · 설치 표에서 합니다.',
+    // 설치일 정하기 (2026-12-04 4차) — 업무 달력의 설치 일정과 같은 줄이 된다
+    installSet: '설치일 정하기',
+    installSetLead: '정한 날은 업무 달력에 「설치」로 들어갑니다.',
+    installSetBtn: '정하기',
+    installDateBad: '설치 날짜를 골라 주세요.',
+    installTimeBad: '시각을 골라 주세요.',
+    installNotesLong: '메모는 ' + INSTALL_NOTES_MAX + '자까지 적을 수 있습니다.',
+    installSaved: '설치일을 정했습니다.',
     eventsTitle: '상태 기록',
     eventsEmpty: '상태가 바뀐 기록이 아직 없습니다.',
     eventsFail: '상태 기록을 불러오지 못했습니다.',
@@ -1461,10 +1480,59 @@
     if (x.done) return '';
     return '<span class="sm-wait-tag" data-od-confirm="no">' + esc(TEXT.installBefore) + '</span>';
   }
-  /** 설치 일정 칸 — 설치 일정이 없거나 못 읽었으면 칸째 없다 (보기만) */
+  /**
+   * 「설치일 정하기」를 둘 수주인가 — 설치 일정을 읽었고 하나도 없다 · 끝나지 않은 수주 · 원가 · 수금 권한(대표 · 실장,
+   * 서버 assertScheduleManage 와 같다 — 상세에 margin 이 실렸다) · 설계가 이어졌다
+   */
+  function canSetInstall(O) {
+    var o = O.detail && O.detail.order;
+    return (
+      !!o &&
+      Array.isArray(O.installs) &&
+      !O.installs.length &&
+      hasMoney(O.detail) &&
+      UUID_RE.test(str(o.design_id)) &&
+      INSTALL_OPEN.indexOf(o.status) >= 0
+    );
+  }
+  /** 「설치일 정하기」 칸 — 날짜 · 시각 · 메모 (2026-12-04 4차) */
+  function installFormHtml() {
+    return addHtml(
+      TEXT.installSet,
+      'install',
+      '<p class="mk-note">' +
+        esc(TEXT.installSetLead) +
+        '</p>' +
+        '<div class="cal-form-row">' +
+        fieldHtml('날짜', '<input type="date" name="date" />') +
+        fieldHtml('시각', '<input type="time" name="time" value="' + INSTALL_TIME + '" />') +
+        '</div>' +
+        fieldHtml(
+          '메모',
+          '<input type="text" name="notes" maxlength="' +
+            INSTALL_NOTES_MAX +
+            '" placeholder="없어도 됩니다" autocomplete="off" />'
+        ),
+      TEXT.installSetBtn
+    );
+  }
+  /** 「설치일 정하기」 칸 값 → { body } | { error } (서버 schedules.js validItem 과 같은 검사) */
+  function installBodyOf(v) {
+    var date = String(v.date || '');
+    if (!DAY_RE.test(date) || isNaN(Date.parse(date + 'T00:00:00Z'))) return { error: TEXT.installDateBad };
+    var time = String(v.time || '');
+    if (!TIME_RE.test(time)) return { error: TEXT.installTimeBad };
+    var notes = String(v.notes || '').trim();
+    if (notes.length > INSTALL_NOTES_MAX) return { error: TEXT.installNotesLong };
+    var item = { type: 'installation', scheduled_at: date + 'T' + time + ':00+09:00' };
+    if (notes) item.notes = notes;
+    return { body: { items: [item] } };
+  }
+  /** 설치 일정 칸 — 설치 일정을 못 읽었으면 칸째 없다 (보기만). 없으면 대표 · 실장에게만 「설치일 정하기」 */
   function installHtml(O) {
     var list = O.installs;
-    if (!list || !list.length) return '';
+    if (!list || !list.length)
+      return canSetInstall(O) ? headHtml(TEXT.installTitle) + installFormHtml() : '';
     var waiting = list.some(function (x) {
       return x.ready && !x.done && (!x.confirmed || x.change);
     });
@@ -1500,12 +1568,49 @@
     O.installsAsked = true;
     var order = O.detail && O.detail.order;
     var designId = order && str(order.design_id);
-    if (!UUID_RE.test(designId)) return;
+    if (!UUID_RE.test(designId)) {
+      O.installsRead = true;
+      return focusPart(O);
+    }
     var r = await call('GET', '/designs/' + encodeURIComponent(designId) + '/schedules');
     if (J.open !== O) return;
     var items = r.ok && r.body && r.body.data && r.body.data.items;
     O.installs = Array.isArray(items) ? installsOf(items) : null;
+    O.installsRead = true;
     paintOne(O, 'install');
+    focusPart(O);
+  }
+
+  /**
+   * 열 때 받은 칸(O.focus — 'install' · 'report')을 펼치고 그리로 옮긴다 — 한 번만 (2026-12-04 4차).
+   * 설치 칸은 설치 일정을 읽은 뒤에. 칸이 비었으면(권한 없음 · 못 읽음) 옮기지 않고 그만둔다
+   */
+  function focusPart(O) {
+    var name = O.focus;
+    if (!name || !O.detail || J.open !== O) return;
+    if (name === 'install' && !O.installsRead) return;
+    var el = part(name);
+    if (!el || !has(O.painted, name)) return; // 상세를 아직 그리지 않았다 — 그린 뒤에
+    O.focus = '';
+    if (el.hidden) return;
+    var box = el.querySelector('details');
+    if (box) box.open = true;
+    if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'start' });
+    var first = box ? box.querySelector('input, select') : null;
+    if (first && typeof first.focus === 'function') first.focus({ preventScroll: true });
+  }
+
+  /** 설치일 · 완료 보고로 프로젝트의 다음 할 일이 바뀌었다 — 프로젝트 목록 · 업무 달력을 다시 읽는다 */
+  function pipelineChanged() {
+    [window.SeganPartnerProjects, window.SeganCalendar].forEach(function (M) {
+      if (!M || typeof M.reload !== 'function') return;
+      try {
+        var r = M.reload();
+        if (r && typeof r.catch === 'function') r.catch(function () {});
+      } catch {
+        // 다른 칸을 못 읽어도 수주 창은 그대로
+      }
+    });
   }
 
   // ── 상세 그리기 ─────────────────────────────────────
@@ -1563,6 +1668,7 @@
     PARTS.forEach(function (p) {
       paintOne(O, p[0]);
     });
+    focusPart(O);
   }
   /** 수주 아래 주소 — sub(O) 상세 · sub(O, 'costs') · sub(O, 'costs', id) */
   function sub(O, name, id) {
@@ -1621,13 +1727,20 @@
     paintDetail();
     return true;
   }
-  function openDetail(id) {
+  function openDetail(id, focus) {
     var sheet = sheetApi();
     var o = (J.orders || []).filter(function (x) {
       return x.id === id;
     })[0];
     if (!sheet || !o) return;
-    if (J.open && J.open.id === id) return;
+    if (J.open && J.open.id === id) {
+      // 이미 열린 수주 — 받은 칸으로만 옮긴다
+      if (focus) {
+        J.open.focus = str(focus);
+        focusPart(J.open);
+      }
+      return;
+    }
     var node = document.createElement('div');
     node.className = 'od-detail';
     node.innerHTML =
@@ -1644,6 +1757,8 @@
       reportsFailed: false,
       installs: null, // 설치 일정 줄 — loadInstalls 가 한 번 채운다
       installsAsked: false,
+      installsRead: false, // 설치 일정을 읽어 봤나 (못 읽었어도) — focus 'install' 이 기다린다
+      focus: str(focus), // 열 때 옮길 칸 — 'install' · 'report' (프로젝트의 다음 할 일)
       feedbackUrl: '',
       failed: false,
       to: '',
@@ -1889,10 +2004,26 @@
         if (!r.ok) return fail(errText(r));
         form.reset();
         await reload(O, (REPORT_KIND[kind] || '완료') + ' 보고를 남겼습니다.', true);
+        pipelineChanged();
       } finally {
         tell('');
         if (btn) btn.disabled = false;
       }
+    });
+  }
+  /** 설치일 정하기 — 그 수주 설계에 설치 일정 하나 (POST /designs/:id/schedules) → 설치 칸 · 목록을 다시 읽는다 */
+  function submitInstall(O, form) {
+    var r0 = installBodyOf({ date: val(form, 'date'), time: val(form, 'time'), notes: val(form, 'notes') });
+    if (r0.error) return fail(r0.error);
+    var designId = str(O.detail.order.design_id);
+    if (!UUID_RE.test(designId)) return fail(TEXT.generic);
+    act(O, async function () {
+      var r = await call('POST', '/designs/' + encodeURIComponent(designId) + '/schedules', r0.body);
+      if (J.open !== O) return;
+      if (!r.ok) return fail(errText(r));
+      O.installsAsked = false; // 설치 칸을 다시 읽는다
+      await reload(O, TEXT.installSaved, true);
+      pipelineChanged();
     });
   }
   function onDetailSubmit(e) {
@@ -1906,6 +2037,7 @@
     else if (kind === 'cost') submitCost(O, form);
     else if (kind === 'rework') submitRework(O, form);
     else if (kind === 'report') submitReport(O, form);
+    else if (kind === 'install') submitInstall(O, form);
     else if (kind === 'move') {
       var m = movesOf(O).filter(function (x) {
         return x.to === O.to;
@@ -2020,9 +2152,11 @@
 
   /**
    * 그 수주의 상세 시트를 연다 — 다른 칸이 부른다 (프로젝트 줄의 다음 할 일 · 견적 줄, 2026-11-21 「프로젝트 한 길」).
-   * 읽어 둔 목록에 없으면(방금 만든 수주) 한 번 다시 읽는다. 열었으면 true
+   * 읽어 둔 목록에 없으면(방금 만든 수주) 한 번 다시 읽는다. 열었으면 true.
+   * opts.focus = 'install' (설치일 정하기) · 'report' (완료 보고) — 그 칸을 펼치고 옮긴다 (2026-12-04 4차)
    */
-  async function open(id) {
+  async function open(id, opts) {
+    var focus = opts && FOCUS_PARTS.indexOf(opts.focus) >= 0 ? opts.focus : '';
     var has = function () {
       return (J.orders || []).some(function (x) {
         return x.id === id;
@@ -2033,7 +2167,7 @@
       render();
     }
     if (!has()) return false;
-    openDetail(id);
+    openDetail(id, focus);
     return true;
   }
 
@@ -2077,6 +2211,7 @@
     todayKst: todayKst,
     load: load,
     open: open,
+    installBodyOf: installBodyOf,
     createFromDocument: createFromDocument,
   };
 })();

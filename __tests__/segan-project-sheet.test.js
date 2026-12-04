@@ -788,6 +788,28 @@ describe('단계 띠 · 단계 칸', () => {
     delete window.SeganPartnerConsults;
   });
 
+  test('다음 할 일 4차 — 「작업 배정」(data-id = 수주)은 openWork, 못 열면 수주 창 · 「설치일 정하기」 · 「완료 보고」는 그 칸(data-focus)과 함께 runNext', async () => {
+    const { pp } = loadStages();
+    pp.runNext = jest.fn();
+    await window.SeganProjectSheet.open(P1);
+    await flush();
+    node().insertAdjacentHTML(
+      'beforeend',
+      '<div id="probe4"><button type="button" data-act="work" data-for="' + P1 + '" data-project="' + P1 + '" data-id="ord-1">작업 배정</button>' +
+        '<button type="button" data-act="next-sheet" data-id="ord-1" data-focus="install">설치일 정하기</button></div>'
+    );
+    const [work, install] = [...node().querySelectorAll('#probe4 button')];
+    pp.openWork = jest.fn(() => true);
+    work.click();
+    expect(pp.openWork).toHaveBeenCalledWith(P1);
+    expect(pp.runNext).not.toHaveBeenCalled();
+    pp.openWork = jest.fn(() => false);
+    work.click();
+    expect(pp.runNext).toHaveBeenLastCalledWith('next-sheet', 'ord-1');
+    install.click();
+    expect(pp.runNext).toHaveBeenLastCalledWith('next-sheet', 'ord-1', 'install');
+  });
+
   test('띠 — 끝난 단계 ✓ · 지금 ● · 아직 ○, 날짜와 걸린 날. 마지막 칸은 「A/S」. 지금 단계가 펼쳐진다', async () => {
     const { pp } = loadStages();
     await window.SeganProjectSheet.open(P1);
