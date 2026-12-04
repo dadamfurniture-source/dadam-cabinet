@@ -25,7 +25,7 @@
  * ── 몸통 깊이 + 23 (2026-12-04 대표님 앞선 맞춤) ─────────────────
  * 「도어는 18T + 5(도어와 모듈의 틈)」 · 「상판이 없다면 배치 깊이에서 앞선을 기준으로 도어, 오픈장, 홈카페 등이 딱 맞게」:
  *   이웃 장 도어 앞면 = 몸통 앞 + 틈 5 + 도어 18 = 몸통 + 23 → FRONT_PLUS 23. 몸통 550 → 측판 573 · 천지판 553, 상부 295 → 318 · 298.
- *   아래 예 · 빌트인 오븐장 글의 570 은 + 20 때의 값이다 (오븐장도 같은 FRONT_PLUS — 573).
+ *   빌트인 오븐장은 + 20 그대로 — 측판 570 · 이웃 도어 앞면보다 3 들어간다 (BUILTIN_OVEN.FRONT_PLUS, 2026-12-04 대표님 「570」 — 확인 페이지 답 「오픈장 밥솥장의 경우에는 변동할 것 없음」).
  * 엣지 (같은 날 「오픈장 측판은 4면 뒷판은 천지판이 닿는 각면(총 2면)」): 측판 4면 · 뒷판 2면(가로) · 천지판 그대로.
  * 측판은 깊이 전체를 덮으므로 뒷판은 측판 **사이**에 들어간다 — 그래서 가로가 W − 2×18 이다.
  *
@@ -92,6 +92,7 @@
       LABEL: '빌트인 오븐장',
       MATERIAL: 'PB',
       T: 15,                      // 몸통과 같은 판 15T
+      FRONT_PLUS: 20,             // 상자 깊이 = 몸통 D + 20 — 「측판, 천지판, 니치 570」 그대로 (2026-12-04 대표님 「570」, 오픈장 23 과 따로)
       BACK_GAP: 0,                // 천지판 = 측판 깊이 — 뒷판을 뒤에 덮어 붙여 깊이를 먹지 않는다 (2026-11-21 「측판, 천지판, 니치 570」)
       // 뒷판 = 우라 덧댐 (2026-11-21 「뒷판은 우라를 덧댐」) — 일반 장 뒷판과 같은 MDF 3T, 측판 뒤끝에 덮어 붙여 폭 W − 1
       //   (assembly-rules CARCASS.BACK_PANEL_T 3 · BACK_FLAT_W_MINUS 1 과 같은 값)
@@ -124,7 +125,7 @@
   /** 상자 판 — 빌트인 오븐장이면 PB 15T, 아니면 18T MDF */
   function specOf(o) {
     return isBuiltinOven(o)
-      ? { label: BI.LABEL, material: BI.MATERIAL, T: BI.T, backGap: BI.BACK_GAP, frontPlus: R.FRONT_PLUS }
+      ? { label: BI.LABEL, material: BI.MATERIAL, T: BI.T, backGap: BI.BACK_GAP, frontPlus: BI.FRONT_PLUS }
       : { label: R.LABEL, material: R.MATERIAL, T: R.T, backGap: R.BACK_GAP, frontPlus: R.FRONT_PLUS };
   }
 

@@ -54,6 +54,19 @@ describe('frontSeatOf — 도어 앞면 = 기준면, 남는 것은 뒤로', () =
     }
   });
 
+  test('벽에 거는 장 — 뒤 0, 도어 앞면 = 몸통 + 23 (같은 날 확인 페이지 답 「벽에 거는 모듈이면 뒤 여유 0으로」)', () => {
+    expect(engine.frontSeatOf({ areaD: 325, bodyD: 295, hasTop: false, wallHung: true })).toEqual({ bodyD: 295, back: 0, face: 318, trimmed: 0 });
+    expect(engine.frontSeatOf({ areaD: 675, bodyD: 650, wallHung: true })).toEqual({ bodyD: 650, back: 0, face: 673, trimmed: 0 });
+    expect(engine.frontSeatOf({ areaD: 380, bodyD: 350, wallHung: true })).toEqual({ bodyD: 350, back: 0, face: 373, trimmed: 0 });
+    // 앞면이 배치 깊이를 넘을 때만 10 씩 — 배치 공간 밖으로 나오지 않는다
+    expect(engine.frontSeatOf({ areaD: 310, bodyD: 295, wallHung: true })).toEqual({ bodyD: 285, back: 0, face: 308, trimmed: 10 });
+    for (let areaD = 200; areaD <= 500; areaD += 1) {
+      const s = engine.frontSeatOf({ areaD, bodyD: 295, wallHung: true });
+      expect(s.face).toBeLessThanOrEqual(areaD);
+      expect(s.back).toBe(0);
+    }
+  });
+
   test('hasTop 을 주지 않으면 상판 있음 (코너 공기층 기본과 같다)', () => {
     expect(engine.frontSeatOf({ areaD: 650, bodyD: 550 })).toEqual(engine.frontSeatOf({ areaD: 650, bodyD: 550, hasTop: true }));
   });
