@@ -54,6 +54,8 @@ const D_HQ_CUSTOMER = rid(23); // 일반 고객이 만든 다담 공장 설계
 const D_HQ_OWNER = rid(24); // 다담 공장 대표가 만든 설계
 
 const at = (d) => `2026-10-${String(d).padStart(2, '0')}T09:00:00.000Z`;
+/** 4차(완료 보고) 배포 뒤 — company-pipeline.js REPORT_FROM_MS 뒤의 완료 때 */
+const AFTER_REPORT_FROM = '2026-12-04T01:00:00.000Z';
 
 function tables() {
   return {
@@ -731,7 +733,7 @@ test('품목 줄 — 싱크대는 생산 중 · 붙박이장은 아직 설계: �
   assert.ok(asked.some((v) => v.includes(O_WARD)), JSON.stringify(asked));
 
   // 싱크대가 먼저 끝났다 — 프로젝트는 끝나지 않는다 (붙박이장이 남았다). 예전에는 프로젝트 전체가 「끝」이 되고 다음 할 일이 사라졌다
-  Object.assign(fake.db.orders.find((o) => o.id === O_SINK), { status: 'completed', delivered_at: at(21), completed_at: at(22) });
+  Object.assign(fake.db.orders.find((o) => o.id === O_SINK), { status: 'completed', delivered_at: at(21), completed_at: AFTER_REPORT_FROM });
   q = await rowOf(fake, FACTORY_OWNER, PRJ_F1);
   assert.deepEqual([q.step, q.next.key, q.next.go], ['contract', 'deposit', `order:${O_WARD}`]);
   // 끝난 싱크대 — 설치 완료 보고가 없으면 그 품목 줄에 「완료 보고」 (2026-12-04 4차), 보고가 있으면 할 일 없음
@@ -746,7 +748,7 @@ test('품목 줄 — 싱크대는 생산 중 · 붙박이장은 아직 설계: �
   assert.equal(q.next.key, 'deposit', '프로젝트의 다음 할 일은 늦은 품목 것 그대로');
 
   // 붙박이장까지 끝나면 프로젝트가 끝 — 남은 잔금이 다음 할 일
-  Object.assign(fake.db.orders.find((o) => o.id === O_WARD), { status: 'completed', delivered_at: at(23), completed_at: at(24) });
+  Object.assign(fake.db.orders.find((o) => o.id === O_WARD), { status: 'completed', delivered_at: at(23), completed_at: AFTER_REPORT_FROM });
   q = await rowOf(fake, FACTORY_OWNER, PRJ_F1);
   assert.deepEqual([q.step, q.next.key, q.next.item], ['done', 'balance', '싱크대']);
   // 붙박이장은 아직 설치 완료 보고가 없다 — 그 품목 줄에 「완료 보고」
@@ -891,6 +893,10 @@ test('목록 — 계약 → 생산 → 설치 → 끝: 계약금(수금 기록�
   order.status = 'delivered';
   assert.deepEqual((await flowOf(fake, STAFF_A, PRJ_A1)).brief, ['install', 'complete', go]);
   order.status = 'completed';
+  // 4차 배포 전에 완료된 수주는 「완료 보고」를 묻지 않는다 (대표님 12-04 「이제부터 완료된 것만」) — 예전처럼 잔금 쪽
+  order.completed_at = at(30);
+  assert.notEqual(((await flowOf(fake, OWNER_A, PRJ_A1)).next || {}).key, 'report');
+  order.completed_at = AFTER_REPORT_FROM;
   // 완료 — 설치 완료 보고가 없으면 「완료 보고」가 먼저 (2026-12-04 4차 — 대표 · 실장 · 그 프로젝트 담당자).
   //   안 받은 잔금 줄이 있어도 보고가 먼저다
   let rp = await flowOf(fake, OWNER_A, PRJ_A1);

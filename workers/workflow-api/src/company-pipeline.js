@@ -38,6 +38,8 @@ import { itemsOf, numberLabels, trackLabelOf } from './pipeline-items.js';
 import { visitsOf } from './company-project-visits.js';
 import { canHoldPeople } from './work-shifts.js';
 
+/** 「완료 보고」를 다음 할 일로 묻는 수주 — 이때 뒤에 완료된 것만 (2026-12-04 대표님: 예전 완료 수주는 잔금 안내 그대로) */
+export const REPORT_FROM_MS = Date.parse('2026-12-04T00:00:00+09:00');
 /** 한 번에 읽는 행 수 상한 (company-projects.js STAGE_ROW_LIMIT 와 같다) */
 const ROW_LIMIT = '500';
 /** 플래너 초안 수 (planner-drafts.js 목록과 같다) */
@@ -217,6 +219,7 @@ export async function pipelineOf(env, { company, viewer, projects, designs, stag
   // 설계(품목)마다 가장 새 취소 아닌 수주 — 품목이 여럿이면 품목마다 묻는다 (프로젝트의 가장 새 수주는 늘 그 안에 있다)
   const confirmedIds = [];
   const completedIds = [];
+  const reportIds = [];
   for (const list of liveByProject.values()) {
     const seen = new Set();
     for (const o of list) {
@@ -224,7 +227,11 @@ export async function pipelineOf(env, { company, viewer, projects, designs, stag
       if (seen.has(key)) continue;
       seen.add(key);
       if (o.status === 'confirmed') confirmedIds.push(o.id);
-      else if (o.status === 'completed') completedIds.push(o.id);
+      else if (o.status === 'completed') {
+        completedIds.push(o.id);
+        // 완료 보고를 물을 수주 — 4차 배포 뒤에 완료된 것만 (대표님 12-04 「이제부터 완료된 것만」)
+        if (o.completed_at && Date.parse(o.completed_at) >= REPORT_FROM_MS) reportIds.push(o.id);
+      }
     }
   }
   const paymentsOf = async (ids, stage) => {
@@ -338,7 +345,7 @@ export async function pipelineOf(env, { company, viewer, projects, designs, stag
   const orderAsk = inChunks([...makingOrders.keys()], (part) => workAsk('order_id', part).then((r) => r || [null]));
 
   // 완료 보고 (2026-12-04 4차) — 완료된 수주(설계마다 가장 새 것)에 설치 완료 보고가 있나. 표가 없으면(0043 전) 모름
-  const reportAsk = inChunks(completedIds, (part) =>
+  const reportAsk = inChunks(reportIds, (part) =>
     orUnknown(
       selectMany(env, 'order_reports', {
         order_id: `in.(${part.join(',')})`,
@@ -361,7 +368,7 @@ export async function pipelineOf(env, { company, viewer, projects, designs, stag
   const workOf = (pid) => (workKnown && makingProjects.has(pid) ? workProjects.has(pid) : undefined);
   const reportKnown = !reportRows.includes(null);
   const reportedOrders = new Set(reportRows.filter(Boolean).map((r) => r.order_id));
-  const askedReport = new Set(completedIds);
+  const askedReport = new Set(reportIds);
   /** 완료된 그 수주에 설치 완료 보고가 있나 — 묻지 않았거나 모르면 undefined */
   const reportedOf = (o) => (reportKnown && o && askedReport.has(o.id) ? reportedOrders.has(o.id) : undefined);
 
