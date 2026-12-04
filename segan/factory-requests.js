@@ -20,12 +20,22 @@
                                                              (DB 0088 전에는 받기 → status 'accepted' · project_id · draft_id.
                                                               다시 누르면 빠진 미리 보기 · 설계 사본만 다시 만든다)
                POST /factory/production-requests/:id/decline { reason? } 못 받음 (답 기다림 · 제작 대기 — 줄의 can_decline)
+               POST /factory/production-requests/:id/stage   { stage } 진행 단계 (받은 의뢰 — 줄의 can_stage · next_stages)
+               POST /factory/production-requests/:id/report/photo  본문 = 사진 (JPEG) → { photo_path }
+               POST /factory/production-requests/:id/report  { note?, photos } 완료 보고 (줄의 can_report)
    화면      답할 의뢰(답 기다림 · 기한 안)가 먼저 — 답 기한 · 남은 시간, 미리 받기 · 못 받음.
              제작 대기 — 미리 받은 의뢰. 「미리 보기 설계 열기」(줄의 preview_draft_id → 플래너) · 못 받음.
              못 받음은 그 자리에서 사유 칸이 열린다 (적지 않아도 된다). 사유는 다담 본사만 본다 — 의뢰한 업체에는 가지 않는다
                (워커 production-requests/manager.js 는 사유를 싣지 않는다).
              지난 의뢰 — 받음(프로젝트 보기) · 못 받음 · 답 없음 · 거둠(의뢰한 업체가 거뒀다). 의뢰 내용(메모 · 설계)은
                서버가 답 기다림 · 제작 대기 · 받은 의뢰만 준다.
+             받은 의뢰의 진행 단계 (2026-12-03 대표님 답 — 전체 워크플로우 3차, DB 0097. 워커 production-requests/stage.js):
+               받은 팩토리가 설치까지 한다. 「받음 · 생산 중 · 출고 · 설치 완료 · 완료 보고」 단계 막대 + 마지막으로 바뀐 때.
+               고객 이름 · 전화 · 설치 주소(제작 시작 뒤 서버가 줄 때만 — 화면에만 그리고 주소 · 저장소 · 기록에 남기지 않는다),
+               설치 날은 영업 사원이 정한다 (읽기만 — 고객 확인함 · 변경 요청함).
+               단계 단추(대표 · 실장, next_stages 마다 — 앞으로만, 건너뛰기 됨)는 그 자리에서 한 번 묻는다.
+               완료 보고 올리기(can_report) — 메모 · 사진(긴 변 2048 JPEG 로 줄여 한 장씩) → 영업 사원 · 고객에게 보인다.
+               DB 0097 전 서버면(단계 칸이 비었다) 예전 그대로.
    못 읽으면  처음(403 · 404 · 오류 · 끊김 · ready false — DB 0050 전) → 칸째 감춘다.
    알림      새 제작 의뢰 알림이 me.html#factory-requests 를 연다 (워커 push/messages.js FACTORY_REQUESTS_URL).
              앱이 열린 채 주소의 # 만 바뀌면 목록을 다시 읽고 내려간다.
@@ -41,6 +51,37 @@
   var OFFER_TTL_HOURS = 24; // 워커 OFFER_TTL_HOURS
   var TICK_MS = 30000;
   var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  var REPORT_NOTE_MAX = 500; // 워커 order-reports.js NOTE_MAX
+  var REPORT_PHOTOS_MAX = 10; // 워커 order-reports.js PHOTOS_MAX
+  var UP_EDGE = 2048; // 사진 긴 변 — 넘으면 줄여 올린다 (segan/project-sheet.js 와 같다)
+  var UP_PIXELS = 3600000; // 서버가 받는 화소 수(375만)보다 조금 작게
+  var UP_BYTES = 4 * 1024 * 1024;
+  var WEEK = ['일', '월', '화', '수', '목', '금', '토'];
+
+  // 받은 의뢰의 진행 단계 — 워커 production-requests/common.js WORK_STAGES · WORK_STAGE_LABEL (받음 = null)
+  var WORK_STEPS = [
+    ['', '받음'],
+    ['in_production', '생산 중'],
+    ['shipped', '출고'],
+    ['installed', '설치 완료'],
+    ['done', '완료 보고'],
+  ];
+  // 단계 단추 (next_stages) — 완료 보고는 「완료 보고 올리기」로만
+  var STAGE_BUTTON = {
+    in_production: '생산 시작',
+    shipped: '출고',
+    installed: '설치 완료',
+  };
+  var STAGE_ASK = {
+    in_production: '생산을 시작할까요? 영업 사원 화면도 「생산 중」으로 바뀝니다.',
+    shipped: '출고했나요? 「출고」로 적고 영업 사원에게 알립니다.',
+    installed: '설치를 마쳤나요? 「설치 완료」로 적습니다. 그다음 완료 보고를 올려 주세요.',
+  };
+  var STAGE_DONE = {
+    in_production: '생산을 시작했습니다.',
+    shipped: '「출고」로 적었습니다.',
+    installed: '「설치 완료」로 적었습니다. 완료 보고를 올려 주세요.',
+  };
 
   // 우리 팩토리 쪽 답 (워커 common.js offerState) — open 은 우리가 답할 차례
   var STATE_LABEL = {
@@ -86,6 +127,31 @@
       '받았습니다. 프로젝트를 만들었습니다. 설계 사본은 「설계 사본 다시 만들기」로 다시 만들 수 있습니다.',
     copied: '설계 사본을 만들었습니다.',
     declined: '못 받음으로 돌려보냈습니다. 본사가 다른 팩토리를 다시 추천합니다.',
+    stageAt: ' 바뀜',
+    stageBack: '단계는 앞으로만 갑니다.',
+    stageNo: '그만두기',
+    orderNotSynced: '영업 사원 수주는 옮기지 못했습니다 — 영업 사원에게 알려 주세요.',
+    customer: '고객',
+    phone: '전화',
+    address: '설치 주소',
+    install: '설치 날',
+    installAt: '설치 예정 ',
+    installOk: '고객 확인함',
+    installAsked: '고객이 날짜 변경을 요청함',
+    installNone: '아직 정하지 않음 — 영업 사원이 정합니다',
+    reportOpen: '완료 보고 올리기',
+    reportLead: '설치를 마친 모습을 남겨 주세요. 메모와 사진은 영업 사원과 고객에게 보입니다.',
+    reportNote: '메모 (적지 않아도 됩니다)',
+    reportPhotos: '사진 (' + REPORT_PHOTOS_MAX + '장까지)',
+    reportSend: '보고 올리기',
+    reportNoteLong: '메모는 ' + REPORT_NOTE_MAX + '자까지 적을 수 있습니다.',
+    reportMany: '사진은 ' + REPORT_PHOTOS_MAX + '장까지입니다.',
+    reportBadPhoto: '사진은 JPEG · PNG 만 올릴 수 있습니다.',
+    reportUploading: '사진 올리는 중…',
+    reportSending: '보내는 중…',
+    reportPhotoFail: '사진을 올리지 못했습니다. 잠시 후 다시 시도해 주세요.',
+    reported: '완료 보고를 올렸습니다. 영업 사원과 고객에게 보입니다.',
+    reportDone: '완료 보고 올림 · ',
     generic: '처리하지 못했습니다. 잠시 후 다시 시도해 주세요.',
   };
 
@@ -96,6 +162,8 @@
     me: null, // GET /partner/me data
     data: null, // { act, items } — 못 읽으면 null
     decline: '', // 못 받음 사유 칸을 연 의뢰 id
+    ask: null, // { id, stage } — 그 자리에서 묻는 진행 단계
+    report: '', // 완료 보고 칸을 연 의뢰 id
     note: null, // { id, text, error } — 그 의뢰 안 한 줄 (id 가 없으면 칸 위)
     busy: false,
     timer: null,
@@ -242,6 +310,92 @@
     return { body: s ? { reason: s } : {} };
   }
 
+  /** 진행 단계가 있는 받은 의뢰인가 — DB 0097 뒤 서버 (단계가 적혔거나 갈 단계가 있다). 전이면 예전 그대로 */
+  function isStaged(x) {
+    if (!x || x.state !== 'accepted') return false;
+    if (typeof x.work_stage === 'string' && x.work_stage) return true;
+    return Array.isArray(x.next_stages) && x.next_stages.length > 0;
+  }
+
+  /** 단계 막대의 칸 — 받음(null) 0 · 생산 중 1 · 출고 2 · 설치 완료 3 · 완료 보고 4 */
+  function stageIndex(stage) {
+    for (var i = 0; i < WORK_STEPS.length; i++) if (WORK_STEPS[i][0] === (stage || '')) return i;
+    return 0;
+  }
+
+  function stageLabel(stage) {
+    return WORK_STEPS[stageIndex(stage)][1];
+  }
+
+  /** 단계 단추로 갈 수 있는 단계 — 서버 next_stages 가운데 아는 것만 (can_stage 일 때) */
+  function stageMoves(x) {
+    if (!x || x.can_stage !== true || !Array.isArray(x.next_stages)) return [];
+    return x.next_stages.filter(function (s) {
+      return has(STAGE_BUTTON, s);
+    });
+  }
+
+  /** 'YYYY-MM-DD…' 설치 날 → 「12.10(수)」 (한국 시간) */
+  function installDay(iso) {
+    var t = Date.parse(iso || '');
+    if (isNaN(t)) return '';
+    var k = new Date(t + 9 * 3600 * 1000);
+    return pad(k.getUTCMonth() + 1) + '.' + pad(k.getUTCDate()) + '(' + WEEK[k.getUTCDay()] + ')';
+  }
+
+  /** 설치 날 한 줄 — 영업 사원이 정한다 (읽기만). install 이 없으면 「아직 정하지 않음」 */
+  function installText(install) {
+    var i = install && typeof install === 'object' ? install : null;
+    var at = i ? installDay(i.scheduled_at) : '';
+    if (!at) return TEXT.installNone;
+    var who = i.customer_change_requested_at
+      ? TEXT.installAsked
+      : i.customer_confirmed_at
+        ? TEXT.installOk
+        : '';
+    return [TEXT.installAt + at, who].filter(Boolean).join(' · ');
+  }
+
+  /** 전화 → tel: 주소 (숫자 · + 만) | '' */
+  function telHref(phone) {
+    var d = String(phone == null ? '' : phone).replace(/[^0-9+]/g, '');
+    return d.length >= 7 ? 'tel:' + d : '';
+  }
+
+  /** 완료 보고 칸 → { note, files } | { error } */
+  function reportInputOf(text, files) {
+    var note = String(text == null ? '' : text).trim();
+    if (note.length > REPORT_NOTE_MAX) return { error: TEXT.reportNoteLong };
+    var list = Array.prototype.slice.call(files || []);
+    if (list.length > REPORT_PHOTOS_MAX) return { error: TEXT.reportMany };
+    return { note: note, files: list };
+  }
+
+  /** 올릴 사진을 서버가 받는 크기로 — 줄일 길이 없으면 JPEG · PNG 만 그대로, 그 밖은 null (segan/project-sheet.js 와 같다) */
+  async function shrinkPhoto(file) {
+    var plain = !!file && (file.type === 'image/jpeg' || file.type === 'image/png');
+    try {
+      if (typeof window.createImageBitmap !== 'function') return plain ? file : null;
+      var bmp = await window.createImageBitmap(file);
+      var k = Math.min(
+        1,
+        UP_EDGE / Math.max(bmp.width, bmp.height),
+        Math.sqrt(UP_PIXELS / (bmp.width * bmp.height))
+      );
+      if (k === 1 && file.size <= UP_BYTES && plain) return file;
+      var c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(bmp.width * k));
+      c.height = Math.max(1, Math.round(bmp.height * k));
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      var blob = await new Promise(function (ok) {
+        c.toBlob(ok, 'image/jpeg', 0.85);
+      });
+      return blob || (plain ? file : null);
+    } catch {
+      return plain ? file : null;
+    }
+  }
+
   // ── 그리기 ─────────────────────────────────────────────
   function fact(name, html) {
     return '<div><dt>' + esc(name) + '</dt><dd>' + html + '</dd></div>';
@@ -352,10 +506,136 @@
     );
   }
 
-  /** 받은 의뢰 — 프로젝트 보기, 설계 사본이 빠졌으면 다시 만들기 (대표 · 실장) */
+  /** 진행 단계 막대 — 받음 · 생산 중 · 출고 · 설치 완료 · 완료 보고, 아래에 마지막으로 바뀐 때 */
+  function stageLineHtml(x) {
+    var at = stageIndex(x.work_stage);
+    var when = kstTime(x.stage_at);
+    return (
+      '<ol class="me-steps me-steps--5" aria-label="진행 단계" data-work-stage="' +
+      esc(WORK_STEPS[at][0] || 'accepted') +
+      '">' +
+      WORK_STEPS.map(function (s, i) {
+        return (
+          '<li class="me-step' +
+          (i <= at ? ' me-step--done' : '') +
+          '"' +
+          (i === at ? ' aria-current="step"' : '') +
+          '>' +
+          esc(s[1]) +
+          '</li>'
+        );
+      }).join('') +
+      '</ol>' +
+      (when
+        ? '<p class="me-pt-msg" data-stage-at>' +
+          esc(WORK_STEPS[at][1] + ' · ' + when + TEXT.stageAt) +
+          '</p>'
+        : '')
+    );
+  }
+
+  /** 고객 · 설치 날 — 고객 칸은 서버가 줄 때만 (제작 시작 뒤). 설치 날은 설치 완료 전까지 */
+  function customerHtml(x) {
+    var f = [];
+    var c = x.customer && typeof x.customer === 'object' ? x.customer : null;
+    if (c) {
+      if (c.name) f.push(fact(TEXT.customer, esc(c.name)));
+      if (c.phone) {
+        var tel = telHref(c.phone);
+        f.push(
+          fact(
+            TEXT.phone,
+            tel ? '<a href="' + esc(tel) + '" data-tel>' + esc(c.phone) + '</a>' : esc(c.phone)
+          )
+        );
+      }
+      if (c.address) f.push(fact(TEXT.address, esc(c.address)));
+    }
+    if (stageIndex(x.work_stage) < stageIndex('installed'))
+      f.push(fact(TEXT.install, '<span data-install>' + esc(installText(x.install)) + '</span>'));
+    return f.length ? '<dl class="me-facts" data-customer>' + f.join('') + '</dl>' : '';
+  }
+
+  /** 단계 단추 (대표 · 실장) — 누르면 그 자리에서 한 번 묻는다 */
+  function stageActsHtml(x) {
+    var moves = stageMoves(x);
+    if (!moves.length) return '';
+    var ask = S.ask && S.ask.id === x.id && moves.indexOf(S.ask.stage) >= 0 ? S.ask.stage : '';
+    if (ask) {
+      return (
+        '<div class="me-cs-decline" data-form="stage" data-id="' +
+        esc(x.id) +
+        '"><p class="me-pt-msg" data-stage-ask>' +
+        esc(STAGE_ASK[ask] + ' ' + TEXT.stageBack) +
+        '</p><div class="rd-acts">' +
+        stageBtn('stage-send', STAGE_BUTTON[ask], true, x.id, ask) +
+        btn('stage-cancel', TEXT.stageNo, false, x.id) +
+        '</div></div>'
+      );
+    }
+    return (
+      '<div class="rd-acts" data-stage-acts>' +
+      moves
+        .map(function (s, i) {
+          return stageBtn('stage-ask', STAGE_BUTTON[s], i === 0, x.id, s);
+        })
+        .join('') +
+      '</div>'
+    );
+  }
+
+  function stageBtn(act, label, solid, id, stage) {
+    return btn(act, label, solid, id).replace(
+      ' data-id="',
+      ' data-stage="' + esc(stage) + '" data-id="'
+    );
+  }
+
+  /** 완료 보고 — 단추 · 그 자리 칸 (can_report 이고 완료 보고 전), 올렸으면 「완료 보고 올림 · 때」 */
+  function reportHtml(x) {
+    var rep = x.report && typeof x.report === 'object' ? x.report : null;
+    var done = rep
+      ? '<p class="me-pt-msg" data-report-done>' +
+        esc(TEXT.reportDone + (kstTime(rep.created_at) || '')) +
+        '</p>'
+      : '';
+    if (x.can_report !== true || x.work_stage === 'done') return done;
+    if (S.report !== x.id)
+      return (
+        done +
+        '<div class="rd-acts">' +
+        btn('report-open', TEXT.reportOpen, !stageMoves(x).length, x.id) +
+        '</div>'
+      );
+    return (
+      done +
+      '<div class="me-cs-decline" data-form="report" data-id="' +
+      esc(x.id) +
+      '"><p class="mk-note">' +
+      esc(TEXT.reportLead) +
+      '</p><label class="mk-input"><span>' +
+      esc(TEXT.reportNote) +
+      '</span><textarea name="note" rows="3" maxlength="' +
+      REPORT_NOTE_MAX +
+      '"></textarea></label>' +
+      '<label class="mk-input"><span>' +
+      esc(TEXT.reportPhotos) +
+      '</span><input type="file" name="photos" accept="image/jpeg,image/png" multiple /></label>' +
+      '<p class="mk-note" data-progress role="status" hidden></p>' +
+      '<p class="mk-error" data-err role="alert" hidden></p>' +
+      '<div class="rd-acts">' +
+      btn('report-send', TEXT.reportSend, true, x.id) +
+      btn('report-cancel', TEXT.stageNo, false, x.id) +
+      '</div></div>'
+    );
+  }
+
+  /** 받은 의뢰 — 프로젝트 보기, 설계 사본이 빠졌으면 다시 만들기 (대표 · 실장) · 진행 단계 · 고객 · 완료 보고 (DB 0097) */
   function acceptedHtml(x) {
     var copyMissing = !!x.design && !x.draft_id;
+    var staged = isStaged(x);
     return (
+      (staged ? stageLineHtml(x) + customerHtml(x) : '') +
       '<p class="me-pt-msg">' +
       esc(copyMissing ? TEXT.copyMissing : TEXT.acceptedRow) +
       '</p>' +
@@ -364,7 +644,9 @@
       (copyMissing && S.data && S.data.act
         ? btn('copy', '설계 사본 다시 만들기', false, x.id)
         : '') +
-      '</div>'
+      '</div>' +
+      (staged ? stageActsHtml(x) : '') +
+      (staged || x.report ? reportHtml(x) : '')
     );
   }
 
@@ -482,17 +764,17 @@
     return S.session ? S.session.access_token : '';
   }
 
-  /** → { ok, status, body } (끊기면 status 0) */
-  async function call(method, path, body) {
+  /** → { ok, status, body } (끊기면 status 0). init = { type, body } — 본문을 그대로 (사진) */
+  async function send(method, path, init) {
     if (!S.base) return { ok: false, status: 0, body: {} };
     var headers = { Authorization: 'Bearer ' + (await token()) };
-    if (body) headers['Content-Type'] = 'application/json';
+    if (init) headers['Content-Type'] = init.type;
     var res;
     try {
       res = await fetch(S.base + path, {
         method: method,
         headers: headers,
-        body: body ? JSON.stringify(body) : undefined,
+        body: init ? init.body : undefined,
         cache: 'no-store',
       });
     } catch {
@@ -506,6 +788,15 @@
     }
     b = b && typeof b === 'object' ? b : {};
     return { ok: res.ok && b.success === true, status: res.status, body: b };
+  }
+
+  /** JSON 본문 → send */
+  function call(method, path, body) {
+    return send(
+      method,
+      path,
+      body ? { type: 'application/json', body: JSON.stringify(body) } : null
+    );
   }
 
   function messageOf(r) {
@@ -628,6 +919,104 @@
     }
   }
 
+  function base(id) {
+    return '/factory/production-requests/' + encodeURIComponent(id);
+  }
+
+  /** 끝난 뒤 한 줄 — 영업 사원 수주를 못 옮겼으면(order_synced false) 알려 달라는 말을 붙인다 (까닭 코드는 적지 않는다) */
+  function doneText(text, data) {
+    var d = data && typeof data === 'object' ? data : {};
+    return d.order_synced === false ? text + ' ' + TEXT.orderNotSynced : text;
+  }
+
+  /** 진행 단계 — 물은 뒤 POST stage { stage } → 다시 읽는다. 409 는 서버 글을 그 줄에 */
+  async function moveStage(id, stage) {
+    if (!has(STAGE_BUTTON, stage)) return;
+    S.busy = true;
+    S.note = null;
+    render();
+    var r = await call('POST', base(id) + '/stage', { stage: stage });
+    S.busy = false;
+    S.ask = null;
+    if (r.ok) {
+      S.note = { id: id, text: doneText(STAGE_DONE[stage], r.body.data) };
+      await reload();
+      refreshProjects();
+      return;
+    }
+    S.note = { id: id, text: messageOf(r), error: true };
+    if (r.status === 409) await reload();
+    else render();
+  }
+
+  /** 완료 보고 — 사진을 한 장씩 줄여 올린 다음 보고를 남긴다 (칸을 다시 그리지 않고 글만 바꾼다 — 고른 사진을 지키려고) */
+  async function sendReport(id) {
+    var box = $('factory-requests');
+    var form = box && box.querySelector('[data-form="report"][data-id="' + id + '"]');
+    if (!form) return;
+    var ta = form.querySelector('textarea[name="note"]');
+    var input = form.querySelector('input[name="photos"]');
+    var err = form.querySelector('[data-err]');
+    var progress = form.querySelector('[data-progress]');
+    var tell = function (el, text) {
+      if (!el) return;
+      el.textContent = text;
+      el.hidden = !text;
+    };
+    var got = reportInputOf(ta ? ta.value : '', input ? input.files : []);
+    tell(err, '');
+    if (got.error) {
+      tell(err, got.error);
+      return;
+    }
+    var lock = function (on) {
+      form.querySelectorAll('button, textarea, input').forEach(function (el) {
+        el.disabled = on;
+      });
+    };
+    // 409(영업 사원 수주 없음 · 이미 보고함 · DB 전) — 칸에 서버 글. 이미 보고함이면 칸을 닫고 다시 읽는다
+    var failed = async function (r, fallback) {
+      S.busy = false;
+      tell(progress, '');
+      var code = r && r.body ? r.body.code : '';
+      if (r && r.status === 409 && code === 'stage_done') {
+        S.report = '';
+        S.note = { id: id, text: messageOf(r), error: true };
+        await reload();
+        return;
+      }
+      lock(false);
+      var m = r && r.body ? r.body.message : '';
+      tell(err, typeof m === 'string' && m ? m : fallback);
+    };
+    S.busy = true;
+    lock(true);
+    var paths = [];
+    for (var i = 0; i < got.files.length; i++) {
+      tell(progress, TEXT.reportUploading + ' (' + (i + 1) + '/' + got.files.length + ')');
+      var blob = await shrinkPhoto(got.files[i]);
+      if (!blob) return failed(null, TEXT.reportBadPhoto);
+      var up = await send('POST', base(id) + '/report/photo', {
+        type: blob.type || 'image/jpeg',
+        body: blob,
+      });
+      var d = up.ok && up.body.data && typeof up.body.data === 'object' ? up.body.data : {};
+      var path = typeof d.photo_path === 'string' ? d.photo_path : '';
+      if (!path) return failed(up, TEXT.reportPhotoFail);
+      paths.push(path);
+    }
+    tell(progress, TEXT.reportSending);
+    var body = { photos: paths };
+    if (got.note) body.note = got.note;
+    var r = await call('POST', base(id) + '/report', body);
+    if (!r.ok) return failed(r, TEXT.generic);
+    S.busy = false;
+    S.report = '';
+    S.note = { id: id, text: doneText(TEXT.reported, r.body.data) };
+    await reload();
+    refreshProjects();
+  }
+
   function onClick(e) {
     var el = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
     if (!el || el.disabled || S.busy) return;
@@ -650,6 +1039,33 @@
       return;
     }
     if (act === 'decline-send') return sendDecline(id);
+    var stage = el.getAttribute('data-stage') || '';
+    if (act === 'stage-ask') {
+      S.ask = { id: id, stage: stage };
+      S.note = null;
+      render();
+      return;
+    }
+    if (act === 'stage-cancel') {
+      S.ask = null;
+      render();
+      return;
+    }
+    if (act === 'stage-send') return moveStage(id, stage);
+    if (act === 'report-open') {
+      S.report = id;
+      S.note = null;
+      render();
+      var note = $('factory-requests').querySelector('[data-form="report"] textarea');
+      if (note && note.focus) note.focus();
+      return;
+    }
+    if (act === 'report-cancel') {
+      S.report = '';
+      render();
+      return;
+    }
+    if (act === 'report-send') return sendReport(id);
   }
 
   // ── 남은 시간 ─────────────────────────────────────────────
@@ -665,7 +1081,7 @@
       if (t && el.textContent !== t) el.textContent = t;
     });
     // 기한이 지난 줄은 단추를 거두고 지난 의뢰로 (사유를 적는 중이면 그대로 둔다 — 보내면 서버가 409 로 알린다)
-    if (expired && !S.decline && !S.busy) render();
+    if (expired && !S.decline && !S.report && !S.busy) render();
   }
 
   function startTick() {
@@ -700,6 +1116,8 @@
     S.me = me;
     S.data = null;
     S.decline = '';
+    S.ask = null;
+    S.report = '';
     S.note = null;
     S.busy = false;
     if (!S.base || !session || !canSee(me)) return;
@@ -727,6 +1145,10 @@
     REASON_MAX: REASON_MAX,
     OFFER_TTL_HOURS: OFFER_TTL_HOURS,
     STATE_LABEL: STATE_LABEL,
+    WORK_STEPS: WORK_STEPS,
+    STAGE_BUTTON: STAGE_BUTTON,
+    REPORT_NOTE_MAX: REPORT_NOTE_MAX,
+    REPORT_PHOTOS_MAX: REPORT_PHOTOS_MAX,
     TEXT: TEXT,
     state: S,
     canSee: canSee,
@@ -737,6 +1159,13 @@
     heldSinceText: heldSinceText,
     plannerDraftUrl: plannerDraftUrl,
     declineBodyOf: declineBodyOf,
+    isStaged: isStaged,
+    stageIndex: stageIndex,
+    stageLabel: stageLabel,
+    stageMoves: stageMoves,
+    installText: installText,
+    telHref: telHref,
+    reportInputOf: reportInputOf,
     leftText: leftText,
     deadlineText: deadlineText,
     load: load,

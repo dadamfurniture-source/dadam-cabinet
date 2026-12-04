@@ -724,6 +724,39 @@ describe('프로젝트 관리 — 단계로 거른 보기 (segan/me.js 가 setVi
     expect(window.SeganPartnerProjects.state.data.items.length).toBe(5);
   });
 
+  test('받은 팩토리 따라가기 (2026-12-03 3차, DB 0097) — 영업 사원 쪽은 팩토리 단계를 글로 · 「설치일 정하기」는 수주 창, 팩토리 쪽은 단계 단추가 제작 의뢰함으로', async () => {
+    const now = Date.now();
+    const ago = (days) => new Date(now - days * 86400000 - 3600000).toISOString();
+    await load({
+      list: flowed([
+        item(P1, '팩토리 생산 중', {
+          step: 'make',
+          next: next('factory_making', '팩토리 생산 중', `order:${ORD}`, { wait: true, allowed: false, since: ago(2) }),
+        }),
+        item(P2, '설치일', { step: 'make', next: next('install_date', '설치일 정하기', `order:${ORD}`) }),
+        item(P3, '보고 기다림', {
+          step: 'install',
+          next: next('factory_report', '설치 완료 · 완료 보고 기다림', `order:${ORD}`, { wait: true, allowed: false }),
+        }),
+        item(P4, '받은 의뢰', { step: 'make', next: next('stage_ship', '출고', 'p-make', { since: ago(1) }) }),
+        item(P5, '직원', { step: 'install', next: next('stage_report', '완료 보고 올리기', 'p-make', { allowed: false }) }),
+      ]),
+    });
+    await flush();
+    await openScreen('partner-projects');
+    // 남(팩토리)을 기다리는 중 — 단추 없이 글로
+    expect(rowOf(P1).querySelector('.pj-wait').textContent).toBe('팩토리 생산 중 · 2일째');
+    expect(rowOf(P1).querySelector('[data-act="next-sheet"], a.mk-btn--solid')).toBeNull();
+    expect(rowOf(P3).querySelector('.pj-wait').textContent).toBe('설치 완료 · 완료 보고 기다림');
+    // 설치 날은 영업 사원이 정한다 — 수주 창(설치 칸)을 여는 단추
+    const sheet = rowOf(P2).querySelector('[data-act="next-sheet"]');
+    expect([sheet.textContent, sheet.getAttribute('data-id')]).toEqual(['설치일 정하기', ORD]);
+    // 팩토리 쪽 — 제작 의뢰함(생산 화면)으로
+    const ship = rowOf(P4).querySelector('a[data-next="stage_ship"]');
+    expect([ship.textContent, ship.getAttribute('href')]).toEqual(['출고', '#p-make']);
+    expect(rowOf(P5).querySelector('.pj-wait').textContent).toBe('완료 보고 올리기 — 대표 · 실장이 합니다');
+  });
+
   test('다음 할 일 — 수주 창 열기 · 계약 만들기 (만든 뒤 목록을 다시 읽고 알린다, 취소된 계약이면 그 글)', async () => {
     const open = jest.fn(async () => true);
     let made = { ok: true, order: { id: ORD, status: 'confirmed' }, reused: false, dead: false };

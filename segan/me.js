@@ -92,6 +92,7 @@
                 다음 결제 줄 아래 결제 칸 — 결제 버튼 · 가상계좌 입금 안내 · 확인 중 (segan/pay.js, 다담 공장 수주만)
                 못 읽으면(오류 · 404 · 주소 없음) 칸째 감춘다 — 가짜 값을 그리지 않는다
                 시공 완료 줄 아래 「A/S 신청」 · 「A/S 접수」 칸 · 팩토리 A/S함은 segan/as-requests.js
+                설치 날 칸 · 설치 완료 보고(가장 새 것 — 날짜 · 메모 · 사진)는 segan/customer-install.js
      좋아요    시공사례에서 ♡ 한 사진 — RPC collection_my_likes (DB 0049 — 본인 것만, 좋아한 때 liked_at 최신순).
                 30장씩, 다음 쪽은 마지막 liked_at 을 p_before 로. 화면(#likes)을 처음 열 때 읽는다.
                 타일 · 사진 보기 · ♡ 는 시공사례와 같다 (segan/collection-view.js SeganPostView) — ♡ 를 풀고 닫으면 뺀다
@@ -261,6 +262,9 @@
       (facts.length ? '<dl class="me-facts">' + facts.join('') + '</dl>' : '') +
       payBox +
       (window.SeganInstall ? window.SeganInstall.slotHtml(p) : '') +
+      (window.SeganInstall && window.SeganInstall.reportHtml
+        ? window.SeganInstall.reportHtml(p)
+        : '') +
       (window.SeganAs ? window.SeganAs.slotHtml(p) : '') +
       '</li>'
     );

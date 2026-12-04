@@ -21,7 +21,8 @@
                PATCH /orders/:id/costs/:cid       { spent_on } · DELETE /orders/:id/costs/:cid
                POST  /orders/:id/reworks          { kind, cause, occurred_on, minutes, cost, parts, memo }
                DELETE /orders/:id/reworks/:rid
-               GET   /orders/:id/reports          { ready, can_report, items[{ created_at, label, kind, note, photo_urls }] }
+               GET   /orders/:id/reports          { ready, can_report, items[{ created_at, label, kind, note, photo_urls, factory? }] }
+                                                    factory { name } — 제작 의뢰를 받은 팩토리가 올린 완료 보고 (DB 0097) → 「〇〇 팩토리가 올림」
                POST  /orders/:id/reports/photo    사진 한 장(본문 그대로) → { photo_path }
                POST  /orders/:id/reports          { kind: 'install_done' | 'as_done', note, photo_paths }
                POST  /orders/:id/feedback-link    { url } — 링크는 이 응답에만 한 번 실린다
@@ -202,6 +203,7 @@
     reportUploading: '사진 올리는 중…',
     reportSending: '보내는 중…',
     reportPhotoFail: '사진을 올리지 못했습니다',
+    reportByFactory: '팩토리가 올림',
     reportsLink: '작업 지시 보고 ↗',
     fbTitle: '설치 후 한 문항',
     fbMissing: '설치 후 문항 칸이 아직 준비되지 않았습니다.',
@@ -1189,9 +1191,14 @@
           var photos = (Array.isArray(x.photo_urls) ? x.photo_urls : []).filter(function (u) {
             return str(u).indexOf('https://') === 0;
           });
+          // 제작 의뢰를 받은 팩토리가 올린 완료 보고 (워커 order-reports.js factory { name } — DB 0097)
+          var by =
+            x.factory && typeof x.factory === 'object'
+              ? (str(x.factory.name) ? x.factory.name + ' ' : '') + TEXT.reportByFactory
+              : '';
           return lineHtml(
             str(x.label) || REPORT_KIND[x.kind] || str(x.kind) || '-',
-            whenKst(x.created_at) + (str(x.note) ? ' · ' + x.note : ''),
+            [whenKst(x.created_at), by, str(x.note)].filter(Boolean).join(' · '),
             photos
               .map(function (u, i) {
                 return (

@@ -259,6 +259,10 @@ async function load(options = {}) {
     factory: () => ok({ ready: true, can_act: true, items: [] }),
     accept: (id) => ok({ request_id: id, customer_id: 'c9', project_id: P2, draft_id: `pr-${id}` }),
     decline: (body, id) => ok({ request_id: id, status: 'declined' }),
+    stage: (body, id) => ok({ request_id: id, work_stage: body.stage, order_synced: true }),
+    reportPhoto: (body, id) => ok({ photo_path: `${CO}/order-1/${id}-photo.jpg` }, 201),
+    report: (body, id) =>
+      ok({ id: 'rep-1', request_id: id, work_stage: 'done', order_synced: true }, 201),
     ...options,
   };
   jest.spyOn(Date, 'now').mockReturnValue(NOW);
@@ -312,7 +316,13 @@ async function load(options = {}) {
     const method = init.method || 'GET';
     const headers = init.headers || {};
     const body = typeof init.body === 'string' ? JSON.parse(init.body) : init.body;
-    calls.fetch.push({ url, method, auth: headers.Authorization, body });
+    calls.fetch.push({
+      url,
+      method,
+      auth: headers.Authorization,
+      type: headers['Content-Type'],
+      body,
+    });
     const reply = (r) => {
       if (r instanceof Error) throw r;
       return { ok: r.ok, status: r.status, json: async () => r.body };
@@ -334,6 +344,12 @@ async function load(options = {}) {
       return reply(await opts.accept(m[1]));
     if ((m = /^\/factory\/production-requests\/([^/]+)\/decline$/.exec(tail)))
       return reply(await opts.decline(body, m[1]));
+    if ((m = /^\/factory\/production-requests\/([^/]+)\/stage$/.exec(tail)))
+      return reply(await opts.stage(body, m[1]));
+    if ((m = /^\/factory\/production-requests\/([^/]+)\/report\/photo$/.exec(tail)))
+      return reply(await opts.reportPhoto(body, m[1]));
+    if ((m = /^\/factory\/production-requests\/([^/]+)\/report$/.exec(tail)))
+      return reply(await opts.report(body, m[1]));
     if (tail === '/planner/drafts') return reply(await opts.drafts());
     if (tail === '/company/projects') return reply(await opts.projects());
     if (url === PAY + '/subscription') return reply(ok({ plan: 'free', status: 'active' }));
@@ -1511,5 +1527,436 @@ describe('팩토리 — 미리 받기 · 제작 대기 (2026-12-02, DB 0088)', (
     const row = fbox().querySelector('[data-offer]');
     expect(row.querySelector('a[data-preview]')).not.toBeNull();
     expect(row.querySelectorAll('button')).toHaveLength(0);
+  });
+});
+
+describe('팩토리 — 받은 의뢰의 진행 단계 · 고객 · 완료 보고 (2026-12-03, DB 0097)', () => {
+  const O1 = '55555555-5555-4555-8555-555555555571';
+  /** 받은 의뢰 한 줄 (워커 factory.js listFactoryRequests + stage.js factoryExtrasOf) */
+  const acceptedOffer = (extra = {}) =>
+    offer(O1, {
+      state: 'accepted',
+      expires_at: null,
+      responded_at: '2026-11-07T02:00:00Z',
+      can_act: false,
+      can_decline: false,
+      project_id: P2,
+      draft_id: `pr-${O1}`,
+      work_stage: null,
+      stage_at: null,
+      installed_at: null,
+      done_at: null,
+      next_stages: ['in_production', 'shipped', 'installed'],
+      can_stage: true,
+      can_report: true,
+      install: null,
+      customer: {
+        name: '김고객',
+        phone: '010-1234-5678',
+        address: '대구광역시 북구 산격동 1-2 101호',
+      },
+      report: null,
+      ...extra,
+    });
+  const loadF = (extra = {}) =>
+    load({
+      url: '/segan/me.html#factory-requests',
+      partner: partnerMe({ plan: 'agent' }),
+      ...extra,
+    });
+  const items = (list, can_act = true) => ok({ ready: true, can_act, items: list });
+  const row = () => fbox().querySelector(`[data-offer="${O1}"]`);
+  const labels = (root) => [...root.querySelectorAll('button')].map((b) => b.textContent);
+
+  test('순수 값 — 단계 칸 · 단추 · 설치 날 글 · 전화 주소 · 보고 칸 검사', async () => {
+    await loadF();
+    const F = window.SeganFactoryRequests;
+    expect(F.WORK_STEPS.map((s) => s[1])).toEqual([
+      '받음',
+      '생산 중',
+      '출고',
+      '설치 완료',
+      '완료 보고',
+    ]);
+    expect(F.stageIndex(null)).toBe(0);
+    expect(F.stageIndex('shipped')).toBe(2);
+    expect(F.stageIndex('done')).toBe(4);
+    expect(F.stageLabel('installed')).toBe('설치 완료');
+    expect(F.STAGE_BUTTON).toEqual({
+      in_production: '생산 시작',
+      shipped: '출고',
+      installed: '설치 완료',
+    });
+    // 진행 단계가 있는 받은 의뢰 — DB 0097 전 서버(단계 칸 비었음)면 아니다
+    expect(F.isStaged(acceptedOffer())).toBe(true);
+    expect(F.isStaged(acceptedOffer({ work_stage: 'done', next_stages: [] }))).toBe(true);
+    expect(F.isStaged(acceptedOffer({ next_stages: [], can_stage: false }))).toBe(false);
+    expect(F.isStaged(offer(R1, { state: 'accepted' }))).toBe(false);
+    expect(F.isStaged(offer(R1))).toBe(false);
+    expect(F.stageMoves(acceptedOffer({ next_stages: ['shipped', 'done', 'x'] }))).toEqual([
+      'shipped',
+    ]);
+    expect(F.stageMoves(acceptedOffer({ can_stage: false }))).toEqual([]);
+    // 설치 날 — 한국 시간 날짜 · 요일, 고객 변경 요청이 확인보다 앞선다
+    expect(F.installText(null)).toBe('아직 정하지 않음 — 영업 사원이 정합니다');
+    expect(F.installText({ scheduled_at: '2026-12-10T00:00:00Z' })).toBe('설치 예정 12.10(목)');
+    expect(
+      F.installText({
+        scheduled_at: '2026-12-09T15:30:00Z',
+        customer_confirmed_at: '2026-12-01T00:00:00Z',
+      })
+    ).toBe('설치 예정 12.10(목) · 고객 확인함');
+    expect(
+      F.installText({
+        scheduled_at: '2026-12-10T01:00:00Z',
+        customer_confirmed_at: '2026-12-01T00:00:00Z',
+        customer_change_requested_at: '2026-12-02T00:00:00Z',
+      })
+    ).toBe('설치 예정 12.10(목) · 고객이 날짜 변경을 요청함');
+    expect(F.telHref('010-1234-5678')).toBe('tel:01012345678');
+    expect(F.telHref('+82 10 1234 5678')).toBe('tel:+821012345678');
+    expect(F.telHref('없음')).toBe('');
+    expect(F.reportInputOf('  설치 끝  ', [])).toEqual({ note: '설치 끝', files: [] });
+    expect(F.reportInputOf('가'.repeat(501), []).error).toBe('메모는 500자까지 적을 수 있습니다.');
+    expect(F.reportInputOf('', new Array(11).fill({})).error).toBe('사진은 10장까지입니다.');
+    expect(F.REPORT_NOTE_MAX).toBe(500);
+    expect(F.REPORT_PHOTOS_MAX).toBe(10);
+    expect(read('segan/shell.css')).toContain('.me-steps--5 {');
+  });
+
+  test('받은 의뢰 — 단계 막대(받음) · 고객 이름 · 전화(tel:) · 설치 주소 · 설치 날, 단계 단추는 next_stages 마다', async () => {
+    await loadF({
+      factory: () =>
+        items([
+          acceptedOffer(),
+          // 다른 상태의 줄에는 고객 칸이 없다 (서버가 주지 않는다 — 실려 와도 받은 의뢰가 아니면 그리지 않는다)
+          offer(R1, { customer: { name: '박고객', phone: '010-9999-0000', address: '어딘가' } }),
+        ]),
+    });
+    const r = row();
+    const steps = r.querySelector('ol.me-steps');
+    expect(steps.classList.contains('me-steps--5')).toBe(true);
+    expect([...steps.querySelectorAll('.me-step')].map((li) => li.textContent)).toEqual([
+      '받음',
+      '생산 중',
+      '출고',
+      '설치 완료',
+      '완료 보고',
+    ]);
+    expect(steps.querySelector('[aria-current="step"]').textContent).toBe('받음');
+    expect(r.querySelector('[data-stage-at]')).toBeNull(); // 아직 바뀐 적 없다
+    const facts = r.querySelector('[data-customer]').textContent;
+    expect(facts).toContain('고객김고객');
+    expect(facts).toContain('설치 주소대구광역시 북구 산격동 1-2 101호');
+    const tel = r.querySelector('a[data-tel]');
+    expect(tel.getAttribute('href')).toBe('tel:01012345678');
+    expect(tel.textContent).toBe('010-1234-5678');
+    expect(r.querySelector('[data-install]').textContent).toBe(
+      '아직 정하지 않음 — 영업 사원이 정합니다'
+    );
+    expect(labels(r.querySelector('[data-stage-acts]'))).toEqual([
+      '생산 시작',
+      '출고',
+      '설치 완료',
+    ]);
+    expect(button(r, '완료 보고 올리기')).toBeDefined();
+    expect(fbox().querySelector(`[data-offer="${R1}"]`).textContent).not.toContain('박고객');
+    // 고객 정보는 화면에만 — 주소창 · 저장소에 남기지 않는다
+    expect(window.location.href).not.toContain('010');
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain('김고객');
+  });
+
+  test('생산 중 — 지금 칸 · 바뀐 때, 고객이 확인한 설치 날, 직원(can_stage false)은 단추 없이 보기만', async () => {
+    await loadF({
+      partner: partnerMe({ plan: 'agent', role: 'staff' }),
+      factory: () =>
+        items(
+          [
+            acceptedOffer({
+              work_stage: 'in_production',
+              stage_at: '2026-11-08T05:00:00Z',
+              next_stages: ['shipped', 'installed'],
+              can_stage: false,
+              can_report: false,
+              install: {
+                scheduled_at: '2026-12-10T01:00:00Z',
+                status: 'scheduled',
+                customer_confirmed_at: '2026-12-01T00:00:00Z',
+                customer_change_requested_at: null,
+              },
+              customer: { name: null, phone: null, address: '대구광역시 북구' },
+            }),
+          ],
+          false
+        ),
+    });
+    const r = row();
+    expect(r.querySelector('[aria-current="step"]').textContent).toBe('생산 중');
+    expect(r.querySelectorAll('.me-step--done')).toHaveLength(2);
+    expect(r.querySelector('[data-stage-at]').textContent).toBe('생산 중 · 2026.11.08 14:00 바뀜');
+    expect(r.querySelector('[data-install]').textContent).toBe('설치 예정 12.10(목) · 고객 확인함');
+    expect(r.querySelector('[data-customer]').textContent).not.toContain('고객김');
+    expect(r.querySelector('a[data-tel]')).toBeNull();
+    expect(r.querySelectorAll('button')).toHaveLength(0);
+  });
+
+  test('단계 단추 → 그 자리에서 한 번 묻고(그만두기 되돌림) → POST stage { stage } → 다시 읽는다', async () => {
+    let stage = null;
+    const calls = await loadF({
+      factory: () =>
+        items([
+          acceptedOffer(
+            stage
+              ? { work_stage: stage, stage_at: '2026-11-09T03:00:00Z', next_stages: ['installed'] }
+              : {}
+          ),
+        ]),
+      stage: (body, id) => {
+        stage = body.stage;
+        return ok({
+          request_id: id,
+          work_stage: body.stage,
+          next_stages: ['installed'],
+          order_synced: true,
+          order_reason: null,
+        });
+      },
+    });
+    await click(button(row(), '출고'));
+    expect(posts(calls, /\/stage$/)).toHaveLength(0); // 묻기만
+    expect(row().querySelector('[data-stage-ask]').textContent).toBe(
+      '출고했나요? 「출고」로 적고 영업 사원에게 알립니다. 단계는 앞으로만 갑니다.'
+    );
+    expect(labels(row().querySelector('[data-form="stage"]'))).toEqual(['출고', '그만두기']);
+    await click(button(row(), '그만두기'));
+    expect(row().querySelector('[data-form="stage"]')).toBeNull();
+    expect(labels(row().querySelector('[data-stage-acts]'))).toEqual([
+      '생산 시작',
+      '출고',
+      '설치 완료',
+    ]);
+    await click(button(row(), '출고'));
+    await click(button(row().querySelector('[data-form="stage"]'), '출고'));
+    await until(() => fbox().textContent.includes('「출고」로 적었습니다.'));
+    expect(posts(calls, /\/stage$/).map((f) => [f.url, f.body])).toEqual([
+      [WORK + `/factory/production-requests/${O1}/stage`, { stage: 'shipped' }],
+    ]);
+    expect(row().querySelector('[aria-current="step"]').textContent).toBe('출고');
+    expect(labels(row().querySelector('[data-stage-acts]'))).toEqual(['설치 완료']);
+    expect(fbox().textContent).not.toContain('영업 사원 수주는 옮기지 못했습니다');
+  });
+
+  test('영업 사원 수주를 못 옮겼으면(order_synced false) 짧게 알린다 — 까닭 코드는 적지 않는다', async () => {
+    await loadF({
+      factory: () => items([acceptedOffer()]),
+      stage: (body, id) =>
+        ok({
+          request_id: id,
+          work_stage: body.stage,
+          order_synced: false,
+          order_reason: 'deposit_required',
+        }),
+    });
+    await click(button(row(), '생산 시작'));
+    await click(button(row().querySelector('[data-form="stage"]'), '생산 시작'));
+    await until(() => fbox().textContent.includes('생산을 시작했습니다.'));
+    const msg = row().querySelector('.me-pt-msg[role="status"]').textContent;
+    expect(msg).toContain('영업 사원 수주는 옮기지 못했습니다 — 영업 사원에게 알려 주세요.');
+    expect(fbox().textContent).not.toContain('deposit_required');
+  });
+
+  test('409 — 서버 글을 그 줄에, 목록을 다시 읽는다', async () => {
+    const calls = await loadF({
+      factory: () => items([acceptedOffer()]),
+      stage: () => fail(409, 'stale', '그사이 의뢰가 바뀌었습니다. 다시 불러오세요'),
+    });
+    const before = gets(calls, '/factory/production-requests').length;
+    await click(button(row(), '설치 완료'));
+    await click(button(row().querySelector('[data-form="stage"]'), '설치 완료'));
+    await until(() => row().querySelector('.mk-error'));
+    expect(row().querySelector('.mk-error').textContent).toBe(
+      '그사이 의뢰가 바뀌었습니다. 다시 불러오세요'
+    );
+    expect(fbox().textContent).not.toContain('stale');
+    expect(gets(calls, '/factory/production-requests').length).toBeGreaterThan(before);
+  });
+
+  test('완료 보고 — 칸 열기 → 메모 · 사진 → 사진을 한 장씩 올리고 POST report { note, photos } → 「완료 보고 올림」', async () => {
+    let reported = false;
+    const calls = await loadF({
+      factory: () =>
+        items([
+          acceptedOffer(
+            reported
+              ? {
+                  work_stage: 'done',
+                  stage_at: '2026-11-09T03:00:00Z',
+                  done_at: '2026-11-09T03:00:00Z',
+                  next_stages: [],
+                  can_stage: false,
+                  can_report: false,
+                  report: { id: 'rep-1', created_at: '2026-11-09T03:00:00Z' },
+                }
+              : { work_stage: 'installed', stage_at: '2026-11-09T01:00:00Z', next_stages: [] }
+          ),
+        ]),
+      reportPhoto: (body, id) =>
+        ok({ photo_path: `${CO}/order-1/${id}-${calls.fetch.length}.jpg` }, 201),
+      report: (body, id) => {
+        reported = true;
+        return ok({ id: 'rep-1', request_id: id, work_stage: 'done', order_synced: true }, 201);
+      },
+    });
+    // 설치 완료 — 단계 단추는 없고 완료 보고만, 설치 날 줄은 거둔다
+    expect(row().querySelector('[data-stage-acts]')).toBeNull();
+    expect(row().querySelector('[data-install]')).toBeNull();
+    await click(button(row(), '완료 보고 올리기'));
+    const form = row().querySelector('[data-form="report"]');
+    expect(form.textContent).toContain('메모와 사진은 영업 사원과 고객에게 보입니다.');
+    form.querySelector('textarea[name="note"]').value = '  설치 마쳤습니다  ';
+    const a = new window.File(['a'], 'a.jpg', { type: 'image/jpeg' });
+    const b = new window.File(['b'], 'b.png', { type: 'image/png' });
+    Object.defineProperty(form.querySelector('input[name="photos"]'), 'files', { value: [a, b] });
+    await click(button(form, '보고 올리기'));
+    await until(() => fbox().textContent.includes('완료 보고를 올렸습니다.'));
+    const ups = posts(calls, /\/report\/photo$/);
+    expect(ups.map((f) => [f.url, f.type])).toEqual([
+      [WORK + `/factory/production-requests/${O1}/report/photo`, 'image/jpeg'],
+      [WORK + `/factory/production-requests/${O1}/report/photo`, 'image/png'],
+    ]);
+    const sent = posts(calls, /\/report$/);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].body.note).toBe('설치 마쳤습니다');
+    expect(sent[0].body.photos).toHaveLength(2);
+    expect(sent[0].body.photos.every((p) => p.startsWith(`${CO}/order-1/`))).toBe(true);
+    expect(row().querySelector('[aria-current="step"]').textContent).toBe('완료 보고');
+    expect(row().querySelector('[data-report-done]').textContent).toBe(
+      '완료 보고 올림 · 2026.11.09 12:00'
+    );
+    expect(button(row(), '완료 보고 올리기')).toBeUndefined();
+  });
+
+  test('완료 보고 — 영업 사원 수주가 없으면(409 no_order) 칸 안에 서버 글, 칸은 그대로 · 다른 형식 사진은 보내지 않는다', async () => {
+    const calls = await loadF({
+      factory: () => items([acceptedOffer({ work_stage: 'installed', next_stages: [] })]),
+      reportPhoto: () =>
+        fail(
+          409,
+          'no_order',
+          '영업 사원 쪽 계약(수주)을 찾지 못했습니다 — 영업 사원에게 계약을 확인해 달라고 해 주세요'
+        ),
+    });
+    await click(button(row(), '완료 보고 올리기'));
+    const form = row().querySelector('[data-form="report"]');
+    Object.defineProperty(form.querySelector('input[name="photos"]'), 'files', {
+      value: [new window.File(['g'], 'g.gif', { type: 'image/gif' })],
+      configurable: true,
+    });
+    await click(button(form, '보고 올리기'));
+    await until(() => !form.querySelector('[data-err]').hidden);
+    expect(form.querySelector('[data-err]').textContent).toBe(
+      '사진은 JPEG · PNG 만 올릴 수 있습니다.'
+    );
+    expect(posts(calls, /\/report/)).toHaveLength(0);
+    Object.defineProperty(form.querySelector('input[name="photos"]'), 'files', {
+      value: [new window.File(['a'], 'a.jpg', { type: 'image/jpeg' })],
+      configurable: true,
+    });
+    await click(button(form, '보고 올리기'));
+    await until(() => form.querySelector('[data-err]').textContent.startsWith('영업 사원 쪽'));
+    expect(row().querySelector('[data-form="report"]')).toBe(form); // 다시 그리지 않았다 (고른 사진 그대로)
+    expect(posts(calls, /\/report$/)).toHaveLength(0);
+    expect(button(form, '보고 올리기').disabled).toBe(false);
+  });
+
+  test('DB 0097 전 서버 — 받은 의뢰는 예전 그대로 (단계 · 고객 · 단추 없음)', async () => {
+    await loadF({
+      factory: () =>
+        items([
+          offer(O1, {
+            state: 'accepted',
+            can_act: false,
+            project_id: P2,
+            draft_id: `pr-${O1}`,
+            work_stage: null,
+            next_stages: [],
+            can_stage: false,
+            can_report: false,
+            install: null,
+            customer: null,
+            report: null,
+          }),
+        ]),
+    });
+    const r = row();
+    expect(r.querySelector('ol.me-steps')).toBeNull();
+    expect(r.querySelector('[data-customer]')).toBeNull();
+    expect(labels(r)).toEqual([]);
+    expect(r.querySelector('a[href="#partner-projects"]').textContent).toBe('프로젝트 보기');
+  });
+});
+
+describe('Manager — 받은 팩토리의 진행 단계를 따라간다 (2026-12-03, DB 0097)', () => {
+  const acceptedReq = (extra = {}) =>
+    req(R1, {
+      status: 'accepted',
+      label: '팩토리가 받음',
+      can_choose: false,
+      can_cancel: false,
+      factory: { company_id: F2, name: '다라 가구' },
+      work_stage: 'shipped',
+      stage_at: '2026-11-08T05:00:00Z',
+      installed_at: null,
+      done_at: null,
+      ...extra,
+    });
+
+  test('줄 위에 「다라 가구」 출고 · 때, 펼치면 팩토리 진행 막대(받음 · 생산 중 · 출고 · 설치 완료 · 완료 보고)', async () => {
+    await load({
+      list: () => ok({ ready: true, can_act: true, can_create: true, items: [acceptedReq()] }),
+      detail: () => ok({ ...detail(R1), ...acceptedReq() }),
+    });
+    const item = box().querySelector(`[data-request="${R1}"]`);
+    expect(item.querySelector('[data-work]').textContent).toBe(
+      '「다라 가구」 출고 · 2026.11.08 14:00'
+    );
+    await click(item.querySelector('[data-act="pick"]'));
+    await until(() => box().querySelector('.me-prq-detail'));
+    const d = box().querySelector('.me-prq-detail');
+    const work = d.querySelector('ol[data-work-stage]');
+    expect(work.classList.contains('me-steps--5')).toBe(true);
+    expect([...work.querySelectorAll('.me-step')].map((li) => li.textContent)).toEqual([
+      '받음',
+      '생산 중',
+      '출고',
+      '설치 완료',
+      '완료 보고',
+    ]);
+    expect(work.querySelector('[aria-current="step"]').textContent).toBe('출고');
+    expect(d.textContent).toContain('팩토리 진행');
+  });
+
+  test('완료 보고까지 — 「설치 완료 · 완료 보고 올라옴 · 때」, 옛 서버(단계 칸 없음)는 줄이 없다', async () => {
+    await load();
+    const P = window.SeganProduction;
+    expect(
+      P.workText(
+        acceptedReq({
+          work_stage: 'done',
+          done_at: '2026-11-09T03:00:00Z',
+          stage_at: '2026-11-09T03:00:00Z',
+        })
+      )
+    ).toBe('설치 완료 · 완료 보고 올라옴 · 2026.11.09 12:00');
+    expect(P.workText(acceptedReq({ work_stage: null, stage_at: null }))).toBe(
+      '「다라 가구」 받음'
+    );
+    const old = acceptedReq();
+    delete old.work_stage;
+    expect(P.workText(old)).toBe('');
+    expect(P.workText(heldReq(R1, { work_stage: null }))).toBe('');
+    expect(P.WORK_STEPS.map((s) => s[1])).toEqual(
+      window.SeganFactoryRequests.WORK_STEPS.map((s) => s[1])
+    );
   });
 });

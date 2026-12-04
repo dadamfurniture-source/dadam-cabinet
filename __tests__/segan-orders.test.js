@@ -1646,6 +1646,47 @@ describe('상세 — 설치 · A/S 완료 보고', () => {
     expect(link.getAttribute('href')).toBe('../admin/work-reports.html?order=' + O1);
   });
 
+  test('제작 의뢰를 받은 팩토리가 올린 완료 보고 — 「〇〇 팩토리가 올림」 (DB 0097 factory { name })', async () => {
+    await load({
+      reports: () =>
+        ok({
+          ready: true,
+          can_report: false,
+          items: [
+            {
+              created_at: '2026-12-03T05:30:00Z',
+              label: '설치 완료',
+              kind: 'install_done',
+              note: '설치 마쳤습니다',
+              photo_urls: ['https://img.example/a.jpg'],
+              factory: { name: '다라 가구' },
+            },
+            {
+              created_at: '2026-12-02T05:30:00Z',
+              label: '설치 완료',
+              kind: 'install_done',
+              note: null,
+              photo_urls: [],
+              factory: { name: null },
+            },
+            {
+              created_at: '2026-12-01T05:30:00Z',
+              label: 'A/S 완료',
+              kind: 'as_done',
+              note: '실리콘 다시',
+              photo_urls: [],
+            },
+          ],
+        }),
+    });
+    await open(O1);
+    expect(lines(part('report'))).toEqual([
+      '설치 완료2026.12.03 14:30 · 다라 가구 팩토리가 올림 · 설치 마쳤습니다사진 1',
+      '설치 완료2026.12.02 14:30 · 팩토리가 올림',
+      'A/S 완료2026.12.01 14:30 · 실리콘 다시',
+    ]);
+  });
+
   test('없으면 없다고 · 칸이 없는 서버 · 못 읽었을 때', async () => {
     await load();
     await open(O1);
