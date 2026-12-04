@@ -24,6 +24,11 @@
  *   (src/my-schedules.js). 확인 칸(0079) · 요청 칸(0082)이 없으면 그 값은 null. install_at 은 예전 그대로 둔다.
  *   설치 완료 보고 reports [{ created_at, note, photos(서명 주소 1시간), by }] — 프로젝트 수주의 install_done 보고, 최신 3개
  *   (제작 의뢰를 받은 팩토리가 쓴 보고면 by = 그 팩토리 이름 — 2026-12-03 대표님 답 ④, DB 0097).
+ *   고객 확인서 confirmations [{ id, title, sent_at, expires_at, status, decided_at, url }] (2026-12-04 전체 워크플로우 4차)
+ *   — 프로젝트 설계마다 업체가 보낸 가장 새 살아 있는 확인서(거둔 것 · 새 판에 밀린 것 뺌), 새 것부터 MY_CONFIRMATIONS_MAX 장.
+ *   status: sent(답 기다림) · approved(승인) · change_requested(수정 요청) · expired(답 없이 기한 지남).
+ *   url 은 지금 늘 null — 공개 확인서 링크의 토큰은 발행 때 한 번만 주고 DB 에는 해시만 남는다(share.js · documents.js).
+ *   다시 만들 수 없어 고객은 문자로 받은 링크로 연다. 고객 이름 · PIN · 금액 칸은 읽지 않는다.
  */
 
 import {
@@ -162,6 +167,8 @@ export async function acceptConsultation(env, { user, consultationId, body }) {
 
 /** 한 번에 돌려주는 프로젝트 수 (최신순) */
 export const MY_PROJECTS_LIMIT = 50;
+/** 프로젝트마다 싣는 고객 확인서 수 — 설계(품목)마다 한 장 (pipeline-items.js ITEMS_MAX 와 같다) */
+export const MY_CONFIRMATIONS_MAX = 12;
 /** 프로젝트에 붙은 표를 읽을 때 한 번에 읽는 행 수 상한 */
 const LINKED_ROW_LIMIT = '500';
 
@@ -249,8 +256,10 @@ export async function listMyProjects(env, { user }) {
     selectMany(env, 'design_documents', {
       doc_type: 'eq.customer_confirmation',
       status: 'neq.revoked',
-      select: 'designs!inner(project_id)',
+      // 확인서 줄(confirmations)에 쓰는 칸까지 — 고객 이름 · PIN · 토큰 해시 · 금액은 읽지 않는다
+      select: 'id,design_id,title,status,decision,decided_at,expires_at,superseded_by,created_at,designs!inner(project_id)',
       'designs.project_id': inProjects,
+      order: 'created_at.desc',
       limit: LINKED_ROW_LIMIT,
     }),
     installsOf(env, inProjects),
@@ -293,6 +302,7 @@ export async function listMyProjects(env, { user }) {
   const payableOrder = new Set(latestOrders.filter((o) => o.company_id === hq).map((o) => o.id));
   const online = await onlineOf(env, payments.filter((p) => !p.paid_on && payableOrder.has(p.order_id)).map((p) => p.id));
   const reportsBy = await reportsOf(env, orders || [], companyName);
+  const confirmationsBy = confirmationsOf(quotes || [], Date.now());
 
   return projects.map((p) => {
     const projectOrders = ordersBy.get(p.id) || [];
@@ -334,8 +344,46 @@ export async function listMyProjects(env, { user }) {
       install_at: installAt.get(p.id) || null,
       install: installOf.get(p.id) || null,
       reports: reportsBy.get(p.id) || [],
+      confirmations: confirmationsBy.get(p.id) || [],
     };
   });
+}
+
+/** 고객이 보는 확인서 상태 — 답(승인 · 수정 요청)이 먼저, 답 없이 기한이 지났으면 expired, 아니면 sent */
+export function confirmationStatus(doc, nowMs) {
+  if (doc.decision === 'approved') return 'approved';
+  if (doc.decision === 'rejected') return 'change_requested';
+  const expires = Date.parse(doc.expires_at || '');
+  return Number.isFinite(expires) && expires <= nowMs ? 'expired' : 'sent';
+}
+
+/**
+ * 고객 확인서 줄 (순수) — Map(프로젝트 id → [{ id, title, sent_at, expires_at, status, decided_at, url }]).
+ * docs 는 새 것부터 (created_at.desc). 설계마다 가장 새 살아 있는 것 하나 — 새 판에 밀린 것(superseded · superseded_by)은 뺀다.
+ */
+export function confirmationsOf(docs, nowMs) {
+  const out = new Map();
+  const seen = new Set();
+  for (const d of docs || []) {
+    const pid = d.designs && d.designs.project_id;
+    if (!pid || !d.id || d.status === 'superseded' || d.superseded_by) continue;
+    if (seen.has(d.design_id || d.id)) continue;
+    seen.add(d.design_id || d.id);
+    if (!out.has(pid)) out.set(pid, []);
+    const list = out.get(pid);
+    if (list.length >= MY_CONFIRMATIONS_MAX) continue;
+    list.push({
+      id: d.id,
+      title: d.title || null,
+      sent_at: d.created_at || null,
+      expires_at: d.expires_at || null,
+      status: confirmationStatus(d, nowMs),
+      decided_at: d.decided_at || null,
+      // 링크 토큰은 해시만 남아 다시 만들 수 없다 — 고객은 문자로 받은 링크로 연다
+      url: null,
+    });
+  }
+  return out;
 }
 
 /** 프로젝트마다 고객에게 보이는 설치 완료 보고 수 (최신 것부터) */

@@ -476,3 +476,71 @@ test('받은 팩토리가 이끄는 수주 (DB 0097) — 영업 사원은 단계
   for (const k of ['install_date', 'factory_ready', 'factory_making', 'factory_shipped', 'factory_report', 'stage_make', 'stage_ship', 'stage_install', 'stage_report'])
     assert.ok(NEXT_LABEL[k], k);
 });
+
+test('본선 빈칸 (2026-12-04 4차) — 생산 중: 작업 배정(작업자를 쓰는 팩토리) → 설치일 정하기 → 설치로 넘기기', () => {
+  const making = (extra = {}) => base({ designs: 1, stage: 'order', order: order('in_production'), deposit: 'paid', ...extra });
+  // 작업자를 쓰는 팩토리 · 끝나지 않은 작업이 없다 — 대표 · 실장. 가는 곳은 수주 창, act 는 작업 배정 칸 표시
+  assert.deepEqual(brief(making({ people: true, work: false }), owner), ['assign_work', `order:${O}`, false, true]);
+  assert.deepEqual(brief(making({ people: true, work: false }), manager), ['assign_work', `order:${O}`, false, true]);
+  assert.deepEqual(brief(making({ people: true, work: false }), staff), ['assign_work', `order:${O}`, false, false]);
+  assert.deepEqual(next(making({ people: true, work: false })).act, { kind: 'work' });
+  assert.equal(next(making({ people: true, work: false })).label, '작업 배정');
+  assert.equal(stepOf(making({ people: true, work: false })), 'make', '단계는 그대로 생산');
+  // 작업이 있거나 · 모르거나(undefined) · Expert(people 아님)면 예전 그대로
+  assert.equal(next(making({ people: true, work: true })).key, 'deliver');
+  assert.equal(next(making({ people: true })).key, 'deliver');
+  assert.equal(next(making({ people: false, work: false })).key, 'deliver');
+  assert.equal(next(making({ work: false })).key, 'deliver');
+  // 설치 일정이 없다(false) — 「설치로 넘기기」 앞에 「설치일 정하기」 (대표 · 실장). 모르면(null · undefined) 예전 그대로
+  assert.deepEqual(brief(making({ install: false }), owner), ['install_date', `order:${O}`, false, true]);
+  assert.deepEqual(brief(making({ install: false }), staff), ['install_date', `order:${O}`, false, false]);
+  assert.equal(next(making({ install: true })).key, 'deliver');
+  assert.equal(next(making({ install: null })).key, 'deliver');
+  // 작업 배정이 설치일보다 먼저
+  assert.equal(next(making({ people: true, work: false, install: false })).key, 'assign_work');
+  assert.equal(next(making({ people: true, work: true, install: false })).key, 'install_date');
+  // 설치 중(delivered) · 접수(confirmed)에는 묻지 않는다
+  assert.equal(next(making({ people: true, work: false, install: false, order: order('delivered') })).key, 'complete');
+  assert.equal(next(making({ people: true, work: false, install: false, order: order('confirmed') })).key, 'produce');
+  // 대표 승인이 걸려 있으면 그것부터
+  assert.equal(next(making({ people: true, work: false, pending: { order_id: O, kind: 'status' } })).key, 'approve');
+  // 영업 사원(받은 팩토리가 이끄는 수주)은 예전 그대로 팩토리 단계 글
+  const led = { id: 'r1', status: 'accepted', status_at: '2026-11-20T00:00:00Z', work_stage: 'in_production', stage_at: '2026-11-20T05:00:00Z' };
+  assert.equal(next(making({ factory: false, request: led, install: true, people: true, work: false })).key, 'factory_making');
+});
+
+test('본선 빈칸 (2026-12-04 4차) — 완료: 설치 완료 보고가 없으면 「완료 보고」가 잔금보다 먼저, 보고가 있으면 잔금', () => {
+  const done = (extra = {}) =>
+    base({ designs: 1, stage: 'installed', order: order('completed', { completed_at: '2026-11-16T08:00:00Z' }), ...extra });
+  // 보고 — 대표 · 실장 · 그 프로젝트 담당자 (order-reports.js canReport)
+  assert.deepEqual(brief(done({ reported: false }), owner), ['report', `order:${O}`, false, true]);
+  assert.deepEqual(brief(done({ reported: false }), manager), ['report', `order:${O}`, false, true]);
+  assert.deepEqual(brief(done({ reported: false }), staff), ['report', `order:${O}`, false, false]);
+  assert.deepEqual(brief(done({ reported: false, assignee_id: staff.user_id }), staff), ['report', `order:${O}`, false, true]);
+  assert.equal(next(done({ reported: false })).label, '완료 보고');
+  assert.equal(next(done({ reported: false })).since, '2026-11-16T08:00:00Z');
+  assert.equal(stepOf(done({ reported: false })), 'done', '단계는 그대로 끝');
+  // 잔금보다 먼저 — 보고가 있으면 잔금
+  assert.equal(next(done({ reported: false, balance: 'unpaid' })).key, 'report');
+  assert.equal(next(done({ reported: true, balance: 'unpaid' })).key, 'balance');
+  assert.equal(next(done({ reported: true })), null);
+  // 모르면(undefined) 예전 그대로
+  assert.equal(next(done({ balance: 'unpaid' })).key, 'balance');
+  assert.equal(next(done()), null);
+  // 팩토리의 열린 A/S 가 먼저
+  assert.equal(next(done({ reported: false, as_open: 1 })).key, 'as');
+  // 영업 사원 — 받은 팩토리가 설치를 마쳤다: 팩토리가 보고한다 (기다림 글, 잔금보다 먼저)
+  const req = (work_stage) => ({ id: 'r1', status: 'accepted', status_at: '2026-11-20T00:00:00Z', work_stage, stage_at: '2026-11-20T05:00:00Z' });
+  const sales = (work_stage, extra = {}) => done({ factory: false, request: req(work_stage), install: true, ...extra });
+  assert.deepEqual(brief(sales('installed', { reported: false, balance: 'unpaid' }), owner), ['factory_report', `order:${O}`, true, false]);
+  // 완료 보고(done)까지 왔는데 보고 줄이 없다 — 영업 사원이 올린다
+  assert.deepEqual(brief(sales('done', { reported: false }), owner), ['report', `order:${O}`, false, true]);
+  // 0097 전(work_stage 없음) 영업 사원 수주도 보고가 먼저
+  assert.equal(next(sales(undefined, { reported: false })).key, 'report');
+});
+
+test('이름 — 영업 사원이 보는 팩토리 단계 글은 「제작」, 팩토리 쪽 글은 「생산」 그대로 (2026-12-04 4차)', () => {
+  assert.deepEqual([NEXT_LABEL.factory_ready, NEXT_LABEL.factory_making], ['팩토리 제작 준비', '팩토리 제작 중']);
+  assert.deepEqual([NEXT_LABEL.produce, NEXT_LABEL.stage_make, NEXT_LABEL.make], ['생산 시작', '생산 시작', '생산 화면 열기']);
+  assert.deepEqual([NEXT_LABEL.assign_work, NEXT_LABEL.report], ['작업 배정', '완료 보고']);
+});

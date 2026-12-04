@@ -117,3 +117,28 @@ test('줄 이름 — 플래너 이름의 끝 조각 · 품목 이름 · 설계 �
   assert.equal(trackLabelOf(null), '설계');
   assert.deepEqual(numberLabels(['붙박이장', '싱크대', '붙박이장', '붙박이장']), ['붙박이장', '싱크대', '붙박이장 2', '붙박이장 3']);
 });
+
+test('본선 빈칸 (2026-12-04 4차) — 줄마다 설치 일정 · 완료 보고, 작업 배정은 프로젝트 값 그대로', () => {
+  const base = { ...BASE, people: true, work: true };
+  const sink = track('draft:d-1', '싱크대', { draft_id: 'd-1', design: true, design_id: 'D1', order: order('o-1', 'completed', { completed_at: at(20) }), reported: false, touched: at(20) });
+  const ward = track('draft:d-2', '붙박이장', { draft_id: 'd-2', design: true, design_id: 'D2', order: order('o-2', 'in_production'), install: false, touched: at(21) });
+  let r = itemsOf(base, [sink, ward], OWNER, NOW);
+  // 프로젝트 = 늦은 붙박이장(생산 중 · 설치 일정 없음), 싱크대 줄은 완료 보고
+  assert.deepEqual(brief(r), ['make', 'install_date', 'order:o-2', '붙박이장']);
+  assert.deepEqual(r.items.map((x) => [x.label, x.step, x.next && x.next.key]), [
+    ['싱크대', 'done', 'report'],
+    ['붙박이장', 'make', 'install_date'],
+  ]);
+  // 그 프로젝트에 끝나지 않은 작업이 없다 — 생산 중인 줄에 작업 배정 (끝난 줄은 그대로 완료 보고)
+  r = itemsOf({ ...base, work: false }, [sink, ward], OWNER, NOW);
+  assert.deepEqual(r.items.map((x) => x.next && x.next.key), ['report', 'assign_work']);
+  // 설치 일정이 생기고 보고도 올렸다 — 설치로 넘기기, 싱크대는 할 일 없음
+  r = itemsOf(base, [{ ...sink, reported: true }, { ...ward, install: true }], OWNER, NOW);
+  assert.deepEqual(r.items.map((x) => (x.next ? x.next.key : null)), [null, 'deliver']);
+  // 붙박이장까지 끝났는데 보고가 없다 — 모두 끝난 프로젝트의 다음 할 일은 남은 줄의 완료 보고
+  r = itemsOf(base, [{ ...sink, reported: true }, { ...ward, order: order('o-2', 'completed', { completed_at: at(22) }), reported: false }], OWNER, NOW);
+  assert.deepEqual(brief(r), ['done', 'report', 'order:o-2', '붙박이장']);
+  // 값을 주지 않은 줄(예전)은 예전 그대로
+  r = itemsOf(BASE, [track('t', '싱크대', { design: true, order: order('o-3', 'in_production') })], OWNER, NOW);
+  assert.equal(r.next.key, 'deliver');
+});

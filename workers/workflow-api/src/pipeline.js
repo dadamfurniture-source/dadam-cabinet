@@ -33,7 +33,11 @@
  *   balance     'paid' | 'unpaid'(완료된 수주에 아직 안 받은 잔금 줄이 있다) | null(잔금 줄이 없다 — 묻지 않는다)
  *   request     Manager 업체의 가장 새 제작 의뢰(거둔 것 빼고) { id, status, status_at, work_stage?, stage_at? } | null
  *               work_stage — 받은 팩토리의 진행 단계 (DB 0097, null = 받음). 칸이 없으면(0097 전) 값 자체가 없다(undefined) → 예전 그대로
- *   install     그 수주 설계에 취소 아닌 설치 일정이 있다 (영업 사원이 정한 설치 날 — 받은 팩토리 따라가기에서만 쓴다)
+ *   install     그 수주 설계에 취소 아닌 설치 일정이 있다 (true · false, 묻지 않았으면 null · undefined)
+ *               받은 팩토리 따라가기(영업 사원이 정한 설치 날)와 「설치로 넘기기」 앞 「설치일 정하기」(false 일 때만)에 쓴다
+ *   people      작업자를 쓰는 팩토리다 (다담 공장 · active Agent) — 「작업 배정」을 낼 수 있다
+ *   work        그 프로젝트에 끝나지 않은 작업(work_jobs)이 있다 (모르면 undefined)
+ *   reported    완료된 그 수주에 설치 완료 보고가 있다 (모르면 undefined)
  *   work_stage  팩토리가 받은 의뢰로 생긴 프로젝트(born)의 진행 단계 (DB 0097) · stage_at. 0097 전이면 undefined → 예전 그대로
  *   pending     대표 승인을 기다리는 수주 요청 { order_id, kind } | null (걸려 있는 동안 수주 상태를 못 바꾼다)
  *   as_open     처리 중인 A/S 접수 수
@@ -58,6 +62,16 @@
  *   설치 날은 영업 사원이 정한다 — 설치 일정이 아직 없으면(설치 완료 전) 「설치일 정하기」(수주 창의 설치 칸)가 다음 할 일.
  *   완료 보고(done)까지 왔는데 수주가 아직 완료가 아니면(맞추기 실패) 예전 단추로 돌아간다 — 영업 사원이 마무리할 수 있게.
  *   팩토리 쪽(받은 의뢰로 생긴 프로젝트)은 단계를 따라 「생산 시작 → 출고 → 설치 완료 → 완료 보고 올리기」(제작 의뢰함 p-make).
+ *
+ * 본선 빈칸 (2026-12-04 전체 워크플로우 4차 — 공장이 직접 하는 길)
+ *   작업 배정   생산 중(in_production)인 수주인데 그 프로젝트에 끝나지 않은 작업(work_jobs — 끝 · 마감 · 취소 아닌 것)이 없으면
+ *              작업자를 쓰는 팩토리(다담 공장 · active Agent — work-shifts.js canHoldPeople)는 「작업 배정」이 먼저다 (대표 · 실장).
+ *              facts.people = 작업자를 쓰는 팩토리 · facts.work = 끝나지 않은 작업이 있다 (모르면 undefined → 예전 그대로).
+ *              Expert 팩토리 · 영업 사원은 예전 그대로.
+ *   설치일 먼저 「설치로 넘기기」 앞에 그 수주 설계의 설치 일정(취소 아닌 installation)이 없으면 「설치일 정하기」 (install === false 일 때만).
+ *   완료 보고   완료된 수주에 설치 완료 보고(order_reports install_done)가 없으면 잔금보다 먼저 「완료 보고」 — 수주 창의 보고 칸.
+ *              보고는 대표 · 실장 · 그 프로젝트 담당자 (order-reports.js canReport). facts.reported (모르면 undefined → 예전 그대로).
+ *              받은 팩토리가 설치를 마친 영업 사원 수주(완료 보고 기다림)는 팩토리가 보고한다 — 「완료 보고 기다림」 글 그대로.
  */
 
 import { ASSIGNMENT_TTL_HOURS } from './distribution/rules.js';
@@ -100,9 +114,10 @@ export const NEXT_LABEL = Object.freeze({
   factory_design: '받은 설계 열기',
   make: '생산 화면 열기', // DB 0097 전 — 받은 의뢰 프로젝트
   // 받은 팩토리 따라가기 (DB 0097) — 영업 사원 쪽은 글로, 설치 날만 영업 사원이 정한다
+  // 영업 사원이 보는 글이라 「제작」 (2026-12-04 4차 — 팩토리 쪽 글은 「생산」 그대로)
   install_date: '설치일 정하기',
-  factory_ready: '팩토리 생산 준비',
-  factory_making: '팩토리 생산 중',
+  factory_ready: '팩토리 제작 준비',
+  factory_making: '팩토리 제작 중',
   factory_shipped: '팩토리 출고 · 설치 준비',
   factory_report: '설치 완료 · 완료 보고 기다림',
   // 받은 팩토리 쪽 — 제작 의뢰함(p-make)의 단계 단추
@@ -110,8 +125,10 @@ export const NEXT_LABEL = Object.freeze({
   stage_ship: '출고',
   stage_install: '설치 완료',
   stage_report: '완료 보고 올리기',
+  assign_work: '작업 배정', // 생산 중인데 작업이 없다 — 작업자를 쓰는 팩토리 (2026-12-04 4차)
   deliver: '설치로 넘기기', // 생산이 끝나 설치 기사가 싣고 간다 (2026-12-02 대표님 — 예전 「배송으로 넘기기」)
   complete: '설치 완료 처리',
+  report: '완료 보고', // 완료된 수주에 설치 완료 보고가 없다 — 잔금보다 먼저 (2026-12-04 4차)
   balance: '잔금 입금 적기',
   hold_due: '보류 — 다시 볼 날입니다',
   as: 'A/S 접수 보기',
@@ -211,7 +228,8 @@ const REQUEST_KEYS = ['request', 'hq', 'choose', 'factory', 'start'];
  *           sheet(그 프로젝트의 창 — 보류를 다시 볼 날) · visit(그 프로젝트 줄의 실측 칸).
  *           주소는 화면이 만든다 (서버는 앱 주소를 모른다).
  *   act     그 자리에서 하는 일 — { kind: 'order', document_id } (계약 만들기 = POST /documents/:id/order) ·
- *           { kind: 'visit_done' } (실측 완료 처리 = PATCH /company/projects/:id/visit)
+ *           { kind: 'visit_done' } (실측 완료 처리 = PATCH /company/projects/:id/visit) ·
+ *           { kind: 'work' } (작업 배정 — 그 프로젝트의 「작업 배정」 칸. go 는 수주 창이다)
  *   at      그 일의 날짜 · 시각 (실측 예정 · 실측 완료 처리 — 화면이 「실측 11.25 14:00 예정」을 적는다)
  *   wait    남(고객 · 대표 · 본사 · 팩토리)을 기다리는 중 — 단추가 아니라 글로 적는다
  *   since   이 상태가 시작된 때 (모르면 null) — 화면이 「N일째」를 적는다
@@ -262,10 +280,18 @@ function coreStep(facts, viewer, nowMs) {
     if (order.status === 'completed' || f.stage === 'installed') {
       // 고객이 기다리는 A/S 가 먼저다
       if (f.as_open > 0 && f.factory) return make('as', 'p-as');
+      const done = factoryLed(f);
+      // 설치 완료 보고가 아직 없다 — 잔금보다 먼저 (2026-12-04 4차). 수주 창의 보고 칸 · 대표 · 실장 · 그 프로젝트 담당자.
+      //   받은 팩토리가 설치를 마친 수주는 팩토리가 보고한다 — 기다림 글
+      if (order.status === 'completed' && f.reported === false) {
+        if (done && done.work_stage === 'installed')
+          return make('factory_report', go, { wait: true, since: str(done.stage_at), allowed: false });
+        const mine = !!v.user_id && f.assignee_id === v.user_id;
+        return make('report', go, { since: str(order.completed_at), allowed: manage || mine });
+      }
       // 설치는 끝났는데 안 받은 잔금 줄이 남았다 — 수주 창의 수금 칸으로 (2026-11-21 뒤 공정. 잔금 줄이 없으면 묻지 않는다)
       if (f.balance === 'unpaid') return make('balance', go, { since: str(order.completed_at), allowed: manage });
       // 받은 팩토리가 설치를 마쳤다 — 완료 보고를 기다린다 (DB 0097)
-      const done = factoryLed(f);
       if (done && done.work_stage === 'installed')
         return make('factory_report', go, { wait: true, since: str(done.stage_at), allowed: false });
       return null;
@@ -284,7 +310,15 @@ function coreStep(facts, viewer, nowMs) {
       return make(key, go, { wait: true, since, allowed: false });
     }
     if (order.status === 'delivered') return make('complete', go, { since: str(order.delivered_at) });
-    if (order.status === 'in_production') return make('deliver', go);
+    if (order.status === 'in_production') {
+      // 작업자를 쓰는 팩토리인데 끝나지 않은 작업이 없다 — 「작업 배정」부터 (대표 · 실장, 2026-12-04 4차).
+      //   앱의 다음 할 일 단추가 아직 작업 배정 칸을 열지 못해 가는 곳은 수주 창 — act.kind 'work' 는 화면이 칸을 열 때 쓸 표시
+      if (f.people === true && f.work === false)
+        return make('assign_work', go, { act: { kind: 'work' }, allowed: manage });
+      // 설치 일정이 없으면 「설치일 정하기」가 「설치로 넘기기」보다 먼저 (묻지 않았으면 — null · undefined — 예전 그대로)
+      if (f.install === false) return make('install_date', go, { allowed: manage });
+      return make('deliver', go);
+    }
     // 접수(confirmed)
     const request = !f.factory ? obj(f.request) : null;
     // 영업 사원 — 본사 추천이 왔으면 고르기가 먼저다 (답 기한이 있다)

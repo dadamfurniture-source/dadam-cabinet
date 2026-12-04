@@ -500,7 +500,8 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
       if (r) return r;
     }
     // 실측 일정(DB 0079) · 고객 초대(DB 0082) — 시험이 표를 넣지 않았으면 「없는 표」로 답한다 (적용 전과 같다)
-    if (!db[table] && (table === 'project_visits' || table === 'customer_invites' || table === 'project_files' || table === 'project_measures'))
+    // 작업(work_jobs) — 프로젝트 한 길의 「작업 배정」(2026-12-04 4차)이 묻는다. 넣지 않은 시험은 모름(예전 그대로)
+    if (!db[table] && (table === 'project_visits' || table === 'customer_invites' || table === 'project_files' || table === 'project_measures' || table === 'work_jobs'))
       return json({ code: '42P01', message: `relation "public.${table}" does not exist` }, 404);
     if (!db[table]) throw new Error(`fake: 모르는 표 ${table}`);
     const reply = (rows, status) =>
