@@ -1459,7 +1459,7 @@ describe('팩토리 — 미리 받기 · 제작 대기 (2026-12-02, DB 0088)', (
     const a = row.querySelector('a[data-preview]');
     expect(a.textContent).toBe('미리 보기 설계 열기');
     expect(a.getAttribute('href')).toBe(base + `?draft=pv-${O1}`);
-    expect([...row.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['못 받음', '제작의뢰서 미리보기']);
+    expect([...row.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['제작의뢰서 미리보기', '못 받음']);
     expect(row.querySelector('a[href="#partner-projects"]')).toBeNull(); // 프로젝트는 제작 시작 뒤에
     await flush();
     expect(gets(calls, '/company/projects').length).toBe(before);
