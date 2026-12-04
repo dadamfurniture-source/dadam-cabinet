@@ -20,7 +20,8 @@
          프로젝트 관리  상담 · 설계 · 견적 · 계약 · 생산 · 설치 · A/S — 일 차례대로 (2026-11-21 대표님 「설계 먼저」, 옛 「영업」 줄을 나눴다).
                         줄 하나가 화면 여럿을 묶는다 (SUBS, 화면 위 구역 단추 #meParts). 줄 오른쪽에 그 단계의 수 (ROW_COUNT · paintCounts):
                         상담 = #p-consult, 견적 · 계약 = 견적 #p-quote · 계약 · 수금 · 고객(수금 · 고객은 업체만), 설계 = #p-design (+ 플래너 단추),
-                        생산 = #p-make · 생산 계획 #p-plan (다담 공장) · 외주 발주 #p-outsource · 생산 설정 #p-config, 설치 = #p-install, A/S = #p-as. 고객은 「상담 · 계약」 · 「제작」 이라 적는다 (data-customer).
+                        생산 = #p-make · 생산 계획 #p-plan (다담 공장) · 외주 발주 #p-outsource · 생산 설정 #p-config, 설치 = #p-install, A/S = #p-as,
+                        휴지통 = #p-trash (지운 프로젝트 · 설계 30일 · 되살리기 — #trashList, segan/trash.js, 프로젝트 목록을 보는 업체 구성원). 고객은 「상담 · 계약」 · 「제작」 이라 적는다 (data-customer).
                         고객: 상담 = 내 상담 내역, 견적 ~ 설치 = 내 프로젝트를 그 단계로 거름, A/S = 내 A/S 접수
                         업체: 상담 = 배정 상담 · 상담 단계 프로젝트 · 상담 설정 (팩토리 = 다담 공장 · Expert · Agent,
                         Manager 는 상담 단계 프로젝트만), 견적 ~ 설치 = 업체 프로젝트를 그 단계로 거름,
@@ -598,6 +599,13 @@
       parts: ['outsourceOrders'],
       label: 'outsourceOrdersTitle',
     },
+    // 프로젝트 관리 › 휴지통 (프로젝트 목록을 보는 업체 구성원) — 지운 프로젝트 · 설계 30일 · 되살리기 (segan/trash.js)
+    'p-trash': {
+      title: '휴지통',
+      section: 'partner',
+      parts: ['trashList'],
+      label: 'trashListTitle',
+    },
     // 생산 › 생산 설정 (다담 공장 · 협력업체 대표 · 실장) — 표준시간 · 인력 · 견적 원가 (segan/production-settings.js)
     'p-config': {
       title: '생산 설정',
@@ -796,6 +804,7 @@
     'pj-make': ['p-make', 'p-plan', 'p-outsource', 'p-config'],
     'pj-install': ['p-install'],
     'pj-as': ['p-as'],
+    'pj-trash': ['p-trash'],
   };
   var MEMBER_PARTS = ['p-collect', 'p-customers']; // 업체 구성원만 (수금 = 수금 표 · 고객 = 고객 목록)
   // 왼쪽 메뉴 줄의 수 — 프로젝트 관리 하위 줄마다 셀 단계 (2026-11-21 대표님 「숫자를 왼쪽 패널에」 — 대시보드 단계 칸을 대신한다).
@@ -859,6 +868,7 @@
     'partnerConsultSettings',
     'siteAs',
     'as',
+    'trashList',
     'meBooks',
   ];
   var GROUPS = ['meGroupWork', 'meGroupManage', 'meGroupMine'];
@@ -1647,6 +1657,9 @@
         if (!v.member) return shown('meProjectSection') || shown('meAsSection');
         // 영업 사원 업체(Manager 등급)의 A/S 는 아직 「준비 중」 글뿐이라 줄을 내지 않는다 (2026-11-23 대표님)
         return v.factory && shown('as');
+      // 휴지통 — 프로젝트 목록을 보는 업체 구성원, 칸을 읽었을 때만 (segan/trash.js)
+      case 'pj-trash':
+        return v.member && !v.platform && available('p-trash');
       // 구매 · 재고 — 준비 중 (Expert 이상 · 공장)
       case 'stock-board':
       case 'stock-scrap':
@@ -1968,6 +1981,7 @@
     var CoWorkers = window.SeganCompanyWorkers;
     var Settings = window.SeganProductionSettings;
     var Outsource = window.SeganOutsourceOrders;
+    var Trash = window.SeganTrash;
     var Vendors = window.SeganCounterparties;
     var Stock = window.SeganStock;
     var Offcuts = window.SeganStockOffcuts;
@@ -2014,6 +2028,8 @@
           synced(CoWorkers && CoWorkers.load ? CoWorkers.load(auth.sb, auth.session, me) : null),
           // 외주 발주 = 다담 공장 · Expert · Agent 업체 구성원 (segan/outsource-orders.js — 생산 › 외주 발주 화면)
           synced(Outsource && Outsource.load ? Outsource.load(auth.sb, auth.session, me) : null),
+          // 휴지통 = 프로젝트 목록을 보는 업체 구성원 (segan/trash.js — 프로젝트 관리 › 휴지통 화면)
+          synced(Trash && Trash.load ? Trash.load(auth.sb, auth.session, me) : null),
           // 거래처 · 공급처 = 다담 공장 · Expert · Agent 업체의 대표 · 실장 (segan/counterparties.js — 구매 · 재고 › 거래처 · 공급처 화면)
           synced(Vendors && Vendors.load ? Vendors.load(auth.sb, auth.session, me) : null),
           // 재고(기본 자재 · 철물) = 다담 공장 · Expert · Agent 업체 구성원 (segan/stock.js — 구매 · 재고 › 기본 자재 · 철물 화면)

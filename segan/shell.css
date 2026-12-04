@@ -4076,6 +4076,40 @@ button.sm-num[aria-pressed='true'] {
   margin-top: 0;
 }
 
+/* 업체 › 휴지통 (#trashList — segan/trash.js) — 지운 프로젝트 · 설계 줄 · 되살리기.
+   줄은 상담 줄(.me-cs-item · .me-c-main), 단추는 .mk-btn 그대로 — 남은 날만 오른쪽에 */
+.tr-list {
+  margin-top: 12px;
+}
+
+.tr-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tr-item .me-c-main b {
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.tr-left {
+  flex: none;
+  font-size: 12px;
+  color: var(--v5-tan);
+}
+
+.tr-note {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 300;
+  line-height: 1.6;
+  color: var(--v5-ink-60);
+  overflow-wrap: anywhere;
+}
+
 /* 업체 › 거래처 · 공급처 (#counterparties — segan/counterparties.js) — 넣는 칸 · 거래처 줄 · 공급처 줄.
    칸은 생산 설정(.ps-grid · .ps-field · .ps-bar), 줄은 상담 줄(.me-cs-item)과 같은 것을 쓴다 */
 .cp-form {
@@ -6662,7 +6696,8 @@ a.ch-row:focus-visible .ch-label {
   color: var(--v5-tan);
 }
 
-.pj-status {
+.pj-status,
+.pj-trash {
   margin-top: 12px;
   padding: 14px 0 2px;
   border-top: 1px solid var(--v5-line);
