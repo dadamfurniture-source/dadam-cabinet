@@ -31,7 +31,10 @@
  *   dead_order  승인된 그 확인서의 수주가 취소됐다 (다시 만들 수 없다 — 문서 하나에 수주 하나)
  *   deposit     'paid'(계약금 줄이 입금됨) | 'unpaid'(계약금 줄이 있는데 아직) | null(계약금 줄이 없다)
  *   balance     'paid' | 'unpaid'(완료된 수주에 아직 안 받은 잔금 줄이 있다) | null(잔금 줄이 없다 — 묻지 않는다)
- *   request     Manager 업체의 가장 새 제작 의뢰(거둔 것 빼고) { id, status, status_at } | null
+ *   request     Manager 업체의 가장 새 제작 의뢰(거둔 것 빼고) { id, status, status_at, work_stage?, stage_at? } | null
+ *               work_stage — 받은 팩토리의 진행 단계 (DB 0097, null = 받음). 칸이 없으면(0097 전) 값 자체가 없다(undefined) → 예전 그대로
+ *   install     그 수주 설계에 취소 아닌 설치 일정이 있다 (영업 사원이 정한 설치 날 — 받은 팩토리 따라가기에서만 쓴다)
+ *   work_stage  팩토리가 받은 의뢰로 생긴 프로젝트(born)의 진행 단계 (DB 0097) · stage_at. 0097 전이면 undefined → 예전 그대로
  *   pending     대표 승인을 기다리는 수주 요청 { order_id, kind } | null (걸려 있는 동안 수주 상태를 못 바꾼다)
  *   as_open     처리 중인 A/S 접수 수
  *   visit_ready 실측 일정 표가 있다 (DB 0079) — 아니면 실측 단계 없이 지금처럼
@@ -47,6 +50,14 @@
  *       next.request_note = { key, label, since, until } 로 곁에 한 줄 적는다 — 내 일을 가리지 않는다
  *       (예전에는 계약금 전 「팩토리 답 기다림」이 「계약금 입금 적기」에 가려 보이지 않았다).
  *   until 은 팩토리 답 기한 — 고른 때 + ASSIGNMENT_TTL_HOURS (production-requests/common.js OFFER_TTL_HOURS 와 같다)
+ *
+ * 받은 팩토리 따라가기 (2026-12-03 대표님 답 — 전체 워크플로우 3차, DB 0097)
+ *   제작 의뢰를 받은 팩토리가 설치까지 한다. 영업 사원 수주는 팩토리 단계를 따라 서버가 옮긴다 (production-requests/stage.js).
+ *   그래서 받은 의뢰(accepted)가 있는 영업 사원 수주에는 「생산 시작 · 설치로 넘기기 · 설치 완료 처리」 단추를 내지 않고
+ *   팩토리 단계를 글로 적는다 — 팩토리 생산 준비 · 생산 중 · 출고 · 설치 준비 · 설치 완료 · 완료 보고 기다림.
+ *   설치 날은 영업 사원이 정한다 — 설치 일정이 아직 없으면(설치 완료 전) 「설치일 정하기」(수주 창의 설치 칸)가 다음 할 일.
+ *   완료 보고(done)까지 왔는데 수주가 아직 완료가 아니면(맞추기 실패) 예전 단추로 돌아간다 — 영업 사원이 마무리할 수 있게.
+ *   팩토리 쪽(받은 의뢰로 생긴 프로젝트)은 단계를 따라 「생산 시작 → 출고 → 설치 완료 → 완료 보고 올리기」(제작 의뢰함 p-make).
  */
 
 import { ASSIGNMENT_TTL_HOURS } from './distribution/rules.js';
@@ -87,7 +98,18 @@ export const NEXT_LABEL = Object.freeze({
   factory: '팩토리 답 기다림',
   start: '제작 시작(계약금 완료)', // 팩토리가 미리 받은 의뢰(제작 대기)를 계약금 뒤에 정식 의뢰로 (2026-12-02 대표님, DB 0088)
   factory_design: '받은 설계 열기',
-  make: '생산 화면 열기',
+  make: '생산 화면 열기', // DB 0097 전 — 받은 의뢰 프로젝트
+  // 받은 팩토리 따라가기 (DB 0097) — 영업 사원 쪽은 글로, 설치 날만 영업 사원이 정한다
+  install_date: '설치일 정하기',
+  factory_ready: '팩토리 생산 준비',
+  factory_making: '팩토리 생산 중',
+  factory_shipped: '팩토리 출고 · 설치 준비',
+  factory_report: '설치 완료 · 완료 보고 기다림',
+  // 받은 팩토리 쪽 — 제작 의뢰함(p-make)의 단계 단추
+  stage_make: '생산 시작',
+  stage_ship: '출고',
+  stage_install: '설치 완료',
+  stage_report: '완료 보고 올리기',
   deliver: '설치로 넘기기', // 생산이 끝나 설치 기사가 싣고 간다 (2026-12-02 대표님 — 예전 「배송으로 넘기기」)
   complete: '설치 완료 처리',
   balance: '잔금 입금 적기',
@@ -106,6 +128,16 @@ const KST_MS = 9 * 3600 * 1000;
 
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
 const str = (v) => (typeof v === 'string' && v ? v : null);
+
+/**
+ * 영업 사원 수주를 받은 팩토리가 이끄나 — 받은(accepted) 제작 의뢰이고 진행 단계 칸이 있다(DB 0097) → 그 의뢰 | null.
+ * 완료 보고(done)까지 끝났으면 이끄는 일은 끝났다 (null — 수주가 덜 옮겨졌으면 예전 단추로 마무리).
+ */
+function factoryLed(f) {
+  const request = !f.factory ? obj(f.request) : null;
+  if (!request || request.status !== 'accepted' || request.work_stage === undefined) return null;
+  return request.work_stage === 'done' ? null : request;
+}
 /** 한국 날짜 'YYYY-MM-DD' */
 const kstDay = (ms) => new Date(ms + KST_MS).toISOString().slice(0, 10);
 
@@ -119,6 +151,9 @@ export function stepOf(facts) {
   const order = obj(f.order);
   if (order) {
     if (order.status === 'completed') return 'done';
+    // 받은 팩토리가 출고한 뒤면 「설치」 (수주 맞추기가 빠졌어도 팩토리 단계를 따라간다)
+    const led = factoryLed(f);
+    if (led && (led.work_stage === 'shipped' || led.work_stage === 'installed')) return 'install';
     if (order.status === 'delivered') return 'install';
     if (order.status === 'in_production') return 'make';
     // 접수 — 영업 사원(Manager 업체)이 제작 의뢰를 냈으면 생산으로 넘어간 것으로 본다.
@@ -127,7 +162,12 @@ export function stepOf(facts) {
     return request && (f.deposit === 'paid' || request.status === 'accepted') ? 'make' : 'contract';
   }
   if (f.stage === 'installed') return 'done';
-  if (f.born) return 'make';
+  if (f.born) {
+    // 받은 팩토리의 진행 단계 (DB 0097) — 설치 완료면 「설치」, 완료 보고면 「끝」. 0097 전이면 예전 그대로 「생산」
+    if (f.work_stage === 'installed') return 'install';
+    if (f.work_stage === 'done') return 'done';
+    return 'make';
+  }
   if (obj(f.quote) || f.stage === 'quote') return 'quote';
   if (f.designs > 0 || obj(f.draft) || f.stage === 'design' || f.stage === 'render') return 'design';
   // 실측 — 일정을 잡았거나 끝냈으면 「실측」 (설계가 생기면 위에서 「설계」로 넘어간다)
@@ -224,7 +264,24 @@ function coreStep(facts, viewer, nowMs) {
       if (f.as_open > 0 && f.factory) return make('as', 'p-as');
       // 설치는 끝났는데 안 받은 잔금 줄이 남았다 — 수주 창의 수금 칸으로 (2026-11-21 뒤 공정. 잔금 줄이 없으면 묻지 않는다)
       if (f.balance === 'unpaid') return make('balance', go, { since: str(order.completed_at), allowed: manage });
+      // 받은 팩토리가 설치를 마쳤다 — 완료 보고를 기다린다 (DB 0097)
+      const done = factoryLed(f);
+      if (done && done.work_stage === 'installed')
+        return make('factory_report', go, { wait: true, since: str(done.stage_at), allowed: false });
       return null;
+    }
+    // 받은 팩토리가 이끄는 수주 (DB 0097) — 생산 · 설치 단추 대신 팩토리 단계를 글로. 설치 날은 영업 사원이 정한다
+    const led = factoryLed(f);
+    if (led) {
+      const stage = led.work_stage || null;
+      const since = str(led.stage_at) || str(led.status_at);
+      // 계약금이 비었으면 예전처럼 그것부터 (접수 상태일 때만 — 팩토리 단계가 수주를 옮기려면 계약금이 있어야 한다)
+      if (order.status === 'confirmed' && f.deposit !== 'paid')
+        return make('deposit', go, { since: str(order.ordered_at), allowed: manage });
+      if (stage === 'installed') return make('factory_report', go, { wait: true, since, allowed: false });
+      if (!f.install) return make('install_date', go, { since, allowed: manage });
+      const key = stage === 'shipped' ? 'factory_shipped' : stage === 'in_production' ? 'factory_making' : 'factory_ready';
+      return make(key, go, { wait: true, since, allowed: false });
     }
     if (order.status === 'delivered') return make('complete', go, { since: str(order.delivered_at) });
     if (order.status === 'in_production') return make('deliver', go);
@@ -255,8 +312,22 @@ function coreStep(facts, viewer, nowMs) {
 
   // 2) 팩토리가 받은 제작 의뢰로 생긴 프로젝트 — 받은 설계를 열어 앱으로 보내고(지시서), 생산 화면으로
   if (f.born) {
-    if (!(f.designs > 0)) return make('factory_design', plannerGo(f), { allowed: manage });
-    return make('make', 'p-make');
+    const stage = f.work_stage;
+    // DB 0097 전 — 예전 그대로 (받은 설계 열기 → 생산 화면 열기)
+    if (stage === undefined) {
+      if (!(f.designs > 0)) return make('factory_design', plannerGo(f), { allowed: manage });
+      return make('make', 'p-make');
+    }
+    if (stage === 'done') return null;
+    if (!stage && !(f.designs > 0)) return make('factory_design', plannerGo(f), { allowed: manage });
+    const since = str(f.stage_at);
+    // 설치 완료 — 완료 보고는 대표 · 실장 · 그 프로젝트 담당자 (production-requests/stage.js)
+    if (stage === 'installed') {
+      const mine = !!v.user_id && f.assignee_id === v.user_id;
+      return make('stage_report', 'p-make', { since, allowed: manage || mine });
+    }
+    const key = !stage ? 'stage_make' : stage === 'in_production' ? 'stage_ship' : 'stage_install';
+    return make(key, 'p-make', { since, allowed: manage });
   }
 
   // 3) 견적(고객 확인서)이 나갔다

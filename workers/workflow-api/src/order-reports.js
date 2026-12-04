@@ -5,7 +5,9 @@
  *
  *   POST /orders/:orderId/reports/photo   사진 한 장 (본문 = JPEG · PNG) → { photo_path } — 보고에 붙인다
  *   POST /orders/:orderId/reports         { kind: install_done | as_done, note?, photo_paths? } → 보고 한 줄
- *   GET  /orders/:orderId/reports         그 수주의 보고 (최신순, 사진은 서명 주소 1시간)
+ *   GET  /orders/:orderId/reports         그 수주의 보고 (최신순, 사진은 서명 주소 1시간).
+ *     제작 의뢰를 받은 팩토리가 쓴 줄(DB 0097 factory_company_id — production-requests/stage.js 가 영업 사원 수주에 적는다)은
+ *     factory { name } 이 붙는다. 칸이 없으면(0097 전) 예전 칸만 읽는다
  *     보고 · 사진: 그 팩토리의 대표 · 실장, 또는 그 수주 프로젝트의 담당자 (DB 0042 projects.assignee_id)
  *     보기: 그 수주를 볼 수 있는 사람 (설계 접근 — orders.js orderAccess)
  *   GET  /admin/order-reports?days=       본사 관리자 — 모든 팩토리의 최근 보고 (팩토리 이름 · 주문번호 · 종류 · 메모 · 사진)
@@ -93,6 +95,14 @@ export function reportOf(body, order) {
 /** POST /orders/:orderId/reports/photo — 본문 = 사진 */
 export async function addReportPhoto(env, { user, params, request }) {
   const order = await reportableOrder(env, user, params.orderId);
+  return storeReportPhoto(env, request, order);
+}
+
+/**
+ * 사진 한 장을 그 수주의 경로(<업체 id>/<수주 id>/<uuid>.jpg|png)에 올린다 → { photo_path }.
+ * 받은 팩토리의 완료 보고(production-requests/stage.js)도 영업 사원 수주의 경로로 같은 길을 쓴다.
+ */
+export async function storeReportPhoto(env, request, order) {
   const bytes = await readBodyCapped(request, PHOTO_MAX_BYTES);
   if (!bytes.byteLength) throw new ValidationError('사진 본문이 비었습니다', { code: 'empty' });
   const img = sniffImage(bytes);
@@ -169,7 +179,7 @@ export async function learnConsentOf(env, orders) {
 }
 
 /** 줄들의 사진 → 서명 주소 (1시간) — 실패하면 주소 없이 */
-async function signPhotos(env, rows) {
+export async function signPhotos(env, rows) {
   const paths = rows.flatMap((r) => (Array.isArray(r.photos) ? r.photos : []));
   let urls = new Map();
   if (paths.length) {
@@ -186,26 +196,50 @@ async function signPhotos(env, rows) {
 export async function listOrderReports(env, { user, params }) {
   const orderId = assertUuid(params.orderId, '수주 id');
   const { order } = await orderAccess(env, orderId, user);
-  let rows;
-  try {
-    rows = (await selectMany(env, 'order_reports', {
+  // 받은 팩토리가 쓴 줄 (DB 0097 factory_company_id) — 칸이 없으면 예전 칸만
+  const read = (select) =>
+    selectMany(env, 'order_reports', {
       order_id: `eq.${order.id}`,
       company_id: `eq.${order.company_id}`,
-      select: 'id,kind,note,photos,reported_by,created_at',
+      select,
       order: 'created_at.desc',
       limit: '100',
-    })) || [];
+    });
+  const base = 'id,kind,note,photos,reported_by,created_at';
+  let rows;
+  try {
+    try {
+      rows = (await read(`${base},factory_company_id`)) || [];
+    } catch (e) {
+      if (!isMissingRelation(e)) throw e;
+      rows = (await read(base)) || [];
+    }
   } catch (e) {
     if (isMissingRelation(e)) return { ready: false, can_report: false, items: [] };
     throw e;
   }
   const photosOf = await signPhotos(env, rows);
   const learn = await learnConsentOf(env, [order]);
+  const factoryIds = [...new Set(rows.map((r) => r.factory_company_id).filter(Boolean))];
+  const factories = factoryIds.length
+    ? (await selectMany(env, 'companies', { id: `in.(${factoryIds.join(',')})`, select: 'id,name' })) || []
+    : [];
+  const factoryName = new Map(factories.map((c) => [c.id, c.name || null]));
   return {
     ready: true,
     can_report: await canReport(env, user, order),
     learn_ok: learn.get(order.id),
-    items: rows.map((r) => ({ id: r.id, kind: r.kind, label: REPORT_KIND_LABEL[r.kind] || r.kind, note: r.note || null, photo_urls: photosOf(r), created_at: r.created_at, mine: r.reported_by === user.id })),
+    items: rows.map((r) => ({
+      id: r.id,
+      kind: r.kind,
+      label: REPORT_KIND_LABEL[r.kind] || r.kind,
+      note: r.note || null,
+      photo_urls: photosOf(r),
+      created_at: r.created_at,
+      mine: r.reported_by === user.id,
+      // 받은 팩토리가 올린 완료 보고 — 쓴 팩토리 이름 (영업 사원 화면에 「팩토리 보고」로)
+      ...(r.factory_company_id ? { factory: { name: factoryName.get(r.factory_company_id) || null } } : {}),
+    })),
   };
 }
 

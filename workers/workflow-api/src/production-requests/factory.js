@@ -4,6 +4,9 @@
  *
  *   GET  /factory/production-requests             우리에게 온 의뢰 (고른 줄만 — 추천만 되고 안 골린 것은 보이지 않는다)
  *   POST /factory/production-requests/:id/accept  미리 받기 → { request_id, status: 'held', preview_draft_id } (DB 0088 전에는 받기 → 바로 accepted)
+ *     받은 의뢰(제작 시작 뒤, DB 0097)에는 진행 단계 work_stage · stage_at · installed_at · done_at · next_stages · can_stage · can_report,
+ *     영업 사원이 정한 설치 날 install, 고객 customer { name, phone, address }, 우리가 올린 완료 보고 report (stage.js factoryExtrasOf)
+ *   POST /factory/production-requests/:id/stage · …/report · …/report/photo  진행 단계 · 완료 보고 (stage.js)
  *   POST /factory/production-requests/:id/decline { reason? } 못 받음 (답 기다림 · 제작 대기) → 본사 Slack · Manager 앱 알림, 본사가 다시 추천
  *   runProductionOfferExpiry (1분 cron)           24시간 지난 답 기다림 → 답 없음(expired), 못 받음과 같게 알린다
  *   runProductionOfferReminder (1분 cron)         답 기한이 REMIND_LEFT_HOURS 시간 남은 그 1분 — 팩토리 대표 · 실장에게 앱 알림 한 번 더 ·
@@ -62,7 +65,11 @@ import {
   offerState,
   previewDraftIdOf,
   regionOf,
+  nextStagesOf,
+  selectRequestsStaged,
+  stageView,
 } from './common.js';
+import { factoryExtrasOf } from './stage.js';
 
 /** cron 한 번에 되돌리는 의뢰 수 — 남으면 다음 1분 */
 export const EXPIRE_BATCH = 50;
@@ -121,12 +128,17 @@ export async function listFactoryRequests(env, { user, nowMs = Date.now() }) {
           limit: String(LIST_LIMIT),
         })) || [];
       if (!recs.length) return { can_act: canAct, items: [] };
-      const reqs =
-        (await selectMany(env, 'production_requests', {
-          id: `in.(${[...new Set(recs.map((r) => r.request_id))].join(',')})`,
-          select: REQUEST_COLUMNS,
-        })) || [];
+      // 진행 단계 칸(DB 0097)까지 — 칸이 없으면 예전 칸만 (staged false: 단계 · 고객 · 설치 날 칸은 비운다)
+      const { rows: reqs, staged } = await selectRequestsStaged(env, {
+        id: `in.(${[...new Set(recs.map((r) => r.request_id))].join(',')})`,
+        select: REQUEST_COLUMNS,
+      });
       const reqOf = new Map(reqs.map((r) => [r.id, r]));
+      // 받은 의뢰(우리 팩토리 · 제작 시작 뒤) — 영업 사원 설치 날 · 고객 · 완료 보고 (0097 뒤에만)
+      const acceptedMine = staged
+        ? reqs.filter((r) => r.status === 'accepted' && r.factory_company_id === companyId)
+        : [];
+      const extras = await factoryExtrasOf(env, { companyId, reqs: acceptedMine, canAct, userId: user.id });
       // 제작 대기 — 미리 보기 사본이 실제로 있는 것만 열게 한다 (사본이 빠졌으면 다시 「미리 받기」를 누르면 만든다)
       const heldIds = recs
         .filter(
@@ -165,6 +177,8 @@ export async function listFactoryRequests(env, { user, nowMs = Date.now() }) {
             const m = managers.get(req.company_id) || null;
             const d = req.draft_id ? drafts.get(`${req.company_id}:${req.draft_id}`) || null : null;
             const mine = state === 'accepted' && req.factory_company_id === companyId;
+            const extra = mine ? extras.get(req.id) || null : null;
+            const stage = mine && staged ? stageView(req) : stageView(null);
             return {
               id: req.id,
               state,
@@ -192,6 +206,15 @@ export async function listFactoryRequests(env, { user, nowMs = Date.now() }) {
                 held && previewSet.has(previewDraftIdOf(req.id)) ? previewDraftIdOf(req.id) : null,
               can_act: canAct && open,
               can_decline: canAct && (open || held),
+              // 진행 단계 (DB 0097 — 받은 의뢰만). 완료 보고(done)는 보고 길로만 — next_stages 에 없다
+              ...stage,
+              next_stages: extra ? nextStagesOf(stage.work_stage) : [],
+              can_stage: Boolean(extra) && canAct && nextStagesOf(stage.work_stage).length > 0,
+              can_report: Boolean(extra) && extra.can_report && stage.work_stage !== 'done',
+              // 영업 사원이 정한 설치 날 · 고객(제작 시작 뒤에만) · 우리가 올린 완료 보고
+              install: extra ? extra.install : null,
+              customer: extra ? extra.customer : null,
+              report: extra ? extra.report : null,
             };
           }),
       };

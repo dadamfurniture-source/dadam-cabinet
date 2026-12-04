@@ -57,6 +57,9 @@ export const NOTIFICATION_KINDS = Object.freeze([
   'topup_charged',
   'topup_auto_stopped',
   'topup_expiring',
+  // 0097 (2026-12-03 전체 워크플로우 3차) — 받은 팩토리의 진행 단계 → 영업 사원 · 영업 사원이 정한 설치 날 → 받은 팩토리
+  'production_stage',
+  'production_install',
 ]);
 
 /** 작업자 알림 — 업체 없이(company_id 비움) 넣고 업체 없는 기기로 간다 (DB notification_outbox_company_check, 0023) */
@@ -432,8 +435,17 @@ function asFactory({ orderNo } = {}) {
   return { title: 'A/S 접수', body: `${orderPart(orderNo)} A/S 접수가 들어와 만든 팩토리가 처리합니다. A/S함에서 진행을 볼 수 있습니다.`, url: AS_URL };
 }
 
-/** 업체 대표 · 실장(과 담당자)에게 — 고객이 앱에서 설치 날을 바꿔 달라고 했다 (0082). 날짜 · 이름 · 글은 싣지 않는다 */
-function installChange() {
+/**
+ * 업체 대표 · 실장(과 담당자)에게 — 고객이 앱에서 설치 날을 바꿔 달라고 했다 (0082). 날짜 · 이름 · 글은 싣지 않는다.
+ * { factory: true } 면 받은 팩토리에게 (0097 — 설치 날은 영업 사원이 다시 정한다. 팩토리는 제작 의뢰함에서 본다)
+ */
+function installChange({ factory } = {}) {
+  if (factory === true)
+    return {
+      title: '설치 날 변경 요청',
+      body: '고객이 설치 날을 바꿔 달라고 했습니다. 영업 사원이 날짜를 다시 정합니다. 제작 의뢰함에서 확인해 주세요.',
+      url: FACTORY_REQUESTS_URL,
+    };
   return { title: '설치 날 변경 요청', body: '고객이 설치 날을 바꿔 달라고 했습니다. 설치 일정을 확인해 주세요.', url: COMPANY_INSTALL_URL };
 }
 
@@ -519,6 +531,37 @@ function productionAnswered({ answer } = {}) {
     return { title: '제작 의뢰 답 없음', body: '고른 팩토리가 24시간 안에 답하지 않았습니다. 본사가 다시 추천해 드립니다.', url: PRODUCTION_REQUESTS_URL };
   }
   return null;
+}
+
+/**
+ * 받은 팩토리의 진행 단계 — 의뢰한 영업 사원 업체 대표 · 실장(과 그 프로젝트 담당자)에게 (0097).
+ * { stage: in_production | shipped | installed | done, item } — 팩토리 이름 · 고객 · 날짜 · 보고 글은 싣지 않는다
+ */
+function productionStage({ stage, item } = {}) {
+  const label = productionItem(item);
+  const what = `${label ? `${label} ` : ''}제작 의뢰`;
+  const text = {
+    in_production: ['팩토리 생산 시작', `${what}를 팩토리가 생산하기 시작했습니다. 프로젝트에서 진행을 볼 수 있습니다.`],
+    shipped: ['팩토리 출고', `${what}를 팩토리가 출고했습니다. 설치 날을 확인해 주세요.`],
+    installed: ['설치 완료', `${what}의 설치를 팩토리가 마쳤습니다. 완료 보고를 기다립니다.`],
+    done: ['완료 보고', `${what}의 완료 보고를 팩토리가 올렸습니다. 수주 창에서 사진을 볼 수 있습니다.`],
+  }[stage];
+  return text ? { title: text[0], body: text[1], url: COMPANY_PROJECT_URL } : null;
+}
+
+/**
+ * 영업 사원이 설치 날을 정했다 · 바꿨다 · 취소했다 — 받은 팩토리 대표 · 실장에게 (0097).
+ * { change: set | moved | cancelled, item } — 날짜 · 고객 · 업체 이름은 싣지 않는다 (제작 의뢰함에서 본다)
+ */
+function productionInstall({ change, item } = {}) {
+  const label = productionItem(item);
+  const what = `${label ? `${label} ` : ''}제작 의뢰`;
+  const text = {
+    set: ['설치 날 정해짐', `${what}의 설치 날을 영업 사원이 정했습니다. 제작 의뢰함에서 확인해 주세요.`],
+    moved: ['설치 날 바뀜', `${what}의 설치 날을 영업 사원이 바꿨습니다. 제작 의뢰함에서 확인해 주세요.`],
+    cancelled: ['설치 날 취소', `${what}의 설치 일정을 영업 사원이 취소했습니다. 새 날짜를 기다려 주세요.`],
+  }[change];
+  return text ? { title: text[0], body: text[1], url: FACTORY_REQUESTS_URL } : null;
 }
 
 /** 설계 저장 · 학습 길 점검이 막힌 날 — 다담 본사 대표 · 실장에게 (막힌 걸음 수만, 무엇이 막혔는지는 화면에서) */
@@ -642,6 +685,8 @@ const BUILDERS = Object.freeze({
   topup_charged: topupCharged,
   topup_auto_stopped: topupAutoStopped,
   topup_expiring: topupExpiring,
+  production_stage: productionStage,
+  production_install: productionInstall,
 });
 
 /**

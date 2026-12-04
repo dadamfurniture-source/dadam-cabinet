@@ -89,8 +89,11 @@ export const fakeId = () => {
  *   before   (method, table, params, body) → Response 면 그 요청을 그 응답으로 끝낸다 (경합 · 실패 흉내)
  *   objects  버킷 객체 { '<bucket>/<path>': { bytes: Uint8Array, type } } — 없는 객체는 Storage 처럼 400
  *   hold     제작 의뢰 「제작 대기」(DB 0088)가 적용됐나 — false 면 preview_draft_id 칸이 없고 held 상태를 모른다 (0050 그대로)
+ *   stage    받은 팩토리의 진행 단계(DB 0097)가 적용됐나 — false 면 production_requests 의 work_stage · stage_at · installed_at · done_at,
+ *            order_reports 의 production_request_id · factory_company_id 칸이 없다 (읽거나 쓰면 42703).
+ *            true 면 지킴이 흉내 — 받은 의뢰에서 앞으로만, 때를 찍는다
  */
-export function createFake({ tables = {}, admins = [], nowMs = Date.now(), before = null, objects = {}, buckets = null, hold = true } = {}) {
+export function createFake({ tables = {}, admins = [], nowMs = Date.now(), before = null, objects = {}, buckets = null, hold = true, stage = true } = {}) {
   let now = nowMs;
   const db = {
     companies: [],
@@ -121,6 +124,10 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
     // 프로젝트 일지 · 받은 일 읽음 (DB 0078)
     project_events: [],
     inbox_seen: [],
+    // 완료 보고 (0043) · 설치 일정 · 현장 정보 — 받은 팩토리의 목록 · 보고가 읽는다 (0097)
+    order_reports: [],
+    design_schedules: [],
+    design_site_info: [],
     ...JSON.parse(JSON.stringify(tables)),
   };
   const calls = [];
@@ -264,7 +271,13 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
     cancelled: [],
   };
   const same0 = (a, b) => (a ?? null) === (b ?? null);
+  const WORK_STAGES = ['in_production', 'shipped', 'installed', 'done'];
   function productionRequestRule(row, old) {
+    // 0097 — 진행 단계는 받은 의뢰에서 앞으로만
+    if (old && stage && (row.work_stage ?? null) !== (old.work_stage ?? null)) {
+      if (old.status !== 'accepted' || row.status !== 'accepted' || !row.work_stage) return ['22023', 'production_requests: 진행 단계'];
+      if (WORK_STAGES.indexOf(row.work_stage) <= WORK_STAGES.indexOf(old.work_stage ?? '')) return ['22023', 'production_requests: 진행 단계'];
+    }
     // 0088 전 — held 상태와 미리 보기 사본 칸이 없다
     if (!hold && row.status === 'held') return ['23514', 'production_requests_status_check'];
     if (!hold && row.preview_draft_id !== undefined && row.preview_draft_id !== null) return ['42703', 'preview_draft_id'];
@@ -356,6 +369,12 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
     }
     if (table === 'production_requests') {
       if (row.status !== old.status || row.round !== old.round) row.status_at = nowIso();
+      // 0097 — 진행 단계 때
+      if (stage && (row.work_stage ?? null) !== (old.work_stage ?? null)) {
+        row.stage_at = nowIso();
+        if (['installed', 'done'].includes(row.work_stage) && !old.installed_at) row.installed_at = nowIso();
+        if (row.work_stage === 'done') row.done_at = nowIso();
+      }
       row.updated_at = nowIso();
     }
     if (table === 'production_recommendations') {
@@ -431,6 +450,7 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
         factory_project_id: null,
         factory_draft_id: null,
         ...(hold ? { preview_draft_id: null } : {}),
+        ...(stage ? { work_stage: null, stage_at: null, installed_at: null, done_at: null } : {}),
         created_at: nowIso(),
         updated_at: nowIso(),
         status_at: nowIso(),
@@ -489,6 +509,19 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
     // 0088 전 — 없는 칸을 읽으면 PostgREST 처럼 42703 (production-requests/common.js holdReady 가 이것으로 안다)
     if (!hold && table === 'production_requests' && /(^|,)preview_draft_id(,|$)/.test(params.get('select') || ''))
       return json({ code: '42703', message: 'column production_requests.preview_draft_id does not exist' }, 400);
+
+    // 0097 전 — 진행 단계 · 팩토리 보고 칸이 없다
+    if (!stage) {
+      const cols =
+        table === 'production_requests'
+          ? /(^|,)(work_stage|stage_at|installed_at|done_at)(,|$)/
+          : table === 'order_reports'
+            ? /(^|,)(production_request_id|factory_company_id)(,|$)/
+            : null;
+      const keys = [...params.keys(), ...(body && typeof body === 'object' ? Object.keys(Array.isArray(body) ? body[0] || {} : body) : [])];
+      if (cols && (cols.test(params.get('select') || '') || keys.some((k) => cols.test(k))))
+        return json({ code: '42703', message: `column ${table} does not exist (0097)` }, 400);
+    }
 
     if (method === 'GET')
       return json(filterRows(table, params).map((r) => project(r, params.get('select'))));

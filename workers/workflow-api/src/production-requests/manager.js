@@ -9,6 +9,7 @@
  *        계약금 전에도 낸다 (2026-12-02 대표님 — 계약금은 「제작 시작」 때 본다. DB 0088 전에는 예전대로 계약금 뒤에만).
  *   GET  /production-requests                 내 업체 의뢰 목록 (구성원) → { ready, can_act, can_create, items }
  *                                             items[].expires_at — 팩토리 답 기다림(chosen)이면 답할 기한, 아니면 null
+ *     items[] · 하나에 받은 팩토리의 진행 단계 work_stage · stage_at · installed_at · done_at (DB 0097, 전이면 null) · factory { company_id, name }
  *   GET  /production-requests/:id             의뢰 하나 + 지금 차례 추천 팩토리(이름 · 지역 · 하는 품목 · 본사 소개 — 점수 없음) + 고른 기록
  *   POST /production-requests/:id/choose      { company_id } 추천 팩토리 하나 고르기 (대표 · 실장) → 그 팩토리 대표 · 실장에게 앱 알림
  *   POST /production-requests/:id/start       제작 시작 (대표 · 실장) — 팩토리가 미리 받은 의뢰(제작 대기 held)를 계약금 뒤에 정식 의뢰로.
@@ -64,6 +65,9 @@ import {
   projectsById,
   recsOf,
   requestBase,
+  loadRequestStaged,
+  selectRequestsStaged,
+  stageView,
 } from './common.js';
 import { discardPreview, startHeldRequest } from './factory.js';
 
@@ -150,11 +154,14 @@ async function requesterOf(env, user) {
 }
 
 /** 내 업체의 의뢰 — 남의 의뢰는 있는지도 모르게 404. act 면 대표 · 실장 */
-async function myRequestOf(env, user, id, { act = false } = {}) {
+async function myRequestOf(env, user, id, { act = false, stage = false } = {}) {
   const me = await myCompanyOf(env, user);
   if (act && !me.canAct)
     throw new ForbiddenError('업체 대표 · 실장만 할 수 있습니다', 'not_manager');
-  const req = await loadRequest(env, id, { companyId: me.company.id });
+  // stage — 받은 팩토리의 진행 단계 칸까지 (DB 0097 전이면 예전 칸만)
+  const req = stage
+    ? (await loadRequestStaged(env, id, { companyId: me.company.id })).req
+    : await loadRequest(env, id, { companyId: me.company.id });
   return { ...me, req };
 }
 
@@ -359,13 +366,13 @@ export async function listMyRequests(env, { user }) {
   const head = { can_act: canAct, can_create: canAct && canRequest(company) };
   return guardRead(
     async () => {
-      const rows =
-        (await selectMany(env, 'production_requests', {
-          company_id: `eq.${company.id}`,
-          select: REQUEST_COLUMNS,
-          order: 'created_at.desc',
-          limit: String(LIST_LIMIT),
-        })) || [];
+      // 받은 팩토리의 진행 단계 칸(DB 0097)까지 — 칸이 없으면 예전 칸만 (단계 칸은 null)
+      const { rows } = await selectRequestsStaged(env, {
+        company_id: `eq.${company.id}`,
+        select: REQUEST_COLUMNS,
+        order: 'created_at.desc',
+        limit: String(LIST_LIMIT),
+      });
       if (!rows.length) return { ...head, items: [] };
       const [drafts, projects, recs] = await Promise.all([
         draftsOf(env, rows),
@@ -405,6 +412,8 @@ export async function listMyRequests(env, { user }) {
             // 제작 대기 — 계약금 받은 날이 적혔나 (true 면 「제작 시작」, false 면 계약금 먼저). 제작 대기가 아니면 null
             deposit_paid: r.status === 'held' ? (deposits.has(r.id) ? deposits.get(r.id) : null) : null,
             can_start: canAct && r.status === 'held',
+            // 받은 팩토리의 진행 단계 (DB 0097) — 생산 중 · 출고 · 설치 완료 · 완료 보고
+            ...stageView(r),
           };
         }),
       };
@@ -416,7 +425,7 @@ export async function listMyRequests(env, { user }) {
 /** GET /production-requests/:id */
 export async function getMyRequest(env, { user, params }) {
   return guard(async () => {
-    const { canAct, req } = await myRequestOf(env, user, params.id);
+    const { canAct, req } = await myRequestOf(env, user, params.id, { stage: true });
     const recs = await recsOf(env, [req.id]);
     const now = currentRecs(req, recs);
     const ids = [
@@ -441,6 +450,7 @@ export async function getMyRequest(env, { user, params }) {
       can_choose: canAct && req.status === 'recommended',
       deposit_paid: req.status === 'held' ? (deposits.has(req.id) ? deposits.get(req.id) : null) : null,
       can_start: canAct && req.status === 'held',
+      ...stageView(req),
       recommendations: now.map((r) => factoryView(r, req, { companies, items })),
       offers: offerHistory(req, recs, companies),
     };

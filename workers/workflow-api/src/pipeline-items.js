@@ -65,7 +65,8 @@ export function numberLabels(labels) {
  *                         visit_ready · visit · assignee_id). 줄마다 다른 값은 tracks 가 준다
  * @param {Array<{ key: string, label: string, touched?: string, draft_id?: string|null, design_id?: string|null, born?: boolean,
  *                 draft?: object|null, design?: boolean, quote?: object|null, order?: object|null, dead_order?: boolean,
- *                 deposit?: string|null, balance?: string|null, request?: object|null, pending?: object|null, as_open?: number }>} tracks
+ *                 deposit?: string|null, balance?: string|null, request?: object|null, pending?: object|null, as_open?: number,
+ *                 install?: boolean, work_stage?: string|null, stage_at?: string|null }>} tracks
  *   만든 차례대로 (품목 단추와 같은 차례). touched = 그 줄을 마지막으로 만진 때 — 같은 단계의 줄이 여럿이면 가장 최근에 만진 줄이 앞선다
  * @returns {{ step: string, next: object|null, items: Array, lead: object|null }}
  *   items [{ key, label, step, step_label, next, draft_id, design_id, order_id }] · lead = 프로젝트 값을 낸 줄 (머문 날을 그 줄로 잰다)
@@ -87,6 +88,10 @@ export function itemsOf(base, tracks, viewer, nowMs = Date.now()) {
       request: t.request || null,
       pending: t.pending || null,
       as_open: t.as_open || 0,
+      // 받은 팩토리 따라가기 (DB 0097) — 그 줄 수주의 설치 일정 · 받은 의뢰 줄의 진행 단계 (0097 전이면 undefined)
+      install: t.install === true,
+      work_stage: t.work_stage,
+      stage_at: t.stage_at || null,
     };
     return { track: t, step: stepOf(facts), next: nextStep(facts, viewer, nowMs) };
   });

@@ -65,7 +65,9 @@ describe('0095 크레딧 자동충전', () => {
       'utf8'
     );
     const block = /NOTIFICATION_KINDS = Object\.freeze\(\[([\s\S]*?)\]\)/.exec(msg)[1];
-    const server = [...block.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+    // 뒤 번호 0097 이 팩토리 진행 단계 알림 둘을 더한다 (db-migration-0097 시험이 본다)
+    const LATER = ['production_stage', 'production_install'];
+    const server = [...block.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).filter((k) => !LATER.includes(k));
     // 차례는 다를 수 있다 (예전부터 장부 알림 둘의 차례가 다르다) — 같은 종류인지만, 끝 셋은 충전
     expect([...server].sort()).toEqual(
       [...listOf(raw('0095_credit_auto_topup.sql'), 'notification_outbox_kind_check')].sort()

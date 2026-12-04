@@ -157,6 +157,68 @@ export async function holdReady(env) {
   }
 }
 
+// ── 받은 팩토리의 진행 단계 (DB 0097) ─────────────────────────────
+// 2026-12-03 대표님 답 (전체 워크플로우 계획 3차): 제작 의뢰를 받은 팩토리가 설치까지 한다.
+// 영업 사원 · 고객 화면은 팩토리 단계를 따라간다. 단계는 받은(accepted) 의뢰에서 앞으로만 (DB 지킴이와 같다).
+
+/** 진행 단계 차례 (production_requests.work_stage). NULL = 받음 */
+export const WORK_STAGES = Object.freeze(['in_production', 'shipped', 'installed', 'done']);
+export const WORK_STAGE_LABEL = Object.freeze({
+  in_production: '생산 중',
+  shipped: '출고',
+  installed: '설치 완료',
+  done: '완료 보고',
+});
+/** 단계 단추로 가는 단계 — 완료 보고(done)는 완료 보고 길로만 */
+export const STAGE_MOVES = Object.freeze(['in_production', 'shipped', 'installed']);
+/** 진행 단계 칸 (DB 0097) */
+export const STAGE_COLUMNS = 'work_stage,stage_at,installed_at,done_at';
+
+/** 차례 — 받음(null)은 -1 */
+export const stageRank = (stage) => WORK_STAGES.indexOf(stage || '');
+
+/** 지금 단계에서 갈 수 있는 단계 (앞으로만, 완료 보고 뺌) */
+export const nextStagesOf = (stage) =>
+  stage === 'done' ? [] : STAGE_MOVES.filter((s) => stageRank(s) > stageRank(stage));
+
+export const stagePending = () =>
+  conflict('DB 0097 적용 전입니다 — 진행 단계 · 완료 보고는 적용 뒤에 됩니다', 'db_pending');
+
+/** 화면 칸 — 0097 전 줄이면 모두 null */
+export const stageView = (req) => ({
+  work_stage: (req && req.work_stage) || null,
+  stage_at: (req && req.stage_at) || null,
+  installed_at: (req && req.installed_at) || null,
+  done_at: (req && req.done_at) || null,
+});
+
+/**
+ * 의뢰 줄 읽기 + 진행 단계 칸. 칸이 없으면(0097 전) 예전 칸으로 다시 읽는다 → { rows, staged }.
+ * 표가 없으면(0050 전) 그 오류를 그대로 던진다 (guard · guardRead 가 받는다).
+ */
+export async function selectRequestsStaged(env, query) {
+  try {
+    const rows = await selectMany(env, 'production_requests', {
+      ...query,
+      select: `${query.select},${STAGE_COLUMNS}`,
+    });
+    return { rows: rows || [], staged: true };
+  } catch (e) {
+    if (!isMissingRelation(e)) throw e;
+  }
+  return { rows: (await selectMany(env, 'production_requests', query)) || [], staged: false };
+}
+
+/** 의뢰 하나 + 진행 단계 칸 → { req, staged }. 없으면 404 */
+export async function loadRequestStaged(env, id, { companyId = null } = {}) {
+  if (!isUuid(id)) throw new NotFoundError('제작 의뢰를 찾을 수 없습니다');
+  const q = { id: `eq.${id}`, select: REQUEST_COLUMNS, limit: '1' };
+  if (companyId) q.company_id = `eq.${companyId}`;
+  const { rows, staged } = await selectRequestsStaged(env, q);
+  if (!rows.length) throw new NotFoundError('제작 의뢰를 찾을 수 없습니다');
+  return { req: rows[0], staged };
+}
+
 /** 보기 — 0050 적용 전이면 ready false 로 */
 export async function guardRead(job, empty) {
   try {

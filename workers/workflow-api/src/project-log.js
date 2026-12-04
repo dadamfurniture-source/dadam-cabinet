@@ -26,6 +26,7 @@
  *   실측(2026-11-21 뒤 공정 2차): schedule_added · schedule_changed (payload.type measurement, 대상 visit) · measure_done
  *   설치 날 고객 확인: schedule_confirmed (payload.type installation)
  *   제작 대기(2026-12-02, DB 0088): request_held (팩토리가 미리 받음) · request_started (영업 사원이 계약금 뒤 제작 시작)
+ *   받은 팩토리의 진행 단계(2026-12-03, DB 0097): request_stage (팩토리 프로젝트 — from · to = 진행 단계)
  */
 
 import { insertOne, selectOne } from './supabase.js';
