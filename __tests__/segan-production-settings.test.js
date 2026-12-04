@@ -352,11 +352,7 @@ describe('순수 함수', () => {
 
   test('bodyOf — 설치 때 챙길 것 칸이 있으면 한 줄에 이름 하나로 싣고, 칸이 없으면 싣지 않는다 (2026-12-04)', () => {
     const P = names();
-    const area = { value: ' 실리콘 
-
-피스
-실리콘
-쫄 여유' };
+    const area = { value: [' 실리콘 ', '', '피스', '실리콘', '쫄 여유'].join(String.fromCharCode(10)) };
     expect(P.bodyOf([], null, [], [], [], [], area).install).toEqual({ consumables: ['실리콘', '피스', '쫄 여유'] });
     expect(P.bodyOf([], null, [], [], [], [], { value: '' }).install).toEqual({ consumables: [] });
     expect('install' in P.bodyOf([], null)).toBe(false);
