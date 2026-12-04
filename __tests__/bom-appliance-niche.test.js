@@ -70,18 +70,18 @@ describe('규칙 파일 — 빌트인 오븐장 (PB 15T · 뒷판 절반)', () =
     ]);
     expect(parts[2].note).toMatch(/우라 덧댐 · 높이 절반 \(아래\)/);
     expect(OC.innerOf(box)).toMatchObject({ T: 15, innerW: 570, innerH: 590, innerD: 580, backT: 3, backW: 599, backMount: 'behind-sides', backH: 310, backY: 0, backPlus: 0 });
-    // 몸통 550 → 측판 · 천지판 · 니치 570 (2026-12-04 대표님 「570」 그대로 — 오픈장만 573) (사장님 「15T PB 오픈장은 측판, 천지판, 니치 570으로 하고, 뒷판은 우라를 덧댐」)
+    // 몸통 550 → 측판 · 천지판 · 니치 570 (사장님 「15T PB 오픈장은 측판, 천지판, 니치 570으로 하고, 뒷판은 우라를 덧댐」)
     expect(OC.innerOf({ W: 600, H: 620, D: 550, builtinOven: true })).toMatchObject({ D: 570, innerD: 570, backPlus: 0 });
     // 니치가 더 깊으면 그 칸 상자만 뒤로 (2026-11-21 「오븐 칸만 뒤로」) — 측판 = 니치
     expect(OC.innerOf({ W: 600, H: 620, D: 550, builtinOven: true, nicheD: 580 })).toMatchObject({ D: 580, innerD: 580, backPlus: 10 });
     expect(OC.innerOf({ W: 600, H: 620, D: 550, builtinOven: true, nicheD: 560 })).toMatchObject({ D: 570, innerD: 570, backPlus: 0 });
-    expect(OC.innerOf({ W: 600, H: 620, D: 550, nicheD: 560 })).toMatchObject({ D: 573, backPlus: 0 }, '오픈장은 니치를 보지 않는다');
+    expect(OC.innerOf({ W: 600, H: 620, D: 550, nicheD: 560 })).toMatchObject({ D: 570, backPlus: 0 }, '오픈장은 니치를 보지 않는다');
     expect(BI.BACK_AT).toBe('bottom');
     expect(OC.innerOf({ W: 600, H: 621, D: 560, builtinOven: true }).backH).toBe(310);   // 내림
   });
-  test('표시가 없는 오픈장은 18T MDF · 뒷판 전체 높이 (몸통 550 → 상자 573, 2026-11-20 · 2026-12-04 + 23)', () => {
+  test('표시가 없는 오픈장은 18T MDF · 뒷판 전체 높이 (몸통 550 → 상자 570, 2026-11-20)', () => {
     expect(OC.partsOf({ W: 500, H: 450, D: 550 }).map((p) => [p.part, p.material, p.t, p.w, p.h, p.qty])).toEqual([
-      ['측판', 'MDF', 18, 573, 450, 2], ['천지판', 'MDF', 18, 464, 553, 2], ['뒷판', 'MDF', 18, 464, 450, 1],
+      ['측판', 'MDF', 18, 570, 450, 2], ['천지판', 'MDF', 18, 464, 550, 2], ['뒷판', 'MDF', 18, 464, 450, 1],
     ]);
     expect(OC.partsOf({ W: 500, H: 450, D: 550 }).some((p) => 'note' in p)).toBe(false);
     expect(OC.isBuiltinOven({ moduleKind: 'open' })).toBe(false);
@@ -144,7 +144,7 @@ describe('배선 — 구조 → 브리지 → BOM → 조립', () => {
     expect(r.spec.unplaced.filter((u) => u.moduleKey === m.moduleKey)).toEqual([]);   // 줄 부재(run-part)는 lines 가 없어 빠진다
     expect(Check.check(r.spec).issues.filter((i) => i.level === 'error')).toEqual([]);
   });
-  test('니치가 깊은 오븐 (2026-11-21 「오븐 칸만 뒤로」) — 측판 = 니치, 앞선은 몸통 앞 + 20 그대로 (2026-12-04 대표님 「570」) · 뒤로 늘어난 만큼 backPlus, 경고 · 검사 오류 없음', () => {
+  test('니치가 깊은 오븐 (2026-11-21 「오븐 칸만 뒤로」) — 측판 = 니치, 앞선은 몸통 앞 + 20 그대로 · 뒤로 늘어난 만큼 backPlus, 경고 · 검사 오류 없음', () => {
     const DEEP = Object.assign({}, OVEN, { nicheD: 590 });
     const H = OC.applianceBoxOf(DEEP).H;
     const r = tallTier({ moduleKind: 'open', builtinOven: true, appliance: DEEP }, H);
