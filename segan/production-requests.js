@@ -34,6 +34,10 @@
                확인 한 줄만 (막지 않는다).
                고르기 · 제작 시작 · 거두기는 가운데 창으로 한 번 더 묻는다 (SeganShell.sheet kind dialog — 막는 확인만).
              팩토리가 못 받은 사유는 본사만 본다 — 서버도 싣지 않고 이 화면도 그리지 않는다.
+             받은 의뢰 — 받은 팩토리의 진행 단계 (2026-12-03 대표님 답, DB 0097 — 서버 work_stage · stage_at · done_at):
+               팩토리가 설치까지 하고 이 화면은 따라간다. 줄 위에 「〇〇」 생산 중 · 때, 펼치면 「받음 · 생산 중 · 출고 ·
+               설치 완료 · 완료 보고」 막대. 완료 보고까지 오면 「설치 완료 · 완료 보고 올라옴」 (보고 사진은 수주 창).
+               칸이 없는 옛 서버면 예전 그대로.
    못 읽으면  처음(403 · 404 · 오류 · 끊김 · ready false — DB 0050 전) → 칸째 감춘다.
    알림      추천 도착 · 팩토리 답 알림이 me.html#production-requests 를 연다 (워커 push/messages.js PRODUCTION_REQUESTS_URL).
              앱이 열린 채 주소의 # 만 바뀌면 목록을 다시 읽는다.
@@ -94,6 +98,14 @@
     held: 4,
     accepted: 5,
   };
+  // 받은 팩토리의 진행 단계 — 워커 production-requests/common.js WORK_STAGE_LABEL (받음 = null, 팩토리 제작 의뢰함과 같은 칸)
+  var WORK_STEPS = [
+    ['', '받음'],
+    ['in_production', '생산 중'],
+    ['shipped', '출고'],
+    ['installed', '설치 완료'],
+    ['done', '완료 보고'],
+  ];
   // 고른 팩토리의 답 (offer.state) — 워커 common.js offerState
   var OFFER_LABEL = {
     open: '답 기다림',
@@ -149,6 +161,8 @@
     startYes: '제작 시작',
     started: '제작을 시작했습니다. 설계 사본이 팩토리로 넘어갔습니다.',
     heldWait: '미리 받음 · 제작 대기',
+    workTitle: '팩토리 진행',
+    workDone: '설치 완료 · 완료 보고 올라옴',
     depositPaid: '계약금 완료 — 제작 시작을 눌러 주세요',
     depositWait: '계약금 전',
     today: '오늘',
@@ -355,6 +369,54 @@
   function statusNote(r) {
     if (!r || !has(STATUS_NOTE, r.status)) return '';
     return r.status === 'held' && r.deposit_paid === true ? HELD_PAID_NOTE : STATUS_NOTE[r.status];
+  }
+
+  /** 받은 팩토리의 진행 단계를 그리나 — 받은 의뢰이고 서버가 단계 칸을 준다 (옛 서버면 칸 자체가 없다) */
+  function hasWork(x) {
+    return !!x && x.status === 'accepted' && Object.prototype.hasOwnProperty.call(x, 'work_stage');
+  }
+
+  /** 진행 단계 막대의 칸 — 받음(null) 0 … 완료 보고 4 */
+  function workIndex(stage) {
+    for (var i = 0; i < WORK_STEPS.length; i++) if (WORK_STEPS[i][0] === (stage || '')) return i;
+    return 0;
+  }
+
+  /** 줄 위 한 줄 — 「다라 가구」 생산 중 · 2026.12.03 14:00, 완료 보고면 「설치 완료 · 완료 보고 올라옴 · 때」 */
+  function workText(x) {
+    if (!hasWork(x)) return '';
+    if (x.work_stage === 'done')
+      return [TEXT.workDone, kstTime(x.done_at || x.stage_at)].filter(Boolean).join(' · ');
+    var f = x.factory && typeof x.factory === 'object' ? x.factory : null;
+    return [
+      (f && f.name ? '「' + f.name + '」 ' : '') + WORK_STEPS[workIndex(x.work_stage)][1],
+      kstTime(x.stage_at),
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  }
+
+  function workStepsHtml(stage) {
+    var at = workIndex(stage);
+    return (
+      '<ol class="me-steps me-steps--5" aria-label="' +
+      esc(TEXT.workTitle) +
+      '" data-work-stage="' +
+      esc(WORK_STEPS[at][0] || 'accepted') +
+      '">' +
+      WORK_STEPS.map(function (s, i) {
+        return (
+          '<li class="me-step' +
+          (i <= at ? ' me-step--done' : '') +
+          '"' +
+          (i === at ? ' aria-current="step"' : '') +
+          '>' +
+          esc(s[1]) +
+          '</li>'
+        );
+      }).join('') +
+      '</ol>'
+    );
   }
 
   /** 단계 막대에서 지금 칸 (거둠 · 모르는 상태는 -1) */
@@ -605,6 +667,9 @@
       (statusNote(r)
         ? '<p class="me-pt-msg" data-status-note>' + esc(statusNote(r)) + '</p>'
         : '') +
+      (hasWork(r)
+        ? '<p class="me-pt-title">' + esc(TEXT.workTitle) + '</p>' + workStepsHtml(r.work_stage)
+        : '') +
       (r.can_start === true
         ? '<div class="rd-acts"><button type="button" class="mk-btn mk-btn--solid" data-act="start" data-id="' +
           esc(r.id) +
@@ -661,6 +726,8 @@
           : '') + leftHtml(expiresOf(x), now);
     } else if (x.status === 'held') {
       line = '<p class="me-pt-msg" data-held>' + esc(heldText(x, now)) + '</p>';
+    } else if (hasWork(x)) {
+      line = '<p class="me-pt-msg" data-work>' + esc(workText(x)) + '</p>';
     } else if (x.status === 'recommended' && Number(x.recommendation_count) > 0) {
       line =
         '<p class="me-pt-msg">' +
@@ -1298,6 +1365,7 @@
     STATUS_LABEL: STATUS_LABEL,
     OFFER_LABEL: OFFER_LABEL,
     STEPS: STEPS,
+    WORK_STEPS: WORK_STEPS,
     TEXT: TEXT,
     state: S,
     canSee: canSee,
@@ -1305,6 +1373,7 @@
     stepIndex: stepIndex,
     sinceText: sinceText,
     heldText: heldText,
+    workText: workText,
     statusNote: statusNote,
     busyDrafts: busyDrafts,
     draftLabel: draftLabel,

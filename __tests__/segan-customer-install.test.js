@@ -437,3 +437,53 @@ describe('설치 날', () => {
     expect(slotOf().querySelector('[data-ci="confirmed"]')).toBeNull();
   });
 });
+
+describe('설치 완료 보고 (2026-12-03, DB 0097 — 받은 팩토리의 보고가 고객에게)', () => {
+  const rep = (extra = {}) => ({
+    created_at: '2026-12-03T16:30:00Z', // 한국 시간 12-04 01:30
+    note: '설치 마쳤습니다 <b>굵게</b>',
+    photos: ['https://img.example/a.jpg', 'http://img.example/b.jpg', 'https://img.example/c.jpg'],
+    by: '다라 가구',
+    ...extra,
+  });
+  const reportOf = () => $('meProjects').querySelector('[data-report]');
+
+  test('가장 새 보고 하나 — 「설치 완료 보고」 · 날짜 · 메모(글로만) · 사진(https 만, 새 탭)', async () => {
+    await load({
+      projects: () =>
+        ok([
+          project({
+            reports: [rep(), rep({ created_at: '2026-12-01T01:00:00Z', note: '지난 보고' })],
+          }),
+        ]),
+    });
+    const r = reportOf();
+    expect(r.querySelector('.ci-line').textContent).toBe('설치 완료 보고 2026.12.04');
+    expect(r.querySelector('.me-as-body').textContent).toBe('설치 마쳤습니다 <b>굵게</b>');
+    expect(r.querySelector('.me-as-body b')).toBeNull();
+    expect(r.textContent).not.toContain('지난 보고');
+    const links = [...r.querySelectorAll('.me-as-photos a')];
+    expect(links.map((a) => a.getAttribute('href'))).toEqual([
+      'https://img.example/a.jpg',
+      'https://img.example/c.jpg',
+    ]);
+    expect(links.every((a) => a.target === '_blank' && a.rel === 'noopener')).toBe(true);
+    expect(links[0].querySelector('img').getAttribute('src')).toBe('https://img.example/a.jpg');
+    expect(links[1].querySelector('img').getAttribute('alt')).toBe('설치 완료 보고 사진 2');
+  });
+
+  test('메모 · 사진 없는 보고는 날짜만, 보고가 없거나 옛 서버(reports 없음)면 칸이 없다', async () => {
+    await load({
+      projects: () =>
+        ok([
+          project({ id: 'p-a', reports: [rep({ note: null, photos: [] })] }),
+          project({ id: 'p-b', reports: [] }),
+          project({ id: 'p-c' }),
+        ]),
+    });
+    const all = $('meProjects').querySelectorAll('[data-report]');
+    expect(all).toHaveLength(1);
+    expect(all[0].querySelector('.me-as-body')).toBeNull();
+    expect(all[0].querySelector('.me-as-photos')).toBeNull();
+  });
+});

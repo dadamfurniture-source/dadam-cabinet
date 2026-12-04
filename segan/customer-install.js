@@ -19,6 +19,10 @@
        POST /me/schedules/:id/confirm
        POST /me/schedules/:id/change  { note? }  — 「바꿔 주세요」는 같은 단추로 바라는 것 칸(200자)을 펼치고 접는다
      날짜는 업체가 고친다 (고객은 요청만).
+
+   설치 완료 보고 (내 프로젝트 줄 — segan/me.js 가 줄마다 reportHtml(p) 를 붙인다)
+     줄의 reports [{ created_at, note, photos(서명 주소 1시간), by }] (GET /me/projects — 최신순 3개, DB 0097) 가운데
+     가장 새 것 하나 — 「설치 완료 보고」 · 날짜 · 메모 · 사진 칸 (누르면 새 탭에서 크게). 없으면 칸이 없다.
    못 읽으면 · 옛 서버면 칸이 없다.
    ============================================================ */
 /* global window, document, fetch, location, sessionStorage, history */
@@ -43,6 +47,7 @@
     inviteGoneHint: '업체에 새 링크를 받아 주세요.',
     inviteDone: '프로젝트를 내 계정과 이었습니다. 아래 「내 프로젝트」에서 볼 수 있습니다.',
     installLabel: '설치 날',
+    reportLabel: '설치 완료 보고',
     ok: '이 날 좋아요',
     change: '바꿔 주세요',
     confirmed: '확인했습니다',
@@ -76,6 +81,13 @@
   }
   function two(n) {
     return String(n).padStart(2, '0');
+  }
+  /** 한국 날짜 「2026.12.10」 */
+  function kstDay(iso) {
+    var ms = Date.parse(iso || '');
+    if (!Number.isFinite(ms)) return '';
+    var d = new Date(ms + 9 * 3600000);
+    return d.getUTCFullYear() + '.' + two(d.getUTCMonth() + 1) + '.' + two(d.getUTCDate());
   }
   /** 한국 시각 「11.28 (금) 09:00」 */
   function kstText(iso) {
@@ -453,6 +465,45 @@
     })();
   }
 
+  /** 설치 완료 보고 — 가장 새 것 하나 (날짜 · 메모 · 사진). 없으면 '' */
+  function reportHtml(p) {
+    var list = p && Array.isArray(p.reports) ? p.reports : [];
+    var r = list.filter(function (x) {
+      return x && typeof x === 'object';
+    })[0];
+    if (!r) return '';
+    var photos = (Array.isArray(r.photos) ? r.photos : []).filter(function (u) {
+      return typeof u === 'string' && /^https:\/\//.test(u);
+    });
+    var note = typeof r.note === 'string' ? r.note : '';
+    return (
+      '<div class="ci-report" data-report><p class="ci-line"><span>' +
+      esc(TEXT.reportLabel) +
+      '</span> <b>' +
+      esc(kstDay(r.created_at)) +
+      '</b></p>' +
+      (note ? '<p class="me-as-body">' + esc(note) + '</p>' : '') +
+      (photos.length
+        ? '<div class="me-as-photos">' +
+          photos
+            .map(function (u, i) {
+              return (
+                '<a href="' +
+                esc(u) +
+                '" target="_blank" rel="noopener"><img src="' +
+                esc(u) +
+                '" alt="' +
+                esc(TEXT.reportLabel + ' 사진 ' + (i + 1)) +
+                '" loading="lazy" /></a>'
+              );
+            })
+            .join('') +
+          '</div>'
+        : '') +
+      '</div>'
+    );
+  }
+
   window.SeganInstall = {
     HASH_RE: HASH_RE,
     NOTE_MAX: NOTE_MAX,
@@ -461,6 +512,7 @@
     kstText: kstText,
     installOf: installOf,
     slotHtml: slotHtml,
+    reportHtml: reportHtml,
     init: init,
     takeToken: takeToken,
   };
