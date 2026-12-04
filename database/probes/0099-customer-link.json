@@ -1,5 +1,5 @@
 {
-  "title": "0098 고객 전용 링크 — 프로젝트마다 살아 있는 링크 하나, 내용은 그대로, 닫은 링크는 다시 열지 못함, 서버만 읽음 · 알림 종류 measure_visit (scripts/rls-probe.mjs --migration database/migrations/0098_customer_link.sql --probe database/probes/0098-customer-link.json)",
+  "title": "0099 고객 전용 링크 — 프로젝트마다 살아 있는 링크 하나, 내용은 그대로, 닫은 링크는 다시 열지 못함, 서버만 읽음 · 알림 종류 measure_visit (scripts/rls-probe.mjs --migration database/migrations/0099_customer_link.sql --probe database/probes/0099-customer-link.json)",
   "ids": [
     "company_x",
     "cust_x",

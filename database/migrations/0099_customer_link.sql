@@ -1,5 +1,5 @@
 -- =============================================
--- 0098 — 고객 전용 링크(확인서 · 진행 사항) · 실측 담당자 알림
+-- 0099 — 고객 전용 링크(확인서 · 진행 사항) · 실측 담당자 알림
 --
 --   2026-12-04 대표님 (전체 워크플로우 계획 4차):
 --     · 「고객 링크는 별도로 고객 전용으로 고객 확인서와 진행 사항 알 수 있도록 만들어줘」
@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS public.project_customer_links (
     CONSTRAINT project_customer_links_closed_by_fkey FOREIGN KEY (closed_by) REFERENCES auth.users(id) ON DELETE SET NULL
 );
 
-COMMENT ON TABLE public.project_customer_links IS '고객 전용 링크 — 프로젝트마다 하나, 로그인 없이 확인서 · 진행 사항을 본다 (0098 · 2026-12-04 대표님). 토큰은 해시만. 새로 만들면 앞 링크를 닫는다. 서버만 쓰고 읽는다';
+COMMENT ON TABLE public.project_customer_links IS '고객 전용 링크 — 프로젝트마다 하나, 로그인 없이 확인서 · 진행 사항을 본다 (0099 · 2026-12-04 대표님). 토큰은 해시만. 새로 만들면 앞 링크를 닫는다. 서버만 쓰고 읽는다';
 COMMENT ON COLUMN public.project_customer_links.token_hash IS '링크 토큰의 해시 (sha-256 hex, 서버 SHARE_TOKEN_PEPPER — workflow-api share.js 와 같은 결)';
 COMMENT ON COLUMN public.project_customer_links.last_opened_at IS '고객이 마지막으로 연 때 (서버가 적는다)';
 
@@ -75,7 +75,7 @@ BEGIN
 END;
 $function$;
 
-COMMENT ON FUNCTION public.project_customer_links_guard() IS '고객 전용 링크 지킴이 — 새 줄은 열린 채로, 링크 내용은 그대로, 닫은 링크는 다시 열지 못한다 (0098)';
+COMMENT ON FUNCTION public.project_customer_links_guard() IS '고객 전용 링크 지킴이 — 새 줄은 열린 채로, 링크 내용은 그대로, 닫은 링크는 다시 열지 못한다 (0099)';
 
 REVOKE ALL ON FUNCTION public.project_customer_links_guard() FROM PUBLIC, anon, authenticated, service_role;
 
