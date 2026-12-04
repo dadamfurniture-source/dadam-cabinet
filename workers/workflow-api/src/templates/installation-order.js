@@ -202,10 +202,13 @@ function coverSheet(doc, snapshot, site, worker) {
  * 챙길 것 — 출발 전 체크 표 (2026-12-04 대표님 「설치 지시서에 챙겨야할 품목 나와야함」 → 질문 페이지 답).
  *   모듈 · 마감재 · 설비 · 철물 · 부자재로 나눈다. 설계 동결본에서 모으고 손으로 적지 않는다.
  *   빼는 것 (대표님 답): 다리발 · 레일 (모듈에 조립되어 간다) · 가전 · 인조대리석 상판 (상판 업체가 시공).
+ *   상판 (12-04 대표님 「PT상판 있으면 챙기기에 넣기, 세라믹, 엔지니어 스톤은 상판 업체로」): PT 는 챙길 것 그대로, 세라믹 · 엔지니어드 스톤은 비고 「상판 업체」.
  *   부자재 = 생산 설정 「설치 때 챙길 것」(발행 때 render_payload.install_consumables 로 고정) — 수량 없이 이름만.
  *   render_payload.pack 이 있는 문서(이 판부터 낸 것)만 그린다 — 이미 나간 지시서는 그대로다.
  */
 export const PACK_SKIP_HARDWARE = /^(다리|레일)/;
+/** 챙길 것에서 「상판 업체」로 적는 상판 재질 (PT 는 설치 팀이 챙긴다) */
+export const PACK_VENDOR_TOPS = Object.freeze(['엔지니어드 스톤', '세라믹']);
 const box = '☐';
 const groupRow = (name) => `<tr class="pack-group"><td colspan="5">${esc(name)}</td></tr>`;
 
@@ -243,7 +246,7 @@ export function packRowsOf(snapshot, consumables) {
       kind: m.part || '-',
       text: bar ? `막대 ${num(m.thickness)}T × ${num(m.w)} × ${num(m.siteBar.barLen || m.h)}` : `${m.material || ''} ${num(m.thickness)}T ${num(m.w)} × ${num(m.h)}`.trim(),
       qty: `${num(m.qty)}${bar ? '본' : ''}`,
-      note: isOutsourcedTopRow(m) ? '상판 업체' : '',
+      note: isOutsourcedTopRow(m) && PACK_VENDOR_TOPS.includes(String(m.material || '').trim()) ? '상판 업체' : '',
     });
   }
   groups.push(['마감재', fin]);

@@ -55,3 +55,10 @@ test('생산 설정 — 설치 때 챙길 것 기본 목록 · 저장 검사', (
   assert.throws(() => sanitizeSettings({ install: { other: 1 } }));
   assert.throws(() => sanitizeSettings({ install: { consumables: ['가'.repeat(41)] } }));
 });
+
+test('상판 — PT 는 챙길 것 그대로(비고 없음), 세라믹 · 엔지니어드 스톤은 「상판 업체」, 인조대리석은 뺀다', () => {
+  const top = (material) => ({ slot: 'top', moduleKey: '0-ep', module: '줄 부재', part: '상판', material, thickness: 30, w: 2400, h: 600, qty: 1 });
+  const s = snapshot({ bom_payload: { materials: [top('PT'), top('세라믹'), top('엔지니어드 스톤'), top('인조대리석')] } });
+  const fin = Object.fromEntries(packRowsOf(s, []).groups)['마감재'];
+  assert.deepEqual(fin.map((r) => [r.text.split(' ')[0], r.note]), [['PT', ''], ['세라믹', '상판 업체'], ['엔지니어드', '상판 업체']]);
+});
