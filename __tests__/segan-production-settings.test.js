@@ -519,11 +519,12 @@ describe('생산 설정 화면 — 다담 공장', () => {
     // 마지막 묶음(견적) 다음에 플래너 색 목록 · 색상 탭 기본값(2026-12-03), 그 뒤가 아래 저장 줄
     expect(bars[1].previousElementSibling.hasAttribute('data-ps-code-defaults')).toBe(true);
     expect(bars[1].previousElementSibling.previousElementSibling.hasAttribute('data-ps-colors')).toBe(true);
-    // 색 목록 앞은 재단기 설정, 그 앞이 소부품 · 밴드 재고(2026-11-20), 그 앞이 마지막 묶음(견적)
+    // 색 목록 앞은 재단기 설정, 그 앞이 설치 때 챙길 것(2026-12-04), 그 앞이 소부품 · 밴드 재고(2026-11-20), 그 앞이 마지막 묶음(견적)
     const cut = bars[1].previousElementSibling.previousElementSibling.previousElementSibling;
     expect(cut.hasAttribute('data-ps-cut')).toBe(true);
-    expect(cut.previousElementSibling.hasAttribute('data-ps-band')).toBe(true);
-    expect(cut.previousElementSibling.previousElementSibling.getAttribute('data-ps-group')).toBe('quote');
+    expect(cut.previousElementSibling.hasAttribute('data-ps-install')).toBe(true);
+    expect(cut.previousElementSibling.previousElementSibling.hasAttribute('data-ps-band')).toBe(true);
+    expect(cut.previousElementSibling.previousElementSibling.previousElementSibling.getAttribute('data-ps-group')).toBe('quote');
     const [top, bottom] = bars.map((b) => b.querySelector('[data-ps="msg"]'));
     expect(top.getAttribute('role')).toBe('status');
     expect(top.hasAttribute('aria-hidden')).toBe(false);
@@ -554,6 +555,7 @@ describe('저장', () => {
       'countertop',
       'crew',
       'cut',
+      'install',
       'leads',
       'quote',
       'standards',
