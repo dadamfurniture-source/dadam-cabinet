@@ -18,7 +18,7 @@
  *   7) profiles.tier 를 쓰지 않는다 · company_events 에 개인정보가 없다
  *
  * Supabase REST 는 표를 메모리에 둔 작은 흉내(fakeDb)로 대신한다 — 필터(eq · neq · in · is · gt · lt) · select(+ 업체 끼워 넣기) ·
- * order · limit · 유니크(23505) · FK(23503) · CHECK(23514) 를 0011 마이그레이션(등급 값은 0047)과 같게 흉내 낸다. 시험 데이터는 모두 가짜다.
+ * order · limit · 유니크(23505) · FK(23503) · CHECK(23514) 를 0011 마이그레이션(등급 값은 0047, 회사 등록 요청은 0100)과 같게 흉내 낸다. 시험 데이터는 모두 가짜다.
  * ESM 을 jest(CJS) 에서 읽기 위해 import · export 를 떼고, import 하던 것은 인자로 넣어 평가한다.
  */
 
@@ -381,8 +381,8 @@ function violation(tables, table, row, self) {
   if (table === 'partner_applications') {
     const len = (s, a, b) => typeof s === 'string' && [...s].length >= a && [...s].length <= b;
     const ok =
-      ['new', 'upgrade'].includes(row.kind) &&
-      row.plan === 'agent' &&
+      ['new', 'upgrade', 'register'].includes(row.kind) &&
+      (row.plan === 'agent' || (row.kind === 'register' && row.plan === 'expert')) && // DB 0100
       ['applied', 'meeting', 'approved', 'held', 'withdrawn'].includes(row.status) &&
       (row.kind === 'new' || row.company_id) &&
       (!row.used_at || (row.status === 'approved' && row.company_id)) &&
@@ -929,10 +929,10 @@ describe('GET /partner/me', () => {
       platform_member: true,
     });
     expect(db.calls.some((c) => c.table === 'company_invites')).toBe(false);
-    // 신청은 그대로 막힌다 — 한 사람 한 업체
+    // 회사 등록 요청은 협력 팩토리 대표만
     const a = await call('POST', '/partner/apply', 'newbie', APPLY_BODY());
     expect(a.status).toBe(409);
-    expect(a.json.code).toBe('already_member');
+    expect(a.json.code).toBe('no_company');
     expect(db.tables.partner_applications).toEqual([]);
   });
 
@@ -1068,35 +1068,8 @@ describe('GET /partner/me — 내 영업 공간', () => {
 
 // ── 3) 신청 ────────────────────────────────────────────
 
-describe('POST /partner/apply', () => {
-  test('새 업체 — 201, kind new, 앞뒤 공백을 자르고 저장. 이력은 없다 (업체가 아직 없다)', async () => {
-    const r = await call('POST', '/partner/apply', 'newbie', APPLY_BODY());
-    expect(r.status).toBe(201);
-    expect(Object.keys(r.json.data.application)).toEqual(APP_KEYS);
-    expect(r.json.data.application).toMatchObject({
-      kind: 'new',
-      status: 'applied',
-      company_name: '새가구',
-      sido: '경기도',
-      gugun: '수원시',
-      used_at: null,
-    });
-    expect(r.json.data.application.created_at).toMatch(ISO_RE);
-    const row = db.tables.partner_applications[0];
-    expect(row).toMatchObject({
-      user_id: U.newbie,
-      company_id: null,
-      kind: 'new',
-      company_name: '새가구',
-      representative_name: '홍길동',
-      contact_phone: '010-1234-5678',
-      business_number: '123-45-67890',
-      intro: '주방 가구 시공',
-    });
-    expect(db.tables.company_events).toEqual([]);
-  });
-
-  test('Expert 업체 대표 — kind upgrade, 업체 이름 · 지역은 업체 값(보낸 값은 무시), 이력 agent_applied (개인정보 없음)', async () => {
+describe('POST /partner/apply — 회사 등록 요청 (2026-12-04)', () => {
+  test('Expert 팩토리 대표 — 201, kind register · plan expert, 업체 이름 · 지역은 업체 값(보낸 값은 무시), 이력 register_requested (개인정보 없음)', async () => {
     const r = await call('POST', '/partner/apply', 'owner', {
       ...APPLY_BODY(),
       company_name: '딴이름',
@@ -1104,107 +1077,122 @@ describe('POST /partner/apply', () => {
       gugun: '',
     });
     expect(r.status).toBe(201);
+    expect(Object.keys(r.json.data.application)).toEqual(APP_KEYS);
     expect(r.json.data.application).toMatchObject({
-      kind: 'upgrade',
+      kind: 'register',
+      status: 'applied',
       company_name: '성남가구',
       sido: '경기도',
       gugun: '성남시',
+      used_at: null,
     });
-    expect(db.tables.partner_applications[0].company_id).toBe(CO.expert);
+    expect(r.json.data.application.created_at).toMatch(ISO_RE);
+    expect(db.tables.partner_applications[0]).toMatchObject({
+      user_id: U.owner,
+      company_id: CO.expert,
+      kind: 'register',
+      plan: 'expert',
+      representative_name: '홍길동',
+      contact_phone: '010-1234-5678',
+      business_number: '123-45-67890',
+      intro: '주방 가구 시공',
+    });
     expect(db.tables.company_events).toHaveLength(1);
     expect(db.tables.company_events[0]).toMatchObject({
       company_id: CO.expert,
       actor_user_id: U.owner,
       actor_kind: 'member',
-      type: 'agent_applied',
+      type: 'register_requested',
       payload: {},
     });
     const ev = JSON.stringify(db.tables.company_events);
     for (const v of [...Object.values(PII), '홍길동', '주방 가구']) expect(ev).not.toContain(v);
   });
 
-  test('Manager 업체 대표도 Agent 로는 신청 — kind upgrade, 업체 값으로, 이력 agent_applied', async () => {
-    use({ mutate: withManager });
-    const r = await call('POST', '/partner/apply', 'mgrOwner', {
-      ...APPLY_BODY(),
-      company_name: '딴이름',
-    });
+  test('Agent 팩토리 대표 — plan agent', async () => {
+    const r = await call('POST', '/partner/apply', 'agentOwner', APPLY_BODY());
     expect(r.status).toBe(201);
-    expect(r.json.data.application).toMatchObject({
-      kind: 'upgrade',
-      company_name: '대구가구',
-      sido: '대구광역시',
-      gugun: '수성구',
-    });
     expect(db.tables.partner_applications[0]).toMatchObject({
-      company_id: CO.manager,
+      company_id: CO.agent,
+      kind: 'register',
       plan: 'agent',
     });
-    expect(db.tables.company_events).toEqual([
-      expect.objectContaining({ company_id: CO.manager, type: 'agent_applied', payload: {} }),
-    ]);
   });
 
-  test('정지된 Manager 업체 대표 409 already_member', async () => {
-    use({ mutate: (t) => withManager(t, { status: 'suspended' }) });
-    const r = await call('POST', '/partner/apply', 'mgrOwner', APPLY_BODY());
-    expect(r.status).toBe(409);
-    expect(r.json.code).toBe('already_member');
-    expect(db.tables.partner_applications).toEqual([]);
-  });
-
-  test('본사 구성원 409 hq_member · 협력업체의 다른 구성원 409 already_member — 저장하지 않는다', async () => {
-    expect((await call('POST', '/partner/apply', 'hq', APPLY_BODY())).json).toMatchObject({
-      code: 'hq_member',
+  test('보내지 못하는 사람 — 팩토리 없음 409 no_company · 본사 409 hq_member · 대표 아님 403 · 정지 409 · Manager 409 register_plan', async () => {
+    const no = await call('POST', '/partner/apply', 'newbie', APPLY_BODY());
+    expect(no.status).toBe(409);
+    expect(no.json).toMatchObject({ success: false, code: 'no_company', error: '팩토리를 먼저 시작해 주세요.' });
+    expect((await call('POST', '/partner/apply', 'hq', APPLY_BODY())).json.code).toBe('hq_member');
+    const staff = await call('POST', '/partner/apply', 'staff', APPLY_BODY());
+    expect(staff.status).toBe(403);
+    expect(staff.json.code).toBe('not_owner');
+    expect((await call('POST', '/partner/apply', 'suspOwner', APPLY_BODY())).json.code).toBe(
+      'company_inactive'
+    );
+    use({ mutate: withManager });
+    const mgr = await call('POST', '/partner/apply', 'mgrOwner', APPLY_BODY());
+    expect(mgr.status).toBe(409);
+    expect(mgr.json).toMatchObject({
+      code: 'register_plan',
+      error: '회사 등록 요청은 Expert · Agent 팩토리 대표가 보냅니다.',
     });
-    for (const who of ['staff', 'agentOwner', 'suspOwner']) {
-      const r = await call('POST', '/partner/apply', who, APPLY_BODY());
-      expect(r.status).toBe(409);
-      expect(r.json).toMatchObject({ success: false, code: 'already_member' });
-    }
     expect(db.tables.partner_applications).toEqual([]);
   });
 
-  test('열린 신청(applied · meeting · 안 쓴 approved)이 있으면 409 application_open. 보류 · 거둔 · 쓴 신청 뒤에는 다시 신청한다', async () => {
+  test('열린 신청(applied · meeting · 안 쓴 approved)이 있으면 409 application_open. 보류 · 거둔 · 쓴 신청 뒤에는 다시 보낸다', async () => {
     for (const status of ['applied', 'meeting', 'approved']) {
       const d = use();
-      addApp(d.tables, { user_id: U.newbie, status });
-      const r = await call('POST', '/partner/apply', 'newbie', APPLY_BODY());
+      addApp(d.tables, { user_id: U.owner, status });
+      const r = await call('POST', '/partner/apply', 'owner', APPLY_BODY());
       expect(r.status).toBe(409);
       expect(r.json.code).toBe('application_open');
     }
     for (const row of [{ status: 'held' }, { status: 'withdrawn' }]) {
       const d = use();
-      addApp(d.tables, { user_id: U.newbie, ...row });
-      expect((await call('POST', '/partner/apply', 'newbie', APPLY_BODY())).status).toBe(201);
+      addApp(d.tables, { user_id: U.owner, kind: 'register', company_id: CO.expert, plan: 'expert', ...row });
+      expect((await call('POST', '/partner/apply', 'owner', APPLY_BODY())).status).toBe(201);
     }
+  });
+
+  test('이미 평가를 마친 팩토리는 409 already_registered — 다른 대표가 보내도', async () => {
+    const d = use();
+    addApp(d.tables, {
+      user_id: U.owner,
+      kind: 'register',
+      company_id: CO.expert,
+      plan: 'expert',
+      status: 'approved',
+      used_at: at(200),
+    });
+    for (const who of ['owner', 'owner2']) {
+      const r = await call('POST', '/partner/apply', who, APPLY_BODY());
+      expect(r.status).toBe(409);
+      expect(r.json).toMatchObject({ code: 'already_registered', error: '이미 본사 평가를 마친 팩토리입니다.' });
+    }
+    expect(db.tables.partner_applications).toHaveLength(1);
   });
 
   test('동시에 두 번 — DB 유니크(23505)도 409 application_open', async () => {
     use({
       onRequest: (c, t) => {
         if (c.method === 'POST' && c.table === 'partner_applications')
-          addApp(t, { user_id: U.newbie });
+          addApp(t, { user_id: U.owner });
       },
     });
-    const r = await call('POST', '/partner/apply', 'newbie', APPLY_BODY());
+    const r = await call('POST', '/partner/apply', 'owner', APPLY_BODY());
     expect(r.status).toBe(409);
     expect(r.json.code).toBe('application_open');
   });
 
-  test('형식이 틀리면 422 invalid + field — 칸마다', async () => {
+  test('형식이 틀리면 422 invalid + field — 대표자 · 연락처 · 번호 · 소개만 (업체 칸은 보지 않는다)', async () => {
     const cases = [
-      ['company_name', ''],
-      ['company_name', '가'.repeat(101)],
       ['representative_name', '   '],
       ['representative_name', '가'.repeat(51)],
       ['contact_phone', '010 1234 5678'],
       ['contact_phone', '전화010-1234'],
       ['contact_phone', '-0101234567'],
       ['contact_phone', '0101234'],
-      ['sido', ''],
-      ['sido', '가'.repeat(21)],
-      ['gugun', '가'.repeat(41)],
       ['business_number', '12-345-67890'],
       ['business_number', '123456789'],
       ['business_number', '123 45 67890'],
@@ -1213,25 +1201,28 @@ describe('POST /partner/apply', () => {
       ['intro', 7],
     ];
     for (const [field, value] of cases) {
-      const r = await call('POST', '/partner/apply', 'newbie', { ...APPLY_BODY(), [field]: value });
+      const r = await call('POST', '/partner/apply', 'owner', { ...APPLY_BODY(), [field]: value });
       expect(`${field}=${JSON.stringify(value)} ${r.status}`).toBe(
         `${field}=${JSON.stringify(value)} 422`
       );
       expect(r.json).toMatchObject({ success: false, code: 'invalid', field });
       expect(typeof r.json.error).toBe('string');
     }
-    const empty = await call('POST', '/partner/apply', 'newbie', 'not json');
-    expect(empty.json).toMatchObject({ code: 'invalid', field: 'company_name' });
-    expect(db.writes()).toEqual([]);
+    const empty = await call('POST', '/partner/apply', 'owner', 'not json');
+    expect(empty.json).toMatchObject({ code: 'invalid', field: 'representative_name' });
+    const noCompanyFields = await call('POST', '/partner/apply', 'owner', {
+      ...APPLY_BODY(),
+      company_name: undefined,
+      sido: undefined,
+      gugun: undefined,
+    });
+    expect(noCompanyFields.status).toBe(201);
   });
 
-  test('경계 값은 받는다 — 100 · 50 · 20 · 40 · 200자(코드 포인트), 하이픈 없는 번호 — DB CHECK 와 같다', async () => {
-    const r = await call('POST', '/partner/apply', 'newbie', {
-      company_name: '가'.repeat(100),
+  test('경계 값은 받는다 — 50 · 200자(코드 포인트), 하이픈 없는 번호 — DB CHECK 와 같다', async () => {
+    const r = await call('POST', '/partner/apply', 'owner', {
       representative_name: '😀'.repeat(50),
       contact_phone: '01012345678',
-      sido: '가'.repeat(20),
-      gugun: '가'.repeat(40),
       business_number: '1234567890',
       intro: '가'.repeat(200),
     });
@@ -1242,22 +1233,6 @@ describe('POST /partner/apply', () => {
       expect(MIGRATION_0011).toContain(`contact_phone ~ '${Pt.PHONE_RE.source}'`);
       expect(MIGRATION_0011).toContain(`business_number ~ '${Pt.BIZNO_RE.source}'`);
     }
-  });
-
-  test('Expert 대표의 upgrade 는 업체 칸(이름 · 지역)을 검사하지 않는다 — 대표자 · 연락처 · 번호 · 소개만', async () => {
-    const r = await call('POST', '/partner/apply', 'owner', {
-      ...APPLY_BODY(),
-      company_name: undefined,
-      sido: undefined,
-      gugun: undefined,
-    });
-    expect(r.status).toBe(201);
-    const bad = await call('POST', '/partner/apply', 'owner2', {
-      ...APPLY_BODY(),
-      contact_phone: 'abc',
-    });
-    expect(bad.status).toBe(422);
-    expect(bad.json).toMatchObject({ code: 'invalid', field: 'contact_phone' });
   });
 });
 
@@ -1327,7 +1302,10 @@ describe('POST /partner/plan', () => {
     expect((await call('POST', '/partner/plan', 'suspOwner', { next_plan: null })).json.code).toBe(
       'company_inactive'
     );
-    for (const b of [{}, { next_plan: 'agent' }, { next_plan: 'standard' }, { next_plan: '' }]) {
+    expect((await call('POST', '/partner/plan', 'agentOwner', { next_plan: 'agent' })).json.code).toBe(
+      'invalid_plan_change'
+    );
+    for (const b of [{}, { next_plan: 'standard' }, { next_plan: '' }]) {
       const r = await call('POST', '/partner/plan', 'agentOwner', b);
       expect(r.status).toBe(422);
       expect(r.json).toMatchObject({ code: 'invalid', field: 'next_plan' });
@@ -1385,17 +1363,30 @@ describe('POST /partner/plan — Manager', () => {
     expect(off.json.data.company.next_plan).toBeNull();
   });
 
-  test('Manager 업체가 manager 예약 409 · agent 는 신청으로만 422 — 쓰지 않는다', async () => {
+  test('Manager 업체가 manager 예약 409 — 쓰지 않는다', async () => {
     use({ mutate: withManager });
     const same = await call('POST', '/partner/plan', 'mgrOwner', { next_plan: 'manager' });
     expect(same.status).toBe(409);
     expect(same.json.code).toBe('invalid_plan_change');
-    for (const who of ['mgrOwner', 'owner']) {
-      const r = await call('POST', '/partner/plan', who, { next_plan: 'agent' });
-      expect(r.status).toBe(422);
-      expect(r.json).toMatchObject({ code: 'invalid', field: 'next_plan' });
-    }
     expect(db.writes()).toEqual([]);
+  });
+
+  test('Agent 로 올리기도 신청 없이 예약 (다음 결제일부터 — 2026-12-04) · Manager · Expert 모두', async () => {
+    use({ mutate: withManager });
+    for (const [who, id] of [
+      ['mgrOwner', CO.manager],
+      ['owner', CO.expert],
+    ]) {
+      const r = await call('POST', '/partner/plan', who, { next_plan: 'agent' });
+      expect(r.status).toBe(200);
+      expect(r.json.data.company.next_plan).toBe('agent');
+      expect(db.tables.companies.find((c) => c.id === id).next_plan).toBe('agent');
+    }
+    expect(db.tables.partner_applications).toEqual([]);
+    expect(db.tables.company_events.map((e) => e.payload)).toEqual([
+      { next_plan: 'agent' },
+      { next_plan: 'agent' },
+    ]);
   });
 
   test('그사이 업체 등급이 바뀌었으면 409 invalid_plan_change — 고른 등급을 본 그 등급일 때만 쓴다', async () => {
@@ -1414,54 +1405,12 @@ describe('POST /partner/plan — Manager', () => {
   });
 });
 
-describe('POST /partner/plan — 승인된 Agent 예약', () => {
-  /** 업체에 승인으로 생긴 Agent 예약 (승인된 upgrade 신청 + next_plan agent) */
-  function approvedAgent(t, companyId, userId) {
-    t.companies.find((c) => c.id === companyId).next_plan = 'agent';
-    addApp(t, {
-      user_id: userId,
-      kind: 'upgrade',
-      company_id: companyId,
-      status: 'approved',
-      decided_by: U.admin,
-      decided_at: at(50),
-      used_at: at(50),
-    });
-  }
-
-  test('Agent 예약이 있으면 다른 등급 예약은 409 agent_reserved — 예약 · 신청 · 이력을 건드리지 않는다', async () => {
-    use({
-      mutate: (t) => {
-        withManager(t);
-        approvedAgent(t, CO.expert, U.owner);
-        approvedAgent(t, CO.manager, U.mgrOwner);
-      },
-    });
-    for (const [who, id, next_plan] of [
-      ['owner', CO.expert, 'manager'],
-      ['mgrOwner', CO.manager, 'expert'],
-    ]) {
-      const r = await call('POST', '/partner/plan', who, { next_plan });
-      expect(r.status).toBe(409);
-      expect(r.json).toEqual({
-        success: false,
-        code: 'agent_reserved',
-        error: 'Agent 승인 예약이 있습니다 — 먼저 예약을 취소해 주세요.',
-      });
-      expect(db.tables.companies.find((c) => c.id === id).next_plan).toBe('agent');
-    }
-    expect(db.writes()).toEqual([]);
-    expect(db.tables.partner_applications.every((a) => a.status === 'approved')).toBe(true);
-  });
-
-  test('취소(null)는 그대로 된다 — 예약이 풀리고, 그다음에는 다른 등급을 예약할 수 있다', async () => {
-    use({ mutate: (t) => approvedAgent(t, CO.expert, U.owner) });
-    const off = await call('POST', '/partner/plan', 'owner', { next_plan: null });
-    expect(off.status).toBe(200);
-    expect(off.json.data.company.next_plan).toBeNull();
+describe('POST /partner/plan — Agent 예약', () => {
+  test('Agent 예약도 다른 등급 예약으로 바꿀 수 있다 (승인 예약이 따로 없다 — 2026-12-04)', async () => {
+    db.tables.companies.find((c) => c.id === CO.expert).next_plan = 'agent';
     const r = await call('POST', '/partner/plan', 'owner', { next_plan: 'manager' });
     expect(r.status).toBe(200);
-    expect(r.json.data.company.next_plan).toBe('manager');
+    expect(db.tables.companies.find((c) => c.id === CO.expert).next_plan).toBe('manager');
   });
 
   test('Agent 가 아닌 예약은 다른 등급으로 바꿀 수 있다 (Agent 업체의 expert 예약 → manager)', async () => {
@@ -1471,7 +1420,7 @@ describe('POST /partner/plan — 승인된 Agent 예약', () => {
     expect(db.tables.companies.find((c) => c.id === CO.agent).next_plan).toBe('manager');
   });
 
-  test('읽은 뒤 승인으로 Agent 예약이 생기면 덮지 않는다 — 409 invalid_plan_change', async () => {
+  test('읽은 뒤 예약이 바뀌었으면 덮지 않는다 — 409 invalid_plan_change', async () => {
     use({
       onRequest: (c, t) => {
         if (c.method === 'PATCH' && c.table === 'companies')
@@ -1842,6 +1791,39 @@ describe('관리자 — 신청', () => {
     ]);
   });
 
+  test('회사 등록 요청 평가 마침 — approved + used_at(쓸 것이 없다), 업체 등급 · 예약은 그대로, 이력 register_evaluated', async () => {
+    const a = addApp(db.tables, {
+      user_id: U.owner,
+      kind: 'register',
+      company_id: CO.expert,
+      plan: 'expert',
+      status: 'meeting',
+    });
+    const r = await call('POST', `/admin/partner/applications/${a.id}`, 'admin', { action: 'approve' });
+    expect(r.status).toBe(200);
+    expect(r.json.data.application).toMatchObject({ status: 'approved', decided_by: U.admin });
+    expect(r.json.data.application.used_at).toMatch(ISO_RE);
+    const c = db.tables.companies.find((x) => x.id === CO.expert);
+    expect(c.plan).toBe('expert');
+    expect(c.next_plan ?? null).toBeNull();
+    expect(db.tables.company_events).toEqual([
+      expect.objectContaining({ company_id: CO.expert, actor_kind: 'admin', type: 'register_evaluated', payload: {} }),
+    ]);
+  });
+
+  test('회사 등록 요청 보류 — held, 이력 register_held · 미팅은 이력 없음', async () => {
+    const a = addApp(db.tables, { user_id: U.owner, kind: 'register', company_id: CO.expert, plan: 'expert' });
+    const m = await call('POST', `/admin/partner/applications/${a.id}`, 'admin', {
+      action: 'meeting',
+      meeting_at: '2026-12-10T10:00',
+    });
+    expect(m.status).toBe(200);
+    expect(db.tables.company_events).toEqual([]);
+    const h = await call('POST', `/admin/partner/applications/${a.id}`, 'admin', { action: 'hold' });
+    expect(h.json.data.application).toMatchObject({ status: 'held', used_at: null });
+    expect(db.tables.company_events.map((e) => e.type)).toEqual(['register_held']);
+  });
+
   test('승인(upgrade) — 업체 next_plan agent (plan 은 그대로), 신청 used_at, 이력 agent_approved (actor admin)', async () => {
     const a = addApp(db.tables, {
       user_id: U.owner,
@@ -2031,13 +2013,29 @@ describe('관리자 — 신청 · 앱 알림', () => {
     ]);
   });
 
-  test('글 정본 — account-api 의 글이 workflow-api 의 글과 같다 (상태 · upgrade · 일정 바뀜)', () => {
+  test('회사 등록 요청 — 그 업체로 · 「회사 등록」 글', async () => {
+    const a = addApp(db.tables, { user_id: U.owner, kind: 'register', company_id: CO.expert, plan: 'expert' });
+    await decide(a.id, { action: 'approve' });
+    expect(outbox()).toEqual([
+      expect.objectContaining({
+        user_id: U.owner,
+        company_id: CO.expert,
+        kind: 'partner_application',
+        title: '회사 등록',
+        body: '본사 평가를 마쳤습니다. 내 정보에서 확인해 주세요.',
+      }),
+    ]);
+  });
+
+  test('글 정본 — account-api 의 글이 workflow-api 의 글과 같다 (상태 · upgrade · 회사 등록 · 일정 바뀜)', () => {
     for (const status of ['meeting', 'approved', 'held', 'withdrawn']) {
       for (const upgrade of [false, true]) {
-        for (const rescheduled of [false, true]) {
-          expect(Po.partnerApplicationMessage({ status, upgrade, rescheduled })).toEqual(
-            Msg.buildMessage('partner_application', { status, upgrade, rescheduled })
-          );
+        for (const register of [false, true]) {
+          for (const rescheduled of [false, true]) {
+            expect(Po.partnerApplicationMessage({ status, upgrade, register, rescheduled })).toEqual(
+              Msg.buildMessage('partner_application', { status, upgrade, register, rescheduled })
+            );
+          }
         }
       }
     }
@@ -2322,7 +2320,7 @@ describe('지키는 것', () => {
     use({ fail: { 'POST company_events': 500 } });
     const r = await call('POST', '/partner/apply', 'owner', APPLY_BODY());
     expect(r.status).toBe(201);
-    expect(logs.some((l) => /company_events: agent_applied 500/.test(l))).toBe(true);
+    expect(logs.some((l) => /company_events: register_requested 500/.test(l))).toBe(true);
     for (const v of Object.values(PII)) expect(logs.join('\n')).not.toContain(v);
   });
 
@@ -2342,10 +2340,10 @@ describe('지키는 것', () => {
     });
     const types = db.tables.company_events.map((e) => e.type);
     expect(types).toEqual([
-      'agent_applied',
+      'register_requested',
       'member_joined',
       'member_removed',
-      'agent_approved',
+      'register_evaluated',
       'company_created',
     ]);
     const allowed = [
