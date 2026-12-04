@@ -563,7 +563,11 @@
       }
 
       // ── 2-가 · 설치 계획 ─────────────────────────────────
-      const PLAN_ITEMS = ['sink', 'island', 'fridge', 'wardrobe', 'bedroom', 'storage', 'vanity', 'shoe', 'study', 'office'];
+      const PLAN_ITEMS = ['sink', 'island', 'fridge', 'wardrobe', 'bedroom', 'storage', 'vanity', 'shoe', 'study', 'office', 'tv'];
+      // TV장 = 계획 품목 (그림 품목은 2-나에서) — 서버 품목 이름표에 없다
+      const PLAN_EXTRA_LABEL = { tv: 'TV장' };
+      // 구성 보기 (2026-12-04 대표님 구성 답, 사진마다 무작위)
+      const PLAN_COMP = { low: '낮은 TV장만', low_tall: '낮은 TV장 + 양쪽 키큰장', full: '벽 전체', shelf: '낮은 TV장 + 열린 선반', above: '위 상부장만', above_tall: '위 상부장 + 옆 키큰장', tall: '옆 키큰장만' };
       const PLAN_FIT = { no_free_wall: '창 · 문 없는 벽이 안 보임', no_floor_space: '바닥 자리가 모자람', wall_not_visible: '벽이 잘 안 보임', other: '놓을 자리 없음', unreadable: '계획을 읽지 못함', no_zone: '자리를 읽지 못함' };
       const PLAN_KIND = { kitchen: '주방 가구', wardrobe: '붙박이장', storage: '수납장', shoe: '신발장', fridge_cabinet: '냉장고장', vanity: '화장대', bookcase: '책장', desk: '책상', other: '그 밖' };
       const PLAN_SHAPE = { straight: '일자', corner: 'ㄱ자', u: 'ㄷ자', single: '한 짝' };
@@ -575,7 +579,7 @@
         const closed = !!d.run.closed_at;
         const plans = planResult().plans || {};
         const verdicts = planResult().plan_verdicts || {};
-        const label = (k) => S.meta.categories[k] || k;
+        const label = (k) => S.meta.categories[k] || PLAN_EXTRA_LABEL[k] || k;
         let made = 0, ok = 0, blocked = 0, noFit = 0, vOk = 0, vBad = 0;
         $('planCards').innerHTML = d.photos.sites
           .map((s) => {
@@ -603,6 +607,7 @@
               const kp = p.keep.map((x) => x.id + ' ' + x.kind).join(', ');
               info =
                 '<div class="auto">' + (p.mode === 'replace' ? '지금 가구 자리 그대로 (' + esc(p.replace_id || '-') + ')' : '새 자리 · ' + esc({ back: '정면 벽', left: '왼쪽 벽', right: '오른쪽 벽' }[p.wall] || '-')) +
+                (p.composition ? ' · 구성: ' + esc(PLAN_COMP[p.composition] || p.composition) : '') +
                 ' · ' + esc(p.reason || '') + '</div>' +
                 '<div class="mini">지금 가구: ' + esc(ex || '없음') + ' · 그대로 둘 것: ' + esc(kp || '없음') + ' · 창 · 문 ' + esc(((e.fingerprint && e.fingerprint.openings) || []).length) + ' · ' + esc(Math.round((e.ms || 0) / 1000)) + '초</div>';
             }
@@ -713,9 +718,9 @@
           const s = S.detail.photos.sites.find((x) => x.key === key);
           if (s) {
             s.item = item;
-            s.categories = [item];
+            if (!PLAN_EXTRA_LABEL[item]) s.categories = [item];
           }
-          say('planMsg', key + ' 품목을 ' + (S.meta.categories[item] || item) + '(으)로 정했습니다. 계획을 다시 세워 주세요.');
+          say('planMsg', key + ' 품목을 ' + (S.meta.categories[item] || PLAN_EXTRA_LABEL[item] || item) + '(으)로 정했습니다. 계획을 다시 세워 주세요.');
           renderPlans();
         } catch (e) {
           say('planMsg', e.message, true);

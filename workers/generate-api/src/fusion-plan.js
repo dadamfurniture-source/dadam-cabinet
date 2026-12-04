@@ -17,6 +17,12 @@
  * 다음 걸음(2-나)에서 그림 모델에 이 자리를 표시해 보내고, 자리 밖은 원본으로 되붙인다.
  *
  * 치수 규칙은 만들지 않는다 — 자리는 사진 속 모습(지금 가구의 윤곽, 벽의 보이는 면)으로만 정한다.
+ *
+ * 판 2 (2026-12-04 대표님 구성 답, 구성 질문 페이지 answers/compose):
+ *   TV장 — 거실 새 품목. 구성 넷(낮은 장 · 낮은 장 + 양쪽 키큰장 · 벽 전체 · 낮은 장 + 열린 선반)
+ *   세탁실 — 세탁기 · 건조기는 두고 구성 셋(위 상부장 · 위 상부장 + 옆 키큰장 · 옆 키큰장)
+ *   두 품목 모두 「랜덤하게」 = 사진마다 구성을 무작위로 고르고, 자리가 안 되는 구성은 건너뛴다
+ *   창 있는 벽의 붙박이장 — 창 둘레에(양옆 키큰장 · 창 위 · 아래 낮은 장, 창은 비움). 고객이 가려도 된다면 가린다
  */
 
 import { CATEGORIES, resolveCategory } from './prompts.js';
@@ -25,7 +31,7 @@ import { boxOf, describeOpening } from './fusion-structure.js';
 import { REF_CATEGORY_HINTS } from './fusion-prompts.js';
 
 /** 계획 질의 판 — 문장을 바꾸면 올린다 (회차 결과에 같이 적는다) */
-export const FUSION_PLAN_VERSION = 1;
+export const FUSION_PLAN_VERSION = 2;
 
 export const PLAN_EXISTING_KINDS = Object.freeze([
   'kitchen',
@@ -36,6 +42,7 @@ export const PLAN_EXISTING_KINDS = Object.freeze([
   'vanity',
   'bookcase',
   'desk',
+  'tv_unit',
   'other',
 ]);
 export const PLAN_SHAPES = Object.freeze(['straight', 'corner', 'u', 'single']);
@@ -50,7 +57,7 @@ export const PLAN_FIT_CODES = Object.freeze([
 ]);
 const MAX_EXISTING = 4;
 const MAX_KEEP = 6;
-const MAX_BLOCKS = 4;
+const MAX_BLOCKS = 6;
 
 /** 창 · 문이 자리에 이만큼(그 창 · 문 넓이 대비) 넘게 들어가면 「창 · 문 앞」으로 본다 */
 export const PLAN_OPENING_OVERLAP = 0.15;
@@ -70,7 +77,65 @@ export const PLAN_SAME_KIND = Object.freeze({
   shoe: ['shoe'],
   office: ['desk', 'bookcase'],
   study: ['bookcase', 'desk'],
+  tv: ['tv_unit'],
 });
+
+/**
+ * 연출컷 품목(CATEGORIES) 밖의 계획 품목 — 그림 지시문(prompts.js)에는 아직 없다 (2-나에서 퓨전 쪽에 더한다).
+ * TV장 = 2026-12-04 대표님 2회차 방안 q6 「새 품목」.
+ */
+export const PLAN_EXTRA_ITEMS = Object.freeze({
+  tv: { label: 'TV장', hint: 'a built-in TV wall unit in a living room' },
+});
+
+/** 계획에 쓸 수 있는 품목 key — 연출컷 품목 + TV장 */
+export const PLAN_ITEM_KEYS = Object.freeze([
+  ...Object.keys(CATEGORIES),
+  ...Object.keys(PLAN_EXTRA_ITEMS),
+]);
+
+export const planItemKey = (v) => (typeof v === 'string' && PLAN_ITEM_KEYS.includes(v) ? v : null);
+
+/**
+ * 구성 보기 (2026-12-04 대표님 구성 답 — 그림 질문 페이지의 보기를 그대로 옮긴 것).
+ * 사진마다 무작위 차례로 주고, 모델은 그 차례에서 자리가 되는 첫 구성을 고른다.
+ */
+export const PLAN_COMPOSITIONS = Object.freeze({
+  tv: Object.freeze({
+    low: 'a low TV unit (drawer cabinets) along the wall; the rest of the wall stays empty',
+    low_tall:
+      'full-height cabinets from the floor to the ceiling at both ends of the wall, a low TV unit between them; the wall above the TV stays empty',
+    full: 'the whole wall: full-height cabinets at both ends, a low TV unit between them and cabinets along the top up to the ceiling, leaving only the TV opening clear',
+    shelf: 'a low TV unit along the wall with open shelves (no doors) on both sides of the TV',
+  }),
+  laundry: Object.freeze({
+    above:
+      'wall cabinets above the washing machine and dryer only; the free space beside them stays empty',
+    above_tall:
+      'wall cabinets above the washing machine and dryer, plus a floor-to-ceiling cabinet in the free space beside them',
+    tall: 'only a floor-to-ceiling cabinet in the free space beside the washing machine and dryer; nothing above them',
+  }),
+});
+
+/** 품목 · 공간 → 구성 묶음 이름 (없으면 null) */
+export function compositionGroup(item, space) {
+  if (item === 'tv') return 'tv';
+  if (item === 'storage' && space === 'laundry') return 'laundry';
+  return null;
+}
+
+/** 구성 보기를 무작위 차례로 — rand 는 시험에서 바꿔 끼운다 */
+export function shuffledCompositions(group, rand = Math.random) {
+  const keys = group && PLAN_COMPOSITIONS[group] ? Object.keys(PLAN_COMPOSITIONS[group]) : [];
+  for (let i = keys.length - 1; i > 0; i--) {
+    const k = Math.floor(rand() * (i + 1));
+    [keys[i], keys[k]] = [keys[k], keys[i]];
+  }
+  return keys;
+}
+
+/** 창 둘레 — 바닥부터 천장까지 서는 붙박이 품목 (대표님 구성 답 ③) */
+const AROUND_WINDOW_ITEMS = Object.freeze(['wardrobe', 'bedroom', 'storage']);
 
 /** 품목마다 자리를 정할 때 덧붙이는 한 줄 — 품목 구성 문단을 자리 말로 옮긴 것 */
 const PLACE_NOTES = Object.freeze({
@@ -90,6 +155,7 @@ const PLACE_NOTES = Object.freeze({
   shoe: 'An entrance shoe cabinet against the wall, near the entrance door but never in front of it.',
   office: 'A desk along the wall with drawer units below and wall cabinets above.',
   study: 'A floor-to-ceiling bookcase wall with one desk section.',
+  tv: 'A TV wall unit against the living-room wall where the TV stands now or where the room faces the sofa.',
 });
 
 // ─── 질의 ───
@@ -139,6 +205,7 @@ export const SITE_PLAN_SCHEMA = {
         additionalProperties: false,
       },
     },
+    composition: { type: 'string' },
     fits: { type: 'boolean' },
     fit_code: { type: 'string', enum: PLAN_FIT_CODES },
     reason: { type: 'string' },
@@ -150,6 +217,7 @@ export const SITE_PLAN_SCHEMA = {
     'replace_id',
     'wall',
     'zone',
+    'composition',
     'fits',
     'fit_code',
     'reason',
@@ -164,10 +232,25 @@ export const SITE_PLAN_SCHEMA = {
  * @param {{width:number,height:number}} p.size 보내는 그림의 픽셀 크기
  * @param {object|null} [p.fingerprint] 같은 사진의 구조 지문 (창 · 문 목록) — 자리를 정할 때 피할 것.
  *   고객이 창을 가려 달라고 했는지는 지문(cover)이 이미 읽었다 — 요청 글은 여기 싣지 않는다
+ * @param {string|null} [p.space] 관문 공간 (세탁실이면 수납장 구성 보기를 준다)
+ * @param {string[]} [p.order] 구성 보기 차례 (shuffledCompositions) — 없으면 구성 줄을 싣지 않는다
  */
-export function buildSitePlanPrompt({ item, size, fingerprint = null }) {
-  const key = resolveCategory(item);
-  const label = (CATEGORIES[key] && CATEGORIES[key].label) || key;
+export function buildSitePlanPrompt({ item, size, fingerprint = null, space = null, order = [] }) {
+  const extra = PLAN_EXTRA_ITEMS[item];
+  const key = extra ? item : resolveCategory(item);
+  const label = extra ? extra.label : (CATEGORIES[key] && CATEGORIES[key].label) || key;
+  const hint = extra ? extra.hint : REF_CATEGORY_HINTS[key];
+  const group = compositionGroup(key, space);
+  const comps = group ? order.filter((c) => PLAN_COMPOSITIONS[group][c]) : [];
+  const compLine = comps.length
+    ? `- Composition: use the first of these that fits the place you chose (in this order), and set composition to its name:
+${comps.map((c, i) => `  ${i + 1}. "${c}": ${PLAN_COMPOSITIONS[group][c]}`).join('\n')}
+  The zone covers only the parts of that composition. If none of them fits, fits = false.`
+    : '- composition: "".';
+  const aroundLine =
+    AROUND_WINDOW_ITEMS.includes(key) && group !== 'laundry'
+      ? '\n- If no wall without a listed window or door can take it, a wall with a window may be used: place the furniture around the window — full-height units on both sides of it, a low unit under it and a short unit above it — and leave the window itself clear. Give each part as its own block.'
+      : '';
   const openings = ((fingerprint && fingerprint.openings) || []).filter((o) => !o.cover);
   const covered = ((fingerprint && fingerprint.openings) || []).filter((o) => o.cover);
   const list = openings.length
@@ -177,7 +260,7 @@ export function buildSitePlanPrompt({ item, size, fingerprint = null }) {
     ? `\nThe customer asked for these windows to be covered, so the furniture MAY stand in front of them:\n${covered.map((o) => `- ${describeOpening(o)}`).join('\n')}`
     : '';
   const same = (PLAN_SAME_KIND[key] || []).map((k) => `"${k}"`).join(' or ');
-  return `This photo shows a room where a built-in ${REF_CATEGORY_HINTS[key]} (${label}) will be installed. Plan exactly where it goes in this photo. Nothing will be drawn yet. Return JSON only.
+  return `This photo shows a room where a built-in ${hint} (${label}) will be installed. Plan exactly where it goes in this photo. Nothing will be drawn yet. Return JSON only.
 The image is ${size.width} x ${size.height} pixels. Every point is [x, y] in those pixels, with [0, 0] at the top-left corner.
 
 Windows and doors already found in this photo (the new furniture must never stand in front of them):
@@ -185,7 +268,7 @@ ${list}${coverLine}
 
 existing — built-in or fitted furniture that is in the room now (kitchen cabinets, wardrobes, closets, fixed shelving, shoe cabinets, desks fixed to a wall), at most ${MAX_EXISTING}:
 - id: "e1", "e2" …
-- kind: "kitchen" | "wardrobe" | "storage" | "shoe" | "fridge_cabinet" | "vanity" | "bookcase" | "desk" | "other"
+- kind: "kitchen" | "wardrobe" | "storage" | "shoe" | "fridge_cabinet" | "vanity" | "bookcase" | "desk" | "tv_unit" | "other"
 - shape: "straight" (one run along one wall) | "corner" (L-shaped over two walls) | "u" (three walls) | "single" (one unit)
 - wall: the wall it stands on — "back" (the wall facing the camera most directly), "left" or "right"
 - outline: 4 to 8 points around its outer silhouette as seen in the photo (doors, end panels, worktop, plinth, wall cabinets)
@@ -197,7 +280,8 @@ keep — appliances and fixed equipment that stay where they are: refrigerator, 
 Then decide the place of the new ${label}:
 - mode "replace": there is existing furniture of kind ${same || 'the same type'}. The new ${label} goes exactly where it is: the same wall or walls, the same footprint and the same shape (an L-shaped kitchen stays L-shaped), the sink and cooktop at the same places. replace_id = its id.
 - mode "new": there is no such furniture. Choose the wall for it: a wall that has no window or door listed above, and if several walls qualify, the one that shows the largest area in the photo. replace_id = "".
-- ${PLACE_NOTES[key] || ''}
+- ${PLACE_NOTES[key] || ''}${aroundLine}
+${compLine}
 - Never put it in front of a listed window or door, across a doorway or in a passage. Never put it in front of a kept appliance unless the item is built around that appliance.
 - wall: the wall the new furniture stands on ("back", "left" or "right").
 - zone: the area of the photo that the new furniture will cover, as seen from this camera, at most ${MAX_BLOCKS} blocks. Each block has a name ("base run", "wall cabinets", "island", "tall unit" …) and an outline of 4 to 8 points around its outer silhouette: fronts, end panels, worktop, plinth, and up to the ceiling for full-height or wall units. Give parts that do not touch as separate blocks (for example the wall cabinets and the base run, or two legs of an L).
@@ -267,7 +351,8 @@ function polyOf(v, size, minArea = 0.002) {
  * 자리(zone)가 사진 대부분(85 % 넘게)이면 잘못 읽은 것으로 보고 자리를 비운다 (fits 는 그대로 두고 check 가 no_zone 으로 잡는다).
  * @returns {{existing:object[], keep:object[], mode:string, replace_id:string|null, wall:string|null, zone:{name:string,poly:{x,y}[]}[], fits:boolean, fit_code:string, reason:string}|null}
  */
-export function parseSitePlan(input, size) {
+/** @param {{compositions?: string[]}} [opts] 줄 수 있었던 구성 이름 — 그 밖의 값은 버린다 */
+export function parseSitePlan(input, size, opts = {}) {
   const j = asObject(input);
   if (!j || !size || !(size.width > 0) || !(size.height > 0)) return null;
   const seen = new Set();
@@ -316,6 +401,7 @@ export function parseSitePlan(input, size) {
     zone,
     fits: j.fits === true,
     fit_code: PLAN_FIT_CODES.includes(j.fit_code) ? j.fit_code : 'other',
+    composition: (opts.compositions || []).includes(j.composition) ? j.composition : null,
     reason: cleanWord(j.reason, 200),
   };
 }
@@ -397,7 +483,5 @@ export function checkPlan(plan, fingerprint) {
 /** 품목 key 가 그릴 수 있는 것인가 */
 export function planItemOf(site) {
   const want = site && (site.item || (Array.isArray(site.categories) ? site.categories[0] : null));
-  return typeof want === 'string' && Object.prototype.hasOwnProperty.call(CATEGORIES, want)
-    ? want
-    : null;
+  return planItemKey(want);
 }

@@ -37,7 +37,17 @@ import { cleanCustomerRequest } from './prompts.js';
 import { COLLECTION_PLACE_LABEL } from './collection-post.js';
 import { FUSION_PROMPT_VERSION, SITE_STRUCTURE_SCHEMA, buildSiteStructurePrompt, fusionCategories } from './fusion-prompts.js';
 import { STRUCTURE_TOL, parseFingerprint, readSpread } from './fusion-structure.js';
-import { FUSION_PLAN_VERSION, SITE_PLAN_SCHEMA, buildSitePlanPrompt, checkPlan, parseSitePlan, planItemOf } from './fusion-plan.js';
+import {
+  FUSION_PLAN_VERSION,
+  SITE_PLAN_SCHEMA,
+  buildSitePlanPrompt,
+  checkPlan,
+  compositionGroup,
+  parseSitePlan,
+  planItemKey,
+  planItemOf,
+  shuffledCompositions,
+} from './fusion-plan.js';
 import { OWNER_SIGNED_TTL_SEC, createSignedUrls } from './storage-urls.js';
 import {
   ConflictError,
@@ -407,10 +417,11 @@ async function setSiteItem(env, id, key, body) {
   const photos = photosOf(run);
   const site = photos.sites.find((s) => s.key === key);
   if (!site) throw bad('그 현장 사진이 없습니다', 'bad_key');
-  const [item] = fusionCategories([body.item]);
-  if (!item) throw bad('item 은 연출컷 품목 가운데 하나', 'bad_item');
+  const item = planItemKey(body.item);
+  if (!item) throw bad('item 은 연출컷 품목 · TV장 가운데 하나', 'bad_item');
   site.item = item;
-  site.categories = [item];
+  // 그림 잡(fusion.js)은 categories[0] 을 그린다 — TV장은 아직 그림 품목이 아니라 categories 는 그대로 둔다 (2-나에서)
+  if (fusionCategories([item]).length) site.categories = [item];
   await db(() => updateById(env, 'fusion_gate_runs', run.id, { photos }));
   return { site_key: key, item };
 }
@@ -435,13 +446,15 @@ async function runPlan(env, id, body) {
   const model = (params.structure_model && [claudeModel(env), env.GUIDE_MODEL || 'claude-haiku-5-5'].includes(params.structure_model)) ? params.structure_model : claudeModel(env);
   const opts = { model, fallbacks: !/haiku/i.test(model), maxTokens: 6000 };
   const t0 = Date.now();
-  const entry = { v: FUSION_PLAN_VERSION, item, at: new Date().toISOString(), by: model };
+  // 구성 보기는 사진마다 무작위 차례 (2026-12-04 대표님 「랜덤하게」) — 차례를 같이 적어 둔다
+  const order = shuffledCompositions(compositionGroup(item, site.space));
+  const entry = { v: FUSION_PLAN_VERSION, item, at: new Date().toISOString(), by: model, ...(order.length ? { order } : {}) };
   try {
     const request = cleanCustomerRequest(site.request);
     const fp = await callClaudeJson(env, { prompt: buildSiteStructurePrompt(size, { request }), image: canvas.png, schema: SITE_STRUCTURE_SCHEMA, ...opts });
     const fingerprint = parseFingerprint(fp.json, size, { cover: !!request });
-    const pl = await callClaudeJson(env, { prompt: buildSitePlanPrompt({ item, size, fingerprint }), image: canvas.png, schema: SITE_PLAN_SCHEMA, ...opts });
-    const plan = parseSitePlan(pl.json, size);
+    const pl = await callClaudeJson(env, { prompt: buildSitePlanPrompt({ item, size, fingerprint, space: site.space || null, order }), image: canvas.png, schema: SITE_PLAN_SCHEMA, ...opts });
+    const plan = parseSitePlan(pl.json, size, { compositions: order });
     Object.assign(entry, { fingerprint, plan, check: checkPlan(plan, fingerprint) });
   } catch (e) {
     entry.error = String((e && e.message) || e).slice(0, 200);
