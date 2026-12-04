@@ -6,7 +6,8 @@
  *   데이터  account-api GET /partner/me · payments-api GET /plans (금액) · credit_plans (월 크레딧)
  *           · RPC my_credit_wallet (업체 통장) — 금액 · 크레딧을 적어 두지 않는다
  *   감춤    /partner/me 를 못 읽으면(404 · 오류 · 주소 없음) · 본사 구성원이면 칸째 감춘다
- *   화면    a 팩토리로 시작하기(Manager · Expert · Agent) / b 신청 접수 · 미팅 / c 승인 / d 보류 / e 업체 있음
+ *   화면    a 팩토리로 시작하기(Manager · Expert · Agent — 셋 다 결제하고 바로, 2026-12-04) / e 업체 있음
+ *           (Expert · Agent 대표: 「회사 등록 요청」 → 본사 연락 · 미팅 · 평가, kind register)
  *   결제    billing.html(결제 관리)과 같은 토스 requestBillingAuth → billing-success.html?plan=…,
  *           떠나기 전 sessionStorage partnerSignup = { plan, company?, returnTo: '/segan/me.html#partner' }
  *   주소    me.html#partner 로 오면 업체 칸으로 내려간다, ?failed=1 이면 안내
@@ -463,8 +464,8 @@ describe('a. 팩토리로 시작하기 — 카드 셋', () => {
         plan: 'agent',
         name: 'Agent',
         info: '월 299,000원 · 크레딧 월 3,000',
-        how: '신청 → 현장 미팅 → 본사 승인',
-        btn: '신청하기',
+        how: '결제하면 바로 시작',
+        btn: '결제하고 시작',
       },
     ]);
     expect(calls.tables).toContain('credit_plans');
@@ -517,21 +518,29 @@ describe('a. 팩토리로 시작하기 — 카드 셋', () => {
     ]);
   });
 
-  test('신청을 거둔 사람 · 쓴 승인 · 업그레이드 신청만 남은 사람도 시작 카드', async () => {
+  test('옛 신청이 남은 사람(열림 · 미팅 · 승인 · 보류 · 거둠 · 업그레이드)도 시작 카드 — 기다리는 화면이 없다', async () => {
     for (const a of [
+      app(),
+      app({ status: 'meeting', meeting_at: '2026-11-05T05:00:00Z' }),
+      app({ status: 'approved' }),
+      app({ status: 'held' }),
       app({ status: 'withdrawn' }),
       app({ status: 'approved', used_at: '2026-10-21T00:00:00Z' }),
       app({ kind: 'upgrade', status: 'approved', used_at: '2026-10-21T00:00:00Z' }),
     ]) {
       await load({ partner: ok(meData({ application: a })) });
       expect(root().querySelectorAll('.me-pt-card')).toHaveLength(3);
+      expect(root().querySelector('[data-view="pending"]')).toBeNull();
+      expect(root().querySelector('.me-steps')).toBeNull();
     }
   });
+
 });
 
 describe.each([
   ['manager', 'Manager'],
   ['expert', 'Expert'],
+  ['agent', 'Agent'],
 ])('%s — 팩토리 이름 · 지역 → 토스 카드 등록', (plan, label) => {
   const open = async (extra = {}) => {
     const calls = await load({ partner: ok(meData()), ...extra });
@@ -647,234 +656,6 @@ describe.each([
       '결제 모듈을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.'
     );
     expect(sessionStorage.getItem('partnerSignup')).toBeNull();
-  });
-});
-
-describe('Agent 신청 — 칸 7개 → POST /partner/apply', () => {
-  const VALID = {
-    company_name: ' 다담 협력 주방 ',
-    representative_name: '김대표',
-    contact_phone: '010-1234-5678',
-    sido: '대구광역시',
-    gugun: '북구',
-    business_number: '123-45-67890',
-    intro: ' 주방 · 붙박이장 시공 ',
-  };
-  const open = async (extra = {}) => {
-    const calls = await load({ partner: ok(meData()), ...extra });
-    await press('신청하기');
-    return calls;
-  };
-
-  test('칸 7개 (팩토리 이름 · 대표자 이름 · 연락처 · 시·도 · 시·군·구 · 사업자등록번호 · 하는 일 한 줄)', async () => {
-    await open();
-    const form = formOf('apply');
-    expect([...form.querySelectorAll('input, select')].map((x) => x.name)).toEqual([
-      'company_name',
-      'representative_name',
-      'contact_phone',
-      'sido',
-      'gugun',
-      'business_number',
-      'intro',
-    ]);
-    expect([...form.querySelectorAll('label > span')].map((s) => s.textContent)).toEqual([
-      '팩토리 이름',
-      '대표자 이름',
-      '연락처',
-      '시·도',
-      '시·군·구',
-      '사업자등록번호',
-      '하는 일 한 줄',
-    ]);
-    // 길이 제한 = DB CHECK
-    const max = (n) => form.querySelector(`[name="${n}"]`).getAttribute('maxlength');
-    expect([max('company_name'), max('representative_name'), max('intro')]).toEqual([
-      '100',
-      '50',
-      '200',
-    ]);
-  });
-
-  test.each([
-    [{ contact_phone: '010 1234 5678' }, 'contact_phone', '연락처는 숫자와 - 로 적어 주세요.'],
-    [{ contact_phone: '1234' }, 'contact_phone', '연락처는 숫자와 - 로 적어 주세요.'],
-    [{ business_number: '12-345-67890' }, 'business_number', '사업자등록번호 10자리를'],
-    [{ representative_name: '' }, 'representative_name', '대표자 이름을 적어 주세요.'],
-    [{ intro: '  ' }, 'intro', '하는 일 한 줄을 적어 주세요.'],
-    [{ gugun: '' }, 'gugun', '시·도와 시·군·구를 골라 주세요.'],
-  ])('형식이 틀리면 보내지 않는다 %j', async (bad, field, msg) => {
-    const calls = await open();
-    const form = formOf('apply');
-    fill(form, { ...VALID, ...bad });
-    await submit(form);
-    expect(formError(form).textContent).toContain(msg);
-    expect(form.querySelector(`[name="${field}"]`).getAttribute('aria-invalid')).toBe('true');
-    expect(posts(calls)).toEqual([]);
-  });
-
-  test('보내기 — 앞뒤 공백을 자른 칸 7개 · 본인 토큰, 받으면 신청 접수 단계', async () => {
-    const created = app({ company_name: '다담 협력 주방' });
-    const calls = await open({
-      posts: { '/partner/apply': ok({ application: created }, 201) },
-    });
-    const form = formOf('apply');
-    fill(form, VALID);
-    await submit(form);
-    const p = posts(calls);
-    expect(p).toHaveLength(1);
-    expect(p[0].url).toBe(ACC + '/partner/apply');
-    expect(p[0].auth).toBe('Bearer tok-1');
-    expect(p[0].body).toEqual({
-      company_name: '다담 협력 주방',
-      representative_name: '김대표',
-      contact_phone: '010-1234-5678',
-      sido: '대구광역시',
-      gugun: '북구',
-      business_number: '123-45-67890',
-      intro: '주방 · 붙박이장 시공',
-    });
-    expect(root().querySelector('[data-view="pending"]')).not.toBeNull();
-    expect(root().querySelector('.me-pt-msg').textContent).toBe(
-      '신청을 받았습니다. 본사가 연락드립니다.'
-    );
-    expect(root().querySelectorAll('.me-pt-card')).toHaveLength(0);
-  });
-
-  test('422 — 서버 안내를 그 칸에', async () => {
-    await open({
-      posts: {
-        '/partner/apply': fail(422, 'invalid', '사업자등록번호 형식이 맞지 않습니다.', {
-          field: 'business_number',
-        }),
-      },
-    });
-    const form = formOf('apply');
-    fill(form, VALID);
-    await submit(form);
-    expect(formError(form).textContent).toBe('사업자등록번호 형식이 맞지 않습니다.');
-    expect(form.querySelector('[name="business_number"]').getAttribute('aria-invalid')).toBe(
-      'true'
-    );
-  });
-
-  test('409 — 다시 읽고 위에 서버 안내', async () => {
-    const calls = await open({
-      partner: [ok(meData()), ok(meData({ application: app() }))],
-      posts: { '/partner/apply': fail(409, 'application_open', '이미 진행 중인 신청이 있습니다.') },
-    });
-    const form = formOf('apply');
-    fill(form, VALID);
-    await submit(form);
-    expect(meGets(calls)).toHaveLength(2);
-    expect(root().querySelector('.me-pt-err').textContent).toBe('이미 진행 중인 신청이 있습니다.');
-    expect(root().querySelector('[data-view="pending"]')).not.toBeNull();
-  });
-});
-
-describe('b. 신청 접수 · 미팅 — 단계 3칸 · 신청 거두기', () => {
-  test('신청 접수 — 첫 칸이 지금, 팩토리 이름 · 지역 · 신청일(한국 날짜)', async () => {
-    await load({ partner: ok(meData({ application: app() })) });
-    expect(steps()).toEqual([
-      { label: '신청 접수', done: true, now: true },
-      { label: '미팅 예정', done: false, now: false },
-      { label: '승인', done: false, now: false },
-    ]);
-    expect(facts()).toEqual({
-      '팩토리 이름': '다담 협력 주방',
-      지역: '대구광역시 북구',
-      신청일: '2026.10.20',
-    });
-    expect(buttons()).toEqual(['신청 거두기']);
-  });
-
-  test('미팅 — 둘째 칸이 지금, 날짜 · 시각은 한국 시간', async () => {
-    await load({
-      partner: ok(
-        meData({ application: app({ status: 'meeting', meeting_at: '2026-11-05T05:00:00Z' }) })
-      ),
-    });
-    expect(steps().map((s) => s.now)).toEqual([false, true, false]);
-    expect(steps().map((s) => s.done)).toEqual([true, true, false]);
-    expect(facts()['미팅']).toBe('2026.11.05 (목) 14:00');
-    expect(window.SeganPartner.kstTime('2026-11-04T15:30:00Z')).toBe('2026.11.05 (목) 00:30');
-  });
-
-  test('신청 거두기 — 한 번 더 묻고, 그만두면 보내지 않는다', async () => {
-    const calls = await load({
-      partner: ok(meData({ application: app() })),
-      posts: {
-        '/partner/apply/withdraw': ok({ application: app({ status: 'withdrawn' }) }),
-      },
-    });
-    await press('신청 거두기');
-    expect(root().querySelector('.me-pt-ask').textContent).toContain('신청을 거둘까요?');
-    await press('그만두기');
-    expect(root().querySelector('.me-pt-ask')).toBeNull();
-    expect(posts(calls)).toEqual([]);
-
-    await press('신청 거두기');
-    await press('신청 거두기'); // 확인 칸의 단추
-    expect(posts(calls).map((p) => p.url)).toEqual([ACC + '/partner/apply/withdraw']);
-    expect(root().querySelector('.me-pt-msg').textContent).toBe('신청을 거두었습니다.');
-    expect(root().querySelectorAll('.me-pt-card')).toHaveLength(3); // 다시 신청할 수 있다
-  });
-
-  test('거둘 신청이 없으면(404) 다시 읽고 서버 안내', async () => {
-    const calls = await load({
-      partner: [ok(meData({ application: app() })), ok(meData())],
-      posts: { '/partner/apply/withdraw': fail(404, 'not_found', '거둘 신청이 없습니다.') },
-    });
-    await press('신청 거두기');
-    await press('신청 거두기');
-    expect(meGets(calls)).toHaveLength(2);
-    expect(root().querySelector('.me-pt-err').textContent).toBe('거둘 신청이 없습니다.');
-  });
-});
-
-describe('c. 승인 — 결제하고 시작 (Agent)', () => {
-  test('승인 안내 · Agent 금액 · 결제하고 시작 → partnerSignup { plan: agent } → 토스', async () => {
-    const calls = await load({
-      partner: ok(meData({ application: app({ status: 'approved' }) })),
-    });
-    expect(root().querySelector('.me-pt-title').textContent).toBe('승인되었습니다');
-    expect(root().querySelector('.me-pt-info').textContent).toBe('월 299,000원 · 크레딧 월 3,000');
-    await press('결제하고 시작');
-    expect(calls.toss).toHaveLength(1);
-    expect(JSON.parse(calls.toss[0].signup)).toEqual({
-      plan: 'agent',
-      returnTo: '/segan/me.html#partner',
-    });
-    expect(calls.toss[0].params).toEqual({
-      customerKey: 'dadam-user-1',
-      successUrl: `${ORIGIN}/billing-success.html?plan=agent`,
-      failUrl: `${ORIGIN}/segan/me.html?failed=1`,
-    });
-  });
-
-  test('결제 모듈이 없으면 안내', async () => {
-    await load({
-      partner: ok(meData({ application: app({ status: 'approved' }) })),
-      noToss: true,
-    });
-    await press('결제하고 시작');
-    expect(root().querySelector('[data-err]').textContent).toBe(
-      '결제 모듈을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.'
-    );
-    expect(sessionStorage.getItem('partnerSignup')).toBeNull();
-  });
-});
-
-describe('d. 보류 — 안내 · 상담 신청 · 다시 신청', () => {
-  test('보류 안내 + 상담 신청(앱 안 일반 상담 신청서) + 시작 카드', async () => {
-    await load({ partner: ok(meData({ application: app({ status: 'held' }) })) });
-    const held = root().querySelector('[data-view="held"]');
-    expect(held.querySelector('.me-pt-title').textContent).toBe('보류되었습니다');
-    const link = held.querySelector('a');
-    expect(link.textContent).toBe('상담 신청');
-    expect(link.getAttribute('href')).toBe('consult.html');
-    expect(fs.existsSync(path.join(ROOT, 'segan', 'consult.html'))).toBe(true);
-    expect(root().querySelectorAll('.me-pt-card')).toHaveLength(3);
   });
 });
 
@@ -1075,8 +856,8 @@ describe('e. 업체 있음', () => {
 
   test.each([
     ['agent', ['다음 결제일부터 Manager 로 내리기', '다음 결제일부터 Expert 로 내리기']],
-    ['expert', ['다음 결제일부터 Manager 로 내리기', 'Agent 신청']],
-    ['manager', ['다음 결제일부터 Expert 로 올리기', 'Agent 신청']],
+    ['expert', ['다음 결제일부터 Manager 로 내리기', '다음 결제일부터 Agent 로 올리기']],
+    ['manager', ['다음 결제일부터 Expert 로 올리기', '다음 결제일부터 Agent 로 올리기']],
   ])('등급 사다리 — 지금 %s 이면 %j', async (plan, labels) => {
     await load({ partner: owner({ plan }) });
     expect(planButtons()).toEqual(labels);
@@ -1096,6 +877,8 @@ describe('e. 업체 있음', () => {
     ['agent', 'manager', '내리기', '내릴까요?'],
     ['expert', 'manager', '내리기', '내릴까요?'],
     ['manager', 'expert', '올리기', '올릴까요?'],
+    ['manager', 'agent', '올리기', '올릴까요?'],
+    ['expert', 'agent', '올리기', '올릴까요?'],
   ])(
     '등급 바꾸기 — 지금 %s → 다음 결제일부터 %s (%s), 한 번 더 묻는다',
     async (plan, next, verb, ask) => {
@@ -1146,9 +929,7 @@ describe('e. 업체 있음', () => {
       expect(planGroup().textContent).toContain(`다음 결제일부터 ${LABEL[next]} 로 바뀝니다.`);
       await press('예약 취소');
       expect(planGroup().querySelector('.me-pt-ask').textContent).toContain(
-        next === 'agent'
-          ? 'Agent 로 바꾸려면 다시 신청해야 합니다.'
-          : '지금 등급 그대로 이어집니다.'
+        '지금 등급 그대로 이어집니다.'
       );
       await press('예약 취소');
       expect(posts(calls).map((p) => [p.url, p.body])).toEqual([
@@ -1158,54 +939,16 @@ describe('e. 업체 있음', () => {
     }
   );
 
-  test('승인된 Agent 예약 — 다른 등급은 고르지 못하고 「예약 취소」 먼저', async () => {
-    for (const plan of ['expert', 'manager']) {
+  test('Agent 예약도 다른 예약과 같다 — 다른 등급을 고를 수 있다 (승인 예약이 따로 없다)', async () => {
+    for (const [plan, other] of [
+      ['expert', '다음 결제일부터 Manager 로 내리기'],
+      ['manager', '다음 결제일부터 Expert 로 올리기'],
+    ]) {
       await load({ partner: owner({ plan, next_plan: 'agent' }) });
-      expect(planGroup().textContent).toContain('본사 승인으로 다음 결제일부터 Agent 로 바뀝니다.');
-      expect(planGroup().textContent).toContain(
-        '다른 등급으로 바꾸려면 먼저 이 예약을 취소해 주세요.'
-      );
-      expect(planButtons()).toEqual(['예약 취소']);
+      expect(planGroup().textContent).toContain('다음 결제일부터 Agent 로 바뀝니다.');
+      expect(planGroup().textContent).not.toContain('본사 승인');
+      expect(planButtons()).toEqual(['예약 취소', other]);
     }
-  });
-
-  test('409 agent_reserved — 서버 글을 등급 칸에, 「예약 취소」로 이어 간다', async () => {
-    const MSG = 'Agent 승인 예약이 있습니다 — 먼저 예약을 취소해 주세요.';
-    const calls = await load({
-      partner: [owner({ plan: 'expert' }), owner({ plan: 'expert', next_plan: 'agent' })],
-      posts: { '/partner/plan': fail(409, 'agent_reserved', MSG) },
-    });
-    await press('다음 결제일부터 Manager 로 내리기');
-    await press('Manager 로 내리기');
-    expect(meGets(calls)).toHaveLength(2); // 다시 읽는다
-    expect(planGroup().querySelector('.mk-error').textContent).toBe(MSG);
-    expect(root().querySelector('.me-pt-err')).toBeNull(); // 위 칸이 아니라 등급 칸에
-    expect(planButtons()).toEqual(['예약 취소']); // 단추 하나
-    await press('예약 취소');
-    expect(planGroup().querySelector('.mk-error').textContent).toBe(MSG); // 묻는 동안 안내는 그대로
-    await press('예약 취소');
-    expect(posts(calls).map((p) => p.body)).toEqual([
-      { next_plan: 'manager' },
-      { next_plan: null },
-    ]);
-  });
-
-  test('409 agent_reserved — 다시 읽은 업체에 예약이 안 보여도 「예약 취소」가 곁에 있다', async () => {
-    const calls = await load({
-      partner: owner({ plan: 'expert' }),
-      posts: { '/partner/plan': fail(409, 'agent_reserved', '') },
-    });
-    await press('다음 결제일부터 Manager 로 내리기');
-    await press('Manager 로 내리기');
-    expect(planGroup().querySelector('.mk-error').textContent).toBe(
-      'Agent 승인 예약이 있습니다 — 먼저 예약을 취소해 주세요.'
-    );
-    await press('예약 취소');
-    await press('예약 취소');
-    expect(posts(calls).map((p) => p.body)).toEqual([
-      { next_plan: 'manager' },
-      { next_plan: null },
-    ]);
   });
 
   test('그 밖의 실패는 위에 서버 안내', async () => {
@@ -1224,66 +967,6 @@ describe('e. 업체 있음', () => {
     expect(root().querySelector('.me-pt-err').textContent).toBe(
       '지금 등급에서는 그렇게 바꿀 수 없습니다.'
     );
-  });
-
-  test.each(['expert', 'manager'])(
-    '%s → Agent 신청 (kind upgrade) — 팩토리 이름 · 지역 칸 없이, 업체 값으로 보낸다',
-    async (plan) => {
-      const calls = await load({
-        partner: owner({ plan }),
-        posts: {
-          '/partner/apply': ok({ application: app({ kind: 'upgrade' }) }, 201),
-        },
-      });
-      await press('Agent 신청');
-      const form = formOf('apply');
-      expect([...form.querySelectorAll('input, select')].map((x) => x.name)).toEqual([
-        'representative_name',
-        'contact_phone',
-        'business_number',
-        'intro',
-      ]);
-      fill(form, {
-        representative_name: '김대표',
-        contact_phone: '053-123-4567',
-        business_number: '1234567890',
-        intro: '주방 시공',
-      });
-      await submit(form);
-      expect(posts(calls)[0].body).toEqual({
-        company_name: '다담 협력 주방',
-        representative_name: '김대표',
-        contact_phone: '053-123-4567',
-        sido: '대구광역시',
-        gugun: '북구',
-        business_number: '1234567890',
-        intro: '주방 시공',
-      });
-      // 업체 칸 안에서 진행 단계를 보인다
-      const pending = root().querySelector('[data-view="pending"]');
-      expect(pending.querySelector('.me-pt-title').textContent).toBe('Agent 로 바꾸기 신청');
-      expect(root().querySelector('[data-view="company"]')).not.toBeNull();
-    }
-  );
-
-  test('Expert 업체의 열린 Agent 신청 · 보류된 신청', async () => {
-    await load({
-      partner: owner(
-        { plan: 'expert' },
-        { application: app({ kind: 'upgrade', status: 'meeting' }) }
-      ),
-    });
-    expect(steps().map((s) => s.now)).toEqual([false, true, false]);
-    expect(buttons()).toContain('신청 거두기');
-    expect(buttons()).not.toContain('Agent 신청');
-    // 신청 중에도 내리기는 고른다
-    expect(buttons()).toContain('다음 결제일부터 Manager 로 내리기');
-
-    await load({
-      partner: owner({ plan: 'expert' }, { application: app({ kind: 'upgrade', status: 'held' }) }),
-    });
-    expect(root().querySelector('[data-view="held"]')).not.toBeNull();
-    expect(buttons()).toContain('Agent 신청');
   });
 
   test('실장 · 직원 — 팩토리 이름 · 내 역할 · 크레딧만 (직원 목록 · 초대 · 결제 관리 없음)', async () => {
@@ -1336,19 +1019,19 @@ describe('e. 업체 있음', () => {
     }));
 
   test.each([
-    ['expert', null, ['manager', 'expert']],
-    ['manager', null, ['manager', 'expert']],
+    ['expert', null, ['manager', 'expert', 'agent']],
+    ['manager', null, ['manager', 'expert', 'agent']],
     ['expert', 'agent', ['manager', 'expert', 'agent']],
     ['agent', 'expert', ['manager', 'expert', 'agent']],
   ])(
-    '다시 시작 — 지금 %s · 예약 %s 이면 %j (Agent 는 지금 Agent · 승인된 예약일 때만)',
+    '다시 시작 — 지금 %s · 예약 %s 이면 %j (셋 다 — 2026-12-04 Agent 도 승인 없이)',
     async (plan, next, list) => {
       for (const status of ['suspended', 'closed']) {
         await load({ partner: owner({ plan, next_plan: next, status }) });
         const cards = restartCards();
         expect(cards.map((c) => c.plan)).toEqual(list);
         expect(cards.find((c) => c.plan === plan).how).toBe('지금 등급');
-        if (next === 'agent') expect(cards.find((c) => c.plan === 'agent').how).toBe('승인된 예약');
+        for (const c of cards.filter((x) => x.plan !== plan)) expect(c.how).toBe('바로 시작');
         expect(cards.find((c) => c.plan === 'manager').info).toBe('월 99,000원 · 크레딧 월 500');
         const link = root().querySelector('[data-group="restart"] a.mk-link');
         expect(link.getAttribute('href')).toBe('plans.html');
@@ -1395,6 +1078,249 @@ describe('e. 업체 있음', () => {
     expect(root().querySelector('img')).toBeNull();
     expect(root().querySelector('[onerror]')).toBeNull();
     expect(root().textContent).toContain(bad);
+  });
+});
+
+describe('회사 등록 요청 — Expert · Agent 대표 → POST /partner/apply (kind register, 2026-12-04)', () => {
+  const owner = (extra = {}, data = {}) =>
+    ok(meData({ company: company(extra), members: MEMBERS, invites: INVITES, ...data }));
+  const reg = () => root().querySelector('[data-group="register"]');
+  const regApp = (extra = {}) => app({ kind: 'register', company_name: '다담 협력 주방', ...extra });
+  const VALID = {
+    representative_name: ' 김대표 ',
+    contact_phone: '010-1234-5678',
+    business_number: '123-45-67890',
+    intro: ' 주방 · 붙박이장 시공 ',
+  };
+  const open = async (extra = {}) => {
+    const calls = await load({ partner: owner({ plan: 'expert' }), ...extra });
+    await press('회사 등록 요청');
+    return calls;
+  };
+
+  test('이용 중인 Expert · Agent 대표에게만 「회사 등록」 칸 — Manager · 실장 · 직원 · 정지 · 해지는 없다', async () => {
+    for (const plan of ['expert', 'agent']) {
+      await load({ partner: owner({ plan }) });
+      expect(reg().querySelector('.me-pt-sub').textContent).toBe('회사 등록');
+      expect(reg().querySelector('.mk-note').textContent).toBe(
+        '본사가 연락해 현장 미팅을 잡고 팩토리를 평가합니다.'
+      );
+      expect([...reg().querySelectorAll('button')].map((b) => b.textContent)).toEqual([
+        '회사 등록 요청',
+      ]);
+    }
+    for (const c of [
+      { plan: 'manager' },
+      { role: 'manager' },
+      { role: 'staff' },
+      { status: 'suspended' },
+      { status: 'closed' },
+    ]) {
+      await load({ partner: owner(c) });
+      expect([JSON.stringify(c), reg()]).toEqual([JSON.stringify(c), null]);
+    }
+  });
+
+  test('칸 4개 (대표자 이름 · 연락처 · 사업자등록번호 · 하는 일 한 줄) — 팩토리 이름 · 지역은 업체 값이라 칸이 없다', async () => {
+    await open();
+    const form = formOf('apply');
+    expect(form.querySelector('.me-pt-title').textContent).toBe('회사 등록 요청');
+    expect([...form.querySelectorAll('input, select')].map((x) => x.name)).toEqual([
+      'representative_name',
+      'contact_phone',
+      'business_number',
+      'intro',
+    ]);
+    expect([...form.querySelectorAll('label > span')].map((x) => x.textContent)).toEqual([
+      '대표자 이름',
+      '연락처',
+      '사업자등록번호',
+      '하는 일 한 줄',
+    ]);
+    const max = (n) => form.querySelector(`[name="${n}"]`).getAttribute('maxlength');
+    expect([max('representative_name'), max('intro')]).toEqual(['50', '200']);
+    // 닫기
+    await press('닫기');
+    expect(formOf('apply')).toBeNull();
+  });
+
+  test.each([
+    [{ contact_phone: '010 1234 5678' }, 'contact_phone', '연락처는 숫자와 - 로 적어 주세요.'],
+    [{ contact_phone: '1234' }, 'contact_phone', '연락처는 숫자와 - 로 적어 주세요.'],
+    [{ business_number: '12-345-67890' }, 'business_number', '사업자등록번호 10자리를'],
+    [{ representative_name: '' }, 'representative_name', '대표자 이름을 적어 주세요.'],
+    [{ intro: '  ' }, 'intro', '하는 일 한 줄을 적어 주세요.'],
+  ])('형식이 틀리면 보내지 않는다 %j', async (bad, field, msg) => {
+    const calls = await open();
+    const form = formOf('apply');
+    fill(form, { ...VALID, ...bad });
+    await submit(form);
+    expect(formError(form).textContent).toContain(msg);
+    expect(form.querySelector(`[name="${field}"]`).getAttribute('aria-invalid')).toBe('true');
+    expect(posts(calls)).toEqual([]);
+  });
+
+  test('보내기 — 업체 이름 · 지역 + 앞뒤 공백을 자른 칸 · 본인 토큰, 받으면 요청 접수 단계', async () => {
+    const calls = await open({
+      posts: { '/partner/apply': ok({ application: regApp() }, 201) },
+    });
+    const form = formOf('apply');
+    fill(form, VALID);
+    await submit(form);
+    const p = posts(calls);
+    expect(p).toHaveLength(1);
+    expect(p[0].url).toBe(ACC + '/partner/apply');
+    expect(p[0].auth).toBe('Bearer tok-1');
+    expect(p[0].body).toEqual({
+      company_name: '다담 협력 주방',
+      representative_name: '김대표',
+      contact_phone: '010-1234-5678',
+      sido: '대구광역시',
+      gugun: '북구',
+      business_number: '123-45-67890',
+      intro: '주방 · 붙박이장 시공',
+    });
+    expect(root().querySelector('.me-pt-msg').textContent).toBe(
+      '요청을 받았습니다. 본사가 연락드립니다.'
+    );
+    expect(reg().querySelector('[data-view="pending"]')).not.toBeNull();
+    expect(steps(reg()).map((x) => x.label)).toEqual(['요청 접수', '미팅 예정', '평가 마침']);
+    expect(root().querySelector('[data-view="company"]')).not.toBeNull();
+  });
+
+  test('422 — 서버 안내를 그 칸에', async () => {
+    await open({
+      posts: {
+        '/partner/apply': fail(422, 'invalid', '사업자등록번호 형식이 맞지 않습니다.', {
+          field: 'business_number',
+        }),
+      },
+    });
+    const form = formOf('apply');
+    fill(form, VALID);
+    await submit(form);
+    expect(formError(form).textContent).toBe('사업자등록번호 형식이 맞지 않습니다.');
+    expect(form.querySelector('[name="business_number"]').getAttribute('aria-invalid')).toBe(
+      'true'
+    );
+  });
+
+  test('409 — 다시 읽고 위에 서버 안내', async () => {
+    const calls = await open({
+      partner: [owner({ plan: 'expert' }), owner({ plan: 'expert' }, { application: regApp() })],
+      posts: { '/partner/apply': fail(409, 'application_open', '이미 진행 중인 신청이 있습니다.') },
+    });
+    const form = formOf('apply');
+    fill(form, VALID);
+    await submit(form);
+    expect(meGets(calls)).toHaveLength(2);
+    expect(root().querySelector('.me-pt-err').textContent).toBe('이미 진행 중인 신청이 있습니다.');
+    expect(reg().querySelector('[data-view="pending"]')).not.toBeNull();
+  });
+
+  test('요청 접수 — 첫 칸이 지금, 요청일(한국 날짜) · 「요청 거두기」', async () => {
+    await load({ partner: owner({ plan: 'expert' }, { application: regApp() }) });
+    expect(steps(reg())).toEqual([
+      { label: '요청 접수', done: true, now: true },
+      { label: '미팅 예정', done: false, now: false },
+      { label: '평가 마침', done: false, now: false },
+    ]);
+    expect(facts(reg())).toEqual({ 요청일: '2026.10.20' });
+    expect([...reg().querySelectorAll('button')].map((b) => b.textContent)).toEqual([
+      '요청 거두기',
+    ]);
+    // 요청 중에도 등급은 바꾼다
+    expect(buttons()).toContain('다음 결제일부터 Manager 로 내리기');
+  });
+
+  test('미팅 — 둘째 칸이 지금, 날짜 · 시각은 한국 시간', async () => {
+    await load({
+      partner: owner(
+        { plan: 'agent' },
+        { application: regApp({ status: 'meeting', meeting_at: '2026-11-05T05:00:00Z' }) }
+      ),
+    });
+    expect(steps(reg()).map((x) => x.now)).toEqual([false, true, false]);
+    expect(steps(reg()).map((x) => x.done)).toEqual([true, true, false]);
+    expect(facts(reg())['미팅']).toBe('2026.11.05 (목) 14:00');
+    expect(reg().querySelector('.mk-note').textContent).toBe('본사와 현장 미팅 뒤 팩토리를 평가합니다.');
+    expect(window.SeganPartner.kstTime('2026-11-04T15:30:00Z')).toBe('2026.11.05 (목) 00:30');
+  });
+
+  test('옛 Agent 신청(upgrade)이 열려 있어도 같은 칸 — 거두면 회사 등록을 요청할 수 있다', async () => {
+    await load({
+      partner: owner({ plan: 'expert' }, { application: app({ kind: 'upgrade', status: 'applied' }) }),
+    });
+    expect(reg().querySelector('[data-view="pending"]')).not.toBeNull();
+    expect(buttons()).toContain('요청 거두기');
+    expect(buttons()).not.toContain('회사 등록 요청');
+  });
+
+  test('요청 거두기 — 한 번 더 묻고, 그만두면 보내지 않는다', async () => {
+    const calls = await load({
+      partner: owner({ plan: 'expert' }, { application: regApp() }),
+      posts: { '/partner/apply/withdraw': ok({ application: regApp({ status: 'withdrawn' }) }) },
+    });
+    await press('요청 거두기');
+    expect(reg().querySelector('.me-pt-ask').textContent).toContain('요청을 거둘까요?');
+    await press('그만두기');
+    expect(reg().querySelector('.me-pt-ask')).toBeNull();
+    expect(posts(calls)).toEqual([]);
+
+    await press('요청 거두기');
+    await press('요청 거두기'); // 확인 칸의 단추
+    expect(posts(calls).map((x) => x.url)).toEqual([ACC + '/partner/apply/withdraw']);
+    expect(root().querySelector('.me-pt-msg').textContent).toBe('요청을 거두었습니다.');
+    expect([...reg().querySelectorAll('button')].map((b) => b.textContent)).toEqual([
+      '회사 등록 요청',
+    ]);
+  });
+
+  test('거둘 요청이 없으면(404) 다시 읽고 서버 안내', async () => {
+    const calls = await load({
+      partner: [
+        owner({ plan: 'expert' }, { application: regApp() }),
+        owner({ plan: 'expert' }),
+      ],
+      posts: { '/partner/apply/withdraw': fail(404, 'not_found', '거둘 신청이 없습니다.') },
+    });
+    await press('요청 거두기');
+    await press('요청 거두기');
+    expect(meGets(calls)).toHaveLength(2);
+    expect(root().querySelector('.me-pt-err').textContent).toBe('거둘 신청이 없습니다.');
+  });
+
+  test('평가 마침 — 셋째 칸까지 · 평가일 · 「본사 평가를 마쳤습니다.」, 요청 단추 없음', async () => {
+    await load({
+      partner: owner(
+        { plan: 'expert' },
+        {
+          application: regApp({
+            status: 'approved',
+            decided_at: '2026-11-10T03:00:00Z',
+            used_at: '2026-11-10T03:00:00Z',
+          }),
+        }
+      ),
+    });
+    const box = reg().querySelector('[data-view="registered"]');
+    expect(box.querySelector('.mk-note').textContent).toBe('본사 평가를 마쳤습니다.');
+    expect(facts(box)).toEqual({ 평가일: '2026.11.10' });
+    expect(steps(box).map((x) => x.done)).toEqual([true, true, true]);
+    expect(reg().querySelectorAll('button')).toHaveLength(0);
+  });
+
+  test('보류 — 안내 + 상담 신청(앱 안 일반 상담 신청서) + 다시 요청', async () => {
+    await load({ partner: owner({ plan: 'agent' }, { application: regApp({ status: 'held' }) }) });
+    const held = reg().querySelector('[data-view="held"]');
+    expect(held.querySelector('.mk-note').textContent).toContain('회사 등록 요청이 보류되었습니다.');
+    const link = held.querySelector('a');
+    expect(link.textContent).toBe('상담 신청');
+    expect(link.getAttribute('href')).toBe('consult.html');
+    expect(fs.existsSync(path.join(ROOT, 'segan', 'consult.html'))).toBe(true);
+    expect([...reg().querySelectorAll('button')].map((b) => b.textContent)).toEqual([
+      '회사 등록 요청',
+    ]);
   });
 });
 
@@ -1580,15 +1506,11 @@ describe('사업자등록증 · 첫 달 무료 (2026-11-21 대표님 계획 승�
 
   test('확인됐으면 결제 칸이 바뀐다 — 「무료로 시작」 · 오늘 0원 · 첫 결제일과 금액 · 그 전에 해지하면 결제 없음, partnerSignup 에 trial: true', async () => {
     const calls = await start({ cert: certOf(VERIFIED, FREE) });
-    for (const plan of ['manager', 'expert']) {
+    for (const plan of ['manager', 'expert', 'agent']) {
       const card = root().querySelector(`.me-pt-card[data-plan="${plan}"]`);
       expect(card.querySelector('button').textContent).toBe('무료로 시작');
       expect(card.querySelector('.me-pt-how').textContent).toBe('카드 등록 · 첫 달 무료');
     }
-    // Agent 는 신청부터 — 그대로
-    expect(root().querySelector('.me-pt-card[data-plan="agent"] button').textContent).toBe(
-      '신청하기'
-    );
     await pressCard('expert');
     const form = formOf('expert');
     const note = form.querySelector('.mk-note').textContent;
@@ -1670,26 +1592,19 @@ describe('사업자등록증 · 첫 달 무료 (2026-11-21 대표님 계획 승�
     }
   });
 
-  test('Agent — 신청 진행 · 승인 화면에도 칸이 있고, 승인 뒤 확인돼 있으면 「카드 등록하고 무료로 시작」 → { plan: agent, trial: true }', async () => {
-    await load({
-      partner: ok(meData({ application: app({ status: 'applied' }) })),
-      cert: certOf(null),
-    });
-    expect(certBox().getAttribute('data-cert')).toBe('none');
-    expect(root().querySelector('[data-view="pending"]')).not.toBeNull();
-
-    const calls = await load({
-      partner: ok(meData({ application: app({ status: 'approved' }) })),
-      cert: certOf(VERIFIED, FREE),
-    });
+  test('Agent — 시작 칸에서 확인돼 있으면 「카드 등록하고 무료로 시작」 → { plan: agent, company, trial: true }', async () => {
+    const calls = await start({ cert: certOf(VERIFIED, FREE) });
     expect(certBox().getAttribute('data-cert')).toBe('verified');
-    const box = root().querySelector('[data-view="approved"]');
-    expect(box.querySelector('.mk-note').textContent).toMatch(
+    await pressCard('agent');
+    const form = formOf('agent');
+    expect(form.querySelector('.mk-note').textContent).toMatch(
       /오늘은 결제되지 않습니다.*첫 결제 299,000원/
     );
-    await press('카드 등록하고 무료로 시작');
+    fill(form, { name: '다담 협력 주방', sido: '대구광역시', gugun: '북구' });
+    await submit(form);
     expect(JSON.parse(calls.toss[0].signup)).toEqual({
       plan: 'agent',
+      company: { name: '다담 협력 주방', sido: '대구광역시', gugun: '북구' },
       trial: true,
       returnTo: '/segan/me.html#partner',
     });
@@ -1819,11 +1734,9 @@ describe('판정 · 본문 (순수 함수)', () => {
     expect(viewOf(meData({ platform_member: true, company: null }))).toBe('hidden');
     expect(viewOf(meData())).toBe('start');
     expect(viewOf(meData({ company: company() }))).toBe('company');
-    expect(viewOf(meData({ application: app() }))).toBe('pending');
-    expect(viewOf(meData({ application: app({ status: 'meeting' }) }))).toBe('pending');
-    expect(viewOf(meData({ application: app({ status: 'approved' }) }))).toBe('approved');
-    expect(viewOf(meData({ application: app({ status: 'held' }) }))).toBe('held');
-    expect(viewOf(meData({ application: app({ status: 'withdrawn' }) }))).toBe('start');
+    // 업체 없이 신청을 기다리는 화면은 없다 (2026-12-04 — 바로 결제하고 시작)
+    for (const status of ['applied', 'meeting', 'approved', 'held', 'withdrawn'])
+      expect(viewOf(meData({ application: app({ status }) }))).toBe('start');
   });
 
   test('applyBody · startCompany · openInvites', async () => {
@@ -1859,17 +1772,19 @@ describe('판정 · 본문 (순수 함수)', () => {
     expect(ROLE_LABEL.manager).toBe('실장'); // 직책 manager 는 등급이 아니다
     const plans = read('workers/payments-api/src/plans.js');
     expect(plans).toContain("export const PAID_PLANS = ['manager', 'expert', 'agent'];");
-    expect(plans).toContain("export const APPROVAL_PLANS = ['agent'];");
     const ch = (c) => planChanges(c).map((x) => x.plan + ':' + x.how);
     expect(ch({ plan: 'agent', next_plan: null })).toEqual(['manager:down', 'expert:down']);
-    expect(ch({ plan: 'expert', next_plan: null })).toEqual(['manager:down', 'agent:apply']);
-    expect(ch({ plan: 'manager', next_plan: null })).toEqual(['expert:up', 'agent:apply']);
+    expect(ch({ plan: 'expert', next_plan: null })).toEqual(['manager:down', 'agent:up']);
+    expect(ch({ plan: 'manager', next_plan: null })).toEqual(['expert:up', 'agent:up']);
     expect(ch({ plan: 'agent', next_plan: 'manager' })).toEqual(['expert:down']);
-    expect(ch({ plan: 'expert', next_plan: 'agent' })).toEqual([]);
+    expect(ch({ plan: 'expert', next_plan: 'agent' })).toEqual(['manager:down']);
     expect(ch({ plan: 'standard', next_plan: null })).toEqual([]);
     expect(ch(null)).toEqual([]);
-    expect(restartPlans({ plan: 'expert', next_plan: null })).toEqual(['manager', 'expert']);
-    expect(restartPlans({ plan: 'manager', next_plan: 'expert' })).toEqual(['manager', 'expert']);
+    for (const c of [
+      { plan: 'expert', next_plan: null },
+      { plan: 'manager', next_plan: 'expert' },
+    ])
+      expect(restartPlans(c)).toEqual(['manager', 'expert', 'agent']);
     expect(restartPlans({ plan: 'expert', next_plan: 'agent' })).toEqual([
       'manager',
       'expert',
@@ -1881,6 +1796,17 @@ describe('판정 · 본문 (순수 함수)', () => {
       'agent',
     ]);
     expect(restartPlans(null)).toEqual([]);
+  });
+
+  test('canRegister — 이용 중인 Expert · Agent 대표만 (account-api REGISTER_PLANS 와 같은 판단)', async () => {
+    await load();
+    const { canRegister } = window.SeganPartner;
+    expect(canRegister(company({ plan: 'expert' }))).toBe(true);
+    expect(canRegister(company({ plan: 'agent' }))).toBe(true);
+    expect(canRegister(company({ plan: 'manager' }))).toBe(false);
+    expect(canRegister(company({ role: 'manager' }))).toBe(false);
+    expect(canRegister(company({ status: 'suspended' }))).toBe(false);
+    expect(canRegister(null)).toBe(false);
   });
 
   test('partnerSignup 키 이름 — billing-success.html 이 읽는 이름', async () => {
