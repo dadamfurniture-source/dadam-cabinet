@@ -69,6 +69,8 @@ export const COLLECTION_CATEGORY = Object.freeze({
  * 생성 품목 → 장소 표시(collection_posts.place_label). 화면 품목 이름 그대로 (ai-design.html · segan/make.js KINDS).
  * DB 0049 의 채우기(generations.category CASE)와 같은 표다 — 시험이 견준다.
  */
+// 연출컷 품목의 화면 이름 — 결과 그림 이름 · 관문 화면도 이 표를 쓴다.
+// 2026-12-04 대표님: 공간과 품목을 나눈다 — 서재 → 책장 · 사무실 → 책상장 · 침실 → 헤드보드장 (앱 전체, 그림 지시문의 prompts.js CATEGORIES.label 은 그대로) · 옛 게시물은 DB 0098.
 export const COLLECTION_PLACE_LABEL = Object.freeze({
   sink: '싱크대',
   island: '아일랜드',
@@ -77,9 +79,9 @@ export const COLLECTION_PLACE_LABEL = Object.freeze({
   fridge: '냉장고장',
   vanity: '화장대',
   shoe: '신발장',
-  office: '사무실',
-  study: '서재',
-  bedroom: '침실',
+  office: '책상장',
+  study: '책장',
+  bedroom: '헤드보드장',
 });
 
 /**

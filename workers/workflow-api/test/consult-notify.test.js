@@ -21,6 +21,7 @@ import {
   buildConsultNotice, noticeLines, itemLabel, regionLabel, contactLabel, isFromApp, consultAdminUrl, runConsultNotices,
 } from '../src/consult-notify.js';
 import { CATEGORIES } from '../../generate-api/src/prompts.js';
+import { COLLECTION_PLACE_LABEL } from '../../generate-api/src/collection-post.js';
 import { PUSH_SEND_CRON } from '../src/push/sender.js';
 
 const ROOT = new URL('../../../', import.meta.url);
@@ -354,11 +355,9 @@ test('상담 유형 · 가구 종류 · 시간대: consultation.html · segan/co
   for (const [v, label] of Object.entries(TIME_LABELS)) assert.ok(site.includes(`<option value="${v}">${label}</option>`), label);
 });
 
-test('연출컷 품목: generate-api CATEGORIES 의 key · 이름과 같다', () => {
-  assert.deepEqual(
-    Object.fromEntries(Object.entries(CATEGORIES).map(([k, c]) => [k, c.label])),
-    { ...APP_KIND_LABELS },
-  );
+test('연출컷 품목: generate-api CATEGORIES 의 key · 화면 이름(COLLECTION_PLACE_LABEL)과 같다', () => {
+  assert.deepEqual(Object.keys(APP_KIND_LABELS), Object.keys(CATEGORIES));
+  assert.deepEqual({ ...APP_KIND_LABELS }, { ...COLLECTION_PLACE_LABEL });
 });
 
 test('시/도 · 시/군/구: segan/regions.js 목록은 모두 통과하고 다른 글은 막힌다', () => {

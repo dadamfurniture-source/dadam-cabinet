@@ -9,6 +9,8 @@
    기본 여섯 (2026-12-02 대표님 「공간을 선택, 추가, 제거 할 수 있도록 했으면 좋겠음. 확실한 공간은 기본적으로」):
      주방 · 드레스룸 · 큰방 · 작은방 · 서재 · 현관
    2026-12-03 대표님 「아이방, 거실, 세탁실, 기타 까지 추가」 — 더하기로 고른다.
+   2026-12-04 대표님 이름 답(answers/names): 품목 서재 → 책장 · 사무실 → 책상장 · 침실 → 헤드보드장,
+     「사무실」은 공간으로(더하기로 고른다, 후보 책상장 · 책장 · 수납장).
    2026-12-04 대표님 정할 것 답(answers/house): 큰방에 수납장 · 공간 1 ~ 10개 · 이름 고치기 ·
      지워도 그림은 「내 연출컷」에 · 다시 퓨전은 1회 값 · 한 공간이라도 끝나면 집 전체 보기.
    ============================================================ */
@@ -24,6 +26,7 @@
     kids: { label: '아이방', categories: ['wardrobe', 'study', 'storage'] },
     dressroom: { label: '드레스룸', categories: ['wardrobe', 'vanity'] },
     study: { label: '서재', categories: ['study', 'office'] },
+    office: { label: '사무실', categories: ['office', 'study', 'storage'] },
     laundry: { label: '세탁실', categories: ['storage'] },
     entrance: { label: '현관', categories: ['shoe'] },
     other: { label: '기타', categories: [] },
@@ -38,9 +41,9 @@
     fridge: '냉장고장',
     vanity: '화장대',
     shoe: '신발장',
-    office: '사무실',
-    study: '서재',
-    bedroom: '침실',
+    office: '책상장',
+    study: '책장',
+    bedroom: '헤드보드장',
   };
 
   window.SeganHouseData = {

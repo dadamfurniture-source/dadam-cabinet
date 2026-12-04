@@ -73,9 +73,10 @@
     { key: 'fridge', label: '냉장고장' },
     { key: 'vanity', label: '화장대' },
     { key: 'shoe', label: '신발장' },
-    { key: 'office', label: '사무실' },
-    { key: 'study', label: '서재' },
-    { key: 'bedroom', label: '침실' },
+    // 2026-12-04 대표님: 공간과 품목을 나눈다 — 서재 → 책장 · 사무실 → 책상장 · 침실 → 헤드보드장 (앱 전체, 그림 지시문의 prompts.js CATEGORIES.label 은 그대로)
+    { key: 'office', label: '책상장' },
+    { key: 'study', label: '책장' },
+    { key: 'bedroom', label: '헤드보드장' },
   ];
   // ai-design.html #style — 고르는 칸은 뺐다(2026-11-21). 상담 정리가 고른 값 · 옛 결과 이름(consult.js)에 쓴다
   var STYLES = [
