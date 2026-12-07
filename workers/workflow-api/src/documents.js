@@ -225,8 +225,9 @@ export async function docPayloadOf(env, { docType, snapshot, designId, body = {}
     out.schedules = site ? site.schedules : await listSchedulesForDoc(env, designId);
   }
   if (docType === 'customer_confirmation') {
-    // 외관 입체도 (2026-12-02 대표님 「확인서 입체도로」) — 플래너가 보낸 ISO 도면을 발행 때 고정. 없으면 칸 없음 (확인서는 정면도 그대로)
-    //   2026-12-07 부터 정면도(서버 그림)와 같이 싣는다 (templates/customer-confirmation.js exteriorSheet both).
+    // 외관 입체도 (2026-12-02 대표님 「확인서 입체도로」) — 플래너가 보낸 ISO 도면을 발행 때 고정. 없으면 칸 없음
+    //   2026-12-07 「정면도는 빼자」 — 확인서 외관 도면은 이 입체도만. 입체도가 없는 품목만 서버 그림(정면도 · 코너 아이소)으로 대신한다
+    //   (templates/customer-confirmation.js exteriorSheet · 발행 답 drawing_missing).
     //   3D 앞모습 · 속 구조 정면도는 고객 문서에 넣지 않는다 (결정 D6 — 12-07 대표님 「3D는 안넣어도됨」으로 다시 확인)
     const iso = await take('iso', items, by);
     if (iso.some((r) => r.path)) out.iso_renders = iso;
@@ -479,6 +480,8 @@ export async function issueDocument(env, { user, body }) {
   const drawingMissing = docType === 'customer_confirmation' ? drawingMissingOf(snapshot.design_payload, renderPayload.iso_renders) : null;
   return {
     document: finalDoc,
+    // 설계의 업체 · 프로젝트 — 발행 응답에 고객 전용 링크를 같이 알려 줄 때 쓴다 (worker.js handleIssueDocument, 응답에는 싣지 않는다)
+    design_ref: { company_id: design.company_id || null, project_id: design.project_id || null },
     ...(missingPrices ? { missing_prices: missingPrices } : {}),
     ...(drawingMissing && drawingMissing.length ? { drawing_missing: drawingMissing } : {}),
     superseded_count: superseded.total,
@@ -714,11 +717,14 @@ export async function openSharedDocument(env, request, { token, pin }) {
 /**
  * 이미 찾은 문서 줄을 연다 — 기한 · 회수 · PIN(잠금 포함) 확인, 동결본 읽기, 열람 흔적.
  * 확인서 공유 링크(openSharedDocument)와 고객 전용 링크(src/customer-link.js — 그 프로젝트의 확인서인지는 부르는 쪽이 본다)가 같이 쓴다.
+ * viaLink (2026-12-07 대표님 결정 12 「고객 링크가 살아 있는 동안 보기 · 인쇄는 계속, 승인은 지금처럼 14일 안에만」):
+ *   살아 있는 고객 전용 링크로 **보기만** 할 때 true — 「기한 지남」만 건너뛴다. 회수 · 새 판에 밀림 · PIN · 잠금은 그대로 막는다.
+ *   답하기(recordDecisionForDocument)는 viaLink 없이 열어 기한이 지나면 예전처럼 410 이다.
  * @param {object} doc  design_documents 줄 전체 (select *)
  */
-export async function openDocument(env, request, doc, { pin } = {}) {
+export async function openDocument(env, request, doc, { pin, viaLink = false } = {}) {
   const access = checkAccessible(doc);
-  if (!access.ok) {
+  if (!access.ok && !(viaLink === true && access.reason === 'expired')) {
     await logAccess(env, doc.id, access.reason === 'expired' ? 'expired' : 'view', request);
     throw new GoneError(
       access.reason === 'expired'

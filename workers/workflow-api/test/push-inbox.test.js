@@ -8,13 +8,15 @@
  *   3) GET /push/status — 알림을 받는 사람인가 · 그 묶음에 등록한 기기 수
  *   4) GET /admin/push/coverage — 관리자만. 대표 · 실장 누구도 기기가 없는 활동 업체(다담 공장이 맨 앞),
  *      직원 기기 · 본사(platform) · Standard 업체는 세지 않는다
+ *   5) 알림의 출처 source (project-source.js, 2026-12-07) — 새 상담이 연출컷으로 들어왔으면 render,
+ *      받는 팩토리에게 가는 제작 의뢰 알림은 sales, 그 밖은 칸이 없다. 남의 업체 배정은 읽지 않는다
  * 시험 데이터는 모두 가짜다.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../src/worker.js';
 import { clearAdminCache } from '../src/reports/admin.js';
-import { INBOX_DAYS, ITEM_LIMIT } from '../src/push/inbox.js';
+import { INBOX_DAYS, ITEM_LIMIT, SALES_KINDS } from '../src/push/inbox.js';
 import { createFake, withFake, SB } from './helpers/push-fake.js';
 
 const ENV = { SUPABASE_URL: SB, SUPABASE_SERVICE_ROLE_KEY: 'service' };
@@ -120,6 +122,9 @@ function tables({ readCol = true } = {}) {
     partner_applications: [],
     workers: [],
     notification_outbox: outbox,
+    // 출처(project-source.js)가 읽는다 — 시험마다 필요한 줄을 넣는다
+    consult_assignments: [],
+    consultations: [],
   };
 }
 
@@ -204,7 +209,8 @@ test('내 알림 — 내 줄 · 지금 업체 · 업체 없는 줄만, 30일, �
     ]
   );
   assert.equal(d.unread, 2);
-  assert.deepEqual(Object.keys(d.items[0]).sort(), [
+  // 출처가 없는 줄 (업체 없는 줄) — source 칸 자체가 없다
+  assert.deepEqual(Object.keys(d.items[2]).sort(), [
     'at',
     'body',
     'delivered',
@@ -214,6 +220,11 @@ test('내 알림 — 내 줄 · 지금 업체 · 업체 없는 줄만, 30일, �
     'title',
     'url',
   ]);
+  // 새 제작 의뢰는 영업 사원의 의뢰 · 배정 번호가 없는 새 상담은 출처를 모른다
+  assert.deepEqual(
+    d.items.map((i) => (i.source === undefined ? null : i.source)),
+    ['sales', null, null]
+  );
   assert.equal(
     JSON.stringify(d).includes('no_subscription'),
     false,
@@ -331,4 +342,104 @@ test('내 알림 — 아직 보내는 중(queued)인 줄은 delivered null (「�
   const it = r.json.data.items.find((i) => i.id === id('0b', 7));
   assert.equal(it.delivered, null);
   assert.equal(r.json.data.items.find((i) => i.id === id('0b', 1)).delivered, false);
+});
+
+// ── 출처 (project-source.js, 2026-12-07 「연출컷 상담 / 영업 제작 의뢰 구분」) ──
+
+const C = (i) => id('0c', i);
+const A = (i) => id('0d', i);
+function sourceTables() {
+  const t = tables();
+  t.consultations = [
+    { id: C(1), company_id: null, generation_id: id('09', 1) }, // 연출컷으로 들어온 상담
+    { id: C(2), company_id: null, generation_id: null },
+  ];
+  t.consult_assignments = [
+    { id: A(1), company_id: HQ, consultation_id: C(1), state: 'assigned' },
+    { id: A(2), company_id: HQ, consultation_id: C(2), state: 'assigned' },
+    { id: A(9), company_id: EXP, consultation_id: C(1), state: 'assigned' }, // 남의 업체가 받은 배정
+  ];
+  const mine = (n, kind, extra = {}) => row(F_OWNER, HQ, kind, { id: id('1b', n), created_at: ago(0, n), ...extra });
+  t.notification_outbox = [
+    mine(1, 'consult_assigned', { ref_id: A(1) }),
+    mine(2, 'consult_assigned', { ref_id: A(2) }),
+    mine(3, 'consult_assigned', { ref_id: A(9) }), // 남의 배정 번호를 단 줄
+    mine(4, 'production_offered'),
+    mine(5, 'production_cancelled'),
+    mine(6, 'production_install'),
+    mine(7, 'production_answered'), // 영업 사원에게 가는 알림
+    mine(8, 'production_stage'),
+    mine(9, 'confirmation_decided'),
+    // 업체 없는 줄은 출처를 붙이지 않는다
+    row(F_OWNER, null, 'production_offered', { id: id('1b', 10), created_at: ago(0, 10) }),
+  ];
+  return t;
+}
+const kindsOf = (d) => d.items.map((i) => [i.kind, i.source === undefined ? null : i.source]);
+
+test('내 알림 출처 — 새 상담은 연출컷으로 들어왔으면 render, 받는 팩토리의 제작 의뢰 알림은 sales, 그 밖은 칸이 없다', async () => {
+  assert.deepEqual([...SALES_KINDS], ['production_offered', 'production_cancelled', 'production_install']);
+  const fake = createFake({ tables: sourceTables(), users: USERS, nowMs: AT });
+  const r = await call(fake, 't_f', '/me/notifications');
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const d = r.json.data;
+  assert.deepEqual(kindsOf(d), [
+    ['consult_assigned', 'render'],
+    ['consult_assigned', null], // 연출컷 없는 상담
+    ['consult_assigned', null], // 남의 업체가 받은 배정 — 읽지 않는다
+    ['production_offered', 'sales'],
+    ['production_cancelled', 'sales'],
+    ['production_install', 'sales'],
+    ['production_answered', null],
+    ['production_stage', null],
+    ['confirmation_decided', null],
+    ['production_offered', null], // 업체 없는 줄
+  ]);
+  assert.equal('source' in d.items[1], false, '값이 없으면 칸 자체가 없다');
+  // 번호는 나가지 않는다 — 배정 · 상담 · 연출컷
+  const text = JSON.stringify(d);
+  for (const no of [A(1), C(1), id('09', 1), 'ref_id']) assert.equal(text.includes(no), false, no);
+  // 줄 수만큼 묻지 않는다 — 배정 한 번 · 상담 한 번, 내가 구성원인 업체의 배정만
+  const asked = fake.calls.rest.filter((c) => c.method === 'GET');
+  const assigns = asked.filter((c) => c.path === 'consult_assignments');
+  assert.equal(assigns.length, 1);
+  assert.ok(assigns[0].query.includes(`company_id=in.(${HQ})`), assigns[0].query);
+  assert.equal(asked.filter((c) => c.path === 'consultations').length, 1);
+});
+
+test('내 알림 출처 — 배정 · 상담 표를 못 읽어도 알림함은 그대로 나간다 (새 상담의 출처만 빠진다)', async () => {
+  const strip = (items) =>
+    items.map((row) => {
+      const rest = { ...row };
+      delete rest.source;
+      return rest;
+    });
+  const ok = (await call(createFake({ tables: sourceTables(), users: USERS, nowMs: AT }), 't_f', '/me/notifications')).json.data;
+  for (const broken of ['consult_assignments', 'consultations']) {
+    const fake = createFake({
+      tables: sourceTables(),
+      users: USERS,
+      nowMs: AT,
+      failDb: (method, path) => (method === 'GET' && path === broken ? 500 : null),
+    });
+    const r = await call(fake, 't_f', '/me/notifications');
+    assert.equal(r.status, 200, broken);
+    assert.deepEqual(strip(r.json.data.items), strip(ok.items), broken);
+    assert.equal(r.json.data.unread, ok.unread);
+    assert.equal(r.json.data.items.some((i) => i.source === 'render'), false, broken);
+    assert.equal(r.json.data.items.filter((i) => i.source === 'sales').length, 3, broken);
+  }
+});
+
+test('내 알림 출처 — 읽음 칸이 없어도(DB 0094 전) 출처는 실린다', async () => {
+  const t = sourceTables();
+  const fake = withoutReadColumn(createFake({ tables: t, users: USERS, nowMs: AT }));
+  const d = (await call(fake, 't_f', '/me/notifications')).json.data;
+  assert.equal(d.ready, false);
+  assert.deepEqual(kindsOf(d).slice(0, 4), [
+    ['consult_assigned', 'render'],
+    ['consult_assigned', null],
+    ['consult_assigned', null],
+    ['production_offered', 'sales'],
+  ]);
 });

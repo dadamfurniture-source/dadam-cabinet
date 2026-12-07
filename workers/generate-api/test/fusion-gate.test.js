@@ -445,7 +445,7 @@ test('계획 — 세탁실 수납장은 구성 차례를 무작위로 주고 적
   const seen = install({ admin: 'admin', realJpeg: true, run: runRow({ photos: { sites: [site], refs: [REF] } }), claude: [PLAN_FP, answer] });
   await call(`/runs/${RUN}/plan`, { method: 'POST', body: { site_key: 's01' } });
   const entry = seen.patches[0].body.result.plans.s01;
-  assert.deepEqual([...entry.order].sort(), ['above', 'above_tall', 'tall']);
+  assert.deepEqual([...entry.order].sort(), ['above', 'above_tall', 'base', 'tall']);
   assert.equal(entry.plan.composition, 'above_tall');
   const prompt = seen.claude[1].messages[0].content.find((c) => c.type === 'text').text;
   assert.match(prompt, new RegExp('1\\. "' + entry.order[0] + '"'));

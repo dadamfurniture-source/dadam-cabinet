@@ -5,7 +5,10 @@
  *   GET /company/inbox   프로젝트를 가지는 업체(다담 공장 · active 협력업체 Manager · Expert · Agent)의 active 구성원
  *     { role,
  *       todo [{ kind, label, count, go, due?, late?, total? }],
- *       news [{ kind, at, label, go, project { id, title } | null, who? }],   who { kind, name } = 누가 했나 (일지가 있는 일만)
+ *       news [{ kind, at, label, go, project { id, title } | null, who?, source? }],   who { kind, name } = 누가 했나 (일지가 있는 일만)
+ *            source 'render'(연출컷 상담) | 'sales'(영업 사원 제작 의뢰) — 출처가 있는 줄에만 (project-source.js, 2026-12-07):
+ *            프로젝트가 있는 줄은 그 프로젝트의 출처, 「새 상담이 배정됐습니다」(consult_assigned)는 그 상담이 연출컷으로 들어왔으면 render,
+ *            「새 제작 의뢰가 왔습니다」(request_offered)는 sales. 그 밖 · 못 읽으면 칸 자체가 없다
  *       seen_at? }   이 계정이 소식을 어디까지 봤나 (없으면 null). DB 0078 전이면 칸이 없다 — 화면이 기기 기억으로 돌아간다
  *   POST /company/inbox/seen { at }   소식을 본 때를 적는다 — 내 계정 · 내 업체의 한 줄. 본 때는 앞으로만 간다 → { seen_at }
  *     (2026-11-21 뒤 공정 1차 「계정마다 읽음」 — 폰에서 본 것이 PC 에서 다시 「새」로 뜨지 않게)
@@ -51,6 +54,7 @@ import { isMissingRelation } from './work-order-data.js';
 import { membersOf } from './company-assignee.js';
 import { EVENT_LABEL, mergeEvents } from './project-history.js';
 import { liveProjects } from './project-live.js';
+import { projectSourcesOf, renderConsultsOf } from './project-source.js';
 
 /** 소식에 따로 내지 않는 일지 (자주 일어나거나 프로젝트 창에서 보면 되는 것) */
 const NEWS_SKIP = Object.freeze([
@@ -204,7 +208,7 @@ export async function getCompanyInbox(env, { user, nowMs = Date.now() }) {
       ? selectMany(env, 'consult_assignments', {
           company_id: co,
           assigned_at: `gte.${since}`,
-          select: 'id,assigned_at',
+          select: 'id,assigned_at,consultation_id',
           order: 'assigned_at.desc',
           limit: ROW_LIMIT,
         })
@@ -368,10 +372,16 @@ export async function getCompanyInbox(env, { user, nowMs = Date.now() }) {
   // ── 소식 ──
   // 뽑은 줄 — 각 표의 시각 칸에서 (ref = 그 일의 대상 id, 일지와 짝짓는 데만 쓴다)
   const derived = [];
-  const tell = (kind, at, go, projectId, ref = null) => {
-    if (recent(at)) derived.push({ kind, at, label: NEWS_LABEL[kind], go, project: projectRef(projectId), ref });
+  //   source = 프로젝트가 없는 줄의 출처 (새 상담 · 새 제작 의뢰) — 프로젝트가 있는 줄은 아래에서 그 프로젝트의 출처를 얹는다
+  const tell = (kind, at, go, projectId, ref = null, source = null) => {
+    if (recent(at))
+      derived.push({ kind, at, label: NEWS_LABEL[kind], go, project: projectRef(projectId), ref, ...(source ? { source } : {}) });
   };
-  for (const a of assigned || []) tell('consult_assigned', a.assigned_at, 'p-consult', null);
+  // 새 상담 — 연출컷으로 들어온 상담인가 (원래 상담에 연출컷이 있다). 덧붙이는 값 — 못 읽으면 출처 없이
+  const newConsults = (assigned || []).filter((a) => recent(a.assigned_at));
+  const renderConsults = newConsults.length ? await renderConsultsOf(env, newConsults.map((a) => a.consultation_id)) : new Set();
+  for (const a of assigned || [])
+    tell('consult_assigned', a.assigned_at, 'p-consult', null, null, renderConsults.has(a.consultation_id) ? 'render' : null);
   for (const d of docs) {
     const pid = projectOfDesign.get(d.design_id);
     tell('quote_sent', d.created_at, 'p-quote', pid, d.id);
@@ -391,7 +401,8 @@ export async function getCompanyInbox(env, { user, nowMs = Date.now() }) {
       tell(`request_${r.status}`, r.status_at, 'p-make', r.project_id, r.id);
   }
   for (const r of received || []) tell('request_received', r.status_at, 'p-make', r.factory_project_id, r.id);
-  for (const r of offered || []) tell('request_offered', r.chosen_at, 'p-make', null, r.request_id);
+  // 새 제작 의뢰 — 영업 사원의 의뢰다
+  for (const r of offered || []) tell('request_offered', r.chosen_at, 'p-make', null, r.request_id, 'sales');
   for (const a of asRows || []) tell('as_requested', a.created_at, 'p-as', (orderOf.get(a.order_id) || {}).project_id, a.id);
   for (const e of decided || [])
     tell(`approval_${e.state}`, e.decided_at, 'p-contract', (orderOf.get(e.order_id) || {}).project_id, e.order_id);
@@ -405,6 +416,19 @@ export async function getCompanyInbox(env, { user, nowMs = Date.now() }) {
     skip: NEWS_SKIP,
   });
   news.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  // 출처 — 내보내는 줄의 프로젝트만 한 번에 읽는다 (덧붙이는 값 — 못 읽으면 출처 없이)
+  const shown = news.slice(0, NEWS_LIMIT);
+  const sources = await projectSourcesOf(env, {
+    companyId: company.id,
+    projectIds: shown.map((n) => n.project && n.project.id),
+    factory,
+  });
+  const withSource = shown.map((n) => {
+    // 프로젝트가 있는 줄은 그 프로젝트의 출처, 없는 줄은 위에서 정한 것 (새 상담 · 새 제작 의뢰)
+    const { source: own = null, ...rest } = n;
+    const source = n.project ? sources.get(n.project.id) : own;
+    return source ? { ...rest, source } : rest;
+  });
 
-  return { role, todo, news: news.slice(0, NEWS_LIMIT), ...(seen === undefined ? {} : { seen_at: seen }) };
+  return { role, todo, news: withSource, ...(seen === undefined ? {} : { seen_at: seen }) };
 }

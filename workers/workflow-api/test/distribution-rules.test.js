@@ -709,7 +709,26 @@ test('고객 품목 — furniture_categories 중 품목 키 목록(FURNITURE_LAB
     'shoerack',
     'other',
   ]);
+  // 새 품목 셋 (2026-12-07) — 연출컷과 같은 키라 바꾸지 않고 그대로 받는다
+  assert.deepEqual(customerItems({ furniture_categories: ['office', 'study', 'bedroom'] }), [
+    'office',
+    'study',
+    'bedroom',
+  ]);
   assert.deepEqual(ITEM_KEYS, Object.keys(FURNITURE_LABELS));
+  assert.deepEqual(ITEM_KEYS, [
+    'sink',
+    'island',
+    'wardrobe',
+    'fridge',
+    'shoerack',
+    'vanity',
+    'storage',
+    'office',
+    'study',
+    'bedroom',
+    'other',
+  ]);
 });
 
 // ── 통계 ──────────────────────────────────────────────────────
@@ -1409,6 +1428,11 @@ test('consult_assigned 글 — 「새 상담 배정」, 품목 · 시/군/구만
   assert.equal(odd.body, '싱크대 상담이 배정되었습니다. 24시간 안에 받기 · 못 받음을 골라 주세요.');
   const none = buildMessage('consult_assigned', {});
   assert.equal(none.body, '상담이 배정되었습니다. 24시간 안에 받기 · 못 받음을 골라 주세요.');
+  // 새 품목 셋 (2026-12-07)
+  assert.equal(
+    buildMessage('consult_assigned', { items: ['office', 'study', 'bedroom'], gugun: '강남구' }).body,
+    '책상장·책장·헤드보드장 · 강남구 상담이 배정되었습니다. 24시간 안에 받기 · 못 받음을 골라 주세요.'
+  );
   const all = buildMessage('consult_assigned', {
     items: Object.keys(FURNITURE_LABELS),
     gugun: '가나다라마바사아자차구',

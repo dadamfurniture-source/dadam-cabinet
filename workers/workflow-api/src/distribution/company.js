@@ -24,7 +24,7 @@
  *   (has_generation_image) 싣고, 그림은 GET /company/consults/:id/image 가 service_role 로 읽어 준다
  *   (돌려보낸 상담은 없다). 버킷 경로(<user_id>/<generation_id>/…)나 그 서명 주소는 업체에 내보내지 않는다.
  * 현장 사진 (2026-11-23 대표님) — 고객이 연출컷을 만들 때 올린 방 사진(generations.inputs.room).
- *   업체 제공 동의 문구가 「현장 사진」을 적은 판(ROOM_CONSENT_VERSIONS, 앱 consult.js 'v3')으로 동의한 상담만
+ *   업체 제공 동의 문구가 「현장 사진」을 적은 판(ROOM_CONSENT_VERSIONS — 앱 consult.js 'v3', 그다음 판 'v4')으로 동의한 상담만
  *   has_room_image 를 싣고, 그림은 GET /company/consults/:id/image?kind=room. 옛 동의(v2)는 넘기지 않는다.
  */
 
@@ -94,8 +94,12 @@ export async function companyOf(env, user, { manage = false } = {}) {
 // 연출컷 첫 장 · 현장 사진 찾기 · 읽기는 consult-images.js (본사 화면과 같이 쓴다)
 export { renderRef };
 
-/** 업체 제공 동의 문구 가운데 「현장 사진」을 제공 항목에 적은 판 — 이 판으로 동의한 상담만 업체에 현장 사진을 넘긴다 */
-export const ROOM_CONSENT_VERSIONS = Object.freeze(['v3']);
+/**
+ * 업체 제공 동의 문구 가운데 「현장 사진」을 제공 항목에 적은 판 — 이 판으로 동의한 상담만 업체에 현장 사진을 넘긴다.
+ * 'v4' = 상담 신청서를 줄인 판 (2026-12-07 — 화면의 CONSENT_VERSION 이 v4 로 바뀌기 전에 서버가 먼저 안다.
+ *        거꾸로면 v4 상담의 현장 사진이 팩토리에 넘어가지 않는다)
+ */
+export const ROOM_CONSENT_VERSIONS = Object.freeze(['v3', 'v4']);
 export const roomConsented = (origin) =>
   Boolean(origin && origin.third_party_agreed_at && ROOM_CONSENT_VERSIONS.includes(origin.consent_version));
 

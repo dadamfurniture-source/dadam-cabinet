@@ -7,9 +7,14 @@
  *
  * 업체 쪽 (로그인)
  *   POST /company/projects/:id/customer-link         새 링크 — 대표 · 실장 · 그 프로젝트의 담당자.
- *        → { url, created_at }  url 은 이 응답에서 한 번만 보인다 (DB 에는 해시만). 살아 있는 앞 링크는 닫는다.
- *   GET  /company/projects/:id/customer-link         → { ready, live: { created_at, created_by_name, last_opened_at } | null, can_manage }
- *        구성원 누구나 본다. 토큰은 남아 있지 않아 다시 보여 줄 수 없다 (잃어버렸으면 새로 만든다).
+ *        → { url, created_at, reshow }  살아 있는 앞 링크는 닫는다. DB 에는 해시만.
+ *   GET  /company/projects/:id/customer-link         → { ready, live: { created_at, created_by_name, last_opened_at, reshow, url? } | null, can_manage }
+ *        구성원 누구나 본다. url 은 만들고 닫을 수 있는 사람(can_manage)에게만, 다시 보여 줄 수 있는 링크(reshow)일 때만.
+ *   주소 다시 보기 (2026-12-07 대표님 「같은 주소를 언제든 다시 복사」 — DB 변경 없음):
+ *        토큰을 링크 id 에서 다시 셈한다 (share.js deriveCustomerLinkToken — HMAC, 워커 시크릿 CUSTOMER_LINK_SECRET).
+ *        hash(셈한 토큰) 이 저장된 해시와 같을 때만 reshow true. 시크릿을 넣기 전에 만든 링크는 계속 열리지만 reshow false
+ *        (주소를 다시 보려면 「새 링크 만들기」 한 번). 시크릿이 없으면 예전 그대로 — 무작위 토큰, 만들 때 한 번만 보인다.
+ *   확인서를 낼 때 (customerLinkForIssue — worker.js 발행 응답의 customer_link): 살아 있는 링크가 있으면 그것, 없으면 만든다.
  *   POST /company/projects/:id/customer-link/close   살아 있는 링크를 닫는다 → { closed, closed_at }  (없으면 closed false)
  *   휴지통에 넣은(trashed_at) 프로젝트는 404. DB 0099 전이면 쓰기는 409 db_pending, 읽기는 ready false.
  *
@@ -43,7 +48,14 @@ import { projectCompanyOf } from './company-projects.js';
 import { isMissingRelation } from './work-order-data.js';
 import { liveProjects } from './project-live.js';
 import { logProject } from './project-log.js';
-import { buildCustomerLinkUrl, generateShareToken, hashCustomerLinkToken, maskName } from './share.js';
+import {
+  buildCustomerLinkUrl,
+  customerLinkReshowOn,
+  deriveCustomerLinkToken,
+  generateShareToken,
+  hashCustomerLinkToken,
+  maskName,
+} from './share.js';
 import {
   PROJECT_STAGES,
   PROJECT_STAGE_LABELS,
@@ -137,12 +149,42 @@ async function liveLinkOf(env, companyId, projectId) {
       project_id: `eq.${projectId}`,
       company_id: `eq.${companyId}`,
       closed_at: 'is.null',
-      select: 'id,created_at,created_by,last_opened_at',
+      select: 'id,token_hash,created_at,created_by,last_opened_at',
     });
   } catch (e) {
     if (isMissingRelation(e)) return undefined;
     throw e;
   }
+}
+
+/**
+ * 링크 줄의 주소를 다시 셈한다 — 시크릿이 있고 hash(id 에서 셈한 토큰) 이 저장된 해시와 같을 때만.
+ * 아니면 null (시크릿 없음 · 시크릿을 넣기 전에 만든 링크 · 시크릿이 바뀜). 토큰은 로그에 남기지 않는다.
+ */
+async function reshowUrlOf(env, link) {
+  if (!link || !link.id || !link.token_hash) return null;
+  const token = await deriveCustomerLinkToken(env, link.id);
+  if (!token) return null;
+  return (await hashCustomerLinkToken(env, token)) === link.token_hash ? buildCustomerLinkUrl(env, token) : null;
+}
+
+/**
+ * 새 링크 줄을 넣는다 → { made, url, reshow }. 시크릿이 있으면 id 를 먼저 정해 그 id 에서 토큰을 셈하고(다시 보여 줄 수 있다),
+ * 없으면 예전처럼 무작위 토큰(이 한 번만 보인다 — id 는 DB 가 정한다).
+ */
+async function insertLink(env, { companyId, projectId, userId, at }) {
+  const id = crypto.randomUUID();
+  const derived = await deriveCustomerLinkToken(env, id);
+  const token = derived || generateShareToken();
+  const made = await insertOne(env, TABLE, {
+    ...(derived ? { id } : {}),
+    company_id: companyId,
+    project_id: projectId,
+    token_hash: await hashCustomerLinkToken(env, token),
+    created_by: userId,
+    created_at: at,
+  });
+  return { made, url: buildCustomerLinkUrl(env, token), reshow: !!derived };
 }
 
 /** 살아 있는 링크를 닫는다 → 닫은 줄들 */
@@ -161,26 +203,20 @@ export async function createCustomerLink(env, { user, params, ctx, nowMs = Date.
   const { company, role, project } = await projectFor(env, user, params && params.id);
   if (!canManage(project, role, user.id))
     throw new ForbiddenError('고객 전용 링크는 대표 · 실장 · 담당자가 만듭니다', 'not_allowed');
-  const token = generateShareToken();
   const at = new Date(nowMs).toISOString();
   let closed;
-  let made;
+  let link;
   try {
     // 프로젝트마다 살아 있는 링크는 하나 — 앞 링크를 닫고 새로 넣는다
     closed = await closeLive(env, company.id, project.id, user.id, at);
-    made = await insertOne(env, TABLE, {
-      company_id: company.id,
-      project_id: project.id,
-      token_hash: await hashCustomerLinkToken(env, token),
-      created_by: user.id,
-      created_at: at,
-    });
+    link = await insertLink(env, { companyId: company.id, projectId: project.id, userId: user.id, at });
   } catch (e) {
     if (isMissingRelation(e)) throw dbPending();
     // 그 사이 다른 사람이 새 링크를 만들었다 (살아 있는 링크는 하나 — DB 유니크)
     if (e instanceof ConflictError) throw conflict('그 사이 다른 링크가 만들어졌습니다 — 다시 해 주세요', 'stale');
     throw e;
   }
+  const { made } = link;
   if (!made || !made.id) throw conflict('링크를 만들지 못했습니다', 'not_saved');
   await logProject(env, ctx, {
     companyId: company.id,
@@ -190,8 +226,8 @@ export async function createCustomerLink(env, { user, params, ctx, nowMs = Date.
     subject: { type: 'customer_link', id: made.id },
     payload: { replaced: closed.length > 0 },
   });
-  // ★ 평문 토큰이 든 주소는 이 응답에서만 볼 수 있다 (로그에 남기지 않는다)
-  return { url: buildCustomerLinkUrl(env, token), created_at: made.created_at || at };
+  // ★ 평문 토큰이 든 주소는 로그에 남기지 않는다. reshow 가 false 면(시크릿 없음) 이 응답에서만 볼 수 있다
+  return { url: link.url, created_at: made.created_at || at, reshow: link.reshow };
 }
 
 /** GET /company/projects/:id/customer-link */
@@ -206,11 +242,80 @@ export async function getCustomerLink(env, { user, params }) {
     const p = await selectOne(env, 'profiles', { id: `eq.${live.created_by}`, select: 'name' });
     name = (p && p.name && String(p.name).trim()) || null;
   }
+  // 주소는 만들고 닫을 수 있는 사람에게만 — 그 밖의 구성원에게는 다시 보여 줄 수 있는지(reshow)만
+  const url = await reshowUrlOf(env, live);
   return {
     ready: true,
-    live: { created_at: live.created_at, created_by_name: name, last_opened_at: live.last_opened_at || null },
+    live: {
+      created_at: live.created_at,
+      created_by_name: name,
+      last_opened_at: live.last_opened_at || null,
+      reshow: !!url,
+      ...(can && url ? { url } : {}),
+    },
     can_manage: can,
   };
+}
+
+/**
+ * 확인서를 낼 때 같이 알려 줄 고객 전용 링크 (2026-12-07 대표님 「확인서를 새로 내도 이 주소를 안내」 · 「없으면 자동으로 만들고
+ * 발행한 직원에게도 주소를 보여 준다」). 확인서를 낼 수 있는 사람(설계 업체 구성원 — 부르는 쪽이 이미 봤다)이면 주소를 받는다.
+ * → { status, url, reason? }
+ *   live     살아 있는 링크가 있고 주소를 다시 보여 줄 수 있다 (url)
+ *   created  살아 있는 링크가 없어 지금 만들었다 (url — 다음부터 live)
+ *   legacy   살아 있는 링크가 있지만 주소를 다시 보여 줄 수 없다 (시크릿을 넣기 전에 만든 링크 — 고객이 가진 주소는 그대로 열린다. url null)
+ *   pending  알려 줄 링크가 없다 (url null) — reason: no_project(설계가 프로젝트에 안 묶임 · 휴지통) · db_pending(DB 0099 전) ·
+ *            no_secret(시크릿이 없어 자동으로 만들지 않는다 — 예전 그대로) · failed(읽기 · 만들기 실패)
+ * 던지지 않는다 — 이 일 때문에 확인서 발행이 실패하면 안 된다. 앞 링크를 닫지 않는다 (새로 만드는 것은 살아 있는 링크가 없을 때만).
+ */
+export async function customerLinkForIssue(env, { user, companyId, projectId, ctx, nowMs = Date.now() }) {
+  const pending = (reason) => ({ status: 'pending', url: null, reason });
+  try {
+    if (!isUuid(projectId) || !isUuid(companyId)) return pending('no_project');
+    const project = await selectOne(env, 'projects', {
+      id: `eq.${projectId}`,
+      company_id: `eq.${companyId}`,
+      ...(await liveProjects(env)),
+      select: 'id',
+    });
+    if (!project) return pending('no_project');
+    const fromLive = async (live) => {
+      const url = await reshowUrlOf(env, live);
+      return url ? { status: 'live', url } : { status: 'legacy', url: null };
+    };
+    const live = await liveLinkOf(env, companyId, projectId);
+    if (live === undefined) return pending('db_pending');
+    if (live) return fromLive(live);
+    // 시크릿이 없으면 자동으로 만들지 않는다 — 한 번만 보이는 주소를 발행 때마다 새로 만들 수 없다 (예전 그대로 확인서 주소를 안내)
+    if (!customerLinkReshowOn(env)) return pending('no_secret');
+    const at = new Date(nowMs).toISOString();
+    let link;
+    try {
+      link = await insertLink(env, { companyId, projectId, userId: user && user.id, at });
+    } catch (e) {
+      if (isMissingRelation(e)) return pending('db_pending');
+      // 그 사이 다른 사람이 링크를 만들었다 (살아 있는 링크는 하나) — 그 링크를 알려 준다
+      if (e instanceof ConflictError) {
+        const now = await liveLinkOf(env, companyId, projectId);
+        return now ? fromLive(now) : pending('failed');
+      }
+      throw e;
+    }
+    if (!link.made || !link.made.id) return pending('failed');
+    await logProject(env, ctx, {
+      companyId,
+      projectId,
+      actor: { id: user && user.id },
+      type: 'customer_link_created',
+      subject: { type: 'customer_link', id: link.made.id },
+      payload: { replaced: false, via: 'issue' },
+    });
+    return { status: 'created', url: link.url };
+  } catch (e) {
+    // 토큰 · 주소는 적지 않는다
+    console.warn('[customer-link] 발행 때 고객 링크 알려 주기 실패:', e && e.statusCode ? e.statusCode : 'error');
+    return pending('failed');
+  }
 }
 
 /** POST /company/projects/:id/customer-link/close */

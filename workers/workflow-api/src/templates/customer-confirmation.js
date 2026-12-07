@@ -89,13 +89,16 @@ export function partsRowsOf(snapshot) {
     text: fixturePartText(p),
     qty: '1',
   })));
+  // 규격 칸이 줄표뿐이면(철물 목록이 빈 규격을 「-」로 적는다) 없는 것으로 — 「목찬넬 -」로 나오던 것 (2026-12-07 점검)
+  const specOf = (v) => { const s = String(v == null ? '' : v).trim(); return /^[-–—]+$/.test(s) ? '' : s; };
   const hw = new Map();
   for (const h of hardwareOf(snapshot)) {
     const cat = String(h.category || '').trim();
-    const key = [cat, h.item || '', h.spec || '', h.unit || ''].join('|');
+    const spec = specOf(h.spec);
+    const key = [cat, h.item || '', spec, h.unit || ''].join('|');
     const q = Number(h.qty) || 0;
     if (hw.has(key)) hw.get(key).q += q;
-    else hw.set(key, { cat, item: h.item || '', spec: h.spec || '', unit: h.unit, q });
+    else hw.set(key, { cat, item: h.item || '', spec, unit: h.unit, q });
   }
   const hardware = [...hw.values()].map((h) => ({ kind: h.cat || '-', text: [h.item, h.spec].filter(Boolean).join(' ') || '-', qty: `${num(h.q)} ${unitNameOf(h.unit)}`.trim() }));
   return { fixtures, hardware };
