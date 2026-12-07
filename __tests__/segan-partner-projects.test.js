@@ -2082,6 +2082,53 @@ describe('목록', () => {
     expect(box().querySelector('[data-act="assign"], [data-act="work"], [data-act="status"]:not([data-next])')).toBeNull();
   });
 
+  test('출처 태그 — 서버 source 가 있는 줄만, 이름 바로 아래: 연출컷 상담 · 영업 의뢰 (2026-12-07 대표님, SeganShell.sourceTag)', async () => {
+    const base = projects().items;
+    const P3 = P1.replace(/.$/, 'e');
+    await load({
+      list: () =>
+        ok(
+          projects({
+            items: [
+              { ...base[0], source: 'render' },
+              { ...base[1], source: 'sales' },
+              // 값이 없는 줄(칸 자체가 없다) · 모르는 값 — 태그 없이 예전 그대로
+              { ...base[1], id: P3, title: '직접 만든 것' },
+              { ...base[1], id: P3.replace(/.$/, 'f'), title: '모르는 출처', source: 'phone' },
+            ],
+          })
+        ),
+    });
+    await flush();
+    const lis = [...box().querySelectorAll('[data-project]')];
+    expect(
+      lis.map((li) => {
+        const t = li.querySelector('.src-tag');
+        return [li.querySelector('b').textContent, t ? [t.getAttribute('data-source'), t.textContent] : null];
+      })
+    ).toEqual([
+      ['붙박이장', ['render', '연출컷 상담']],
+      ['싱크대', ['sales', '영업 의뢰']],
+      ['직접 만든 것', null],
+      ['모르는 출처', null],
+    ]);
+    expect(lis[0].querySelector('.src-tag').className).toBe('src-tag src-tag--render');
+    expect(lis[1].querySelector('.src-tag').className).toBe('src-tag src-tag--sales');
+    // 자리 — 이름(b) 바로 뒤, 고객 줄(small) 앞. 이름 안(한 줄 말줄임)에는 넣지 않는다
+    const tag = lis[0].querySelector('.src-tag');
+    expect(tag.parentElement.className).toBe('me-c-main');
+    expect(tag.previousElementSibling.tagName).toBe('B');
+    expect(tag.nextElementSibling.tagName).toBe('SMALL');
+    expect(lis[0].querySelector('b .src-tag')).toBeNull();
+    // 줄의 다른 글은 그대로
+    expect(rows()).toEqual([
+      '붙박이장 | 김고객 | 끝남',
+      '싱크대 | 김고객',
+      '직접 만든 것 | 김고객',
+      '모르는 출처 | 김고객',
+    ]);
+  });
+
   test('비면 안내, 직원(can_manage 거짓)은 만들기 단추가 없다', async () => {
     await load({ list: () => ok(projects({ items: [], can_manage: false })) });
     await flush();

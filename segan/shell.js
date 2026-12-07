@@ -146,6 +146,28 @@
       '통신판매업 신고번호: 신고 준비 중',
   };
 
+  // 출처 — 그 일이 어디서 들어왔나 (서버 workflow-api project-source.js 의 값 · 2026-12-07 대표님
+  //   「연출컷 상담 / 영업 제작 의뢰 색 구분」). 값이 없으면 서버 응답에 source 칸 자체가 없다
+  var SOURCE_LABEL = { render: '연출컷 상담', sales: '영업 의뢰' };
+
+  /**
+   * 출처 태그 한 개의 HTML — 프로젝트 목록 줄 · 「새로 생긴 일」 소식 · 알림함이 같이 쓴다 (모양은 shell.css .src-tag).
+   * 값이 없거나 모르는 값이면 빈 글자 (아무것도 그리지 않는다). 이름은 보이는 글자다 — 화면 읽기도 그대로 읽는다
+   */
+  function sourceTag(source) {
+    if (typeof source !== 'string' || !Object.prototype.hasOwnProperty.call(SOURCE_LABEL, source))
+      return '';
+    return (
+      '<span class="src-tag src-tag--' +
+      source +
+      '" data-source="' +
+      source +
+      '">' +
+      SOURCE_LABEL[source] +
+      '</span>'
+    );
+  }
+
   function esc(s) {
     return String(s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -236,7 +258,7 @@
   function headerHTML(current) {
     return (
       '<header class="sg-header">' +
-      '<a class="sg-brand" href="./"><img src="icons/wordmark.svg?v=2026120708" alt="SEGAN" width="477" height="75" /></a>' +
+      '<a class="sg-brand" href="./"><img src="icons/wordmark.svg?v=2026120709" alt="SEGAN" width="477" height="75" /></a>' +
       '<nav class="sg-nav" aria-label="주 메뉴">' +
       links(current, 'pc') +
       '</nav>' +
@@ -1313,6 +1335,8 @@
     ROLE_LINKS: ROLE_LINKS,
     currentTab: currentTab,
     BIZ: BIZ,
+    SOURCE_LABEL: SOURCE_LABEL,
+    sourceTag: sourceTag,
     loginHref: loginHref,
     detectRoles: detectRoles,
     desktopTab: desktopTab,

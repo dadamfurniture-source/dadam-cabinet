@@ -7,7 +7,9 @@
 
    누가 부르나  segan/shell.js — 로그인한 화면에서 이 파일을 늦게 불러온다 (셸 주소의 ?v= 를 그대로).
    서버   workflow-api (응답은 { success, data })
-            GET  /me/notifications       → { ready, unread, items [{ id, kind, title, body, url, at, read, delivered }] }
+            GET  /me/notifications       → { ready, unread, items [{ id, kind, title, body, url, at, read, delivered, source? }] }
+                                           source 'render'(연출컷 상담) | 'sales'(영업 의뢰) — 새 일이 들어온 알림에만. 제목 옆에 출처 태그
+                                           (SeganShell.sourceTag, 2026-12-07)
                                            ready false = 읽음 칸(DB 0094) 전 — 목록만, 수 · 읽음 없음
             POST /me/notifications/read  { ids } → { ready, read }
             GET  /push/status            → { eligible, devices } — 알림을 받는 사람인가 · 등록한 기기 수
@@ -230,10 +232,12 @@
     items.forEach(function (it) {
       var url = safeUrl(it.url);
       var unread = d.ready && it.read === false;
+      var Shell = window.SeganShell || {};
       var inner =
         '<span class="sg-notes-top"><strong>' +
         esc(it.title) +
         '</strong>' +
+        (Shell.sourceTag ? Shell.sourceTag(it.source) : '') +
         (unread ? '<em class="sg-notes-new">' + esc(TEXT.fresh) + '</em>' : '') +
         '</span>' +
         (it.body ? '<span class="sg-notes-body">' + esc(it.body) + '</span>' : '') +

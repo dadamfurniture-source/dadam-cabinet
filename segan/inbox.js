@@ -22,6 +22,7 @@
         단추는 프로젝트 줄과 같은 것이다 (SeganPartnerProjects.nextOf · runNext) — 줄과 표가 어긋나지 않는다.
         프로젝트 이름을 누르면 그 프로젝트의 창이 열린다 (segan/project-sheet.js).
         묶음이 이미 세는 일(팩토리 고르기 · 수주 요청 승인)은 줄마다 다시 적지 않는다.
+   소식 줄의 출처 태그 — 서버 news[].source 가 있으면 「연출컷 상담」 · 「영업 의뢰」 (SeganShell.sourceTag, 2026-12-07).
    소식 — 서버 news: 지난 14일 동안 일어난 일, 새 것부터. 줄 끝에 「누가」(구성원 이름 · 고객 — 일지가 있는 일만).
      지난번에 본 뒤 생긴 것은 「새」 — **계정이 기억한다** (2026-11-21 뒤 공정 1차: 서버 seen_at · POST /company/inbox/seen).
      서버가 seen_at 을 주지 않으면(DB 0078 전 · 옛 서버) 지금처럼 이 기기가 기억한다 (localStorage — 사람마다 따로).
@@ -190,6 +191,8 @@
           go: typeof r.go === 'string' && /^p-[a-z]+$/.test(r.go) ? r.go : '',
           project: typeof obj(r.project).title === 'string' ? obj(r.project).title : '',
           who: whoText(r.who),
+          // 출처 — 'render'(연출컷 상담) · 'sales'(영업 의뢰), 없는 줄에는 칸이 없다 (태그는 SeganShell.sourceTag 가 가린다)
+          source: typeof r.source === 'string' ? r.source : '',
         };
       })
       .filter(Boolean);
@@ -566,6 +569,8 @@
       list
         .map(function (n) {
           var fresh = !!I.seenAt && n.at > I.seenAt;
+          var Shell = window.SeganShell || {};
+          var tag = Shell.sourceTag ? Shell.sourceTag(n.source) : '';
           var body =
             esc(n.label) +
             (n.project ? ' <span class="ib-where">· ' + esc(n.project) + '</span>' : '') +
@@ -581,6 +586,7 @@
             (n.go
               ? '<a href="#' + esc(n.go) + '" data-me-go="' + esc(n.go) + '">' + body + '</a>'
               : body) +
+            (tag ? ' ' + tag : '') +
             (fresh ? ' <span class="ib-new">' + esc(TEXT.fresh) + '</span>' : '') +
             '</span></li>'
           );

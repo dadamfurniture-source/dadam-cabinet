@@ -21,6 +21,13 @@ const read = (f) =>
     .readFileSync(path.join(__dirname, '..', f), 'utf8')
     .split('\r\n')
     .join('\n');
+/** 셸의 출처 태그 도우미 — shell.js 의 그 함수 그대로 (셸을 통째로 올리지 않고 그 두 덩이만 읽는다) */
+const SOURCE_TAG = (() => {
+  const shell = read('segan/shell.js');
+  const label = /\n {2}var SOURCE_LABEL = [^;]+;/.exec(shell)[0];
+  const fn = /\n {2}function sourceTag\(source\) \{[\s\S]*?\n {2}\}/.exec(shell)[0];
+  return new Function(label + fn + '\nreturn sourceTag;')();
+})();
 const WORK = 'https://workflow.test';
 const NOW = Date.parse('2026-11-21T01:00:00Z'); // 한국 시간 11-21 10:00
 const CO = 'c0000000-0000-4000-8000-000000000001';
@@ -133,6 +140,7 @@ async function load(options = {}) {
     sched: () => fail(403), // 달력 일정 — 따로 주지 않으면 못 읽는다 (할 일만)
     items: ITEMS(),
     canSee: true,
+    sourceTag: SOURCE_TAG, // false 면 옛 셸(도우미 없음)
     session: { access_token: 'tok-1' },
     ...options,
   };
@@ -177,6 +185,7 @@ async function load(options = {}) {
     runNext,
   };
   window.SeganShell = { applyLinkTarget: jest.fn() };
+  if (opts.sourceTag) window.SeganShell.sourceTag = opts.sourceTag;
   if (opts.calendar !== false) (0, eval)(read('segan/calendar.js')); // 일정 줄의 색 · 열기 · 작업 배정은 달력의 것
   (0, eval)(read('segan/inbox.js'));
   await window.SeganInbox.load(
@@ -309,7 +318,17 @@ describe('글 (순수)', () => {
       I.newsOf({
         news: [{ label: 'x', at: 't', go: '../x', project: { title: 7 } }, { label: '' }, 3],
       })
-    ).toEqual([{ kind: '', at: 't', label: 'x', go: '', project: '', who: '' }]);
+    ).toEqual([{ kind: '', at: 't', label: 'x', go: '', project: '', who: '', source: '' }]);
+    // 출처는 글자일 때만 옮긴다 (태그로 그릴 값인지는 SeganShell.sourceTag 가 가린다)
+    expect(
+      I.newsOf({
+        news: [
+          { label: 'a', at: 't', source: 'render' },
+          { label: 'b', at: 't', source: 7 },
+          { label: 'c', at: 't', source: null },
+        ],
+      }).map((n) => n.source)
+    ).toEqual(['render', '', '']);
     expect(I.todoOf(null)).toEqual([]);
   });
 });
@@ -436,6 +455,63 @@ describe('화면', () => {
       [...box().querySelectorAll('.ib-news li')].map((li) => !!li.querySelector('.ib-new'))
     ).toEqual([true, false, false, false]);
     expect(text(box().querySelector('.ib-news li'))).toContain('새');
+  });
+
+  test('소식의 출처 태그 — 서버 source 가 있는 줄만: 연출컷 상담 · 영업 의뢰. 글 뒤 · 「새」 앞 (2026-12-07 대표님, SeganShell.sourceTag)', async () => {
+    const data = DATA();
+    data.news[0].source = 'sales'; // 프로젝트가 있는 줄 — 그 프로젝트의 출처
+    data.news[1].source = 'render'; // 프로젝트가 없는 줄 — 새 상담
+    data.news.push({
+      kind: 'x',
+      at: ago(5),
+      label: '모르는 출처',
+      go: 'p-make',
+      project: null,
+      source: 'phone',
+    });
+    await load({ inbox: () => ok(data) });
+    const lis = [...box().querySelectorAll('.ib-news li')];
+    expect(
+      lis.map((li) => {
+        const t = li.querySelector('.src-tag');
+        return t ? [t.getAttribute('data-source'), t.textContent] : null;
+      })
+    ).toEqual([['sales', '영업 의뢰'], ['render', '연출컷 상담'], null, null]);
+    expect(news().slice(0, 3)).toEqual([
+      '오늘 09:00 고객이 견적을 승인했습니다 · 예시 주방 영업 의뢰',
+      '어제 07:00 새 상담이 배정됐습니다 연출컷 상담',
+      '11.17 설치가 끝났습니다 · <b>예시</b> 붙박이장',
+    ]);
+    // 자리 — 소식 글(.ib-what) 안, 링크 밖(뒤)
+    const tag = lis[0].querySelector('.src-tag');
+    expect(tag.parentElement.className).toBe('ib-what');
+    expect(tag.previousElementSibling.tagName).toBe('A');
+    expect(lis[0].querySelector('a .src-tag')).toBeNull();
+    // 「새」와 같이 — 태그가 먼저
+    const later = DATA();
+    later.news.unshift({
+      kind: 'production_offered',
+      at: new Date(NOW + 60000).toISOString(),
+      label: '새 제작 의뢰가 왔습니다',
+      go: 'p-make',
+      project: null,
+      source: 'sales',
+    });
+    await load({ inbox: () => ok(later) });
+    const first = box().querySelector('.ib-news li');
+    expect([...first.querySelectorAll('.ib-what > span')].map((s) => s.className)).toEqual([
+      'src-tag src-tag--sales',
+      'ib-new',
+    ]);
+    expect(text(first)).toBe('오늘 10:01 새 제작 의뢰가 왔습니다 영업 의뢰 새');
+  });
+
+  test('옛 셸(출처 도우미 없음)이면 태그 없이 예전 그대로 그린다', async () => {
+    const data = DATA();
+    data.news[0].source = 'sales';
+    await load({ inbox: () => ok(data), sourceTag: false });
+    expect(box().querySelector('.src-tag')).toBeNull();
+    expect(news()[0]).toBe('오늘 09:00 고객이 견적을 승인했습니다 · 예시 주방');
   });
 
   test('다시 그리기 — 프로젝트 목록이 바뀌면 할 일 표가 따라온다 (글이 같으면 그대로 둔다)', async () => {

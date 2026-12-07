@@ -462,6 +462,8 @@
           '</button>'
         : esc(p.title || '프로젝트')) +
       '</b>' +
+      // 출처 태그 — 연출컷 상담 · 영업 의뢰 (서버 source, 없으면 아무것도 — SeganShell.sourceTag)
+      (window.SeganShell && window.SeganShell.sourceTag ? window.SeganShell.sourceTag(p.source) : '') +
       (sub ? '<small>' + sub + '</small>' : '') +
       (holdNote ? '<small class="pj-hold">' + esc(holdNote) + '</small>' : '') +
       (visitNote ? '<small class="pj-visit-line" data-pj="visit">' + esc(visitNote) + '</small>' : '') +
