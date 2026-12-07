@@ -23,6 +23,12 @@
  *   세탁실 — 세탁기 · 건조기는 두고 구성 셋(위 상부장 · 위 상부장 + 옆 키큰장 · 옆 키큰장)
  *   두 품목 모두 「랜덤하게」 = 사진마다 구성을 무작위로 고르고, 자리가 안 되는 구성은 건너뛴다
  *   창 있는 벽의 붙박이장 — 창 둘레에(양옆 키큰장 · 창 위 · 아래 낮은 장, 창은 비움). 고객이 가려도 된다면 가린다
+ *
+ * 판 3 (2026-12-07 대표님, 2-나 시범 ○ 8 / 20 뒤 「자리를 크게 다시 계획」):
+ *   시범의 「사진 불분명」(s24 · s26 TV장, s27 · s30 세탁실, s08 냉장고장)은 자리가 작거나 사진 가장자리라 가구가 거의 안 보였다.
+ *   → 고른 벽의 쓸 수 있는 길이를 다 쓴다 (모서리 · 사진 끝 → 첫 창 · 문 · 그대로 둘 것까지), 벽 가운데 짧은 장 하나로 두지 않는다.
+ *     TV장은 어느 구성이든 그 벽 끝에서 끝까지, 세탁실 · 냉장고장은 그 벽을 꽉.
+ *   → 벽 대부분이 사진 밖이면 그 벽을 고르지 않는다 (다른 벽 또는 wall_not_visible).
  */
 
 import { CATEGORIES, resolveCategory } from './prompts.js';
@@ -31,7 +37,7 @@ import { boxOf, describeOpening } from './fusion-structure.js';
 import { REF_CATEGORY_HINTS } from './fusion-prompts.js';
 
 /** 계획 질의 판 — 문장을 바꾸면 올린다 (회차 결과에 같이 적는다) */
-export const FUSION_PLAN_VERSION = 2;
+export const FUSION_PLAN_VERSION = 3;
 
 export const PLAN_EXISTING_KINDS = Object.freeze([
   'kitchen',
@@ -101,19 +107,20 @@ export const planItemKey = (v) => (typeof v === 'string' && PLAN_ITEM_KEYS.inclu
  * 사진마다 무작위 차례로 주고, 모델은 그 차례에서 자리가 되는 첫 구성을 고른다.
  */
 export const PLAN_COMPOSITIONS = Object.freeze({
+  // 판 3 (2026-12-07 「자리를 크게」) — 어느 구성이든 그 벽 끝에서 끝까지 / 세탁실은 그 벽을 꽉
   tv: Object.freeze({
-    low: 'a low TV unit (drawer cabinets) along the wall; the rest of the wall stays empty',
+    low: 'a long low TV unit (drawer cabinets) running the whole length of the wall, from one end to the other; the wall above it stays empty',
     low_tall:
-      'full-height cabinets from the floor to the ceiling at both ends of the wall, a low TV unit between them; the wall above the TV stays empty',
+      'full-height cabinets from the floor to the ceiling at both ends of the wall, a low TV unit filling the whole width between them; the wall above the TV stays empty',
     full: 'the whole wall: full-height cabinets at both ends, a low TV unit between them and cabinets along the top up to the ceiling, leaving only the TV opening clear',
-    shelf: 'a low TV unit along the wall with open shelves (no doors) on both sides of the TV',
+    shelf: 'a long low TV unit running the whole length of the wall, with open shelves (no doors) above it on both sides of the TV',
   }),
   laundry: Object.freeze({
     above:
-      'wall cabinets above the washing machine and dryer only; the free space beside them stays empty',
+      'wall cabinets up to the ceiling above the washing machine and dryer, running the whole width of that wall; the floor space beside the machines stays empty',
     above_tall:
-      'wall cabinets above the washing machine and dryer, plus a floor-to-ceiling cabinet in the free space beside them',
-    tall: 'only a floor-to-ceiling cabinet in the free space beside the washing machine and dryer; nothing above them',
+      'wall cabinets up to the ceiling above the washing machine and dryer, plus floor-to-ceiling cabinets filling all the free space beside them up to the wall end',
+    tall: 'floor-to-ceiling cabinets filling all the free space beside the washing machine and dryer, up to the wall end; nothing above the machines',
   }),
 });
 
@@ -149,7 +156,7 @@ const PLACE_NOTES = Object.freeze({
   storage:
     'Full height, from the floor to the ceiling. Where a washing machine, dryer or other kept appliance stands on that wall, the storage goes only above and beside it, never in front of it.',
   fridge:
-    'A tall cabinet wall built around the refrigerator(s): from the floor to the ceiling, including the place where the refrigerator stands.',
+    'A tall cabinet wall built around the refrigerator(s): from the floor to the ceiling and across the whole free width of that wall, including the place where the refrigerator stands, with cabinets beside and above it.',
   vanity:
     'A dressing table against the wall: counter with drawers, a mirror above, one tall cabinet at one end.',
   shoe: 'An entrance shoe cabinet against the wall, near the entrance door but never in front of it.',
@@ -282,6 +289,8 @@ Then decide the place of the new ${label}:
 - mode "new": there is no such furniture. Choose the wall for it: a wall that has no window or door listed above, and if several walls qualify, the one that shows the largest area in the photo. replace_id = "".
 - ${PLACE_NOTES[key] || ''}${aroundLine}
 ${compLine}
+- Use the whole usable length of the chosen wall: from the corner or the photo edge to the first listed window, door or kept item. Never plan a short unit in the middle of a long free wall.
+- The new furniture must be clearly visible in this photo: do not choose a wall that is mostly cut off by the photo edge or seen almost edge-on. If no wall is clearly visible, fits = false with fit_code "wall_not_visible".
 - Never put it in front of a listed window or door, across a doorway or in a passage. Never put it in front of a kept appliance unless the item is built around that appliance.
 - wall: the wall the new furniture stands on ("back", "left" or "right").
 - zone: the area of the photo that the new furniture will cover, as seen from this camera, at most ${MAX_BLOCKS} blocks. Each block has a name ("base run", "wall cabinets", "island", "tall unit" …) and an outline of 4 to 8 points around its outer silhouette: fronts, end panels, worktop, plinth, and up to the ceiling for full-height or wall units. Give parts that do not touch as separate blocks (for example the wall cabinets and the base run, or two legs of an L).
