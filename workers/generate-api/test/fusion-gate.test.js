@@ -720,3 +720,26 @@ test('2-나 — 계획은 있는데 ○ 가 아니면 · 안내로 끝난 계획
   assert.equal(res.status, 400);
   assert.equal((await res.json()).code, 'plan_no_fit');
 });
+
+test('2-나 — retry_failed 면 실패한 관문 조합만 다시 띄운다 (옛 행 · 날 그림은 지우고 판정은 비운다), 아니면 그대로', async () => {
+  const items = [{ id: ITEM, site_key: 's01', ref_key: 'r01', arm: 'main', generation_id: GEN }];
+  let seen = install({ admin: 'admin', items, gens: [{ id: GEN, status: 'failed', user_id: HQ, options: { gate: true } }] });
+  let res = await call(`/runs/${RUN}/start`, { method: 'POST', body: { pairs: [{ site_key: 's01', ref_key: 'r01' }] }, env: { GENERATE_JOB: jobs(seen) } });
+  assert.equal((await res.json()).started[0].existed, true, '묻지 않으면 다시 띄우지 않는다');
+  assert.equal(seen.jobs.length, 0);
+
+  res = await call(`/runs/${RUN}/start`, { method: 'POST', body: { pairs: [{ site_key: 's01', ref_key: 'r01' }], retry_failed: true }, env: { GENERATE_JOB: jobs(seen) } });
+  assert.equal(res.status, 200);
+  assert.equal(seen.jobs.length, 1);
+  assert.deepEqual(seen.deletes, [GEN]);
+  assert.ok(seen.removed.includes(`${HQ}/${GEN}/a1-raw.jpg`));
+  const patch = seen.patches.find((p) => p.table === 'items');
+  assert.equal(patch.body.verdict, null);
+  assert.notEqual(patch.body.generation_id, GEN);
+
+  // 끝난(done) 조합은 retry_failed 여도 그대로
+  seen = install({ admin: 'admin', items, gens: [{ id: GEN, status: 'done', user_id: HQ, options: { gate: true } }] });
+  res = await call(`/runs/${RUN}/start`, { method: 'POST', body: { pairs: [{ site_key: 's01', ref_key: 'r01' }], retry_failed: true }, env: { GENERATE_JOB: jobs(seen) } });
+  assert.equal((await res.json()).started[0].existed, true);
+  assert.equal(seen.jobs.length, 0);
+});

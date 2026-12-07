@@ -534,8 +534,15 @@ async function startPairs(env, user, id, body) {
       selectOne(env, 'fusion_gate_items', { run_id: `eq.${run.id}`, site_key: `eq.${site.key}`, ref_key: `eq.${ref.key}`, arm: `eq.${arm}`, select: 'id,generation_id' })
     );
     if (had && had.generation_id) {
-      started.push({ item_id: had.id, generation_id: had.generation_id, site_key: site.key, ref_key: ref.key, arm, existed: true });
-      continue;
+      // 실패한 조합은 retry_failed 일 때만 다시 띄운다 — 같은 조합 행에 새 연출컷을 잇는다 (판정이 있었으면 지운다)
+      const prev = body.retry_failed === true ? await selectOne(env, 'generations', { id: `eq.${had.generation_id}`, select: 'id,status,user_id,options' }) : null;
+      if (!(prev && prev.status === 'failed' && prev.options && prev.options.gate === true)) {
+        started.push({ item_id: had.id, generation_id: had.generation_id, site_key: site.key, ref_key: ref.key, arm, existed: true });
+        continue;
+      }
+      // 실패한 관문 행은 지운다 — 조합 행이 새 연출컷을 가리키면 회차 지우기가 옛 행을 못 찾는다. 남은 그림은 날 그림뿐이다
+      await deleteById(env, 'generations', prev.id);
+      await removeObjects(env, [1, 2, 3].map((k) => `${prev.user_id}/${prev.id}/a${k}-raw.jpg`)).catch(() => {});
     }
     const options = {
       mode: 'fusion',
@@ -571,7 +578,7 @@ async function startPairs(env, user, id, body) {
       model: imageModel(env),
     });
     const item = had
-      ? await db(() => updateById(env, 'fusion_gate_items', had.id, { generation_id: row.id }))
+      ? await db(() => updateById(env, 'fusion_gate_items', had.id, { generation_id: row.id, verdict: null, reason: null, memo: null, judged_by: null, judged_at: null }))
       : await db(() => insertOne(env, 'fusion_gate_items', { run_id: run.id, site_key: site.key, ref_key: ref.key, arm, generation_id: row.id }));
     const startAt = Date.now() + delay + n * spacing;
     n += 1;

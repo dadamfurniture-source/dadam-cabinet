@@ -437,12 +437,16 @@ export async function placeResult(room, out, plan) {
 
 // ─── 4. 잡 ───
 
-const STEP = {
-  analyzing: { progress: 10, label: '공간과 참고 사진을 읽는 중' },
-  rendering: { progress: 35, label: '계획한 자리에 그리는 중' },
-  placing: { progress: 60, label: '자리 밖을 원본으로 맞추는 중' },
-  qc: { progress: 75, label: '방 구조를 확인하는 중' },
-};
+/**
+ * 진행 단계 — status 는 generations_status_check 가 받는 값만 (queued · analyzing · rendering · qc · variants · done · failed).
+ * 2026-12-07 시범 20장이 「placing」 을 적다 막혀 모두 실패했다 — 되붙이기는 rendering 의 다른 글로 적는다.
+ */
+export const PLACE_STEPS = Object.freeze({
+  analyzing: { status: 'analyzing', progress: 10, label: '공간과 참고 사진을 읽는 중' },
+  rendering: { status: 'rendering', progress: 35, label: '계획한 자리에 그리는 중' },
+  placing: { status: 'rendering', progress: 60, label: '자리 밖을 원본으로 맞추는 중' },
+  qc: { status: 'qc', progress: 75, label: '방 구조를 확인하는 중' },
+});
 
 /**
  * options.plan 이 있는 퓨전 잡 (fusion.js runFusionPipeline 이 넘긴다). 체크포인트 · 마감 · 환불은 job.js 그대로.
@@ -463,8 +467,8 @@ export async function runPlacedPipeline(env, job, ck, save) {
 
   const setStep = async (step, extra = {}) => {
     ck.step = step;
-    const s = STEP[step];
-    await updateById(env, 'generations', job.id, { status: step, progress: s.progress, step_label: s.label, ...extra });
+    const s = PLACE_STEPS[step];
+    await updateById(env, 'generations', job.id, { status: s.status, progress: s.progress, step_label: s.label, ...extra });
   };
 
   const room = await fetchObjectBase64(env, inputs.room.path);
@@ -576,7 +580,11 @@ export async function runPlacedPipeline(env, job, ck, save) {
       ck.fusion = { ...(ck.fusion || {}), attempts };
       await save({ fusion: ck.fusion });
     }
-    if (!chosen) throw new FusionRejected('그림을 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요.', 'draw_failed');
+    if (!chosen) {
+      // 왜 못 그렸는지 행에 남긴다 (12-07 시범: 까닭이 체크포인트에만 있어 행에서 볼 수 없었다)
+      await updateById(env, 'generations', job.id, { wall_analysis: { ...wall, fusion: { ...F, attempts: attempts.map((a) => ({ n: a.n, error: a.error || null })) } } }).catch(() => {});
+      throw new FusionRejected('그림을 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요.', 'draw_failed');
+    }
     ck.images.base = {
       label: `${labelOf} · 1안`,
       path: chosen.path,
