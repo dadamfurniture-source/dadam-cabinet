@@ -2036,3 +2036,48 @@ describe('고객 정보', () => {
     expect(kept).not.toContain('나래 주방');
   });
 });
+
+describe('상태 칸 — 뒤로 감춤 · 받은 팩토리가 이끄는 수주 (2026-12-05 리허설 F20 · F30)', () => {
+  test('한 단계 뒤로(back)는 고르기에 없다', async () => {
+    await load({
+      events: () =>
+        ok(
+          events1({
+            status: 'in_production',
+            moves: [
+              { to: 'confirmed', label: '접수', kind: 'normal', reason_required: true, request: false, back: true },
+              { to: 'delivered', label: '설치 중', kind: 'normal', reason_required: false, request: false },
+            ],
+          })
+        ),
+    });
+    await open(O1);
+    expect([...part('status').querySelectorAll('option')].map((o) => o.textContent)).toEqual(['고르기', '설치 중']);
+  });
+
+  test('받은 팩토리가 이끈다 — 바꿀 것이 없으면 읽기만 (고르기 · 단추 없음), 설치 뒤 「완료」만 있으면 그 안내와 함께', async () => {
+    await load({
+      events: () => ok(events1({ status: 'in_production', moves: [], factory_led: { name: '다담 공장', work_stage: 'in_production' } })),
+    });
+    await open(O1);
+    expect(part('status').querySelector('select')).toBeNull();
+    expect(part('status').querySelector('button[type="submit"]')).toBeNull();
+    expect(part('status').querySelector('[data-od="factory-led"]').textContent).toContain('다담 공장 — 받은 팩토리가 제작 · 설치 단계를 옮깁니다');
+  });
+
+  test('설치를 마친 뒤 — 「완료」만 고를 수 있고 안내가 붙는다', async () => {
+    await load({
+      events: () =>
+        ok(
+          events1({
+            status: 'delivered',
+            moves: [{ to: 'completed', label: '완료', kind: 'normal', reason_required: false, request: false }],
+            factory_led: { name: '다담 공장', work_stage: 'installed' },
+          })
+        ),
+    });
+    await open(O1);
+    expect([...part('status').querySelectorAll('option')].map((o) => o.textContent)).toEqual(['고르기', '완료']);
+    expect(part('status').querySelector('[data-od="factory-led"]').textContent).toContain('설치를 마쳤습니다');
+  });
+});

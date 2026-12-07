@@ -174,6 +174,9 @@
     detailFail: '수주를 불러오지 못했습니다. 닫았다가 다시 열어 주세요.',
     noCustomer: '고객 미기재',
     statusTitle: '상태',
+    factoryLedNone: '제작 의뢰',
+    factoryLed: ' — 받은 팩토리가 제작 · 설치 단계를 옮깁니다. 진행은 프로젝트 줄에서 볼 수 있고, 설치가 끝나면 여기서 「완료」로 바꿉니다.',
+    factoryLedDone: ' — 받은 팩토리가 설치를 마쳤습니다. 잔금을 받았으면 「완료」로 바꿔 주세요.',
     movesFail: '바꿀 수 있는 상태를 불러오지 못했습니다. 닫았다가 다시 열어 주세요.',
     moveRequest: '대표가 승인하면 바뀝니다. 그 전까지 수주는 그대로입니다.',
     moveReason: '사유를 적어야 바꿀 수 있습니다.',
@@ -810,13 +813,24 @@
     }
     return kpiHtml(pairs);
   }
+  /**
+   * 고를 수 있는 상태 — 한 단계 뒤로(생산 중 → 접수 · 설치 중 → 생산 중)는 감춘다 (서버 back 표시,
+   * 2026-12-05 리허설 F20). 완료 되돌리기 · 되살리기 · 취소는 그대로
+   */
   function movesOf(O) {
     var ev = O.events;
     return ev && !ev.pending && Array.isArray(ev.moves)
       ? ev.moves.filter(function (m) {
-          return m && typeof m === 'object' && STATUS[m.to];
+          return m && typeof m === 'object' && STATUS[m.to] && m.back !== true;
         })
       : [];
+  }
+  /** 받은 팩토리가 이끄는 수주 { name, work_stage } | null (서버 events · 상세의 factory_led — F30) */
+  function factoryLedOf(O) {
+    var a = O.events && O.events.factory_led;
+    var b = O.detail && O.detail.factory_led;
+    var f = a && typeof a === 'object' ? a : b && typeof b === 'object' ? b : null;
+    return f;
   }
   function statusHtml(O) {
     var d = O.detail;
@@ -835,12 +849,29 @@
     else if (m && m.request) hint = TEXT.moveRequest;
     else if (m && m.reason_required) hint = TEXT.moveReason;
     var pending = ev && ev.pending;
+    var led = factoryLedOf(O);
+    // 받은 팩토리가 제작 · 설치 단계를 옮긴다 — 영업 사원은 읽기만, 설치를 마친 뒤 「완료」만 (2026-12-05 리허설 F30)
+    if (led && !moves.length)
+      return (
+        '<h3 class="me-pt-sub">' +
+        esc(TEXT.statusTitle) +
+        '</h3><p class="od-now">지금 <b>' +
+        esc(STATUS[now] || now || '-') +
+        '</b></p><p class="mk-note" data-od="factory-led">' +
+        esc((str(led.name) || TEXT.factoryLedNone) + TEXT.factoryLed) +
+        '</p>'
+      );
     return (
       '<h3 class="me-pt-sub">' +
       esc(TEXT.statusTitle) +
       '</h3><p class="od-now">지금 <b>' +
       esc(STATUS[now] || now || '-') +
       '</b></p>' +
+      (led
+        ? '<p class="mk-note" data-od="factory-led">' +
+          esc((str(led.name) || TEXT.factoryLedNone) + TEXT.factoryLedDone) +
+          '</p>'
+        : '') +
       (pending
         ? '<p class="mk-note">' +
           esc(
