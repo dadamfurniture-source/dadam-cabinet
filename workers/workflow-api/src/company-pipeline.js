@@ -18,6 +18,7 @@
  *   project_visits     프로젝트의 실측 일정 — 예정 · 끝 (DB 0079 전이면 없다 → 실측 단계 없이 지금처럼)
  *
  * 덧붙여 주는 값: deposit_paid — 취소 아닌 수주에 입금된 계약금 줄이 있다 (있을 때만 true).
+ *               factory_led — 영업 사원의 제작 의뢰를 팩토리가 받았다(진행 단계 칸이 있다, DB 0097). 팩토리가 작업 배정 · 설치를 한다 (있을 때만 true).
  *   「계약금을 받으면 보류 · 그만둠은 작동하지 않는다」(대표님 2026-11-21) — 화면이 그 줄에는 단추를 내지 않는다.
  *   서버의 판정은 company-project-status.js 가 따로 한다 (같은 규칙).
  *
@@ -106,6 +107,12 @@ export function isFactory(company) {
 function quoteTotalOf(quote) {
   const t = quoteTotals(quote && quote.totals);
   return t && t.total !== null ? t.total : null;
+}
+
+/** 영업 사원 프로젝트의 제작 의뢰를 팩토리가 받았다 (진행 단계 칸이 있다 — DB 0097) */
+function ledByFactory(facts) {
+  const r = facts && !facts.factory ? facts.request : null;
+  return !!r && typeof r === 'object' && r.status === 'accepted' && r.work_stage !== undefined;
 }
 
 /** 팩토리가 받은 제작 의뢰 → [프로젝트, 베껴 온 초안] 짝 */
@@ -655,6 +662,8 @@ export async function pipelineOf(env, { company, viewer, projects, designs, stag
       // 품목 줄 — 품목마다 { key, label, step, step_label, next, draft_id, design_id, order_id } (품목이 없으면 칸 자체가 없다)
       ...(items.length ? { items } : {}),
       ...(depositPaid.has(p.id) ? { deposit_paid: true } : {}),
+      // 받은 팩토리가 제작 · 설치를 하는 프로젝트 — 영업 사원 화면에 「작업 배정」을 두지 않는다 (2026-12-07 6차 리허설 F30)
+      ...(ledByFactory(facts) ? { factory_led: true } : {}),
       // 실측 일정 줄 그대로 — company-projects.js projectRow 가 화면 꼴로 다듬는다 (표가 없으면 칸 자체가 없다)
       ...(visits.ready ? { visit } : {}),
     });
