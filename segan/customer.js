@@ -102,6 +102,8 @@
     doneHint: '담당자가 확인한 뒤 연락드립니다.',
     expired: '답할 수 있는 기한이 지났습니다. 업체에 문의해 주세요.',
     foot: '이 주소는 고객님만 보시는 링크입니다. 다른 사람에게 보내지 마세요.',
+    // 완료 + 1년이면 링크가 닫힌다 — A/S 접수는 SEGAN 앱에서 (2026-12-07 대표님 5차 리허설 F26)
+    linkUntil: '이 링크는 {day}까지 열 수 있습니다. A/S 접수는 SEGAN 앱 「내 프로젝트」에서 해 주세요.',
     generic: '처리하지 못했습니다. 잠시 후 다시 시도해 주세요.',
   };
 
@@ -474,6 +476,7 @@
       scheduleHtml(d) +
       confirmsHtml(d) +
       reportsHtml(d) +
+      (kstDay(d.link_until) ? '<p class="cu-note" data-cu="link-until">' + esc(TEXT.linkUntil.replace('{day}', kstDay(d.link_until))) + '</p>' : '') +
       '<p class="cu-foot">' +
       esc(TEXT.foot) +
       '</p>'

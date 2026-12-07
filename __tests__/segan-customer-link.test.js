@@ -193,6 +193,13 @@ describe('토큰', () => {
     expect(JSON.stringify(f.headers)).not.toContain(TOKEN);
   });
 
+  test('완료 뒤 — 링크가 열리는 마지막 날 · A/S 는 앱에서 (link_until, 2026-12-07 리허설 F26). 없으면 그 줄도 없다', async () => {
+    await load({ project: () => ok(view({ link_until: '2027-12-10T00:00:00Z' })) });
+    expect($('[data-cu="link-until"]').textContent).toBe('이 링크는 2027.12.10까지 열 수 있습니다. A/S 접수는 SEGAN 앱 「내 프로젝트」에서 해 주세요.');
+    await load();
+    expect($('[data-cu="link-until"]')).toBeNull();
+  });
+
   test('새로 고침 — 주소에 없으면 저장소의 토큰으로 다시 연다', async () => {
     await load();
     const calls = await load({ hash: '', keepStorage: true });
