@@ -625,6 +625,25 @@ test('프로젝트 줄 — 영업 사원은 팩토리 단계를 글로 (설치 �
   assert.deepEqual(await flow(E_OWNER, PF), ['done', null, null, null]);
 });
 
+test('받은 팩토리가 이끄는 프로젝트 — 영업 사원 줄에 factory_led(작업 배정 없음), 수주 창 보고 칸은 can_report false (2026-12-07 6차 리허설 F30)', async () => {
+  const fake = fresh();
+  const row = async (token, id) => {
+    const r = await call(fake, '/company/projects', token);
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    return r.json.data.items.find((x) => x.id === id);
+  };
+  assert.equal((await row(M_OWNER, P1)).factory_led, true);
+  // 팩토리 자기 프로젝트에는 없다 — 팩토리가 작업 배정을 한다
+  assert.equal((await row(E_OWNER, PF)).factory_led, undefined);
+  const reports = await call(fake, `/orders/${O1}/reports`, M_OWNER);
+  assert.equal(reports.status, 200, JSON.stringify(reports.json));
+  assert.equal(reports.json.data.can_report, false);
+  // 받은 의뢰가 아니면(제작 대기) 예전 그대로 — 영업 사원이 배정 · 보고
+  reqRow(fake).status = 'held';
+  assert.equal((await row(M_OWNER, P1)).factory_led, undefined);
+  assert.equal((await call(fake, `/orders/${O1}/reports`, M_OWNER)).json.data.can_report, true);
+});
+
 // ── 설치 날 → 팩토리 ─────────────────────────────────────────────
 
 test('설치 날 — 영업 사원이 정하면 받은 팩토리 대표 · 실장에게 production_install (일정 등록 길)', async () => {

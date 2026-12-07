@@ -27,6 +27,7 @@ import { readBodyCapped } from './ledger/documents.js';
 import { sniffImage, PHOTO_MAX_BYTES, PHOTO_MAX_EDGE, PHOTO_MAX_PIXELS } from './ledger/checks.js';
 import { assertUuid } from './work/validate.js';
 import { logAt } from './project-log.js';
+import { factoryLeadOf } from './order-factory.js';
 
 export const REPORT_BUCKET = 'order-report-photos';
 export const REPORT_KINDS = Object.freeze(['install_done', 'as_done']);
@@ -238,7 +239,8 @@ export async function listOrderReports(env, { user, params }) {
   const factoryName = new Map(factories.map((c) => [c.id, c.name || null]));
   return {
     ready: true,
-    can_report: await canReport(env, user, order),
+    // 받은 팩토리가 이끄는 수주는 팩토리가 완료 보고를 남긴다 — 영업 사원 수주 창에는 남기기 칸을 두지 않는다 (2026-12-07 6차 리허설 F30)
+    can_report: (await canReport(env, user, order)) && !(await factoryLeadOf(env, order).catch(() => null)),
     learn_ok: learn.get(order.id),
     items: rows.map((r) => ({
       id: r.id,
