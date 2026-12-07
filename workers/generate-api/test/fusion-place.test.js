@@ -210,6 +210,8 @@ test('되붙이기 — 자리 안은 결과, 자리 밖 · 그대로 둘 것은 
 // ─── 4) 잡 ───
 
 const ROW_ID = '22222222-2222-4222-8222-222222222222';
+/** database/migrations/0000_baseline.sql generations_status_check */
+const DB_STATUSES = ['queued', 'analyzing', 'rendering', 'qc', 'variants', 'done', 'failed'];
 const USER_ID = '11111111-1111-4111-8111-111111111111';
 const ENV = { GEMINI_API_KEY: 'g', ANTHROPIC_API_KEY: 'c', SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 's', GENERATIONS_BUCKET: 'generations' };
 const ROOM_JPEG = Buffer.from(jpeg.encode(pattern(400, 300), 85).data);
@@ -254,7 +256,7 @@ function install(o = {}) {
       }
       drawN += 1;
       calls.image.push({ prompt: parts.at(-1).text, images: parts.filter((p) => p.inlineData).map((p) => p.inlineData.mimeType) });
-      if (o.failFirst && drawN === 1) return jsonRes({ candidates: [{ content: { parts: [{ text: 'sorry' }] }, finishReason: 'STOP' }] });
+      if ((o.failAll || (o.failFirst && drawN === 1))) return jsonRes({ candidates: [{ content: { parts: [{ text: 'sorry' }] }, finishReason: 'STOP' }] });
       return jsonRes({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/jpeg', data: ROOM_JPEG.toString('base64') } }] } }] });
     }
     throw new Error(`unexpected fetch ${u}`);
@@ -305,6 +307,22 @@ test('잡 — 지문 · 참고 사진을 다시 읽지 않고(캐시), 그림 �
   assert.ok(last.quote && last.quote.total > 0);
   const wall = [...calls.patched].reverse().find((p) => p.wall_analysis).wall_analysis;
   assert.deepEqual([wall.fusion.placed, wall.fusion.item, wall.fusion.category_from, wall.fusion.style_from, wall.fusion.v], [true, 'sink', 'plan', 'run_cache', 3]);
+  // 상태는 DB 가 받는 값만 (generations_status_check) — 12-07 시범이 「placing」 으로 모두 막혔다
+  const statuses = [...new Set(calls.patched.map((p) => p.status).filter(Boolean))];
+  assert.ok(statuses.every((st) => DB_STATUSES.includes(st)), statuses.join(','));
+  assert.ok(calls.patched.some((p) => p.step_label === '자리 밖을 원본으로 맞추는 중' && p.status === 'rendering'));
+});
+
+test('잡 — 두 번 다 못 그리면 실패로 닫고, 까닭을 행에 남긴다', async () => {
+  install({ failAll: true });
+  const last = await run(GATE_OPTS(planForJob(ENTRY, 'kitchen'), { ref_style: STYLE }));
+  assert.equal(last.status, 'failed');
+  assert.equal(calls.image.length, PLACE_MAX_DRAWS);
+  const w = [...calls.patched].reverse().find((p) => p.wall_analysis && p.wall_analysis.fusion.attempts);
+  assert.deepEqual(w.wall_analysis.fusion.attempts.map((a) => [a.n, a.error]), [
+    [1, 'no image in response'],
+    [2, 'no image in response'],
+  ]);
 });
 
 test('잡 — 회차 캐시가 없으면 참고 사진을 한 번 읽는다 · TV장은 견적 없이', async () => {
