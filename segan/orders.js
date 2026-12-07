@@ -174,6 +174,9 @@
     detailFail: '수주를 불러오지 못했습니다. 닫았다가 다시 열어 주세요.',
     noCustomer: '고객 미기재',
     statusTitle: '상태',
+    factoryLedNone: '제작 의뢰',
+    factoryLed: ' — 받은 팩토리가 제작 · 설치 단계를 옮깁니다. 진행은 프로젝트 줄에서 볼 수 있고, 설치가 끝나면 여기서 「완료」로 바꿉니다.',
+    factoryLedDone: ' — 받은 팩토리가 설치를 마쳤습니다. 잔금을 받았으면 「완료」로 바꿔 주세요.',
     movesFail: '바꿀 수 있는 상태를 불러오지 못했습니다. 닫았다가 다시 열어 주세요.',
     moveRequest: '대표가 승인하면 바뀝니다. 그 전까지 수주는 그대로입니다.',
     moveReason: '사유를 적어야 바꿀 수 있습니다.',
@@ -189,6 +192,7 @@
     payAdded: '수금 일정을 넣었습니다.',
     payPaid: '받은 것으로 적었습니다.',
     payUnpaid: '받음을 되돌렸습니다.',
+    saving: '적는 중',
     payDeleted: '수금 일정을 지웠습니다.',
     infoTitle: '수주 정보',
     infoScheduled: '수금액은 수금 일정의 받은 합입니다. 일정에서 받음을 눌러 주세요.',
@@ -809,13 +813,24 @@
     }
     return kpiHtml(pairs);
   }
+  /**
+   * 고를 수 있는 상태 — 한 단계 뒤로(생산 중 → 접수 · 설치 중 → 생산 중)는 감춘다 (서버 back 표시,
+   * 2026-12-05 리허설 F20). 완료 되돌리기 · 되살리기 · 취소는 그대로
+   */
   function movesOf(O) {
     var ev = O.events;
     return ev && !ev.pending && Array.isArray(ev.moves)
       ? ev.moves.filter(function (m) {
-          return m && typeof m === 'object' && STATUS[m.to];
+          return m && typeof m === 'object' && STATUS[m.to] && m.back !== true;
         })
       : [];
+  }
+  /** 받은 팩토리가 이끄는 수주 { name, work_stage } | null (서버 events · 상세의 factory_led — F30) */
+  function factoryLedOf(O) {
+    var a = O.events && O.events.factory_led;
+    var b = O.detail && O.detail.factory_led;
+    var f = a && typeof a === 'object' ? a : b && typeof b === 'object' ? b : null;
+    return f;
   }
   function statusHtml(O) {
     var d = O.detail;
@@ -834,12 +849,29 @@
     else if (m && m.request) hint = TEXT.moveRequest;
     else if (m && m.reason_required) hint = TEXT.moveReason;
     var pending = ev && ev.pending;
+    var led = factoryLedOf(O);
+    // 받은 팩토리가 제작 · 설치 단계를 옮긴다 — 영업 사원은 읽기만, 설치를 마친 뒤 「완료」만 (2026-12-05 리허설 F30)
+    if (led && !moves.length)
+      return (
+        '<h3 class="me-pt-sub">' +
+        esc(TEXT.statusTitle) +
+        '</h3><p class="od-now">지금 <b>' +
+        esc(STATUS[now] || now || '-') +
+        '</b></p><p class="mk-note" data-od="factory-led">' +
+        esc((str(led.name) || TEXT.factoryLedNone) + TEXT.factoryLed) +
+        '</p>'
+      );
     return (
       '<h3 class="me-pt-sub">' +
       esc(TEXT.statusTitle) +
       '</h3><p class="od-now">지금 <b>' +
       esc(STATUS[now] || now || '-') +
       '</b></p>' +
+      (led
+        ? '<p class="mk-note" data-od="factory-led">' +
+          esc((str(led.name) || TEXT.factoryLedNone) + TEXT.factoryLedDone) +
+          '</p>'
+        : '') +
       (pending
         ? '<p class="mk-note">' +
           esc(
@@ -1727,7 +1759,7 @@
     paintDetail();
     return true;
   }
-  function openDetail(id, focus) {
+  function openDetail(id, focus, after) {
     var sheet = sheetApi();
     var o = (J.orders || []).filter(function (x) {
       return x.id === id;
@@ -1759,6 +1791,7 @@
       installsAsked: false,
       installsRead: false, // 설치 일정을 읽어 봤나 (못 읽었어도) — focus 'install' 이 기다린다
       focus: str(focus), // 열 때 옮길 칸 — 'install' · 'report' (프로젝트의 다음 할 일)
+      after: typeof after === 'function' ? after : null, // 닫은 뒤 — 연 화면(프로젝트 창)이 새로 읽는다
       feedbackUrl: '',
       failed: false,
       to: '',
@@ -1774,10 +1807,19 @@
       title: (o.order_no || '-') + ' · ' + (o.customer_name || TEXT.noCustomer),
       body: node,
       kind: 'sheet',
-      onClose: function () {
+      onClose: function (why) {
         if (J.open !== O) return;
         J.open = null;
         if (J.orders) render();
+        // 다른 창으로 바뀐 것이 아니면 연 화면에 알린다 — 프로젝트 창이 새로 읽어 다시 연다
+        // (2026-12-05 리허설 F19 「수주 창을 닫은 뒤 한 건 창이 불러오는 중에 멈추고 옛 할 일」)
+        if (O.after && why !== 'replaced') {
+          try {
+            O.after(why);
+          } catch {
+            /* 연 화면 일 — 수주 창은 닫혔다 */
+          }
+        }
       },
     });
     paintDetail();
@@ -1792,15 +1834,31 @@
     if (J.open === O) note(text);
   }
   /** 한 번에 하나만 — 하는 동안 다시 눌러도 보내지 않는다 */
-  async function act(O, fn) {
+  /**
+   * 한 번에 하나만. btn 을 주면 기다리는 동안 그 단추를 막고 「적는 중」으로 (다시 그리면 원래대로) —
+   * 「받음」 뒤 1 ~ 2초 그대로라 두 번 누를 수 있어 보였다 (2026-12-05 리허설 F18)
+   */
+  async function act(O, fn, btn) {
     if (!O || O.busy) return;
     O.busy = true;
+    var label = btn ? btn.textContent : '';
+    if (btn) {
+      btn.disabled = true;
+      btn.setAttribute('aria-busy', 'true');
+      btn.textContent = TEXT.saving;
+    }
     try {
       await fn();
     } catch {
       if (J.open === O) fail(TEXT.generic);
     } finally {
       O.busy = false;
+      // 실패해 다시 그리지 않았으면 단추를 되돌린다
+      if (btn && btn.isConnected && btn.getAttribute('aria-busy') === 'true') {
+        btn.disabled = false;
+        btn.removeAttribute('aria-busy');
+        btn.textContent = label;
+      }
     }
   }
   /** 설치 후 문항 링크를 복사한다 — 복사가 막힌 곳에서는 글을 골라 준다 */
@@ -1856,14 +1914,14 @@
         if (J.open !== O) return;
         if (!r.ok) return fail(errText(r));
         await reload(O, a === 'pay' ? TEXT.payPaid : TEXT.payUnpaid);
-      });
+      }, btn);
     } else if (a === 'cost-paid') {
       act(O, async function () {
         var r = await call('PATCH', sub(O, 'costs', id), { spent_on: todayKst() });
         if (J.open !== O) return;
         if (!r.ok) return fail(errText(r));
         await reload(O, TEXT.costPaid, true);
-      });
+      }, btn);
     } else if (a === 'feedback-link') {
       act(O, async function () {
         var r = await call('POST', sub(O, 'feedback-link'));
@@ -2167,7 +2225,7 @@
       render();
     }
     if (!has()) return false;
-    openDetail(id, focus);
+    openDetail(id, focus, opts && opts.onClose);
     return true;
   }
 

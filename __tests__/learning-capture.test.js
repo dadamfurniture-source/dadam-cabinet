@@ -150,28 +150,17 @@ describe('배선', () => {
   });
 });
 
-describe('수정 요청 사유 코드', () => {
-  test('고객 화면에 사유 체크박스가 있다', () => {
-    expect(CONFIRM).toMatch(/id="reasonList"/);
-    for (const c of ['dimension', 'layout', 'color', 'price', 'schedule', 'other']) {
-      expect(CONFIRM).toMatch(new RegExp(`value="${c}"`));
-    }
+describe('수정 요청 — 없앴다 (2026-12-07 대표님, 5차 리허설 F13 「바꿔주세요는 제거」)', () => {
+  test('고객 공개 확인서는 승인만 — 수정 요청 단추 · 사유 · 요청 사항 칸이 없다', () => {
+    expect(CONFIRM).not.toMatch(/id="btnReject"/);
+    expect(CONFIRM).not.toMatch(/id="reasonList"/);
+    expect(CONFIRM).not.toMatch(/id="decisionMemo"/);
+    expect(CONFIRM).toMatch(/업체에 직접 말씀해 주세요/);
   });
 
-  test('사유를 서버로 보낸다', () => {
-    expect(CONFIRM).toMatch(/reasons: selectedReasons\(\)/);
-    expect(CONFIRM).toMatch(/function selectedReasons/);
-  });
-
-  test('처음에는 감춰뒀다가 수정 요청을 누를 때 편다', () => {
-    // 확인만 하려는 고객에게 반려 사유부터 들이밀지 않는다
-    expect(CONFIRM).toMatch(/id="reasonBlock" hidden/);
-    expect(CONFIRM).toMatch(/if \(revealReasons\(\)\)/);
-  });
-
-  test('자유 입력 메모는 그대로 남는다', () => {
-    // 코드로 안 잡히는 사유가 반드시 나온다 — 메모를 없애면 안 된다
-    expect(CONFIRM).toMatch(/id="decisionMemo"/);
-    expect(CONFIRM).toMatch(/memo: el\('decisionMemo'\)\.value/);
+  test('위 이름 = 보낸 업체 (서버 company_name, 2026-12-05 리허설 F42)', () => {
+    expect(CONFIRM).toMatch(/id="brandName"/);
+    expect(CONFIRM).toMatch(/body.data.company_name/);
   });
 });
+

@@ -13,7 +13,10 @@
    팩토리 (내 정보 › 팩토리 › A/S함, #as — 앱 알림 as_request 가 me.html#as 로 연다)
        GET  /company/as-requests                    { ready, items[{ id, order_no, body, photo_urls, state, label, mine, can_handle, … }] }
        POST /company/as-requests/:id/receive        받기
-       POST /company/as-requests/:id/done           끝
+       POST /company/as-requests/:id/photo          A/S 완료 사진 한 장 → { photo_path }
+       POST /company/as-requests/:id/done           { note, photo_paths } 끝 — A/S 완료 보고와 함께 (메모나 사진 하나는 있어야, 없으면 422 report_required)
+     「A/S 끝」 → 그 줄 아래 완료 보고 칸(메모 · 사진) → 「보고하고 끝내기」 (2026-12-07 대표님 5차 리허설 D9).
+       고객은 「A/S 접수」 줄에서 그 보고(메모 · 사진)를 본다 (GET /me/as-requests items[].report)
      다담 공장 구성원 · Expert · Agent 구성원 (Manager 는 아직 A/S 길이 없다 — 프로젝트 칸은 Manager 부터라 다르다).
      접수가 없으면 앱 상담을 나눠 받는 다담 공장 · Expert · Agent 만 빈 칸을 보인다 (워커 distribution POOL_PLANS).
    못 읽으면  (403 · 404 · 오류 · 끊김 · ready false — DB 0045 전) 칸째 감춘다.
@@ -51,7 +54,13 @@
       '고객이 앱에서 보낸 A/S입니다. 그 수주의 담당자(없으면 대표 · 실장)가 받습니다. 48시간 넘게 받지 않으면 본사에 알림이 갑니다.',
     boxEmpty: '아직 A/S 접수가 없습니다.',
     received: 'A/S를 받았습니다.',
-    done: 'A/S를 끝냈습니다.',
+    done: 'A/S를 끝내고 완료 보고를 고객에게 보냈습니다.',
+    doneLead: '어떻게 고쳤는지 적고, 고친 뒤 사진을 붙여 주세요. 고객 앱 「A/S 접수」에 그대로 보입니다.',
+    doneNote: '처리 내용',
+    donePhotos: '고친 뒤 사진 (' + PHOTOS_MAX + '장까지)',
+    doneSend: '보고하고 끝내기',
+    doneEmpty: '처리 내용을 적거나 사진을 한 장 이상 붙여 주세요.',
+    reportTitle: 'A/S 완료 보고',
     generic: '처리하지 못했습니다. 잠시 후 다시 시도해 주세요.',
   };
 
@@ -68,6 +77,8 @@
     box: null, // GET /company/as-requests items
     boxMsg: '',
     boxErr: '',
+    doneFor: '', // A/S 완료 보고 칸을 연 접수 id
+    slotNo: {}, // 내 프로젝트 줄의 수주 id → 수주 번호 (카드에 A/S 상태를 붙인다)
     bound: false,
   };
 
@@ -234,9 +245,39 @@
     );
   }
 
+  /** 이 수주의 가장 최근 A/S 접수 (고객 「A/S 접수」 목록에서 수주 번호로) — 없으면 null */
+  function latestAsOf(orderId) {
+    var no = S.slotNo[orderId];
+    if (!no || !Array.isArray(S.mine)) return null;
+    var mine = S.mine.filter(function (x) {
+      return x && x.order_no === no && x.state !== 'cancelled';
+    });
+    mine.sort(function (a, b) {
+      return String(b.created_at || '').localeCompare(String(a.created_at || ''));
+    });
+    return mine[0] || null;
+  }
+
+  /** 프로젝트 카드의 A/S 한 줄 — 「A/S 받음 · 12.03 접수」 (2026-12-05 리허설 F27 「카드에서 A/S 상태가 안 보임」) */
+  function asStateHtml(orderId) {
+    var x = latestAsOf(orderId);
+    if (!x) return '';
+    var label = x.label || STATE_LABEL[x.state] || x.state || '';
+    return (
+      '<p class="me-as-state" data-as-state><span class="me-badge me-badge--' +
+      esc(x.state) +
+      '">' +
+      esc('A/S ' + label) +
+      '</span> <small>' +
+      esc(kstTime(x.created_at) + ' 접수' + (x.report ? ' · ' + TEXT.reportTitle + '는 아래 「A/S 접수」에서' : '')) +
+      '</small></p>'
+    );
+  }
+
   function slotInner(orderId) {
     if (S.form === orderId) return formHtml(orderId);
     return (
+      asStateHtml(orderId) +
       (S.sent === orderId ? '<p class="me-pt-msg" role="status">' + esc(TEXT.sent) + '</p>' : '') +
       '<div class="rd-acts"><button type="button" class="mk-btn" data-as-act="open" data-order="' +
       esc(orderId) +
@@ -250,6 +291,7 @@
   function slotHtml(p) {
     var id = orderIdOf(p);
     if (!id) return '';
+    if (typeof p.order.order_no === 'string' && p.order.order_no) S.slotNo[id] = p.order.order_no;
     return '<div class="me-as-slot" data-as-slot="' + esc(id) + '">' + slotInner(id) + '</div>';
   }
 
@@ -334,6 +376,40 @@
     submitForm(form);
   }
 
+  function photosHtml(urls, alt) {
+    var photos = (Array.isArray(urls) ? urls : []).filter(function (u) {
+      return typeof u === 'string' && /^https:\/\//.test(u);
+    });
+    if (!photos.length) return '';
+    return (
+      '<div class="me-as-photos">' +
+      photos
+        .map(function (u, i) {
+          return (
+            '<a href="' + esc(u) + '" target="_blank" rel="noopener"><img src="' + esc(u) + '" alt="' + esc(alt + ' ' + (i + 1)) + '" loading="lazy" /></a>'
+          );
+        })
+        .join('') +
+      '</div>'
+    );
+  }
+
+  /** 끝낸 A/S 의 완료 보고 (메모 · 사진) — 고객 줄 · A/S함 줄 둘 다 */
+  function reportHtml(rep) {
+    if (!rep || typeof rep !== 'object') return '';
+    var note = typeof rep.note === 'string' ? rep.note : '';
+    var photos = photosHtml(rep.photo_urls, TEXT.reportTitle + ' 사진');
+    if (!note && !photos) return '';
+    return (
+      '<div class="me-as-report" data-as-report><small>' +
+      esc(TEXT.reportTitle + (rep.created_at ? ' · ' + kstTime(rep.created_at) : '')) +
+      '</small>' +
+      (note ? '<p class="me-as-body">' + esc(note) + '</p>' : '') +
+      photos +
+      '</div>'
+    );
+  }
+
   // ── 고객: A/S 접수 칸 ───────────────────────────────────
   function mineRowHtml(x) {
     var sub = [x.factory, kstTime(x.created_at)].filter(Boolean).join(' · ');
@@ -353,6 +429,7 @@
       '<p class="me-as-body">' +
       esc(x.body || '') +
       '</p>' +
+      reportHtml(x.report) +
       (x.can_cancel === true
         ? asking
           ? '<div class="rd-acts me-as-ask"><span>' +
@@ -390,6 +467,7 @@
     S.mine = items || [];
     try {
       renderMine();
+      Object.keys(S.slotNo).forEach(redrawSlot);
     } catch {
       var section = $('meAsSection');
       if (section) section.hidden = true;
@@ -446,10 +524,28 @@
   }
 
   // ── 팩토리: A/S함 ───────────────────────────────────────
+  /** 「A/S 끝」 — 완료 보고 칸 (메모 · 사진) */
+  function doneFormHtml(x) {
+    return (
+      '<form class="me-as-form" data-as-done="' +
+      esc(x.id) +
+      '" novalidate><p class="mk-note">' +
+      esc(TEXT.doneLead) +
+      '</p><label class="mk-input"><span>' +
+      esc(TEXT.doneNote) +
+      '</span><textarea name="note" rows="3" maxlength="' +
+      BODY_MAX +
+      '"></textarea></label><label class="mk-input"><span>' +
+      esc(TEXT.donePhotos) +
+      '</span><input type="file" name="photos" accept="image/jpeg,image/png" multiple /></label>' +
+      '<p class="mk-error" data-as-err role="alert" hidden></p>' +
+      '<div class="rd-acts"><button type="submit" class="mk-btn mk-btn--solid">' +
+      esc(TEXT.doneSend) +
+      '</button><button type="button" class="mk-btn" data-as-act="done-close">닫기</button></div></form>'
+    );
+  }
+
   function boxRowHtml(x) {
-    var photos = (Array.isArray(x.photo_urls) ? x.photo_urls : []).filter(function (u) {
-      return typeof u === 'string' && /^https:\/\//.test(u);
-    });
     // 처리하는 곳 (워커 handled_by) — factory: 만든 팩토리가 처리(보기만) · from_manager: 영업 사원 업체 고객의 접수를 우리가 받는다
     var by =
       x.handled_by === 'factory'
@@ -462,7 +558,8 @@
       .join(' · ');
     var act = '';
     if (x.can_handle === true && x.state === 'requested') act = ['receive', '받기'];
-    else if (x.can_handle === true && x.state === 'received') act = ['done', 'A/S 끝'];
+    else if (x.can_handle === true && x.state === 'received' && S.doneFor !== x.id) act = ['done', 'A/S 끝'];
+    var doneForm = x.can_handle === true && x.state === 'received' && S.doneFor === x.id ? doneFormHtml(x) : '';
     return (
       '<li class="me-pt-row me-as-row" data-as-item="' +
       esc(x.id) +
@@ -478,23 +575,9 @@
       '<p class="me-as-body">' +
       esc(x.body || '') +
       '</p>' +
-      (photos.length
-        ? '<div class="me-as-photos">' +
-          photos
-            .map(function (u, i) {
-              return (
-                '<a href="' +
-                esc(u) +
-                '" target="_blank" rel="noopener"><img src="' +
-                esc(u) +
-                '" alt="A/S 사진 ' +
-                (i + 1) +
-                '" loading="lazy" /></a>'
-              );
-            })
-            .join('') +
-          '</div>'
-        : '') +
+      photosHtml(x.photo_urls, 'A/S 사진') +
+      reportHtml(x.report) +
+      doneForm +
       (act
         ? '<div class="rd-acts"><button type="button" class="mk-btn mk-btn--solid" data-as-act="' +
           act[0] +
@@ -563,17 +646,79 @@
     var b = e.target && e.target.closest ? e.target.closest('button[data-as-act]') : null;
     if (!b || S.busy) return;
     var act = b.getAttribute('data-as-act');
-    if (act !== 'receive' && act !== 'done') return;
     var id = b.getAttribute('data-id') || '';
+    if (act === 'done') {
+      // 「A/S 끝」 — 바로 끝내지 않고 완료 보고 칸을 연다 (D9)
+      S.doneFor = id;
+      S.boxMsg = '';
+      S.boxErr = '';
+      renderBox();
+      var ta = $('as').querySelector('[data-as-done] textarea');
+      if (ta && ta.focus) ta.focus();
+      return;
+    }
+    if (act === 'done-close') {
+      S.doneFor = '';
+      renderBox();
+      return;
+    }
+    if (act !== 'receive') return;
     S.busy = true;
     b.disabled = true;
     S.boxMsg = '';
     S.boxErr = '';
-    var r = await call('POST', '/company/as-requests/' + encodeURIComponent(id) + '/' + act, act === 'done' ? {} : undefined);
+    var r = await call('POST', '/company/as-requests/' + encodeURIComponent(id) + '/receive');
     S.busy = false;
-    if (r.ok) S.boxMsg = act === 'receive' ? TEXT.received : TEXT.done;
+    if (r.ok) S.boxMsg = TEXT.received;
     else S.boxErr = messageOf(r);
     await reloadBox();
+  }
+
+  /** 완료 보고 보내기 — 사진을 하나씩 올리고, 메모 · 사진 길과 함께 끝 */
+  async function submitDone(form) {
+    if (S.busy) return;
+    var id = form.getAttribute('data-as-done') || '';
+    var note = String((form.elements.note && form.elements.note.value) || '').trim();
+    var files = [].slice.call((form.elements.photos && form.elements.photos.files) || []);
+    if (!note && !files.length) return formError(form, TEXT.doneEmpty);
+    if (note.length > BODY_MAX) return formError(form, TEXT.bodyLong);
+    if (files.length > PHOTOS_MAX) return formError(form, TEXT.tooMany);
+    formError(form, '');
+    S.busy = true;
+    setFormBusy(form, true);
+    var finished = false;
+    try {
+      var paths = [];
+      for (var i = 0; i < files.length; i++) {
+        var blob = await shrink(files[i]);
+        if (!blob) return formError(form, TEXT.badPhoto);
+        var up = await call('POST', '/company/as-requests/' + encodeURIComponent(id) + '/photo', blob);
+        var path = up.ok && up.body.data ? up.body.data.photo_path : '';
+        if (!path) return formError(form, messageOf(up));
+        paths.push(path);
+      }
+      var r = await call('POST', '/company/as-requests/' + encodeURIComponent(id) + '/done', {
+        note: note || null,
+        photo_paths: paths,
+      });
+      if (!r.ok) return formError(form, messageOf(r));
+      finished = true;
+    } finally {
+      S.busy = false;
+      if (form.isConnected) setFormBusy(form, false);
+    }
+    if (!finished) return;
+    S.doneFor = '';
+    S.boxMsg = TEXT.done;
+    S.boxErr = '';
+    await reloadBox();
+  }
+
+  function onBoxSubmit(e) {
+    var form = e.target;
+    if (!form || !form.getAttribute || !form.getAttribute('data-as-done')) return;
+    e.preventDefault();
+    submitDone(form);
   }
 
   /** 앱이 열린 채 알림을 눌러 주소의 # 만 바뀌었다 — A/S함을 다시 읽고 내려간다 */
@@ -597,6 +742,7 @@
     S.box = null;
     S.boxMsg = '';
     S.boxErr = '';
+    S.doneFor = '';
     if (!S.base || !session || !canSee(me)) return;
     try {
       var items = await fetchBox();
@@ -605,6 +751,7 @@
       if (!box.getAttribute('data-bound')) {
         box.setAttribute('data-bound', '1');
         box.addEventListener('click', onBoxClick);
+        box.addEventListener('submit', onBoxSubmit);
         window.addEventListener('hashchange', onHash);
       }
       renderBox(); // 모양이 틀린 응답은 여기서 던진다 → 칸째 감춘다

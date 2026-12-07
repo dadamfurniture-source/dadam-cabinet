@@ -2930,6 +2930,18 @@ button.sm-num[aria-pressed='true'] {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+/* 고객 내 프로젝트 — 상담 · 실측 · 설계 · 확인서 · 계약 · 제작 · 설치 · 완료 (2026-12-07 D3) */
+.me-steps--8 {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.me-steps--8 .me-step {
+  font-size: 10px;
+  letter-spacing: 0;
+  word-break: keep-all;
+}
+
 /* 업체 › 제작 의뢰 단계 — 접수 · 본사 검토 · 추천 도착 · 팩토리 답 기다림 · 받음 */
 .me-steps--5 {
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -6891,6 +6903,78 @@ a.ch-row:focus-visible .ch-label {
   height: 72px;
   object-fit: cover;
   background: var(--v5-photo);
+}
+
+/* 프로젝트 카드의 A/S 상태 한 줄 (2026-12-07 F27) */
+.me-as-state {
+  margin: 10px 0 0;
+  font-size: 12px;
+}
+
+.me-as-state small {
+  color: var(--v5-ink-55);
+}
+
+/* A/S 완료 보고 — 고객 줄 · A/S함 줄 (2026-12-07 D9) */
+.me-as-report {
+  margin-top: 10px;
+  padding-left: 10px;
+  border-left: 1px solid var(--v5-line);
+}
+
+.me-as-report small {
+  font-size: 11px;
+  color: var(--v5-ink-55);
+}
+
+/* 내 프로젝트 — 설계 확인서 열기 · 승인 (segan/customer-confirm.js, 2026-12-07 리허설 F17) */
+.cc-box {
+  margin-top: 10px;
+  display: grid;
+  gap: 8px;
+}
+.cc-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 6px 10px;
+}
+.cc-row .ci-line {
+  margin: 0;
+}
+.cc-view {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 10px;
+}
+.cc-frame {
+  width: 100%;
+  min-height: 240px;
+  border: 1px solid var(--v5-line);
+  background: #fff;
+}
+.cc-from {
+  margin: 0;
+  font-weight: 600;
+}
+.cc-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--v5-ink-55);
+}
+.cc-note--err {
+  color: var(--v5-tan);
+}
+.cc-pin,
+.cc-decide {
+  display: grid;
+  gap: 8px;
+}
+.cc-pin label,
+.cc-decide label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
 }
 
 .me-as-item .rd-acts,

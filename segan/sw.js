@@ -25,7 +25,7 @@
 /* global self, caches, fetch, Request, Response, URL */
 'use strict';
 
-const ASSET_VERSION = '2026120701';
+const ASSET_VERSION = '2026120702';
 const CACHE_PREFIX = 'segan-shell-';
 const CACHE = CACHE_PREFIX + ASSET_VERSION;
 const SCOPE = new URL('./', self.location.href).pathname; // '/segan/'
@@ -150,6 +150,7 @@ const SHELL = [
   versioned(SCOPE + 'hq-board.js'),
   versioned(SCOPE + 'as-requests.js'),
   versioned(SCOPE + 'customer-install.js'),
+  versioned(SCOPE + 'customer-confirm.js'),
   versioned(SCOPE + 'production-requests.js'),
   versioned(SCOPE + 'factory-requests.js'),
   versioned(SCOPE + 'join.js'),

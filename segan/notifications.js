@@ -36,6 +36,9 @@
     undelivered: '기기로 못 보냄',
     off: '이 계정은 알림이 꺼져 있습니다',
     offLead: '새 상담 · 제작 의뢰 · 결정이 생겨도 휴대폰으로 알려 드릴 수 없습니다.',
+    // 받는 사람마다 다른 말 — /push/status who (2026-12-05 리허설 F03 「고객 화면에 업체 말」)
+    offLeadCustomer: '확인서 · 설치 날 · 완료 소식이 와도 휴대폰으로 알려 드릴 수 없습니다.',
+    offLeadWorker: '새 작업 · 일정이 생겨도 휴대폰으로 알려 드릴 수 없습니다.',
     turnOn: '켜기',
     fail: '알림을 읽지 못했습니다. 잠시 후 다시 열어 주세요.',
     now: '방금',
@@ -127,6 +130,33 @@
     return !!(S.status && S.status.eligible === true && S.status.devices === 0);
   }
 
+  /** 꺼짐 안내 글 — 고객 · 작업자 · 업체 (서버가 who 를 안 주면 업체 글) */
+  function offLead() {
+    var who = S.status && S.status.who;
+    return who === 'customer' ? TEXT.offLeadCustomer : who === 'worker' ? TEXT.offLeadWorker : TEXT.offLead;
+  }
+
+  /**
+   * 꺼짐 빨간 점 — 알림함을 한 번 열어 안내(띠)를 본 뒤로는 이 창에서 감춘다. 안 읽은 알림 수와 헷갈렸다
+   * (2026-12-05 리허설 F38 「종 빨간 점이 열어 본 뒤에도 남음」). 마이페이지 TODAY WORK 의 꺼짐 띠는 그대로.
+   */
+  var OFF_SEEN_KEY = 'sg-notify-off-seen';
+  function offSeen() {
+    try {
+      return window.sessionStorage.getItem(OFF_SEEN_KEY) === '1';
+    } catch {
+      return S.offSeen === true;
+    }
+  }
+  function markOffSeen() {
+    S.offSeen = true;
+    try {
+      window.sessionStorage.setItem(OFF_SEEN_KEY, '1');
+    } catch {
+      /* 저장 못 하면 이 페이지 동안만 */
+    }
+  }
+
   // ── 종 ─────────────────────────────────────────────
   function badgeText(n) {
     return n > BADGE_MAX ? BADGE_MAX + '+' : String(n);
@@ -156,7 +186,7 @@
       '</svg>' +
       (n
         ? '<span class="sg-bell-badge" aria-hidden="true">' + badgeText(n) + '</span>'
-        : off
+        : off && !offSeen()
           ? '<span class="sg-bell-off" aria-hidden="true"></span>'
           : '');
   }
@@ -169,7 +199,7 @@
       '><p><strong>' +
       esc(TEXT.off) +
       '</strong> ' +
-      esc(TEXT.offLead) +
+      esc(offLead()) +
       '</p><a class="sg-btn sg-notify-on" href="' +
       NOTIFY_HREF +
       '">' +
@@ -248,12 +278,20 @@
     paintBell();
   }
 
+  /** 열린 알림함을 지금 목록으로 다시 그린다 (새 알림이 오면 — 2026-12-05 리허설 F02) */
+  function paintSheet() {
+    if (!S.sheetBody || !S.sheetBody.isConnected) return;
+    S.sheetBody.innerHTML = listHtml(Date.now());
+  }
+
   function openSheet() {
     var Shell = window.SeganShell;
     if (!Shell || !Shell.sheet || !S.data) return;
     var body = document.createElement('div');
     body.className = 'sg-notes-box';
     body.innerHTML = listHtml(Date.now());
+    S.sheetBody = body;
+    if (isOff()) markOffSeen();
     body.addEventListener('click', function (e) {
       var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
       if (!a || !S.sheet) return;
@@ -272,9 +310,16 @@
       kind: 'sheet',
       onClose: function () {
         S.sheet = null;
+        S.sheetBody = null;
       },
     });
     markRead();
+    // 연 김에 새로 읽는다 — 페이지를 다시 열지 않아도 새 알림이 보이게 (F02)
+    refresh(true).then(function () {
+      if (!S.sheet) return;
+      paintSheet();
+      markRead();
+    });
   }
 
   // ── 읽기 ────────────────────────────────────────────
@@ -289,6 +334,11 @@
       if (both[1]) S.status = both[1];
       paintBell();
       paintOffBanner();
+      // 열어 둔 채로 새 알림이 오면 목록도 (F02) — 연 동안 온 것은 읽은 것으로
+      if (S.sheet && both[0]) {
+        paintSheet();
+        markRead();
+      }
       return S.data;
     })();
     try {
@@ -310,11 +360,16 @@
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'visible') refresh(false);
   });
+  // 보이는 동안 1분마다 — 종 수 · 열린 목록이 새 알림을 따라온다 (F02)
+  window.setInterval(function () {
+    if (document.visibilityState === 'visible') refresh(false);
+  }, REFRESH_MS);
 
   window.SeganNotify = {
     start: start,
     refresh: refresh,
     isOff: isOff,
+    offLead: offLead,
     safeUrl: safeUrl,
     agoText: agoText,
     TEXT: TEXT,

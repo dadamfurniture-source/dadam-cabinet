@@ -38,8 +38,11 @@
     designs: '설계',
     quotes: '견적',
     orders: '계약',
+    orderPay: '계약 · 수금',
     requests: '제작 의뢰',
     as: 'A/S',
+    asClosed: '계약 종료',
+    asUntil: 'A/S ~',
     noName: '이름 없는 설계',
     edited: ' 고침',
     sent: ' 보냄',
@@ -61,6 +64,7 @@
     whoCustomer: '고객',
     whoAdmin: '본사',
     whoWorker: '작업자',
+    whoFactory: '팩토리',
     whoMember: '구성원',
     held: '보류 중',
     cancelled: '그만둔 프로젝트',
@@ -495,6 +499,8 @@
     if (w.kind === 'customer') return TEXT.whoCustomer;
     if (w.kind === 'admin') return TEXT.whoAdmin;
     if (w.kind === 'worker') return TEXT.whoWorker;
+    // 받은 팩토리가 옮긴 것 — 「다담 공장」 (2026-12-05 리허설 F33)
+    if (w.kind === 'factory') return typeof w.name === 'string' && w.name ? w.name : TEXT.whoFactory;
     return '';
   }
 
@@ -675,9 +681,40 @@
       ? Math.round(n).toLocaleString('ko-KR') + TEXT.won
       : '';
   }
-  /** 단계 이름 — 마지막 칸(끝)은 프로젝트 줄의 띠처럼 「A/S」 */
+  /**
+   * 단계 이름 — 마지막 칸(끝)은 프로젝트 줄의 띠처럼 「A/S」, 완료 + 1년(A/S 기간)이 지났으면 「계약 종료」
+   * (서버 as_until · closed — 2026-12-07 대표님 5차 리허설 F24 「1년 A/S 띠, 그 뒤 계약 종료」)
+   */
   function stageLabel(s) {
-    return s.key === 'done' ? TEXT.as : s.label;
+    if (s.key !== 'done') return s.label;
+    return s.closed === true ? TEXT.asClosed : TEXT.as;
+  }
+  /**
+   * 「계약 · 수금」 — 살아 있는 가장 최근 수주의 창을 바로 연다. 설치 · 완료로 넘어간 뒤에도 지나간 「계약」 칸을
+   * 다시 찾지 않게 (2026-12-05 리허설 F25). 수주가 없으면 없다
+   */
+  function orderButtonHtml(data) {
+    var live = arr(obj(data).orders).filter(function (o) {
+      return o && typeof o.id === 'string' && o.id && o.status !== 'cancelled';
+    });
+    live.sort(function (a, b) {
+      return String(b.ordered_at || '').localeCompare(String(a.ordered_at || ''));
+    });
+    if (!live.length) return '';
+    return (
+      '<div class="rd-acts" data-ps="order-open"><button type="button" class="mk-btn" data-act="order" data-id="' +
+      esc(live[0].id) +
+      '">' +
+      esc(TEXT.orderPay) +
+      '</button></div>'
+    );
+  }
+
+  /** 끝 칸의 작은 글 — A/S 기간이면 「~YYYY.MM.DD」 */
+  function asUntilText(s) {
+    if (s.key !== 'done' || s.closed === true || typeof s.as_until !== 'string') return '';
+    var d = dayText(s.as_until);
+    return d ? TEXT.asUntil + d : '';
   }
   /** 서버의 단계 띠 — 모양이 맞는 칸만 */
   function stagesOf(data) {
@@ -732,7 +769,7 @@
             '</span><b>' +
             esc(stageLabel(s)) +
             '</b><small>' +
-            esc([when, days].filter(Boolean).join(' · ')) +
+            esc([when, days, asUntilText(s)].filter(Boolean).join(' · ')) +
             '</small></button>'
           );
         })
@@ -1309,6 +1346,7 @@
       // 「품목」 칸 — 품목마다 단계 · 다음 할 일 · 플래너에서 열기 (품목이 있을 때만)
       html += itemsHtml(p);
       // 「관리」 칸 — 실측 일정 · 담당자 · 작업 배정 · 보류/그만둠 · 지우기. 프로젝트 칸(segan/partner-projects.js)이 그리고 듣는다
+      html += orderButtonHtml(data);
       html += '<div data-ps="manage"></div>';
       html += panelHtml(picked, obj(v.got)[picked.key], p, history, now, v.up);
       if (history.length)
@@ -1766,19 +1804,30 @@
         pp.openStatus(btn.getAttribute('data-for') || '');
       } else if (act === 'order') {
         var Orders = window.SeganOrders;
-        var opened = Orders && typeof Orders.open === 'function' ? Orders.open(id) : null;
+        var projectId = O.id;
+        var opened =
+          Orders && typeof Orders.open === 'function'
+            ? Orders.open(id, { onClose: function () { backToProject(projectId); } })
+            : null;
         // 수주 창이 이 창을 바꾼다. 못 열면 계약 화면으로
         Promise.resolve(opened).then(function (ok) {
           if (!ok) leaveTo('#p-contract');
         });
       } else if (
-        (act === 'next-sheet' || act === 'next-order') &&
+        (act === 'next-sheet' || act === 'next-order' || act === 'next-start') &&
         pp &&
         typeof pp.runNext === 'function'
       ) {
-        // 설치일 정하기 · 완료 보고 — 수주 창의 그 칸으로 (data-focus, 2026-12-04 4차)
-        if (btn.getAttribute('data-focus')) pp.runNext(act, id, btn.getAttribute('data-focus'));
-        else pp.runNext(act, id);
+        // 설치일 정하기 · 완료 보고 — 수주 창의 그 칸으로 (data-focus, 2026-12-04 4차).
+        // 생산 시작 · 설치로 넘기기 · 계약 만들기 · 제작 시작은 묻는 창 (2026-12-07 D6 · D7 · F34)
+        pp.runNext(
+          act,
+          id,
+          btn.getAttribute('data-focus') || '',
+          btn.getAttribute('data-next') || '',
+          btn.getAttribute('data-project') || '',
+          btn.getAttribute('data-total') || ''
+        );
       } else if ((act === 'visit' || act === 'next-visit-done') && pp) {
         // 실측 — 이 창의 「관리」 칸에서 한다 (실측 칸을 펼치거나, 그 자리에서 끝낸다). 관리 칸이 없으면(옛 프로젝트 칸) 닫고 줄에서
         var target = btn.getAttribute('data-for') || '';
@@ -1827,6 +1876,23 @@
   }
 
   /** 프로젝트 창을 연다. 이미 읽은 줄이 있으면 그것으로 먼저 그리고, 서버에서 읽어 채운다 */
+  /**
+   * 수주 창을 닫으면 — 목록을 새로 읽고 이 프로젝트 창을 다시 연다 (상태 · 할 일이 바뀌었을 수 있다).
+   * 이미 다른 창이 열려 있으면 그대로 둔다 (2026-12-05 리허설 F19)
+   */
+  function backToProject(projectId) {
+    var pp = PP();
+    var reloaded = pp && typeof pp.reload === 'function' ? pp.reload() : null;
+    Promise.resolve(reloaded)
+      .catch(function () {})
+      .then(function () {
+        if (S.open) return;
+        var Shell = window.SeganShell;
+        if (Shell && Shell.sheet && typeof Shell.sheet.current === 'function' && Shell.sheet.current()) return;
+        open(projectId);
+      });
+  }
+
   async function open(id) {
     if (!canOpen() || typeof id !== 'string' || !id) return false;
     if (S.open && S.open.id === id) return true;

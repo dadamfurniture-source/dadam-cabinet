@@ -361,7 +361,7 @@ describe('화면', () => {
     box()
       .querySelector(`[data-ib-project="${P(2)}"] [data-act="next-sheet"]`)
       .click();
-    expect(runNext).toHaveBeenCalledWith('next-sheet', P(2));
+    expect(runNext).toHaveBeenCalledWith('next-sheet', P(2), expect.any(String), expect.any(String), expect.any(String), expect.any(String));
     expect(calls.filter((c) => c.method !== 'GET')).toEqual([]); // 이 파일은 서버에 쓰지 않는다
   });
 
@@ -375,7 +375,7 @@ describe('화면', () => {
     );
     const [report, work] = [...box().querySelectorAll('#probe4 button')];
     report.click();
-    expect(runNext).toHaveBeenLastCalledWith('next-sheet', 'ord-1', 'report');
+    expect(runNext).toHaveBeenLastCalledWith('next-sheet', 'ord-1', 'report', expect.any(String), expect.any(String), expect.any(String));
     PP.openWork = jest.fn(() => true);
     runNext.mockClear();
     work.click();

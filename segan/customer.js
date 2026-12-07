@@ -20,9 +20,9 @@
      POST /public/project/install/:id/confirm | change  { token, note? } → { customer_confirmed_at, customer_change_requested_at, … }
 
    화면 (위에서 아래로)  업체 이름 · 프로젝트 이름 · 「고객 이름 님」(가린 이름)
-                        진행 단계 띠 · 지금 단계 / 일정(실측 · 설치 날 — 「이 날 좋아요」 · 「바꿔 주세요」는 segan/customer-install.js 와 같은 말)
-                        확인서 목록(누르면 그 확인서 — 접근 번호 · 본문 · 「확인합니다」 · 「수정 요청」) / 완료 보고(메모 · 사진)
-   확인서 본문 · 답하기 칸은 공개 확인서(/confirm.html)와 같은 꼴이다 (사유 여섯 가지 · 「수정 요청」 첫 누름은 사유 칸을 펴기만).
+                        진행 단계 띠 · 지금 단계 / 일정(실측 · 설치 날 — 「이 날 좋아요」는 segan/customer-install.js 와 같은 말)
+                        확인서 목록(누르면 그 확인서 — 접근 번호 · 본문 · 「확인합니다」) / 완료 보고(메모 · 사진)
+   확인서 본문 · 답하기 칸은 공개 확인서(/confirm.html)와 같은 꼴이다 — 「확인합니다」만 (「수정 요청」은 2026-12-07 없앴다, F13).
    전화 · 주소는 서버가 싣지 않는다. 고객 이름은 가린 것만.
    ============================================================ */
 /* global window, document, fetch, location, sessionStorage, history */
@@ -35,15 +35,6 @@
   var NOTE_MAX = 200; // 워커 my-schedules.js CHANGE_NOTE_MAX
   var OPEN = ['scheduled', 'confirmed', 'in_progress']; // 고객이 답할 수 있는 설치 일정
   var WEEK = ['일', '월', '화', '수', '목', '금', '토'];
-  // 수정 요청 사유 — 공개 확인서(/confirm.html)와 같은 값 · 같은 말
-  var REASONS = [
-    ['dimension', '치수'],
-    ['layout', '배치·구성'],
-    ['color', '색상·마감'],
-    ['price', '금액'],
-    ['schedule', '일정·납기'],
-    ['other', '기타'],
-  ];
   var CONFIRM_STATUS = {
     sent: '답을 기다립니다',
     approved: '확인함',
@@ -67,7 +58,6 @@
     noSchedule: '날짜가 정해지면 여기에 보입니다.',
     // 설치 날 — segan/customer-install.js 와 같은 말
     ok: '이 날 좋아요',
-    change: '바꿔 주세요',
     confirmed: '확인했습니다',
     asked: '바꿔 달라고 했습니다 — 업체가 날짜를 고치면 알려 드립니다',
     noteLabel: '바라는 날 · 시간 (선택)',
@@ -94,14 +84,15 @@
     docGone: '기한이 지났거나 업체가 거둔 확인서입니다. 업체에 문의해 주세요.',
     docMissing: '확인서를 찾을 수 없습니다.',
     decideTitle: '확인',
+    // 「수정 요청」 · 「바꿔 주세요」는 없앴다 — 고칠 것은 업체에 직접 (2026-12-07 대표님 — 5차 리허설 F13 · F32, 서버 422 change_by_contact)
     decideLead:
-      '내용을 확인하셨으면 성함을 적고 「확인합니다」를 눌러 주세요. 고칠 곳이 있으면 「수정 요청」을 눌러 적어 주세요.',
+      '내용을 확인하셨으면 성함을 적고 「확인합니다」를 눌러 주세요. 고칠 곳이 있으면 업체에 직접 말씀해 주세요 — 고친 확인서를 다시 보내 드립니다.',
+    byContact: '날짜를 바꾸려면 업체에 직접 말씀해 주세요.',
     signer: '성함',
     reasonLabel: '고칠 부분 (선택, 여럿 고를 수 있습니다)',
     memo: '요청 사항 (선택)',
     approve: '확인합니다',
     reject: '수정 요청',
-    rejectSend: '수정 요청 보내기',
     print: '인쇄 · PDF 저장',
     nameEmpty: '성함을 적어 주세요.',
     doneApproved: '확인이 끝났습니다',
@@ -109,6 +100,8 @@
     doneHint: '담당자가 확인한 뒤 연락드립니다.',
     expired: '답할 수 있는 기한이 지났습니다. 업체에 문의해 주세요.',
     foot: '이 주소는 고객님만 보시는 링크입니다. 다른 사람에게 보내지 마세요.',
+    // 완료 + 1년이면 링크가 닫힌다 — A/S 접수는 SEGAN 앱에서 (2026-12-07 대표님 5차 리허설 F26)
+    linkUntil: '이 링크는 {day}까지 열 수 있습니다. A/S 접수는 SEGAN 앱 「내 프로젝트」에서 해 주세요.',
     generic: '처리하지 못했습니다. 잠시 후 다시 시도해 주세요.',
   };
 
@@ -118,7 +111,6 @@
     data: null, // POST /public/project 의 data
     state: 'loading', // loading | ready | gone | fail
     busy: false,
-    changeOpen: false, // 「바꿔 주세요」 칸
     msg: null, // 설치 날 칸 글 { text, err }
     doc: null, // 연 확인서 { id, item, pin, needPin, pinErr, loading, err, data, reasonsOpen, done, decErr }
     bound: false,
@@ -293,7 +285,12 @@
   function stepsHtml(d) {
     var steps = list(d.steps);
     var p = obj(d.project) || {};
-    if (!steps.length && !p.stage_label) return '';
+    // 「지금」 글 — 띠의 지금 칸과 같게 (서버 steps 가 정본, 2026-12-07 D3). 띠가 없으면 예전 stage_label
+    var cur = steps.filter(function (s) {
+      return s && s.current === true && typeof s.label === 'string' && s.label;
+    })[0];
+    var nowLabel = cur ? cur.label : p.stage_label || '';
+    if (!steps.length && !nowLabel) return '';
     return (
       '<section class="cu-sec" data-cu="steps"><h2 class="cu-h2">' +
       esc(TEXT.steps) +
@@ -318,7 +315,7 @@
             .join('') +
           '</ol>'
         : '') +
-      (p.stage_label ? '<p class="cu-stage">' + esc(TEXT.now) + '<b>' + esc(p.stage_label) + '</b></p>' : '') +
+      (nowLabel ? '<p class="cu-stage">' + esc(TEXT.now) + '<b>' + esc(nowLabel) + '</b></p>' : '') +
       '</section>'
     );
   }
@@ -326,7 +323,6 @@
   function installHtml(i) {
     var asked = !!i.change_requested_at;
     var ok = !asked && !!i.confirmed_at;
-    var open = S.changeOpen;
     var btn = function (act, label, solid) {
       return (
         '<button type="button" class="mk-btn' +
@@ -334,7 +330,6 @@
         '" data-cu-act="' +
         act +
         '"' +
-        (act === 'change' ? ' aria-expanded="' + open + '"' : '') +
         (S.busy ? ' disabled' : '') +
         '>' +
         esc(label) +
@@ -349,21 +344,11 @@
       '</b>' +
       (ok ? ' <small data-cu="confirmed">' + esc(TEXT.confirmed) + '</small>' : '') +
       (asked ? ' <small data-cu="asked">' + esc(TEXT.asked) + '</small>' : '') +
-      '</p><div class="cu-acts">' +
-      (ok ? '' : btn('ok', TEXT.ok, false)) +
-      btn('change', TEXT.change, open) +
-      '</div>' +
-      (open
-        ? '<form class="cu-form" data-cu-form="change" novalidate><label class="mk-input"><span>' +
-          esc(TEXT.noteLabel) +
-          '</span><textarea name="note" rows="2" maxlength="' +
-          NOTE_MAX +
-          '"></textarea></label><div class="cu-acts"><button type="submit" class="mk-btn mk-btn--solid"' +
-          (S.busy ? ' disabled' : '') +
-          '>' +
-          esc(TEXT.send) +
-          '</button></div></form>'
-        : '') +
+      '</p>' +
+      (ok ? '' : '<div class="cu-acts">' + btn('ok', TEXT.ok, false) + '</div>') +
+      '<p class="cu-note" data-cu="by-contact">' +
+      esc(TEXT.byContact) +
+      '</p>' +
       (S.msg
         ? '<p class="' +
           (S.msg.err ? 'mk-error' : 'cu-note') +
@@ -488,6 +473,7 @@
       scheduleHtml(d) +
       confirmsHtml(d) +
       reportsHtml(d) +
+      (kstDay(d.link_until) ? '<p class="cu-note" data-cu="link-until">' + esc(TEXT.linkUntil.replace('{day}', kstDay(d.link_until))) + '</p>' : '') +
       '<p class="cu-foot">' +
       esc(TEXT.foot) +
       '</p>'
@@ -555,7 +541,6 @@
         confirmed_at: d.customer_confirmed_at || null,
         change_requested_at: d.customer_change_requested_at || null,
       });
-      S.changeOpen = false;
       S.msg = { text: what === 'ok' ? TEXT.sentOk : TEXT.sentChange, err: false };
     } else {
       if (r.status === 404 && !installOf(S.data)) put('');
@@ -632,27 +617,12 @@
       '</p><label class="mk-input"><span>' +
       esc(TEXT.signer) +
       '</span><input name="signer_name" type="text" autocomplete="name" maxlength="50" /></label>' +
-      '<fieldset class="cu-reasons" data-cu="reasons"' +
-      (doc.reasonsOpen ? '' : ' hidden') +
-      '><legend>' +
-      esc(TEXT.reasonLabel) +
-      '</legend>' +
-      REASONS.map(function (r) {
-        return (
-          '<label><input type="checkbox" name="reason" value="' + esc(r[0]) + '" /> ' + esc(r[1]) + '</label>'
-        );
-      }).join('') +
-      '</fieldset><label class="mk-input"><span>' +
-      esc(TEXT.memo) +
-      '</span><textarea name="memo" rows="3" maxlength="2000"></textarea></label>' +
       '<p class="mk-error" role="alert" data-cu="decide-err"' +
       (doc.decErr ? '' : ' hidden') +
       '>' +
       esc(doc.decErr || '') +
       '</p><div class="cu-acts"><button type="button" class="mk-btn mk-btn--solid" data-cu-act="approve">' +
       esc(TEXT.approve) +
-      '</button><button type="button" class="mk-btn" data-cu-act="reject">' +
-      esc(doc.reasonsOpen ? TEXT.rejectSend : TEXT.reject) +
       '</button><button type="button" class="mk-btn" data-cu-act="print">' +
       esc(TEXT.print) +
       '</button></div></form>'
@@ -662,6 +632,26 @@
   function docPart(name) {
     var el = root();
     return el && el.querySelector('[data-cu="' + name + '"]');
+  }
+
+  /**
+   * 확인서 틀 — 문서 높이만큼 늘이고, 문서가 화면보다 넓으면(A4 가로 869px 등) 폭에 맞춰 줄인다
+   * (2026-12-05 리허설 F15 「확인서 오른쪽이 잘림」). 인쇄는 틀 안 문서 그대로
+   */
+  function fitFrame(frame, box) {
+    var root = frame.contentDocument.documentElement;
+    var h = root.scrollHeight;
+    var docW = root.scrollWidth;
+    var boxW = box.clientWidth;
+    if (h) frame.style.height = h + 24 + 'px';
+    if (!(docW > boxW && boxW > 0)) return;
+    var k = boxW / docW;
+    frame.style.width = docW + 'px';
+    frame.style.transform = 'scale(' + k + ')';
+    frame.style.transformOrigin = '0 0';
+    frame.setAttribute('data-fit', String(Math.round(k * 100) / 100));
+    box.style.height = Math.ceil((h + 24) * k) + 'px';
+    box.style.overflow = 'hidden';
   }
 
   /** 문서 칸 — 접근 번호 · 오류 · 불러오는 중 · 본문(iframe 은 한 번만 넣는다) */
@@ -680,8 +670,7 @@
       frame.setAttribute('referrerpolicy', 'no-referrer');
       frame.addEventListener('load', function () {
         try {
-          var h = frame.contentDocument.documentElement.scrollHeight;
-          if (h) frame.style.height = h + 24 + 'px';
+          fitFrame(frame, body);
         } catch {
           frame.style.height = '120vh';
         }
@@ -872,26 +861,8 @@
     else if (act === 'back') closeDoc(false);
     else if (act === 'print') printDoc();
     else if (act === 'approve') decide('approved');
-    else if (act === 'reject') {
-      // 첫 누름은 사유 칸을 펴기만 한다 — 고른 뒤 다시 누르면 보낸다 (사유는 골라도 안 골라도 된다)
-      if (S.doc && !S.doc.reasonsOpen) {
-        S.doc.reasonsOpen = true;
-        var form = decideForm();
-        var rs = form && form.querySelector('[data-cu="reasons"]');
-        if (rs) rs.hidden = false;
-        b.textContent = TEXT.rejectSend;
-        return;
-      }
-      decide('rejected');
-    } else if (act === 'ok') {
+    else if (act === 'ok') {
       if (!S.busy) sendInstall('ok');
-    } else if (act === 'change') {
-      if (S.busy) return;
-      S.changeOpen = !S.changeOpen;
-      S.msg = null;
-      repaintInstall();
-      var t = S.changeOpen && root().querySelector('[data-cu-form="change"] textarea');
-      if (t && t.focus) t.focus();
     }
   }
 
@@ -900,16 +871,7 @@
     if (!f) return;
     e.preventDefault();
     var kind = f.getAttribute('data-cu-form');
-    if (kind === 'change') {
-      var el = f.querySelector('textarea[name="note"]');
-      var note = el ? String(el.value || '').trim() : '';
-      if ([...note].length > NOTE_MAX) {
-        S.msg = { text: TEXT.noteLong, err: true };
-        repaintInstall();
-        return;
-      }
-      sendInstall('change', note);
-    } else if (kind === 'pin' && S.doc) {
+    if (kind === 'pin' && S.doc) {
       var p = f.querySelector('input[name="pin"]');
       var pin = p ? String(p.value || '').trim() : '';
       if (!pin) {
@@ -945,7 +907,6 @@
     S.doc = null;
     S.state = 'loading';
     S.busy = false;
-    S.changeOpen = false;
     S.msg = null;
     bind();
     render();
@@ -963,6 +924,7 @@
     installOf: installOf,
     canDecide: canDecide,
     pageHtml: pageHtml,
+    fitFrame: fitFrame,
     takeToken: takeToken,
     start: start,
   };

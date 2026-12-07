@@ -161,6 +161,8 @@ async function load(options = {}) {
       return reply(await opts.trash(body || {}, url));
     if (url.startsWith(WORK + '/company/projects/') && url.includes('/customer-link') && opts.clink)
       return reply(await opts.clink(url, init.method || 'GET'));
+    if (url.startsWith(WORK + '/orders/') && opts.order) return reply(await opts.order(url, init.method, body));
+    if (url.startsWith(WORK + '/production-requests/') && opts.request) return reply(await opts.request(url, init.method));
     if (url.startsWith(WORK + '/company/projects/') && opts.one) return reply(await opts.one(url));
     if (url === PAY + '/subscription') return reply(ok({ plan: 'free', status: 'active' }));
     if (url === PAY + '/plans') return reply(ok({ client_key: 'k', plans: [] }));
@@ -785,6 +787,16 @@ describe('프로젝트 관리 — 단계로 거른 보기 (segan/me.js 가 setVi
     expect(btn.textContent).toBe('계약 만들기');
     btn.click();
     await flush();
+    // 한 번 묻는다 (2026-12-07 D7) — 「그대로 두기」면 만들지 않는다
+    expect(createFromDocument).not.toHaveBeenCalled();
+    expect(document.querySelector('.mk-confirm .mk-note').textContent).toContain('계약(수주)을 만들까요?');
+    document.querySelector('[data-confirm="no"]').click();
+    await flush();
+    expect(createFromDocument).not.toHaveBeenCalled();
+    btn.click();
+    await flush();
+    document.querySelector('[data-confirm="yes"]').click();
+    await flush();
     expect(createFromDocument).toHaveBeenCalledWith(DOC);
     expect(projectCalls(calls).length).toBe(before + 1); // 목록을 다시 읽었다
     expect(box().querySelector('.me-pt-msg').textContent).toBe('계약을 만들었습니다.');
@@ -795,14 +807,56 @@ describe('프로젝트 관리 — 단계로 거른 보기 (segan/me.js 가 setVi
     made = { ok: true, order: { id: ORD, status: 'cancelled' }, reused: true, dead: true };
     rowOf(P3).querySelector('[data-act="next-order"]').click();
     await flush();
+    document.querySelector('[data-confirm="yes"]').click();
+    await flush();
     expect(box().querySelector('.me-pt-msg').textContent).toContain('취소됐습니다');
     expect(open).not.toHaveBeenCalled();
     // 못 만들면 서버 글
     made = { ok: false, error: '고객이 승인한 확인서만 수주로 전환할 수 있습니다' };
     rowOf(P3).querySelector('[data-act="next-order"]').click();
     await flush();
+    document.querySelector('[data-confirm="yes"]').click();
+    await flush();
     expect(box().querySelector('.me-pt-msg').textContent).toBe('고객이 승인한 확인서만 수주로 전환할 수 있습니다');
     delete window.SeganOrders;
+  });
+
+  test('생산 시작 → 「생산을 시작할까요?」 → PATCH 수주 · 제작 시작 → 묻고 POST start, 못 하면 서버 글', async () => {
+    const sent = [];
+    await load({
+      list: flowed([
+        item(P1, '생산', { step: 'contract', next: next('produce', '생산 시작', `order:${ORD}`) }),
+        item(P3, '제작 대기', { step: 'contract', next: next('start', '제작 시작(계약금 완료)', 'p-make', { act: { kind: 'start', request_id: DOC } }) }),
+      ]),
+      order: (url, method, body) => {
+        sent.push([method, url.slice(WORK.length), body]);
+        return ok({ order: { id: ORD, status: 'in_production' } });
+      },
+      request: (url, method) => {
+        sent.push([method, url.slice(WORK.length)]);
+        return sent.length > 2 ? ok({ id: DOC }) : fail(409, 'deposit_required', '계약금 입금을 먼저 적어 주세요');
+      },
+    });
+    await flush();
+    await openScreen('partner-projects');
+    rowOf(P1).querySelector('[data-next="produce"]').click();
+    await flush();
+    expect(document.querySelector('.mk-confirm .mk-note').textContent).toBe('생산을 시작할까요?');
+    document.querySelector('[data-confirm="yes"]').click();
+    await flush();
+    expect(sent[0]).toEqual(['PATCH', `/orders/${ORD}`, { status: 'in_production' }]);
+    expect(box().querySelector('.me-pt-msg').textContent).toBe('생산을 시작했습니다.');
+    const start = rowOf(P3).querySelector('[data-act="next-start"]');
+    expect(start.textContent).toBe('제작 시작(계약금 완료)');
+    start.click();
+    await flush();
+    document.querySelector('[data-confirm="yes"]').click();
+    await flush();
+    expect(sent[1]).toEqual(['POST', `/production-requests/${DOC}/start`]);
+    expect(document.querySelector('.mk-confirm [data-err]').textContent).toBe('계약금 입금을 먼저 적어 주세요');
+    document.querySelector('[data-confirm="yes"]').click();
+    await flush();
+    expect(box().querySelector('.me-pt-msg').textContent).toContain('제작을 시작했습니다');
   });
 
   test('다음 할 일 4차 — 「작업 배정」은 그 칸을 바로 열고(못 열면 수주 창), 「설치일 정하기」 · 「완료 보고」는 수주 창의 그 칸으로 (2026-12-04)', async () => {
@@ -2038,3 +2092,4 @@ describe('담당자 (DB 0042 · 2026-11-06 작업 분배)', () => {
     expect(area(P2).querySelector('form[data-form="assign"]')).toBeNull();
   });
 });
+

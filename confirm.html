@@ -187,7 +187,7 @@
   <body>
     <div class="wrap">
       <header class="brand">
-        <h1>다담가구</h1>
+        <h1 id="brandName">다담가구</h1>
         <span>설계 확인서</span>
       </header>
 
@@ -231,36 +231,16 @@
       <div class="card stack" id="decisionCard" hidden>
         <h2>확인</h2>
         <p class="muted">
-          내용을 확인하셨으면 성함을 입력하고 <strong>확인합니다</strong>를 눌러 주세요. 수정이 필요하시면
-          <strong>수정 요청</strong>을 눌러 내용을 적어 주세요.
+          내용을 확인하셨으면 성함을 입력하고 <strong>확인합니다</strong>를 눌러 주세요. 고칠 곳이 있으면
+          업체에 직접 말씀해 주세요 — 고친 확인서를 다시 보내 드립니다.
         </p>
         <div>
           <label for="signerName">성함</label>
           <input id="signerName" type="text" autocomplete="name" maxlength="50" />
         </div>
-        <!--
-          CD-6: 수정 요청 사유. 자유 텍스트만으로는 집계가 안 돼
-          "어떤 설계가 왜 반려되는가" 를 알 수 없었다.
-          체크는 선택이며, 아래 자유 입력과 함께 보낸다.
-        -->
-        <div id="reasonBlock" hidden>
-          <label>수정이 필요한 부분 (선택, 복수 가능)</label>
-          <div id="reasonList" class="reason-list">
-            <label><input type="checkbox" value="dimension" /> 치수</label>
-            <label><input type="checkbox" value="layout" /> 배치·구성</label>
-            <label><input type="checkbox" value="color" /> 색상·마감</label>
-            <label><input type="checkbox" value="price" /> 금액</label>
-            <label><input type="checkbox" value="schedule" /> 일정·납기</label>
-            <label><input type="checkbox" value="other" /> 기타</label>
-          </div>
-        </div>
-        <div>
-          <label for="decisionMemo">요청 사항 (선택)</label>
-          <textarea id="decisionMemo" maxlength="2000"></textarea>
-        </div>
+        <!-- 「수정 요청」 · 사유 · 요청 사항은 없앴다 — 고칠 것은 업체에 직접 (2026-12-07 대표님, 5차 리허설 F13) -->
         <div class="row">
           <button class="btn btn-primary" id="btnApprove" type="button">확인합니다</button>
-          <button class="btn btn-outline" id="btnReject" type="button">수정 요청</button>
           <button class="btn btn-ghost" id="btnPrint" type="button">인쇄 / PDF로 저장</button>
         </div>
         <div id="decisionError" class="alert alert-err" hidden></div>
@@ -390,6 +370,12 @@
 
           hide(el('loadingCard'));
           hide(el('pinCard'));
+          // 위 이름 = 확인서를 보낸 업체 (2026-12-05 리허설 F42 — 서버 company_name, 없으면 다담가구 그대로)
+          var sender = typeof body.data.company_name === 'string' ? body.data.company_name.trim() : '';
+          if (sender) {
+            el('brandName').textContent = sender;
+            document.title = '설계 확인서 · ' + sender;
+          }
           renderDoc(body.data.html);
           // 외관 3D — 아래 모듈 스크립트(three.js)가 그린다. 순서가 바뀌어도 되게 값과 이벤트를 둘 다 남긴다
           if (body.data.exterior_glb_url) {
@@ -419,19 +405,6 @@
           return out;
         }
 
-        /**
-         * '수정 요청' 을 누르려 할 때만 사유 체크박스를 편다.
-         * 확인만 하려는 고객에게 반려 사유부터 들이밀지 않기 위해서다.
-         */
-        function revealReasons() {
-          var block = el('reasonBlock');
-          if (block && block.hidden) {
-            block.hidden = false;
-            return true; // 이번 클릭은 펼치기만 한다
-          }
-          return false;
-        }
-
         async function decide(decision) {
           var name = el('signerName').value.trim();
           hide(el('decisionError'));
@@ -442,7 +415,7 @@
           }
 
           el('btnApprove').disabled = true;
-          el('btnReject').disabled = true;
+          if (el('btnReject')) el('btnReject').disabled = true;
 
           try {
             var res = await fetch(API + '/public/confirm/decision', {
@@ -451,7 +424,7 @@
               body: JSON.stringify({
                 decision: decision,
                 signer_name: name,
-                memo: el('decisionMemo').value,
+                memo: el('decisionMemo') ? el('decisionMemo').value : '',
                 // CD-6: 체크한 사유 코드 (선택). 서버가 알 수 없는 값은 버린다.
                 reasons: selectedReasons(),
               }),
@@ -464,7 +437,7 @@
               el('decisionError').textContent = (body && body.message) || '처리하지 못했습니다. 다시 시도해 주세요.';
               show(el('decisionError'));
               el('btnApprove').disabled = false;
-              el('btnReject').disabled = false;
+              if (el('btnReject')) el('btnReject').disabled = false;
               return;
             }
 
@@ -477,7 +450,7 @@
             el('decisionError').textContent = '연결에 실패했습니다. 잠시 후 다시 시도해 주세요.';
             show(el('decisionError'));
             el('btnApprove').disabled = false;
-            el('btnReject').disabled = false;
+            if (el('btnReject')) el('btnReject').disabled = false;
           }
         }
 
@@ -499,15 +472,6 @@
         });
         el('btnApprove').addEventListener('click', function () {
           decide('approved');
-        });
-        el('btnReject').addEventListener('click', function () {
-          // 첫 클릭은 사유 체크박스를 펴기만 한다 — 고르고 나서 다시 누르면 전송된다.
-          // (사유를 안 고르고 그냥 눌러도 그대로 진행된다 — 필수는 아니다)
-          if (revealReasons()) {
-            el('btnReject').textContent = '수정 요청 보내기';
-            return;
-          }
-          decide('rejected');
         });
         el('btnPrint').addEventListener('click', printDoc);
         el('btnPrint2').addEventListener('click', printDoc);
