@@ -236,6 +236,7 @@ import {
   linkConfirmation,
   linkInstall,
 } from './customer-link.js';
+import { myConfirmation } from './my-confirmations.js';
 import { listCompanyWorkers, createCompanyInvite, revokeCompanyInvite, patchCompanyWorker } from './work/company.js';
 import { getCompanyWorker, addCompanyWorkerNote } from './work/company-worker.js';
 import {
@@ -1417,6 +1418,38 @@ async function handlePublicProjectDecision(request, env, { params, ctx } = {}) {
   );
 }
 
+// ===== 고객 앱 「내 프로젝트」 확인서 (로그인 — src/my-confirmations.js, 2026-12-05 리허설 F17) =====
+
+/** 내 확인서 본문 — 고객 링크 확인서와 같은 본문 · PIN · 잠금 · 첫 열람 일지 */
+async function handleMyConfirmation(request, env, { params, user, ctx } = {}) {
+  const body = (await readJson(request)) || {};
+  const found = await myConfirmation(env, { user, params });
+  const { doc, snapshot } = await openDocument(env, request, found, { pin: typeof body.pin === 'string' ? body.pin : '' });
+  return jsonResponse(request, env, { success: true, data: await publicConfirmView(env, ctx, doc, snapshot) }, 200, NO_STORE);
+}
+
+/** 내 확인서에 답하기 — 고객 링크 답과 같은 확인 · 알림 · 일지 (승인만 — 「수정 요청」은 업체에 직접) */
+async function handleMyConfirmationDecision(request, env, { params, user, ctx } = {}) {
+  const body = (await readJson(request)) || {};
+  const found = await myConfirmation(env, { user, params });
+  const { doc } = await recordDecisionForDocument(env, request, {
+    doc: found,
+    pin: typeof body.pin === 'string' ? body.pin : '',
+    decision: body.decision,
+    signerName: body.signer_name,
+    memo: body.memo !== undefined ? body.memo : body.note,
+    reasons: body.reasons,
+  });
+  await afterPublicDecision(env, ctx, doc);
+  return jsonResponse(
+    request,
+    env,
+    { success: true, data: { decision: doc.decision, decided_at: doc.decided_at, signer_name: doc.signer_name } },
+    200,
+    NO_STORE
+  );
+}
+
 /** 링크의 프로젝트 설치 날 「이 날 좋아요」 · 「바꿔 주세요」 — 앱 고객 길(src/my-schedules.js)과 같은 일 · 같은 알림 */
 function publicInstallRoute(action) {
   return async (request, env, { params, ctx } = {}) => {
@@ -1926,6 +1959,8 @@ const router = createRouter([
   { method: 'GET',  path: '/me/projects',              auth: 'jwt', handler: handleMyProjects },
   // 고객이 앱에서 설치 날 확인 · 바꿔 달라고 요청 (2026-11-23 뒤 공정 3차 — src/my-schedules.js, DB 0079 · 0082)
   { method: 'POST', path: '/me/schedules/:id/confirm',  auth: 'jwt', handler: workRoute(confirmMySchedule) },
+  { method: 'POST', path: '/me/confirmations/:id',        auth: 'jwt', handler: handleMyConfirmation },
+  { method: 'POST', path: '/me/confirmations/:id/decide', auth: 'jwt', handler: handleMyConfirmationDecision },
   { method: 'POST', path: '/me/schedules/:id/change',   auth: 'jwt', handler: workRoute(requestMyScheduleChange) },
   // 고객 초대 링크 (src/customer-invites.js, DB 0082) — 미리보기는 로그인 전에도
   { method: 'POST', path: '/customer-invites/peek',     auth: 'none', handler: workRoute(peekCustomerInvite) },

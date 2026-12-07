@@ -578,3 +578,31 @@ test('A/S 기간이 끝난 링크 — 수주가 모두 완료되고 1년이 지�
   assert.equal(open.status, 200);
   assert.equal(open.json.data.link_until, '3000-01-01T00:00:00.000Z');
 });
+
+// ── 고객 앱 「내 프로젝트」 확인서 (로그인, 2026-12-05 리허설 F17) ───────────────
+
+test('내 확인서 — 고객 줄의 user_id 가 나일 때만 본문 · 답하기 (남이면 404), 링크와 같은 본문 · 일지', async () => {
+  const fake = await fakeOf();
+  const ME = uid(91);
+  const OTHER = uid(92);
+  fake.db.customers.find((c) => c.id === CUS).user_id = ME;
+  const path = `/me/confirmations/${DOC1}`;
+  assert.equal((await call(fake, 'POST', path, OTHER, {})).status, 404);
+  assert.equal((await call(fake, 'POST', '/me/confirmations/not-a-uuid', ME, {})).status, 404);
+  const r = await call(fake, 'POST', path, ME, {});
+  assert.equal(r.status, 200, r.json && r.json.message);
+  assert.match(r.json.data.html, /설계 확인서/);
+  assert.equal(r.json.data.company_name, '가나 팩토리');
+  assert.equal(events(fake, 'quote_viewed').length, 1);
+  // PIN 확인서 — 번호부터 (링크와 같다)
+  assert.equal((await call(fake, 'POST', `/me/confirmations/${DOC_PIN}`, ME, {})).status, 401);
+  assert.equal((await call(fake, 'POST', `/me/confirmations/${DOC_PIN}`, ME, { pin: '4321' })).status, 200);
+  // 답하기 — 승인만, 수정 요청은 업체에 직접
+  assert.equal((await call(fake, 'POST', `${path}/decide`, OTHER, { decision: 'approved', signer_name: '고객' })).status, 404);
+  const no = await call(fake, 'POST', `${path}/decide`, ME, { decision: 'rejected', signer_name: '고객' });
+  assert.deepEqual([no.status, no.json.code], [422, 'change_by_contact']);
+  const ok = await call(fake, 'POST', `${path}/decide`, ME, { decision: 'approved', signer_name: '고객' });
+  assert.equal(ok.status, 200, ok.json && ok.json.message);
+  assert.equal(fake.db.design_documents.find((x) => x.id === DOC1).decision, 'approved');
+  assert.equal(events(fake, 'quote_approved').length, 1);
+});
