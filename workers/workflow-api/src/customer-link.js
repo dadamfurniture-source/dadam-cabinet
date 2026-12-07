@@ -24,8 +24,10 @@
  *   POST /public/project/confirmations/:id/decide          { token, decision, signer_name, memo | note, reasons, pin? }
  *   POST /public/project/install/:id/confirm | change      { token, note? } — my-schedules.js 와 같은 일 · 같은 알림
  *   닫은 링크 · 모르는 토큰 · 휴지통 프로젝트 · DB 0099 전은 모두 같은 404 「링크가 없습니다」 (있는지도 모르게).
- *   A/S 기간이 끝난 링크도 같다 — 수주가 모두 완료되고 마지막 완료에서 1년(company-project-stage.js asUntilOf)이 지나면
- *   (2026-12-07 대표님 — 5차 리허설 F26 「고객 링크는 1년 뒤 만료」). 진행 화면에 그 날(link_until)을 싣는다.
+ *   기한이 지난 링크도 같다 — 그 프로젝트의 잔금을 모두 받은 날(여럿이면 가장 늦은 날)에서 1년이 지나면
+ *   (2026-12-07 대표님 — 5차 리허설 F26 「고객 링크는 1년 뒤 만료」 · 같은 날 밤 「계약 잔금을 받은 날로 부터 1년」 — 앞서는 「수주가 모두 완료된 날」부터였다).
+ *   잔금 받은 날 = 수금 일정(order_payments)의 잔금 줄(stage 'balance') 받은 날(paid_on) — linkUntilOf. 잔금을 다 받기 전에는 기한이 없다.
+ *   진행 화면에 그 날(link_until)을 싣는다.
  *   A/S 접수는 이 링크에서 받지 않는다 — 고객 앱 「A/S 접수」에서만 (같은 F26).
  *   확인서 · 일정은 그 링크의 프로젝트 것이어야 한다 (아니면 404).
  *
@@ -77,6 +79,7 @@ const TOKEN_RE = /^[A-Za-z0-9_-]{20,100}$/;
 export const OPEN_STAMP_MS = 10 * 60 * 1000;
 /** 프로젝트에 붙은 표를 읽을 때 한 번에 읽는 행 수 상한 */
 const ROW_LIMIT = '500';
+const ID_CHUNK = 100;
 
 const isUuid = (v) => typeof v === 'string' && UUID_RE.test(v);
 
@@ -350,25 +353,60 @@ export async function closeCustomerLink(env, { user, params, ctx, nowMs = Date.n
  * 본문의 토큰 → { link, project }. 닫힘 · 모름 · 휴지통 · DB 0099 전은 모두 같은 404.
  * 토큰은 로그에 싣지 않는다.
  */
+/** 받은 날(한국 날짜 YYYY-MM-DD)의 끝 — 「그날까지」가 맞게 그날 23:59:59.999 (한국 시간) */
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const kstDayEnd = (day) => `${day}T23:59:59.999+09:00`;
+
 /**
- * 링크가 닫히는 때 — 취소 아닌 수주가 있고 모두 완료면 마지막 완료 + 1년 (A/S 기간 끝). 아직 진행 중이면 null.
- * 순수 — orders [{ status, completed_at }]
+ * 링크가 닫히는 때 — 그 프로젝트의 잔금을 모두 받은 날 + 1년 (2026-12-07 대표님 「계약 잔금을 받은 날로 부터 1년」).
+ *   취소 아닌 수주마다 잔금 줄(수금 일정 stage 'balance')이 있고 모두 받은 날(paid_on)이 적혀 있어야 한다 — 수주의 잔금 받은 날 = 그 줄들의 가장 늦은 받은 날.
+ *   수주가 여럿이면(품목 여럿) 가장 늦은 날. 그날(한국 날짜)의 끝에서 1년 (1년 셈은 company-project-stage.js asUntilOf 그대로).
+ *   null (기한 없음 — 업체가 닫을 때까지): 취소 아닌 수주가 없다 · 잔금 줄이 없는 수주가 있다 · 아직 안 받은 잔금 줄이 있다.
+ *   수주의 상태(완료인가)는 보지 않는다. 잔금 줄 없이 받은 돈(계약금 한 번에 · 수금액 칸만 적은 옛 수주)은 잔금 받은 날을 알 수 없어 기한이 없다.
+ * 순수 — orders [{ id, status }] · payments = 그 수주들의 잔금 줄 [{ order_id, paid_on }]
  */
-export function linkUntilOf(orders) {
+export function linkUntilOf(orders, payments) {
   const live = (orders || []).filter((o) => o && o.status !== 'cancelled');
-  if (!live.length || live.some((o) => o.status !== 'completed')) return null;
-  const last = live.map((o) => o.completed_at).filter(Boolean).sort().pop();
-  return last ? asUntilOf(last) : null;
+  if (!live.length) return null;
+  const rowsOf = new Map(live.map((o) => [o.id, []]));
+  for (const p of payments || []) if (p && rowsOf.has(p.order_id)) rowsOf.get(p.order_id).push(p);
+  let last = '';
+  for (const rows of rowsOf.values()) {
+    if (!rows.length) return null;
+    for (const p of rows) {
+      const day = typeof p.paid_on === 'string' ? p.paid_on.slice(0, 10) : '';
+      if (!DAY_RE.test(day)) return null;
+      if (day > last) last = day;
+    }
+  }
+  return last ? asUntilOf(kstDayEnd(last)) : null;
 }
 
 async function linkUntil(env, project) {
-  const orders = await selectMany(env, 'orders', {
+  const orders = (await selectMany(env, 'orders', {
     project_id: `eq.${project.id}`,
     company_id: `eq.${project.company_id}`,
-    select: 'status,completed_at',
+    select: 'id,status',
     limit: ROW_LIMIT,
-  });
-  return linkUntilOf(orders || []);
+  })) || [];
+  const ids = orders.filter((o) => o && o.status !== 'cancelled').map((o) => o.id);
+  if (!ids.length) return null;
+  const parts = [];
+  for (let i = 0; i < ids.length; i += ID_CHUNK) parts.push(ids.slice(i, i + ID_CHUNK));
+  let payments;
+  try {
+    payments = (await Promise.all(parts.map((part) => selectMany(env, 'order_payments', {
+      order_id: `in.(${part.join(',')})`,
+      stage: 'eq.balance',
+      select: 'order_id,paid_on',
+      limit: ROW_LIMIT,
+    })))).flat();
+  } catch (e) {
+    // 수금 표가 아직 없는 DB — 잔금 받은 날을 모른다 (기한 없음)
+    if (isMissingRelation(e)) return null;
+    throw e;
+  }
+  return linkUntilOf(orders, payments.filter(Boolean));
 }
 
 export async function openLink(env, body, nowMs = Date.now()) {
@@ -392,7 +430,7 @@ export async function openLink(env, body, nowMs = Date.now()) {
     select: 'id,company_id,customer_id,title',
   });
   if (!project) throw noLink();
-  // A/S 기간이 끝났으면 닫힌 링크와 같다 (F26)
+  // 기한(잔금을 모두 받은 날 + 1년)이 지났으면 닫힌 링크와 같다 (F26 · 2026-12-07 「잔금을 받은 날로 부터 1년」)
   const until = await linkUntil(env, project);
   if (until && nowMs >= Date.parse(until)) throw noLink();
   return { link, project, until };
@@ -557,7 +595,7 @@ export async function publicProjectView(env, { body, nowMs = Date.now() }) {
     schedules: { measure, install },
     confirmations,
     reports,
-    // 이 링크가 닫히는 때 (완료 + 1년) — 진행 중이면 null. A/S 접수는 고객 앱에서만
+    // 이 링크가 닫히는 때 (잔금을 모두 받은 날 + 1년) — 잔금을 다 받기 전이면 null. A/S 접수는 고객 앱에서만
     link_until: until || null,
   };
 }
