@@ -123,7 +123,7 @@ test('답 모양 — 필수 칸', () => {
 
 test('구성 보기 — TV장 넷 · 세탁실 셋 (그림 질문 페이지의 보기 그대로), 세탁실은 공간이 세탁실인 수납장만', () => {
   assert.deepEqual(Object.keys(PLAN_COMPOSITIONS.tv), ['low', 'low_tall', 'full', 'shelf']);
-  assert.deepEqual(Object.keys(PLAN_COMPOSITIONS.laundry), ['above', 'above_tall', 'tall']);
+  assert.deepEqual(Object.keys(PLAN_COMPOSITIONS.laundry), ['above', 'above_tall', 'tall', 'base']);
   assert.equal(compositionGroup('tv', 'living'), 'tv');
   assert.equal(compositionGroup('storage', 'laundry'), 'laundry');
   assert.equal(compositionGroup('storage', 'living'), null);
@@ -140,9 +140,9 @@ test('구성 차례 — 사진마다 무작위 (빠짐 · 겹침 없이), 묶음
   for (let n = 0; n < 60; n++) {
     const l = shuffledCompositions('laundry');
     seen.add(l[0]);
-    assert.equal(l[2], 'above', '위 상부장만은 맨 뒤 (나머지가 자리가 안 될 때만)');
+    assert.equal(l[3], 'above', '위 상부장만은 맨 뒤 (나머지가 자리가 안 될 때만)');
   }
-  assert.deepEqual([...seen].sort(), ['above_tall', 'tall'], '첫 구성은 키큰장 든 둘');
+  assert.deepEqual([...seen].sort(), ['above_tall', 'base', 'tall'], '첫 구성은 키큰장 든 둘 · 옆 하부장 (12-07 s27 메모)');
   assert.deepEqual(shuffledCompositions(null), []);
 });
 

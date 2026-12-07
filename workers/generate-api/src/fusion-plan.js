@@ -31,6 +31,8 @@
  *   → 벽 대부분이 사진 밖이면 그 벽을 고르지 않는다 (다른 벽 또는 wall_not_visible).
  *
  * 판 4 (2026-12-07 대표님): 판 3 으로 다시 세워도 낮은 장만 · 위 상부장만은 작다 → 키큰장 든 구성만 내놓는다 (PLAN_COMPOSITION_PICK).
+ * 판 5 (2026-12-07 대표님 계획 판정 메모): s27 「키큰장 말고 하부장으로 해도됨」 → 세탁실 「옆 하부장」(base)을 무작위에 더함 ·
+ *   s07 「냉장고 상부장 우측 상단이 대각으로 그려짐」 → 키큰장 · 상부장 윗변은 벽과 천장이 만나는 선을 따르고 모서리를 비스듬히 자르지 않는다.
  */
 
 import { CATEGORIES, resolveCategory } from './prompts.js';
@@ -39,7 +41,7 @@ import { boxOf, describeOpening } from './fusion-structure.js';
 import { REF_CATEGORY_HINTS } from './fusion-prompts.js';
 
 /** 계획 질의 판 — 문장을 바꾸면 올린다 (회차 결과에 같이 적는다) */
-export const FUSION_PLAN_VERSION = 4;
+export const FUSION_PLAN_VERSION = 5;
 
 export const PLAN_EXISTING_KINDS = Object.freeze([
   'kitchen',
@@ -123,6 +125,8 @@ export const PLAN_COMPOSITIONS = Object.freeze({
     above_tall:
       'wall cabinets up to the ceiling above the washing machine and dryer, plus floor-to-ceiling cabinets filling all the free space beside them up to the wall end',
     tall: 'floor-to-ceiling cabinets filling all the free space beside the washing machine and dryer, up to the wall end; nothing above the machines',
+    // 판 5 (2026-12-07 대표님 s27 메모 「키큰장 말고 하부장으로 해도됨」)
+    base: 'base cabinets with a worktop filling all the free space beside the washing machine and dryer, up to the wall end, kept below any window sill; nothing above them',
   }),
 });
 
@@ -142,7 +146,7 @@ export function compositionGroup(item, space) {
  */
 export const PLAN_COMPOSITION_PICK = Object.freeze({
   tv: Object.freeze({ random: Object.freeze(['low_tall', 'full']), last: Object.freeze([]) }),
-  laundry: Object.freeze({ random: Object.freeze(['above_tall', 'tall']), last: Object.freeze(['above']) }),
+  laundry: Object.freeze({ random: Object.freeze(['above_tall', 'tall', 'base']), last: Object.freeze(['above']) }),
 });
 
 /** 구성 보기를 무작위 차례로 (뒤에 last) — rand 는 시험에서 바꿔 끼운다 */
@@ -309,7 +313,7 @@ ${compLine}
 - The new furniture must be clearly visible in this photo: do not choose a wall that is mostly cut off by the photo edge or seen almost edge-on. If no wall is clearly visible, fits = false with fit_code "wall_not_visible".
 - Never put it in front of a listed window or door, across a doorway or in a passage. Never put it in front of a kept appliance unless the item is built around that appliance.
 - wall: the wall the new furniture stands on ("back", "left" or "right").
-- zone: the area of the photo that the new furniture will cover, as seen from this camera, at most ${MAX_BLOCKS} blocks. Each block has a name ("base run", "wall cabinets", "island", "tall unit" …) and an outline of 4 to 8 points around its outer silhouette: fronts, end panels, worktop, plinth, and up to the ceiling for full-height or wall units. Give parts that do not touch as separate blocks (for example the wall cabinets and the base run, or two legs of an L).
+- zone: the area of the photo that the new furniture will cover, as seen from this camera, at most ${MAX_BLOCKS} blocks. Each block has a name ("base run", "wall cabinets", "island", "tall unit" …) and an outline of 4 to 8 points around its outer silhouette: fronts, end panels, worktop, plinth, and up to the ceiling for full-height or wall units. The top edge of a full-height or wall unit follows the line where the wall meets the ceiling — never cut a corner off with a slanted edge. Give parts that do not touch as separate blocks (for example the wall cabinets and the base run, or two legs of an L).
 - fits: false when there is no suitable place in this photo; then zone = [] and fit_code says why: "no_free_wall" (every visible wall has a window or door), "no_floor_space" (not enough open floor), "wall_not_visible" (the walls are hidden or cut off by the photo edge), or "other". When it fits, fit_code = "ok".
 - reason: one short sentence in plain English explaining the choice.
 
