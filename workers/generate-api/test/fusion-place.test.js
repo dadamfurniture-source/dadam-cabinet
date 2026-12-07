@@ -1,0 +1,329 @@
+/**
+ * 퓨전 2-나 — 대표님 ○ 받은 설치 계획대로 그리기 (src/fusion-place.js).
+ *
+ * 고정하는 것:
+ *   1) 계획 → 잡 값: 자리 · 바꿀 가구 · 그대로 둘 것 · 구성만, 자리가 없으면(안내) 그리지 않는다
+ *   2) 지시문: 자리 안내 그림(둘째 그림) · 자리 목록 · 같은 자리 바꾸기(개수대 · 가스대 자리) · 그대로 둘 것 · 구성 문장 · 손잡이 · 맺음
+ *   3) 안내 그림은 자홍 선, 맞추기는 옮긴 만큼을 찾고, 되붙이기는 자리 안만 결과 · 밖과 그대로 둘 것은 원본
+ *   4) 잡: 구조 지문 · 참고 사진을 다시 읽지 않고(계획 · 회차 캐시), 그림 모델에는 두 장, 자동 검수는 기록만,
+ *      그림이 안 나오면 한 번만 다시
+ */
+import { test, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import jpeg from 'jpeg-js';
+import { GenerateJob } from '../src/job.js';
+import { FUSION_CLOSING_LINE, FUSION_HANDLES_LINE } from '../src/fusion-prompts.js';
+import { PLAN_COMPOSITIONS } from '../src/fusion-plan.js';
+import { PLACE_MAX_DRAWS, buildPlacePrompt, drawZoneGuide, findAlignment, placeResult, planForJob } from '../src/fusion-place.js';
+import { prepareGuideCanvas } from '../src/guide.js';
+
+const box = (x0, y0, x1, y1) => [
+  { x: x0, y: y0 },
+  { x: x1, y: y0 },
+  { x: x1, y: y1 },
+  { x: x0, y: y1 },
+];
+
+const FP = {
+  v: 1,
+  openings: [{ id: 'w1', kind: 'window', wall: 'target', flag: 'visible', label: 'tall window', quad: box(0.65, 0.2, 0.8, 0.55) }],
+  corners: [],
+  camera: 'center',
+};
+const ENTRY = {
+  v: 2,
+  item: 'sink',
+  fingerprint: FP,
+  plan: {
+    existing: [{ id: 'e1', kind: 'kitchen', shape: 'straight', wall: 'back', poly: box(0.1, 0.4, 0.6, 0.8), sink: { x: 0.3, y: 0.55 }, cooktop: { x: 0.5, y: 0.55 }, hood: null }],
+    keep: [{ id: 'k1', kind: 'refrigerator', poly: box(0.02, 0.2, 0.1, 0.85) }],
+    mode: 'replace',
+    replace_id: 'e1',
+    wall: 'back',
+    zone: [
+      { name: 'base run', poly: box(0.1, 0.5, 0.6, 0.8) },
+      { name: 'wall cabinets', poly: box(0.1, 0.15, 0.6, 0.35) },
+    ],
+    fits: true,
+    fit_code: 'ok',
+    composition: null,
+    reason: 'Same place as the old kitchen.',
+  },
+  check: { verdict: 'ok', code: 'ok', on_openings: [], kept: [], zone_area: 0.25 },
+};
+const WALL = { wallW: 3200, wallH: 2400, waterPct: 30, exhaustPct: 50, site: 'finished' };
+const STYLE = { category: null, fronts: 'matte warm white', accent: 'light oak', worktop: 'white quartz', nearest_finish: 'matte-white', seen_other: ['velvet armchair'], lighting: 'soft daylight' };
+
+// ─── 1) 계획 → 잡 값 ───
+
+test('planForJob — 자리 · 바꿀 가구 · 그대로 둘 것 · 구성만 싣고, 안내로 끝난 계획은 null', () => {
+  const p = planForJob(ENTRY, 'kitchen');
+  assert.equal(p.item, 'sink');
+  assert.equal(p.space, 'kitchen');
+  assert.equal(p.mode, 'replace');
+  assert.deepEqual(p.replace, { kind: 'kitchen', shape: 'straight', sink: { x: 0.3, y: 0.55 }, cooktop: { x: 0.5, y: 0.55 }, hood: null });
+  assert.deepEqual(p.zone.map((b) => b.name), ['base run', 'wall cabinets']);
+  assert.deepEqual(p.keep, [{ kind: 'refrigerator', poly: box(0.02, 0.2, 0.1, 0.85) }]);
+  assert.equal(p.fingerprint, FP);
+  assert.equal(planForJob({ ...ENTRY, check: { verdict: 'no_fit' } }), null);
+  assert.equal(planForJob({ ...ENTRY, plan: { ...ENTRY.plan, fits: false } }), null);
+  assert.equal(planForJob({ ...ENTRY, plan: { ...ENTRY.plan, zone: [] } }), null);
+  assert.equal(planForJob(null), null);
+  // 바꿀 가구를 못 찾으면 새 자리로
+  assert.equal(planForJob({ ...ENTRY, plan: { ...ENTRY.plan, replace_id: 'zz' } }).mode, 'new');
+});
+
+// ─── 2) 지시문 ───
+
+test('지시문 — 안내 그림 · 자리 목록 · 같은 자리 바꾸기 · 그대로 둘 것 · 창 · 손잡이 · 맺음, 참고 사진의 다른 가구 · 조명은 없다', () => {
+  const p = planForJob(ENTRY, 'kitchen');
+  const s = buildPlacePrompt({ ...WALL, style: STYLE, fingerprint: FP }, p);
+  assert.ok(s.startsWith('Edit the first photo: build a built-in '));
+  assert.ok(s.includes('exactly inside the area outlined in magenta in the second image'));
+  assert.ok(s.includes('draw no lines, outlines or markings'));
+  assert.ok(s.includes('- base run: about 10–60 % across and 50–80 % down the frame'));
+  assert.ok(s.includes('- wall cabinets: about 10–60 % across and 15–35 % down the frame'));
+  assert.ok(s.includes('REPLACE: the existing kitchen inside the outlined area is removed'));
+  assert.ok(s.includes('a straight run along one wall'));
+  assert.ok(s.includes('the sink stays about 30 % across, the cooktop stays about 50 % across'));
+  assert.ok(s.includes('KEEP AS THEY ARE'));
+  assert.ok(s.includes('- refrigerator: about 2–10 % across'));
+  assert.ok(s.includes('- w1: window on the main wall (tall window)'));
+  assert.ok(s.includes('KEEP CLEAR'));
+  assert.ok(s.includes('matte warm white flat-panel fronts'));
+  assert.ok(s.includes('Countertop and worktop surfaces: white quartz.'));
+  assert.ok(s.includes(FUSION_HANDLES_LINE));
+  assert.ok(s.trimEnd().endsWith(FUSION_CLOSING_LINE));
+  assert.ok(!s.includes('velvet') && !s.includes('soft daylight'));
+  assert.ok(!/undefined|null/.test(s), s);
+});
+
+test('지시문 — TV장은 계획의 구성 문장, 세탁실 수납장도 구성 문장 · 세탁기는 그대로 둘 것', () => {
+  const tv = planForJob(
+    { ...ENTRY, item: 'tv', plan: { ...ENTRY.plan, mode: 'new', replace_id: null, keep: [], existing: [], composition: 'full', zone: [{ name: 'tv wall', poly: box(0.2, 0.1, 0.8, 0.9) }] } },
+    'living'
+  );
+  const s = buildPlacePrompt({ ...WALL, style: STYLE, fingerprint: null }, tv);
+  assert.ok(s.includes('a built-in TV wall unit in a living room (TV장)'));
+  assert.ok(s.includes(`FURNITURE: a built-in TV wall unit in a living room: ${PLAN_COMPOSITIONS.tv.full}.`));
+  assert.ok(s.includes('NEW: the new furniture stands against the wall facing the camera'));
+  assert.ok(!s.includes('DEPTH:'), 'TV장은 연출컷 품목 밖이라 깊이 문장이 없다');
+
+  const laundry = planForJob(
+    { ...ENTRY, item: 'storage', plan: { ...ENTRY.plan, mode: 'new', replace_id: null, existing: [], keep: [{ id: 'k1', kind: 'washing machine', poly: box(0.3, 0.55, 0.5, 0.9) }], composition: 'above' } },
+    'laundry'
+  );
+  const t = buildPlacePrompt({ ...WALL, style: STYLE, fingerprint: null }, laundry);
+  assert.ok(t.includes(PLAN_COMPOSITIONS.laundry.above));
+  assert.ok(t.includes('- washing machine: about 30–50 % across'));
+  // 세탁실이 아닌 수납장은 구성 없이 품목 문단
+  const plain = buildPlacePrompt({ ...WALL, style: STYLE, fingerprint: null }, { ...laundry, space: 'kids', composition: null });
+  assert.ok(!plain.includes(PLAN_COMPOSITIONS.laundry.above));
+});
+
+// ─── 3) 안내 그림 · 맞추기 · 되붙이기 ───
+
+/** 무늬 있는 그림 (맞추기가 잡을 수 있게) — x 를 dx(픽셀)만큼 민 것 */
+function pattern(W, H, dx = 0, fill = null) {
+  const d = Buffer.alloc(W * H * 4);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const sx = x - dx;
+      const v = ((Math.floor(sx / 23) + Math.floor(y / 17)) % 2 ? 200 : 60) + ((sx * 3 + y * 5) % 40);
+      const i = (y * W + x) * 4;
+      const f = fill && fill(x, y);
+      d[i] = f ? f[0] : v;
+      d[i + 1] = f ? f[1] : v;
+      d[i + 2] = f ? f[2] : v;
+      d[i + 3] = 255;
+    }
+  }
+  return { width: W, height: H, data: d };
+}
+const toJpeg = (img) => ({ base64: Buffer.from(jpeg.encode(img, 92).data).toString('base64'), mimeType: 'image/jpeg' });
+const px = (j, x, y) => {
+  const d = jpeg.decode(Buffer.from(j.base64, 'base64'), { useTArray: true });
+  const i = (y * d.width + x) * 4;
+  return [d.data[i], d.data[i + 1], d.data[i + 2]];
+};
+
+test('안내 그림 — 자리 다각형을 자홍 선으로, 바탕은 그대로', async () => {
+  const room = toJpeg(pattern(400, 300));
+  const canvas = await prepareGuideCanvas(room);
+  const before = canvas.img.rgb.slice();
+  const g = await drawZoneGuide(canvas, [{ name: 'a', poly: box(0.25, 0.25, 0.75, 0.75) }]);
+  assert.equal(g.mimeType, 'image/png');
+  assert.ok(g.base64.length > 100);
+  assert.deepEqual(canvas.img.rgb, before, '바탕은 건드리지 않는다');
+  assert.equal(await drawZoneGuide(canvas, []), null);
+});
+
+test('맞추기 — 결과가 옆으로 밀려 있으면 그만큼을 찾는다', () => {
+  const W = 400;
+  const H = 300;
+  const room = pattern(W, H);
+  const out = pattern(W, H, 8); // 결과가 오른쪽으로 8px(2 %) 밀림
+  const R = { width: W, height: H, rgb: rgbOf(room) };
+  const T = findAlignment(R, out, []);
+  assert.ok(Math.abs(T.tx + 0.02) <= 0.006, JSON.stringify(T));
+  assert.ok(Math.abs(T.sx - 1) <= 0.011 && Math.abs(T.ty) <= 0.006, JSON.stringify(T));
+  assert.ok(T.diff_after < T.diff_before);
+  const same = findAlignment(R, room, []);
+  assert.deepEqual([same.sx, same.sy, same.tx, same.ty], [1, 1, 0, 0]);
+});
+function rgbOf(img) {
+  const n = img.width * img.height;
+  const out = new Uint8Array(n * 3);
+  for (let k = 0; k < n; k++) {
+    out[k * 3] = img.data[k * 4];
+    out[k * 3 + 1] = img.data[k * 4 + 1];
+    out[k * 3 + 2] = img.data[k * 4 + 2];
+  }
+  return out;
+}
+
+test('되붙이기 — 자리 안은 결과, 자리 밖 · 그대로 둘 것은 원본 (결과 틀 크기 그대로)', async () => {
+  const W = 400;
+  const H = 300;
+  const room = toJpeg(pattern(W, H));
+  // 결과: 자리 근처를 빨갛게(가구), 자리 밖 위쪽은 살짝 어둡게 다시 그린 그림 — 자리 밖은 원본으로 돌아와야 한다
+  const out = toJpeg(pattern(W, H, 0, (x, y) => (x >= 100 && x < 300 && y >= 75 && y < 225 ? [220, 30, 30] : y < 60 ? [40, 40, 40] : null)));
+  const plan = { zone: [{ name: 'a', poly: box(0.3, 0.3, 0.7, 0.7) }], keep: [{ kind: 'washer', poly: box(0.45, 0.45, 0.55, 0.55) }] };
+  const r = await placeResult(room, out, plan);
+  assert.ok(r && r.image.mimeType === 'image/jpeg');
+  const inZone = px(r.image, 140, 100); // 35 %, 33 %
+  assert.ok(inZone[0] > 180 && inZone[1] < 80, `자리 안 = 결과 ${inZone}`);
+  const outside = px(r.image, 20, 20);
+  const orig = px(room, 20, 20);
+  assert.ok(Math.abs(outside[0] - orig[0]) < 25 && Math.abs(outside[1] - orig[1]) < 25, `자리 밖 = 원본 ${outside} / ${orig}`);
+  const kept = px(r.image, 200, 150);
+  const origK = px(room, 200, 150);
+  assert.ok(Math.abs(kept[1] - origK[1]) < 25, `그대로 둘 것 = 원본 ${kept} / ${origK}`);
+  assert.equal(await placeResult(room, { ...out, mimeType: 'image/png' }, plan), null);
+  // 사진 전체를 한 색으로 다시 그렸으면 견줄 것이 없다 — 옮기지 않고 그대로 되붙인다
+  const flat = await placeResult(room, toJpeg(pattern(W, H, 0, () => [220, 30, 30])), plan);
+  assert.deepEqual([flat.align.sx, flat.align.sy, flat.align.tx, flat.align.ty, flat.align.moved], [1, 1, 0, 0, false]);
+  const o2 = px(flat.image, 20, 20);
+  assert.ok(Math.abs(o2[0] - orig[0]) < 25, `자리 밖 = 원본 ${o2} / ${orig}`);
+});
+
+// ─── 4) 잡 ───
+
+const ROW_ID = '22222222-2222-4222-8222-222222222222';
+const USER_ID = '11111111-1111-4111-8111-111111111111';
+const ENV = { GEMINI_API_KEY: 'g', ANTHROPIC_API_KEY: 'c', SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 's', GENERATIONS_BUCKET: 'generations' };
+const ROOM_JPEG = Buffer.from(jpeg.encode(pattern(400, 300), 85).data);
+const SAME = { openings: [{ id: 'w1', status: 'found', quad: [[260, 60], [320, 60], [320, 165], [260, 165]] }], corners: [], extra_openings: [], issues: [], note: 'same' };
+
+let calls;
+let realFetch;
+const jsonRes = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+function install(o = {}) {
+  calls = { image: [], text: [], claude: [], patched: [], uploads: [] };
+  let drawN = 0;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.startsWith('https://api.anthropic.com/')) {
+      const body = JSON.parse(init.body);
+      const text = body.messages[0].content.at(-1).text;
+      const kind = text.startsWith('This is a style reference photo') ? 'ref' : text.startsWith('The FIRST image is the original photo') ? 'check' : 'other';
+      calls.claude.push({ kind });
+      const ans = kind === 'ref' ? STYLE : SAME;
+      return jsonRes({ id: 'm', type: 'message', role: 'assistant', model: body.model, content: [{ type: 'text', text: JSON.stringify(ans) }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } });
+    }
+    if (u.includes('/storage/v1/object/')) {
+      if ((init.method || 'GET') === 'POST') {
+        calls.uploads.push(u.split('/generations/')[1]);
+        return jsonRes({ Key: 'ok' });
+      }
+      return new Response(ROOM_JPEG, { headers: { 'Content-Type': 'image/jpeg' } });
+    }
+    if (u.includes('/rest/v1/rpc/')) return jsonRes({});
+    if (u.includes('/rest/v1/generations')) {
+      if ((init.method || 'GET') === 'GET') return jsonRes([{ id: ROW_ID, options: {} }]);
+      calls.patched.push(JSON.parse(init.body));
+      return jsonRes([{ id: ROW_ID }]);
+    }
+    if (u.includes('generativelanguage.googleapis.com')) {
+      const body = JSON.parse(init.body);
+      const parts = body.contents[0].parts;
+      if (body.generationConfig.responseModalities.length === 1) {
+        calls.text.push(parts.at(-1).text);
+        return jsonRes({ candidates: [{ content: { parts: [{ text: JSON.stringify({ wall_width_mm: 3000, wall_height_mm: 2400, confidence: 'medium', site_condition: 'finished' }) }] } }] });
+      }
+      drawN += 1;
+      calls.image.push({ prompt: parts.at(-1).text, images: parts.filter((p) => p.inlineData).map((p) => p.inlineData.mimeType) });
+      if (o.failFirst && drawN === 1) return jsonRes({ candidates: [{ content: { parts: [{ text: 'sorry' }] }, finishReason: 'STOP' }] });
+      return jsonRes({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/jpeg', data: ROOM_JPEG.toString('base64') } }] } }] });
+    }
+    throw new Error(`unexpected fetch ${u}`);
+  };
+}
+function fakeState() {
+  const m = new Map();
+  return { storage: { get: async (k) => m.get(k), put: async (k, v) => void m.set(k, structuredClone(v)), setAlarm: async () => {}, deleteAll: async () => m.clear(), deleteAlarm: async () => {} } };
+}
+const INPUTS = {
+  room: { path: `gate/run/s01.jpg`, url: '', mime: 'image/jpeg' },
+  refs: [{ path: `gate/run/r01.jpg`, url: '', mime: 'image/jpeg', role: 'style' }],
+};
+async function run(options) {
+  const job = new GenerateJob(fakeState(), { ...ENV });
+  await job.fetch(new Request('https://generate-job/start', { method: 'POST', body: JSON.stringify({ id: ROW_ID, userId: USER_ID, creditRef: null, category: 'sink', options, inputs: INPUTS, startedAt: Date.now() }) }));
+  await job.alarm();
+  return calls.patched.at(-1);
+}
+beforeEach(() => {
+  realFetch = globalThis.fetch;
+});
+afterEach(() => {
+  globalThis.fetch = realFetch;
+});
+
+const GATE_OPTS = (plan, extra = {}) => ({ mode: 'fusion', gate: true, internal_only: true, space: 'kitchen', categories: ['sink'], variants: false, gate_params: {}, plan, ...extra });
+
+test('잡 — 지문 · 참고 사진을 다시 읽지 않고(캐시), 그림 모델에 두 장, 되붙인 1안, 자동 검수는 기록만', async () => {
+  install();
+  const last = await run(GATE_OPTS(planForJob(ENTRY, 'kitchen'), { ref_style: STYLE }));
+  assert.equal(last.status, 'done');
+  assert.equal(calls.text.length, 1, '방 크기는 지금 연출컷 질의 그대로');
+  assert.deepEqual(calls.claude.map((c) => c.kind), ['check'], '구조 지문 · 참고 사진은 읽지 않는다');
+  assert.equal(calls.image.length, 1);
+  assert.deepEqual(calls.image[0].images, ['image/jpeg', 'image/png'], '현장 사진 + 자리 안내 그림');
+  assert.ok(calls.image[0].prompt.startsWith('Edit the first photo: build a built-in'));
+  const base = last.images[0];
+  assert.equal(base.slot, 'base');
+  assert.equal(base.passed, true);
+  assert.equal(base.auto_record_only, true);
+  assert.equal(base.draws, 1);
+  assert.equal(base.path, `${USER_ID}/${ROW_ID}/a1.jpg`);
+  assert.equal(base.raw_path, `${USER_ID}/${ROW_ID}/a1-raw.jpg`);
+  assert.ok(base.align && base.align.sx > 0);
+  assert.equal(base.structure.verdict, 'pass');
+  assert.deepEqual(last.images.map((i) => i.slot), ['base'], '2 · 3안은 아직');
+  assert.ok(last.quote && last.quote.total > 0);
+  const wall = [...calls.patched].reverse().find((p) => p.wall_analysis).wall_analysis;
+  assert.deepEqual([wall.fusion.placed, wall.fusion.item, wall.fusion.category_from, wall.fusion.style_from, wall.fusion.v], [true, 'sink', 'plan', 'run_cache', 3]);
+});
+
+test('잡 — 회차 캐시가 없으면 참고 사진을 한 번 읽는다 · TV장은 견적 없이', async () => {
+  install();
+  const tv = planForJob({ ...ENTRY, item: 'tv', plan: { ...ENTRY.plan, mode: 'new', replace_id: null, existing: [], keep: [], composition: 'low' } }, 'living');
+  const last = await run(GATE_OPTS(tv, { space: 'living', categories: ['storage'] }));
+  assert.equal(last.status, 'done');
+  assert.deepEqual(calls.claude.map((c) => c.kind), ['ref', 'check']);
+  assert.equal(last.quote, null);
+  assert.equal(last.images[0].label, 'TV장 · 1안');
+  assert.ok(calls.image[0].prompt.includes(PLAN_COMPOSITIONS.tv.low));
+});
+
+test(`잡 — 그림이 안 나오면 한 번만 다시 (모두 ${PLACE_MAX_DRAWS}번)`, async () => {
+  install({ failFirst: true });
+  const last = await run(GATE_OPTS(planForJob(ENTRY, 'kitchen'), { ref_style: STYLE }));
+  assert.equal(last.status, 'done');
+  assert.equal(calls.image.length, 2);
+  assert.equal(last.images[0].draws, 2);
+  assert.equal(last.images[0].path, `${USER_ID}/${ROW_ID}/a2.jpg`);
+  assert.equal(last.images[0].attempts[0].verdict, 'error');
+});

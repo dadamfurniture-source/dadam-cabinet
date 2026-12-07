@@ -666,3 +666,57 @@ test('회차 한 건 — 자동 검수에 알림 · 가리기로 읽은 창 · �
   const auto = one.items[0].generation.auto;
   assert.deepEqual([auto.cover, auto.warns.map((w) => w.code), auto.guidance.code], [['w2'], ['covered_ok'], 'openings']);
 });
+
+// ─── 2-나 — 계획대로 그리기 ───
+
+const BOX = (x0, y0, x1, y1) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+const PLAN_ENTRY = (item, extra = {}) => ({
+  v: FUSION_PLAN_VERSION,
+  item,
+  fingerprint: { v: 1, openings: [], corners: [], camera: 'center' },
+  plan: { existing: [], keep: [], mode: 'new', replace_id: null, wall: 'back', zone: [{ name: 'run', poly: BOX(0.1, 0.3, 0.6, 0.8) }], fits: true, fit_code: 'ok', composition: item === 'tv' ? 'low' : null, reason: 'r' },
+  check: { verdict: 'ok', code: 'ok', on_openings: [], kept: [], zone_area: 0.25 },
+  ...extra,
+});
+const REF_STYLE_ANSWER = { category: 'none', fronts: 'matte warm white', accent: '', worktop: '', nearest_finish: 'none', seen_other: [], lighting: 'soft' };
+
+test('2-나 — 대표님 ○ 받은 계획이 있는 사진은 계획을 싣고, 참고 사진 색은 회차에 한 번만 읽어 둔다 · TV장은 행 품목만 사진 후보로', async () => {
+  const run = runRow({
+    photos: { sites: [SITE, { ...SITE, key: 's02', space: 'living', categories: ['storage', 'study'], item: 'tv', path: `gate/${RUN}/s02.jpg` }], refs: [REF] },
+    result: {
+      plans: { s01: PLAN_ENTRY('sink'), s02: PLAN_ENTRY('tv') },
+      plan_verdicts: { s01: { verdict: 'ok', memo: null }, s02: { verdict: 'ok', memo: null } },
+    },
+  });
+  const seen = install({ admin: 'admin', run, realJpeg: true, claude: [REF_STYLE_ANSWER] });
+  const res = await call(`/runs/${RUN}/start`, {
+    method: 'POST',
+    body: { pairs: [{ site_key: 's01', ref_key: 'r01' }, { site_key: 's02', ref_key: 'r01' }], variants: true },
+    env: { GENERATE_JOB: jobs(seen) },
+  });
+  assert.equal(res.status, 200, await res.clone().text());
+  assert.equal(seen.claude.length, 1, '같은 참고 사진은 한 번만 읽는다');
+  const cachePatch = seen.patches.find((p) => p.table === 'runs' && p.body.result && p.body.result.ref_styles);
+  assert.equal(cachePatch.body.result.ref_styles.r01.fronts, 'matte warm white');
+  assert.ok(cachePatch.body.result.plans.s01, '회차 결과의 다른 칸은 그대로');
+  const gens = seen.inserts.filter((i) => i.table === 'generations').map((i) => i.row);
+  assert.deepEqual(gens.map((g) => g.category), ['sink', 'storage']);
+  for (const g of gens) {
+    assert.equal(g.options.variants, false, '계획대로 그리는 행은 1안만');
+    assert.equal(g.options.ref_style.fronts, 'matte warm white');
+    assert.ok(g.options.plan.zone.length);
+  }
+  assert.deepEqual([gens[0].options.plan.item, gens[1].options.plan.item, gens[1].options.plan.composition, gens[1].options.plan.space], ['sink', 'tv', 'low', 'living']);
+});
+
+test('2-나 — 계획은 있는데 ○ 가 아니면 · 안내로 끝난 계획이면 아무것도 띄우지 않는다', async () => {
+  let seen = install({ admin: 'admin', run: runRow({ result: { plans: { s01: PLAN_ENTRY('sink') }, plan_verdicts: { s01: { verdict: 'bad' } } } }) });
+  let res = await call(`/runs/${RUN}/start`, { method: 'POST', body: { pairs: [{ site_key: 's02', ref_key: 'r01' }, { site_key: 's01', ref_key: 'r01' }] }, env: { GENERATE_JOB: jobs(seen) } });
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).code, 'plan_not_ok');
+  assert.equal(seen.inserts.length, 0, '앞 조합도 띄우지 않는다');
+  seen = install({ admin: 'admin', run: runRow({ result: { plans: { s01: PLAN_ENTRY('storage', { check: { verdict: 'no_fit', code: 'no_floor_space' } }) }, plan_verdicts: { s01: { verdict: 'ok' } } } }) });
+  res = await call(`/runs/${RUN}/start`, { method: 'POST', body: { pairs: [{ site_key: 's01', ref_key: 'r01' }] }, env: { GENERATE_JOB: jobs(seen) } });
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).code, 'plan_no_fit');
+});

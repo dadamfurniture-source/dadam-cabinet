@@ -33,9 +33,18 @@ import { callClaudeJson, claudeModel } from './claude.js';
 import { imageModel } from './gemini.js';
 import { prepareGuideCanvas } from './guide.js';
 import { jobStub } from './job.js';
-import { cleanCustomerRequest } from './prompts.js';
+import { CATEGORIES, cleanCustomerRequest } from './prompts.js';
 import { COLLECTION_PLACE_LABEL } from './collection-post.js';
-import { FUSION_PROMPT_VERSION, SITE_STRUCTURE_SCHEMA, buildSiteStructurePrompt, fusionCategories } from './fusion-prompts.js';
+import {
+  FUSION_PROMPT_VERSION,
+  SITE_STRUCTURE_SCHEMA,
+  buildRefStylePrompt,
+  buildSiteStructurePrompt,
+  fusionCategories,
+  parseRefStyle,
+  refStyleSchema,
+} from './fusion-prompts.js';
+import { planForJob } from './fusion-place.js';
 import { STRUCTURE_TOL, parseFingerprint, readSpread } from './fusion-structure.js';
 import {
   FUSION_PLAN_VERSION,
@@ -499,6 +508,20 @@ async function startPairs(env, user, id, body) {
   const spacing = Math.max(5, Math.min(120, Number(body.spacing_sec) || 20)) * 1000;
   const delay = Math.max(0, Math.min(3000, Number(body.delay_sec) || 0)) * 1000;
   const variants = body.variants === true;
+  const sum = run.result && typeof run.result === 'object' ? run.result : {};
+  // 2-나 (2026-12-07): 계획을 세운 사진은 대표님 ○ 받은 계획대로만 그린다 — 먼저 모두 확인하고 띄운다
+  const placedOf = new Map();
+  for (const p of pairs) {
+    const site = photos.sites.find((s) => s.key === (p && p.site_key));
+    const entry = site && sum.plans && sum.plans[site.key];
+    if (!entry) continue;
+    const v = sum.plan_verdicts && sum.plan_verdicts[site.key];
+    if (!v || v.verdict !== 'ok') throw bad(`${site.key}: 대표님 ○ 를 받은 계획만 그립니다`, 'plan_not_ok');
+    const placed = planForJob(entry, site.space || null);
+    if (!placed) throw bad(`${site.key}: 자리가 없는 계획입니다 (안내)`, 'plan_no_fit');
+    placedOf.set(site.key, placed);
+  }
+  const refStyles = placedOf.size ? await cachedRefStyles(env, run, pairs, photos) : {};
   const started = [];
   let n = 0;
   for (const p of pairs) {
@@ -506,6 +529,7 @@ async function startPairs(env, user, id, body) {
     const ref = photos.refs.find((r) => r.key === (p && p.ref_key));
     const arm = p && p.arm != null ? String(p.arm) : 'main';
     if (!site || !ref || !KEY_RE.test(arm)) throw bad('없는 사진이거나 갈래 이름이 틀렸습니다', 'bad_pair');
+    const placed = placedOf.get(site.key) || null;
     const had = await db(() =>
       selectOne(env, 'fusion_gate_items', { run_id: `eq.${run.id}`, site_key: `eq.${site.key}`, ref_key: `eq.${ref.key}`, arm: `eq.${arm}`, select: 'id,generation_id' })
     );
@@ -522,9 +546,12 @@ async function startPairs(env, user, id, body) {
       space: site.space || null,
       categories: site.categories,
       ...(site.request ? { customer_request: site.request } : {}),
-      variants,
+      variants: placed ? false : variants, // 계획대로 그리는 행은 아직 1안만 (fusion-place.js)
       gate_params: run.params || {},
+      ...(placed ? { plan: placed, ...(refStyles[ref.key] ? { ref_style: refStyles[ref.key] } : {}) } : {}),
     };
+    // 그림 품목 — 계획 품목. TV장처럼 연출컷 품목 밖이면 사진의 첫 후보(행 표시용, 그림은 계획 품목)
+    const category = placed && fusionCategories([placed.item]).length ? placed.item : site.categories[0] || 'storage';
     const inputs = {
       room: { path: site.path, url: '', mime: 'image/jpeg' },
       refs: [{ path: ref.path, url: '', mime: 'image/jpeg', role: 'style' }],
@@ -535,7 +562,7 @@ async function startPairs(env, user, id, body) {
       status: 'queued',
       progress: 0,
       step_label: '대기 중',
-      category: site.categories[0],
+      category,
       title: `관문 ${run.round}회차 · ${site.key} × ${ref.key}${arm === 'main' ? '' : ` · ${arm}`}`.slice(0, 80),
       options,
       inputs,
@@ -559,8 +586,42 @@ async function startPairs(env, user, id, body) {
     if (!res.ok) throw new Error(`job start ${res.status}`);
     started.push({ item_id: item.id, generation_id: row.id, site_key: site.key, ref_key: ref.key, arm, start_at: new Date(startAt).toISOString() });
   }
-  console.log(`[Gate] run ${run.id} started ${started.filter((s) => !s.existed).length} pairs (variants ${variants})`);
+  console.log(`[Gate] run ${run.id} started ${started.filter((s) => !s.existed).length} pairs (variants ${variants}, placed ${placedOf.size})`);
   return { started };
+}
+
+/**
+ * 참고 사진 색 · 소재 — 회차에 한 번만 읽어 두고(result.ref_styles) 같은 참고 사진의 조합이 나눠 쓴다 (2회차 방안 「읽기 캐시」).
+ * 못 읽은 사진은 비워 둔다 — 잡이 직접 읽는다.
+ */
+async function cachedRefStyles(env, run, pairs, photos) {
+  const sum = run.result && typeof run.result === 'object' ? run.result : {};
+  const have = { ...(sum.ref_styles || {}) };
+  const want = [...new Set(pairs.map((p) => p && p.ref_key))].filter((k) => k && !have[k]);
+  const all = Object.keys(CATEGORIES);
+  let added = 0;
+  for (const key of want) {
+    const ref = photos.refs.find((r) => r.key === key);
+    if (!ref) continue;
+    try {
+      const canvas = await prepareGuideCanvas(await fetchObjectBase64(env, ref.path));
+      if (!canvas) continue;
+      const { json } = await callClaudeJson(env, { prompt: buildRefStylePrompt({ categories: all }), image: canvas.png, schema: refStyleSchema(all), model: claudeModel(env), maxTokens: 4000 });
+      const style = parseRefStyle(json, all);
+      if (style) {
+        have[key] = style;
+        added += 1;
+      }
+    } catch (e) {
+      console.warn(`[Gate] ref ${key} style read failed:`, String((e && e.message) || e).slice(0, 120));
+    }
+  }
+  if (added) {
+    const fresh = await loadRun(env, run.id);
+    const s = fresh.result && typeof fresh.result === 'object' ? fresh.result : {};
+    await db(() => updateById(env, 'fusion_gate_runs', run.id, { result: { ...s, ref_styles: { ...(s.ref_styles || {}), ...have } } }));
+  }
+  return have;
 }
 
 // ─── 회차 한 건 ───
@@ -612,6 +673,8 @@ async function getRun(env, id) {
             elapsed_ms: g.elapsed_ms,
             site: (g.wall_analysis && g.wall_analysis.site) || null,
             style: fusion ? { fronts: fusion.style && fusion.style.fronts, category_from: fusion.category_from } : null,
+            // 2-나 — 계획대로 그린 행: 품목 · 구성 · 맞춘 어긋남
+            placed: fusion && fusion.placed ? { item: fusion.item, composition: fusion.composition || null, mode: fusion.mode, align: (base && base.align) || null } : null,
             // 자동 검수 — 화면은 대표님이 판정한 뒤에만 보여 준다
             auto: base ? { passed: base.passed === true, verdict: base.structure && base.structure.verdict, reason: base.structure && base.structure.reason, issues: (base.structure && base.structure.issues) || [], rules: base.rules || [], draws: base.draws || 1,
               // 창문 규칙 (2026-12-02): 알림(가려 달라고 한 창이 가려졌나 covered_ok · cover_missed) · 가리기로 읽은 창 · 고객에게 나갔을 안내

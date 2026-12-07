@@ -102,7 +102,7 @@ function aspectOf(img) {
 }
 
 /** 그림 → Claude 에 보낼 줄인 그림과 그 픽셀 크기. JPEG 가 아니면 원본 그대로(5MB 안일 때만) */
-async function canvasOf(img) {
+export async function canvasOf(img) {
   const c = await prepareGuideCanvas(img);
   if (c) return { image: c.png, size: { width: c.width, height: c.height } };
   const d = imageDimensions(img && img.base64);
@@ -172,6 +172,11 @@ function slotList(images) {
  * @param {(patch:object)=>Promise<void>} save
  */
 export async function runFusionPipeline(env, job, ck, save) {
+  // 2-나 (2026-12-07): 대표님 ○ 받은 설치 계획이 실린 관문 행은 계획대로 그린다 (fusion-place.js)
+  if (job.options && job.options.plan) {
+    const { runPlacedPipeline } = await import('./fusion-place.js');
+    return runPlacedPipeline(env, job, ck, save);
+  }
   const opts = job.options || {};
   const inputs = job.inputs || {};
   const startedAt = job.startedAt || Date.now();
