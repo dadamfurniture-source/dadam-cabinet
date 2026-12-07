@@ -20,10 +20,10 @@
     <title>AI 연출컷 · SEGAN</title>
 
     <link rel="manifest" href="manifest.webmanifest" />
-    <link rel="icon" href="icons/icon.svg?v=2026120703" type="image/svg+xml" />
-    <link rel="icon" href="icons/favicon-32.png?v=2026120703" sizes="32x32" type="image/png" />
-    <link rel="icon" href="icons/favicon-16.png?v=2026120703" sizes="16x16" type="image/png" />
-    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2026120703" />
+    <link rel="icon" href="icons/icon.svg?v=2026120704" type="image/svg+xml" />
+    <link rel="icon" href="icons/favicon-32.png?v=2026120704" sizes="32x32" type="image/png" />
+    <link rel="icon" href="icons/favicon-16.png?v=2026120704" sizes="16x16" type="image/png" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2026120704" />
     <meta name="apple-mobile-web-app-title" content="SEGAN" />
     <meta name="mobile-web-app-capable" content="yes" />
 
@@ -33,27 +33,27 @@
       href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500&family=Cormorant+Garamond:wght@300&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="shell.css?v=2026120703" />
-    <link rel="stylesheet" href="make.css?v=2026120703" />
+    <link rel="stylesheet" href="shell.css?v=2026120704" />
+    <link rel="stylesheet" href="make.css?v=2026120704" />
     <!-- 로그인 · 크레딧 · 생성 — 기존 사이트와 같은 설정 · 라이브러리 -->
-    <script src="../js/config.js?v=2026120703"></script>
+    <script src="../js/config.js?v=2026120704"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45"></script>
     <!-- 관리 탭 — 관리자에게만 연다 (segan/shell.js applyAdminTab) -->
-    <script src="../js/admin-access.js?v=2026120703"></script>
+    <script src="../js/admin-access.js?v=2026120704"></script>
     <!-- 작업 탭 — 작업자에게만 연다 (segan/shell.js applyRoleTabs · GET /work/me) -->
-    <script src="../js/mypage-work.js?v=2026120703"></script>
+    <script src="../js/mypage-work.js?v=2026120704"></script>
     <!-- 결과 내려받기 직전 서명 URL 다시 확인 (내 연출컷 목록 · my-designs.html 과 같다) -->
-    <script src="../js/storage-urls.js?v=2026120703"></script>
+    <script src="../js/storage-urls.js?v=2026120704"></script>
     <!-- ③ 참고 사진의 테마 이름 · 버킷 (ai-design.html · admin/reference-images.html 과 같은 공용 파일) -->
-    <script src="../js/reference-images.js?v=2026120703"></script>
+    <script src="../js/reference-images.js?v=2026120704"></script>
     <!-- 움직임 한 벌 — 화면 바꾸기 방향을 첫 그림 전에 정한다 (CLAUDE.md 「SEGAN 앱 모션 규칙」) -->
     <!-- 유입 경로 — 처음 들어온 곳을 이 브라우저에 담는다 (상담 · 가입에 같이 남긴다, 처리방침 10항) -->
-    <script src="source.js?v=2026120703" defer></script>
-    <script src="motion.js?v=2026120703"></script>
-    <script src="shell.js?v=2026120703" defer blocking="render"></script>
+    <script src="source.js?v=2026120704" defer></script>
+    <script src="motion.js?v=2026120704"></script>
+    <script src="shell.js?v=2026120704" defer blocking="render"></script>
     <!-- SEGAN 비서 — 위 막대 「비서」 · PC 아래 입력 줄 (안내 모드, 로그인 전에는 자주 묻는 것) -->
-    <script src="guide.js?v=2026120703" defer></script>
-    <script src="make.js?v=2026120703" defer></script>
+    <script src="guide.js?v=2026120704" defer></script>
+    <script src="make.js?v=2026120704" defer></script>
     <!-- 방문 수 — Cloudflare 웹 분석(쿠키 없음). 공개 13쪽에만 붙인다 — 로그인 뒤 화면에는 붙이지 않는다(처리방침 10항) -->
     <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "441a47f8277b4e9e87d5eeac2b017997"}'></script>
   </head>
@@ -219,7 +219,6 @@
           <span class="mk-res-state" id="mkResState" aria-live="polite"></span>
           <div class="mk-res-acts" id="mkResActs" hidden>
             <button type="button" class="mk-link" id="mkDownload">다운로드</button>
-            <button type="button" class="mk-link" id="mkShare">공유</button>
           </div>
         </div>
         <p class="mk-res-info" id="mkResInfo" hidden></p>
@@ -256,17 +255,13 @@
           <p class="mk-note mk-center">전화 상담과 가까운 팩토리 연결도 여기서 할 수 있습니다.</p>
         </section>
 
-        <!-- 공유 링크 — generate-api /api/generate/:id/share (POST 만들기 · DELETE 중단). 완료된 것만 -->
+        <!-- 공유 링크 — 새로 만들지 않는다 (2026-12-07 대표님). 이미 보낸 링크가 살아 있는 연출컷에만 보이고,
+             끌 수만 있다 (generate-api DELETE /api/generate/:id/share) -->
         <section class="mk-box" id="mkShareBox" aria-labelledby="mkShareTitle" hidden>
           <h2 class="mk-box-title" id="mkShareTitle">공유 링크</h2>
           <p class="mk-note" id="mkShareState"></p>
-          <div class="mk-sharelink" id="mkLinkRow" hidden>
-            <input type="text" id="mkLink" readonly aria-label="공유 링크" />
-            <button type="button" class="mk-btn" id="mkCopy">복사</button>
-          </div>
           <div class="mk-acts">
-            <button type="button" class="mk-btn" id="mkShareMake">공유 링크 만들기</button>
-            <button type="button" class="mk-btn" id="mkShareStop" hidden>공유 중단</button>
+            <button type="button" class="mk-btn" id="mkShareStop">공유 중단</button>
           </div>
         </section>
 
@@ -288,25 +283,10 @@
           </div>
         </section>
 
-        <!-- 다시 생성(크레딧이 다시 든다 — 화면 안에서 한 번 더 묻는다) · 삭제(가운데 창으로 묻는다) -->
-        <section class="mk-box" id="mkManage" aria-labelledby="mkManageTitle" hidden>
-          <h2 class="mk-box-title" id="mkManageTitle">관리</h2>
-          <div class="mk-acts">
-            <button type="button" class="mk-btn" id="mkRegen">다시 생성</button>
-            <button type="button" class="mk-btn" id="mkDelete">삭제</button>
-          </div>
-          <div class="mk-confirm" id="mkRegenAsk" hidden>
-            <p class="mk-note" id="mkRegenText"></p>
-            <div class="mk-acts">
-              <button type="button" class="mk-btn mk-btn--solid" id="mkRegenYes">다시 생성</button>
-              <button type="button" class="mk-btn" id="mkRegenNo">취소</button>
-            </div>
-          </div>
-        </section>
         <p class="mk-msg" id="mkBoxMsg" role="status" hidden></p>
 
         <div class="mk-res-foot" id="mkResFoot" hidden>
-          <p class="mk-note mk-center">이 연출컷은 <a href="renders.html">내 연출컷</a>에 저장됩니다.</p>
+          <p class="mk-note mk-center">이 연출컷은 <a href="renders.html">내 연출컷</a>에 저장됩니다. 삭제도 내 연출컷에서 할 수 있습니다.</p>
           <button type="button" class="mk-btn mk-btn--wide" id="mkAgain">다른 사진으로 다시 만들기</button>
         </div>
       </section>
