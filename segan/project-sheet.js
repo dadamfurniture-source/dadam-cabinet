@@ -1766,7 +1766,11 @@
         pp.openStatus(btn.getAttribute('data-for') || '');
       } else if (act === 'order') {
         var Orders = window.SeganOrders;
-        var opened = Orders && typeof Orders.open === 'function' ? Orders.open(id) : null;
+        var projectId = O.id;
+        var opened =
+          Orders && typeof Orders.open === 'function'
+            ? Orders.open(id, { onClose: function () { backToProject(projectId); } })
+            : null;
         // 수주 창이 이 창을 바꾼다. 못 열면 계약 화면으로
         Promise.resolve(opened).then(function (ok) {
           if (!ok) leaveTo('#p-contract');
@@ -1827,6 +1831,23 @@
   }
 
   /** 프로젝트 창을 연다. 이미 읽은 줄이 있으면 그것으로 먼저 그리고, 서버에서 읽어 채운다 */
+  /**
+   * 수주 창을 닫으면 — 목록을 새로 읽고 이 프로젝트 창을 다시 연다 (상태 · 할 일이 바뀌었을 수 있다).
+   * 이미 다른 창이 열려 있으면 그대로 둔다 (2026-12-05 리허설 F19)
+   */
+  function backToProject(projectId) {
+    var pp = PP();
+    var reloaded = pp && typeof pp.reload === 'function' ? pp.reload() : null;
+    Promise.resolve(reloaded)
+      .catch(function () {})
+      .then(function () {
+        if (S.open) return;
+        var Shell = window.SeganShell;
+        if (Shell && Shell.sheet && typeof Shell.sheet.current === 'function' && Shell.sheet.current()) return;
+        open(projectId);
+      });
+  }
+
   async function open(id) {
     if (!canOpen() || typeof id !== 'string' || !id) return false;
     if (S.open && S.open.id === id) return true;

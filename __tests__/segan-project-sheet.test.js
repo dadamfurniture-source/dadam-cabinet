@@ -443,7 +443,7 @@ describe('창', () => {
     expect(runNext).toHaveBeenCalledWith('next-order', 'doc-1');
     sec('orders').querySelector('[data-act="order"]').click();
     await flush();
-    expect(orderOpen).toHaveBeenCalledWith(O2);
+    expect(orderOpen).toHaveBeenCalledWith(O2, { onClose: expect.any(Function) }); // 닫으면 이 창을 새로 읽어 다시 연다 (F19)
     expect(sheets[0].close).not.toHaveBeenCalled(); // 수주 창이 이 창을 바꾼다 (shell.js — 시트는 하나)
   });
 
