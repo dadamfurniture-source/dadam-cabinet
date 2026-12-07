@@ -155,6 +155,10 @@
     reported: '완료 보고를 올렸습니다. 영업 사원과 고객에게 보입니다.',
     reportDone: '완료 보고 올림 · ',
     generic: '처리하지 못했습니다. 잠시 후 다시 시도해 주세요.',
+    order: '제작의뢰서',
+    orderPreview: '제작의뢰서 미리보기',
+    popup: '새 창이 막혔습니다. 팝업을 허용해 주세요.',
+    orderFail: '제작의뢰서를 열지 못했습니다.',
   };
 
   var S = {
@@ -486,6 +490,7 @@
       '<div class="rd-acts">' +
       btn('accept', '미리 받기', true, x.id) +
       btn('decline-open', '못 받음', false, x.id) +
+      btn('order', TEXT.orderPreview, false, x.id) +
       '</div>'
     );
   }
@@ -512,6 +517,7 @@
           '</a>'
         : '') +
       (missing && act ? btn('preview', TEXT.previewAgain, false, x.id) : '') +
+      btn('order', TEXT.orderPreview, false, x.id) +
       (x.can_decline === true && act ? btn('decline-open', '못 받음', false, x.id) : '') +
       '</div>'
     );
@@ -652,6 +658,7 @@
       '</p>' +
       '<div class="rd-acts">' +
       (x.project_id ? '<a class="mk-btn" href="#partner-projects">프로젝트 보기</a>' : '') +
+      btn('order', TEXT.order, false, x.id) +
       (copyMissing && S.data && S.data.act
         ? btn('copy', '설계 사본 다시 만들기', false, x.id)
         : '') +
@@ -1034,12 +1041,43 @@
     refreshProjects();
   }
 
+  /** 제작의뢰서를 새 창에 — 로그인이 필요해 받아서 쓴다 (project-sheet.js openPrint 와 같은 방식) */
+  async function openOrder(id) {
+    var win = window.open('', '_blank');
+    var fail = function (text) {
+      try {
+        if (win) win.close();
+      } catch {
+        /* 이미 닫혔다 */
+      }
+      S.note = { id: id, text: text, error: true };
+      render();
+    };
+    if (!win) return fail(TEXT.popup);
+    if (!S.base) return fail(TEXT.orderFail);
+    var res;
+    try {
+      res = await fetch(S.base + '/production-requests/' + encodeURIComponent(id) + '/order', {
+        headers: { Authorization: 'Bearer ' + (await token()) },
+        cache: 'no-store',
+      });
+    } catch {
+      res = null;
+    }
+    if (!res || !res.ok) return fail(TEXT.orderFail);
+    var html = await res.text();
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+  }
+
   function onClick(e) {
     var el = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
     if (!el || el.disabled || S.busy) return;
     var act = el.getAttribute('data-act');
     var id = el.getAttribute('data-id') || '';
     if (!UUID_RE.test(id)) return;
+    if (act === 'order') return openOrder(id);
     if (act === 'accept') return accept(id, false);
     if (act === 'copy' || act === 'preview') return accept(id, true);
     if (act === 'decline-open') {

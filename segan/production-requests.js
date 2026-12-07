@@ -169,7 +169,13 @@
     days: '일째',
     late: '답할 시간이 지났습니다',
     generic: '처리하지 못했습니다. 잠시 후 다시 시도해 주세요.',
+    order: '제작의뢰서',
+    orderPreview: '제작의뢰서 미리보기',
+    popup: '새 창이 막혔습니다. 팝업을 허용해 주세요.',
+    orderFail: '제작의뢰서를 열지 못했습니다.',
   };
+  // 제작의뢰서를 여는 상태 — 팩토리를 고른 뒤 (워커 production-requests/order.js). 받기 전은 미리보기
+  var ORDER_STATES = ['chosen', 'held', 'accepted'];
   // 상태마다 지금 무슨 일인지 한 줄 (팩토리가 못 받은 사유는 싣지 않는다 — 본사만 본다)
   var STATUS_NOTE = {
     submitted: '본사가 의뢰를 받았습니다. 의뢰 내용을 살펴본 뒤 팩토리를 추천합니다.',
@@ -679,6 +685,7 @@
           esc(TEXT.start) +
           '</button></div>'
         : '') +
+      orderButtonHtml(r) +
       factsHtml(r) +
       (r.hq_note
         ? '<dl class="me-facts"><div class="me-cs-desc"><dt>' +
@@ -710,6 +717,48 @@
         : '') +
       '</div>'
     );
+  }
+
+  /** 제작의뢰서 단추 — 팩토리를 고른 뒤 (제작 요청 완료 전은 미리보기) */
+  function orderButtonHtml(r) {
+    if (ORDER_STATES.indexOf(r.status) < 0) return '';
+    return (
+      '<div class="rd-acts"><button type="button" class="mk-btn" data-act="order" data-id="' +
+      esc(r.id) +
+      '">' +
+      esc(r.status === 'accepted' ? TEXT.order : TEXT.orderPreview) +
+      '</button></div>'
+    );
+  }
+
+  /** 제작의뢰서를 새 창에 — 로그인이 필요해 받아서 쓴다 (project-sheet.js openPrint 와 같은 방식) */
+  async function openOrder(id) {
+    var win = window.open('', '_blank');
+    var fail = function (text) {
+      try {
+        if (win) win.close();
+      } catch {
+        /* 이미 닫혔다 */
+      }
+      S.note = { id: id, text: text, error: true };
+      render();
+    };
+    if (!win) return fail(TEXT.popup);
+    if (!S.base) return fail(TEXT.orderFail);
+    var res;
+    try {
+      res = await fetch(S.base + '/production-requests/' + encodeURIComponent(id) + '/order', {
+        headers: { Authorization: 'Bearer ' + (await token()) },
+        cache: 'no-store',
+      });
+    } catch {
+      res = null;
+    }
+    if (!res || !res.ok) return fail(TEXT.orderFail);
+    var html = await res.text();
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
   }
 
   function itemHtml(x, now) {
@@ -1295,6 +1344,7 @@
     if (act === 'choose') return askChoose(id, el.getAttribute('data-company') || '');
     if (act === 'start') return askStart(id);
     if (act === 'cancel') return askCancel(id);
+    if (act === 'order') return openOrder(id);
   }
 
   // ── 남은 시간 ─────────────────────────────────────────────
