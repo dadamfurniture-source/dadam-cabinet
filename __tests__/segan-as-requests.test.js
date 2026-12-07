@@ -398,7 +398,60 @@ describe('팩토리 — A/S함', () => {
     expect(rows[0].querySelector('button')).toBeNull();
     expect(rows[0].querySelector('small').textContent).toBe('접수 2026.11.06 10:00');
     await click(rows[1], '[data-as-act="done"]');
-    expect($('as').querySelector('[role="alert"]').textContent).toBe('그 사이 바뀌었습니다 — 새로 불러온 뒤 다시 해 주세요');
+    const form = $('as').querySelector('form[data-as-done]');
+    form.elements.note.value = '경첩 바꿈';
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await flush();
+    expect(form.querySelector('[data-as-err]').textContent).toBe('그 사이 바뀌었습니다 — 새로 불러온 뒤 다시 해 주세요');
+  });
+
+  test('「A/S 끝」 → 완료 보고 칸(메모 · 사진) → 비었으면 막고, 적으면 { note, photo_paths } 로 끝 — 끝낸 줄엔 보고가 보인다 (2026-12-07 D9)', async () => {
+    let done = false;
+    const sent = [];
+    await load({
+      partner: partnerMe(),
+      box: () =>
+        ok({
+          ready: true,
+          items: [
+            done
+              ? boxItem({ state: 'done', label: '끝', report: { note: '경첩 바꿈', photo_urls: ['https://example.supabase.co/r.jpg'], created_at: '2026-11-07T01:00:00Z' } })
+              : boxItem({ state: 'received', label: '받음' }),
+          ],
+        }),
+      act: (url, body) => {
+        sent.push([url.slice(WORK.length), body]);
+        done = true;
+        return ok({ id: A1, state: 'done' });
+      },
+    });
+    const box = $('as');
+    await click(box, '[data-as-act="done"]');
+    expect(sent).toEqual([]); // 바로 끝내지 않는다
+    const form = box.querySelector('form[data-as-done]');
+    expect(box.querySelector('[data-as-act="done"]')).toBeNull();
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await flush();
+    expect(form.querySelector('[data-as-err]').textContent).toBe('처리 내용을 적거나 사진을 한 장 이상 붙여 주세요.');
+    expect(sent).toEqual([]);
+    form.elements.note.value = ' 경첩 바꿈 ';
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await flush();
+    expect(sent).toEqual([[`/company/as-requests/${A1}/done`, { note: '경첩 바꿈', photo_paths: [] }]]);
+    expect(box.querySelector('[role="status"]').textContent).toBe('A/S를 끝내고 완료 보고를 고객에게 보냈습니다.');
+    expect(box.querySelector('form[data-as-done]')).toBeNull();
+    const rep = box.querySelector('[data-as-report]');
+    expect(rep.querySelector('.me-as-body').textContent).toBe('경첩 바꿈');
+    expect(rep.querySelector('img').getAttribute('src')).toBe('https://example.supabase.co/r.jpg');
+  });
+
+  test('「닫기」 — 보고 칸을 접고 「A/S 끝」이 돌아온다', async () => {
+    await load({ partner: partnerMe(), box: () => ok({ ready: true, items: [boxItem({ state: 'received', label: '받음' })] }) });
+    const box = $('as');
+    await click(box, '[data-as-act="done"]');
+    await click(box, '[data-as-act="done-close"]');
+    expect(box.querySelector('form[data-as-done]')).toBeNull();
+    expect(box.querySelector('[data-as-act="done"]').textContent).toBe('A/S 끝');
   });
 
   test('접수가 없으면 — 상담을 받는 Expert · Agent · 다담 공장은 빈 칸', async () => {

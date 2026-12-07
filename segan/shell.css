@@ -6893,6 +6893,18 @@ a.ch-row:focus-visible .ch-label {
   background: var(--v5-photo);
 }
 
+/* A/S 완료 보고 — 고객 줄 · A/S함 줄 (2026-12-07 D9) */
+.me-as-report {
+  margin-top: 10px;
+  padding-left: 10px;
+  border-left: 1px solid var(--v5-line);
+}
+
+.me-as-report small {
+  font-size: 11px;
+  color: var(--v5-mute);
+}
+
 .me-as-item .rd-acts,
 .me-as-row .rd-acts {
   margin-top: 10px;
