@@ -6905,6 +6905,16 @@ a.ch-row:focus-visible .ch-label {
   background: var(--v5-photo);
 }
 
+/* 프로젝트 카드의 A/S 상태 한 줄 (2026-12-07 F27) */
+.me-as-state {
+  margin: 10px 0 0;
+  font-size: 12px;
+}
+
+.me-as-state small {
+  color: var(--v5-ink-55);
+}
+
 /* A/S 완료 보고 — 고객 줄 · A/S함 줄 (2026-12-07 D9) */
 .me-as-report {
   margin-top: 10px;

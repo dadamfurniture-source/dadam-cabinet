@@ -355,6 +355,26 @@ describe('고객 — A/S 신청', () => {
     expect(rows()[0].querySelector('button')).toBeNull();
   });
 
+  test('프로젝트 카드에 그 수주의 가장 최근 A/S 상태 — 끝났으면 보고는 「A/S 접수」 칸에 (2026-12-05 리허설 F27)', async () => {
+    await load({
+      mine: () =>
+        mine([
+          myItem({ id: A2, state: 'done', label: '끝', created_at: '2026-11-08T01:00:00Z', report: { note: '고침', photo_urls: [], created_at: '2026-11-09T01:00:00Z' }, can_cancel: false }),
+          myItem(),
+          myItem({ id: 'x', order_no: 'SO-OTHER' }),
+        ]),
+    });
+    const st = slot().querySelector('[data-as-state]');
+    expect(st.querySelector('.me-badge').textContent).toBe('A/S 끝');
+    expect(st.querySelector('small').textContent).toBe('2026.11.08 10:00 접수 · A/S 완료 보고는 아래 「A/S 접수」에서');
+    expect($('meAsList').querySelector('[data-as-report] .me-as-body').textContent).toBe('고침');
+  });
+
+  test('A/S 접수가 없으면 카드에 상태 줄이 없다', async () => {
+    await load();
+    expect(slot().querySelector('[data-as-state]')).toBeNull();
+  });
+
   test('못 읽으면 · DB 전(ready false) · 접수 없음 → 내 A/S 접수 칸을 감춘다', async () => {
     for (const r of [fail(500, 'x', 'x'), ok({ ready: false, items: [] }), mine([]), new Error('offline')]) {
       await load({ mine: () => r });

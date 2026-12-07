@@ -78,6 +78,7 @@
     boxMsg: '',
     boxErr: '',
     doneFor: '', // A/S 완료 보고 칸을 연 접수 id
+    slotNo: {}, // 내 프로젝트 줄의 수주 id → 수주 번호 (카드에 A/S 상태를 붙인다)
     bound: false,
   };
 
@@ -244,9 +245,39 @@
     );
   }
 
+  /** 이 수주의 가장 최근 A/S 접수 (고객 「A/S 접수」 목록에서 수주 번호로) — 없으면 null */
+  function latestAsOf(orderId) {
+    var no = S.slotNo[orderId];
+    if (!no || !Array.isArray(S.mine)) return null;
+    var mine = S.mine.filter(function (x) {
+      return x && x.order_no === no && x.state !== 'cancelled';
+    });
+    mine.sort(function (a, b) {
+      return String(b.created_at || '').localeCompare(String(a.created_at || ''));
+    });
+    return mine[0] || null;
+  }
+
+  /** 프로젝트 카드의 A/S 한 줄 — 「A/S 받음 · 12.03 접수」 (2026-12-05 리허설 F27 「카드에서 A/S 상태가 안 보임」) */
+  function asStateHtml(orderId) {
+    var x = latestAsOf(orderId);
+    if (!x) return '';
+    var label = x.label || STATE_LABEL[x.state] || x.state || '';
+    return (
+      '<p class="me-as-state" data-as-state><span class="me-badge me-badge--' +
+      esc(x.state) +
+      '">' +
+      esc('A/S ' + label) +
+      '</span> <small>' +
+      esc(kstTime(x.created_at) + ' 접수' + (x.report ? ' · ' + TEXT.reportTitle + '는 아래 「A/S 접수」에서' : '')) +
+      '</small></p>'
+    );
+  }
+
   function slotInner(orderId) {
     if (S.form === orderId) return formHtml(orderId);
     return (
+      asStateHtml(orderId) +
       (S.sent === orderId ? '<p class="me-pt-msg" role="status">' + esc(TEXT.sent) + '</p>' : '') +
       '<div class="rd-acts"><button type="button" class="mk-btn" data-as-act="open" data-order="' +
       esc(orderId) +
@@ -260,6 +291,7 @@
   function slotHtml(p) {
     var id = orderIdOf(p);
     if (!id) return '';
+    if (typeof p.order.order_no === 'string' && p.order.order_no) S.slotNo[id] = p.order.order_no;
     return '<div class="me-as-slot" data-as-slot="' + esc(id) + '">' + slotInner(id) + '</div>';
   }
 
@@ -435,6 +467,7 @@
     S.mine = items || [];
     try {
       renderMine();
+      Object.keys(S.slotNo).forEach(redrawSlot);
     } catch {
       var section = $('meAsSection');
       if (section) section.hidden = true;
