@@ -108,7 +108,7 @@ test('확인서 인쇄 — 입체도 · 연출 사진 서명 주소, 「연출 �
   assert.equal(none.includes('>연출 사진<'), false);
 });
 
-test('확인서 외관 도면 (2026-12-07) — 탑뷰 없음 · 품목마다 정면도 + 작업지시서와 같은 플래너 입체도, 코너 품목은 입체도만 · 연출 사진 한 장은 한 칸 너비', () => {
+test('확인서 외관 도면 (2026-12-07) — 탑뷰 · 정면도 없이 작업지시서와 같은 플래너 입체도만, 입체도가 없는 품목만 서버 그림 · 연출 사진 한 장은 한 칸 너비', () => {
   const doc = {
     id: 'DOC1', doc_type: 'customer_confirmation', rev: 1, doc_no: 'CC-1', status: 'issued', created_at: '2026-12-07T01:00:00Z',
     render_payload: {
@@ -125,13 +125,12 @@ test('확인서 외관 도면 (2026-12-07) — 탑뷰 없음 · 품목마다 정
   const html = renderCustomerConfirmation(doc, snapshot, { toolbar: false, renderUrls: urls });
   const at = (s) => html.indexOf(s);
   assert.ok(!html.includes('배치 평면') && !html.includes('https://x/layout.svg'), '탑뷰는 싣지 않는다');
-  assert.ok(at('싱크대 · 정면도 (mm)') > at('외관 도면'), '정면도');
-  assert.ok(at('싱크대 · 입체도 (작업지시서와 같은 그림 · mm)') > at('싱크대 · 정면도 (mm)'), '정면도 다음 플래너 입체도');
-  assert.ok(html.includes('https://x/iso.svg') && html.includes('<svg'), '서버 정면도 SVG + 플래너 입체도 그림');
+  assert.ok(at('싱크대 · 입체도 (작업지시서와 같은 그림 · mm)') > at('외관 도면'), '플래너 입체도');
+  assert.ok(!html.includes('· 정면도 (mm)') && !/<svg[^>]*class="elev/.test(html) && html.includes('https://x/iso.svg'), '정면도는 빼자 (12-07)');
   assert.ok(html.includes('https://x/iso-corner.svg') && !html.includes('ㄱ자 · 정면도'), '코너 품목은 플래너 입체도만');
   assert.equal((html.match(/ㄱ자 · 입체도/g) || []).length, 1);
   assert.match(html, /grid-template-columns:repeat\(1,1fr\)/, '연출 사진 한 장은 한 칸');
-  // 입체도가 없으면 정면도만 (예전과 같다)
+  // 입체도가 없는 품목만 서버 그림 (예전과 같다)
   const bare = renderCustomerConfirmation(doc, snapshot, { toolbar: false, renderUrls: new Map() });
   assert.ok(bare.includes('싱크대 · 정면도 (mm)') && !bare.includes('싱크대 · 입체도'));
 });
