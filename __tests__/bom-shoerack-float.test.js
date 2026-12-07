@@ -417,3 +417,47 @@ describe('브리지 — 벤치 · 거울 표시 (2026-10-29 사장님)', () => {
     expect(plain.modules.some((m) => 'mirror' in m)).toBe(false);
   });
 });
+
+describe('띄움 키큰장 서랍 단 (2026-12-07 대표님 「짧은 레일로 서랍을 넣어야함. 300레일이 최소임.」)', () => {
+  /** 신발장 TT-LS-600 모양 — 몸통 350 · 서랍 2:2 · 맨 아래 단. 브리지는 띄움이어도 라이브러리 단 좌대 60 을 싣는다 (ui-step1 _heightParts) */
+  const drawerDesign = () => {
+    const d = shoeDesign();
+    d.items[0].modules = [{
+      id: 't2', type: 'tall', name: '키큰장', pos: 'lower', w: 600, h: 801, d: 350, heightParts: { pedestalH: 60, moldingH: 0 },
+      isDrawer: true, doorCount: 0, drawerCount: 2, drawerLayout: 'all', shelfCount: 0, isEL: false, isOpen: false,
+      drawer: { rail: 'under', sakuri: true, boxT: 15, grades: ['large', 'large'], doorGrade: '', topDrawer: true },
+    }];
+    return d;
+  };
+  const design = drawerDesign();
+  const materials = new MaterialExtractor().extract(design).materials;
+  const hardware = new HardwareExtractor().extract(design).hardware;
+  const mine = materials.filter((m) => m.moduleKey === '0-t2');
+
+  test('서랍이 빠지지 않는다 — 서랍 전면 2 · 박스(측판 · 전후판 · 밑판), 좌대 없음', () => {
+    const qty = (re) => mine.filter((m) => re.test(m.part)).reduce((a, m) => a + (m.qty || 0), 0);
+    expect(qty(/^서랍도어$/)).toBe(2);
+    expect(qty(/^서랍측판$/)).toBe(4);
+    expect(qty(/^서랍전후판$/)).toBe(4);
+    expect(qty(/^서랍밑판$/)).toBe(2);
+    expect(mine.some((m) => /좌대/.test(m.part))).toBe(false);
+  });
+
+  test('레일 = 300 (깊이 350 − 50) — 서랍 측판 길이도 300 기준, 250 레일은 없다', () => {
+    const DR = require('../js/detaildesign/bom-drawer-rules.js');
+    expect(DR.DRAWER_RULES.RAIL_LENGTHS[0]).toBe(300);
+    expect(DR.railLengthFor(350)).toBe(300);
+    expect(DR.railLengthFor(330)).toBe(null);   // 깊이가 모자라도 서랍은 300 레일로 넣고 경고 (drawerBoxDims)
+    const rails = hardware.filter((h) => h.moduleKey === '0-t2' && /레일/.test(h.name || h.category || ''));
+    expect(rails.length).toBeGreaterThan(0);
+    expect(rails.every((h) => /300/.test(JSON.stringify(h)))).toBe(true);
+  });
+
+  test('조립 명세 — 서랍 부재가 다 놓인다', () => {
+    const spec = Asm.of(design, { materials, hardware });
+    const unplaced = (spec.unplaced || []).filter((u) => u.moduleKey === '0-t2');
+    expect(unplaced).toEqual([]);
+    const parts = spec.items[0].modules.find((m) => m.moduleKey === '0-t2').parts.map((p) => p.part);
+    expect(parts.filter((x) => x === '서랍도어')).toHaveLength(2);
+  });
+});
