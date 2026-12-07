@@ -44,7 +44,8 @@
                 (DELETE /api/generate/:id/share) 이 보인다 — 보낸 링크를 끌 길은 남긴다
      시공사례   collection_posts (본인 · source ai_render) 가 있으면 「시공사례에서 내리기」 — 가운데 창으로 묻고
                 행을 먼저 지우고 collection 버킷 파일을 지운다
-     학습 동의  generations.consent_training 을 켜고 끈다
+     학습 동의  이 화면에 없다 — 설정(segan/settings.js 「사진 AI 학습 · 품질 검증」)에서 켜고 끈다.
+                연출컷의 generations.consent_training 은 만들 때 회원 동의에 따라 정해진다 (workers/generate-api)
      삭제       이 화면에 없다 — 내 연출컷 목록(segan/renders.js)의 줄마다 있다 (2026-12-07 대표님)
      내려받기   받기 직전에 서명 URL 을 다시 확인한다 (js/storage-urls.js)
    만들지 못한 연출컷(실패 · 12분 넘게 멈춘 잡)은 크레딧을 돌려드린다는 안내를 붙인다.
@@ -343,9 +344,6 @@
   var ACTIVE = ['queued', 'analyzing', 'rendering', 'qc', 'variants']; // my-designs.html 과 같다
   var STALE_MS = 12 * 60000; // 12분 넘게 진행 중이면 멈춘 잡으로 본다 (워커와 같은 기준)
   var REFUND_NOTE = '만들지 못한 연출컷의 크레딧은 돌려드립니다.';
-  // my-designs.html 과 같은 글
-  var CONSENT_ON = '이 연출컷과 함께 올린 사진이 다담 AI 학습 · 품질 검증에 쓰입니다. 누르면 끕니다.';
-  var CONSENT_OFF = '학습에 쓰이지 않습니다. 누르면 켭니다.';
   var UNPOST_ASK = '내린 뒤에는 다시 올릴 수 없습니다. 내릴까요?';
 
   // ② 요청 · AI 상담 — 워커 CUSTOMER_REQUEST_MAX · CHAT_MAX_TEXT 와 같은 길이
@@ -400,7 +398,6 @@
     resMsg: '',
     // 결과 관리 (예전 내 연출컷 하나 열기)
     gen: null, // 서버가 준 행 — { id, status, error, category, title, created_at, share_* }
-    consent: null, // generations.consent_training — 못 읽으면 null (칸을 감춘다)
     post: null, // 시공사례에 올라간 게시물 — { id, storage_path } | null
     boxMsg: '',
   };
@@ -1581,14 +1578,7 @@
     $('mkResFoot').hidden = !(done || S.phase === 'failed');
   }
 
-  // ── 결과 관리 — 공유 중단 · 시공사례 · AI 학습 ──
-  function paintConsent(on) {
-    var b = $('mkConsent');
-    b.setAttribute('aria-pressed', on ? 'true' : 'false');
-    b.textContent = on ? 'AI 학습 허용' : 'AI 학습 안 함';
-    $('mkConsentNote').textContent = on ? CONSENT_ON : CONSENT_OFF;
-  }
-
+  // ── 결과 관리 — 공유 중단 · 시공사례 ──
   function renderManage() {
     var g = S.gen;
     var on = !!g && S.phase !== 'signin';
@@ -1603,10 +1593,8 @@
         when(g.share_expires_at) +
         ' 까지. 그때까지 보낸 링크로 로그인 없이 이 연출컷을 볼 수 있습니다.';
 
-    // 시공사례에서 내리기 · AI 학습 동의 — 읽은 것만 그린다
+    // 시공사례에서 내리기 — 읽은 것만 그린다
     $('mkPostBox').hidden = !(on && S.post);
-    $('mkConsentBox').hidden = !(on && S.consent !== null);
-    if (S.consent !== null) paintConsent(S.consent);
 
     $('mkBoxMsg').textContent = S.boxMsg;
     $('mkBoxMsg').hidden = !S.boxMsg;
@@ -1617,24 +1605,12 @@
     renderManage();
   }
 
-  /** 시공사례 게시물 · 학습 동의 — 생성 API 가 싣지 않는 칸이라 Supabase 에서 읽는다 (내 연출컷과 같은 표) */
+  /** 시공사례 게시물 — 생성 API 가 싣지 않는 칸이라 Supabase 에서 읽는다 (내 연출컷과 같은 표) */
   async function loadExtras() {
     var g = S.gen;
     if (!g || !S.sb || !S.session || !S.session.user) return;
     var uid = S.session.user.id;
-    var consent = null;
     var post = null;
-    try {
-      var c = await S.sb
-        .from('generations')
-        .select('consent_training')
-        .eq('id', g.id)
-        .eq('user_id', uid)
-        .maybeSingle();
-      if (c && !c.error && c.data) consent = c.data.consent_training === true;
-    } catch {
-      /* 못 읽으면 칸을 감춘다 */
-    }
     try {
       var p = await S.sb
         .from('collection_posts')
@@ -1649,7 +1625,6 @@
       /* 못 읽으면 내리기를 그리지 않는다 */
     }
     if (S.gen !== g) return; // 그 사이 다른 결과로 바뀌었다
-    S.consent = consent;
     S.post = post;
   }
 
@@ -1739,31 +1714,6 @@
     await h.close();
     if (!fail && S.post === post) S.post = null;
     boxMsg(fail || '시공사례에서 내렸습니다');
-  }
-
-  // AI 학습 동의 (my-designs.html toggleConsent 와 같은 칸 · 같은 글)
-  async function toggleConsent() {
-    var g = S.gen;
-    if (!g || S.consent === null) return;
-    var prev = S.consent;
-    var next = !prev;
-    S.consent = next;
-    paintConsent(next);
-    $('mkConsent').disabled = true;
-    var res;
-    try {
-      res = await S.sb.from('generations').update({ consent_training: next }).eq('id', g.id);
-    } catch (e) {
-      res = { error: e };
-    }
-    $('mkConsent').disabled = false;
-    if (S.gen !== g) return;
-    if (res && res.error) {
-      S.consent = prev;
-      boxMsg('학습 동의를 바꾸지 못했습니다');
-      return;
-    }
-    boxMsg(next ? '학습에 사용하도록 켰습니다' : '학습에서 뺐습니다');
   }
 
   /**
@@ -2083,7 +2033,6 @@
     S.error = '';
     S.resMsg = '';
     S.gen = null;
-    S.consent = null;
     S.post = null;
     S.boxMsg = '';
   }
@@ -2188,7 +2137,7 @@
         return;
       }
     }
-    await loadExtras(); // 끝나면 시공사례에 올라간다 — 그 게시물 · 학습 동의를 읽는다
+    await loadExtras(); // 끝나면 시공사례에 올라간다 — 그 게시물을 읽는다
     render();
   }
 
@@ -2573,7 +2522,6 @@
     // 결과 관리
     $('mkShareStop').onclick = stopShare;
     $('mkUnpost').onclick = askUnpost;
-    $('mkConsent').onclick = toggleConsent;
 
     window.addEventListener('popstate', function (e) {
       // 시트 · 옆 패널이 넣은 기록 칸 (shell.js SeganShell.sheet) — 주소가 그대로라 단계를 바꾸지 않는다

@@ -850,7 +850,7 @@
   color: var(--mk-dim);
 }
 
-/* 결과 관리 — 공유 중단 · 시공사례 · AI 학습 */
+/* 결과 관리 — 공유 중단 · 시공사례 */
 .mk-box {
   display: flex;
   flex-direction: column;
