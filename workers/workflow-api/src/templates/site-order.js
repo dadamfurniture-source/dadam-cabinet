@@ -82,7 +82,7 @@ function drawingSheet(doc, snapshot, renderUrls) {
   const items = Array.isArray(design.items) ? design.items : [];
   if (!items.length) return '';
   const renders = Array.isArray(rp.renders) && rp.renders.length ? rp.renders : null;
-  const ctx = { items, renders, isoRenders: Array.isArray(rp.iso_renders) ? rp.iso_renders : null, renderUrls: urls, elevScale: layout2(doc) ? LAYOUT2_ELEV_SCALE : 0 };
+  const ctx = { items, materials: materialsOf(snapshot), renders, isoRenders: Array.isArray(rp.iso_renders) ? rp.iso_renders : null, renderUrls: urls, elevScale: layout2(doc) ? LAYOUT2_ELEV_SCALE : 0 };
   return `
 <div class="sheet">
   <h2>${drawingTitle(ctx)}</h2>

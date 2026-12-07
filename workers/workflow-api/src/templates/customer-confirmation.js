@@ -16,7 +16,8 @@ import { esc, krw, num, ymd, ymdhm, tr, thead, documentShell } from './html.js';
 import { PRINT_CSS, PRINT_TOOLBAR } from './print-css.js';
 import { elevationSvg } from './elevation.js';
 import { isCornerItem, isoSvg } from './isometric.js';
-import { hardwareOf } from '../work-order-data.js';
+import { hardwareOf, materialsOf } from '../work-order-data.js';
+import { moduleDoorCount } from '../module-doors.js';
 import { unitNameOf } from '../hardware-units.js';
 import { fixturePartsOfItem, fixturePartText } from '../fixture-parts.js';
 
@@ -126,6 +127,7 @@ function partsSheet(snapshot) {
 export function exteriorSheet(snapshot, doc, renderUrls, { note = true } = {}) {
   const design = snapshot.design_payload || {};
   const items = Array.isArray(design.items) ? design.items : [];
+  const bomRows = materialsOf(snapshot);
   const rp = (doc && doc.render_payload) || {};
   const isoList = Array.isArray(rp.iso_renders) ? rp.iso_renders : [];
   const urls = renderUrls instanceof Map ? renderUrls : new Map(Object.entries(renderUrls || {}));
@@ -144,7 +146,7 @@ export function exteriorSheet(snapshot, doc, renderUrls, { note = true } = {}) {
       //   입체도가 없는 품목만 예전대로 서버 그림 (발행 답의 「도면 빠짐」이 알린다 — documents.js drawingMissingOf)
       if (iso) return isoBox;
       const corner = isCornerItem(item);
-      const svg = corner ? isoSvg(item) : elevationSvg(item, { warnings: false });
+      const svg = corner ? isoSvg(item) : elevationSvg(item, { warnings: false, doors: (m) => moduleDoorCount(m, i, bomRows) });
       if (!svg) return '';
       return `<div class="elev-box">${svg}<div class="elev-cap">${label} · ${corner ? '입체도' : '정면도'} (mm)</div></div>`;
     })
