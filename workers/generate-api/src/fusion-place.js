@@ -171,7 +171,7 @@ export function buildPlacePrompt(c, plan) {
     (style.worktop ? ` Countertop and worktop surfaces: ${style.worktop}.` : '') +
     (style.accent ? ` Open shelves and niches, only where the furniture has any: ${style.accent}.` : '');
   return `Edit the first photo: build a built-in ${it.hint} (${it.label}) exactly inside the area outlined in magenta in the second image.
-The second image is the same photo with that area outlined. It is only a guide: draw no lines, outlines or markings in the result.
+The second image is the same photo with that area outlined. It is only a guide: the magenta outline must not appear in the result — draw no lines, outlines or markings of any colour.
 Keep these as photographed: camera position and lens, perspective, walls, ceiling, floor, windows, doors, lighting and everything outside the outlined area.
 AREA — the parts of the new furniture, in the same photo:
 ${blocks}
@@ -372,6 +372,86 @@ function polyAlpha(W, H, polys, grow, feather) {
   return alpha;
 }
 
+/**
+ * 안내 선 색(자홍)인가 — 진한 자홍(어두운 장 위에 섞인 것 포함)과, 흰 벽 위에 번진 옅은 자홍.
+ * 12-07 시범 s24 결과에서 잰 색: 224,0,224 · 160,32,160 · 96,32,96 · 192,64,128 같은 것들.
+ */
+export const isGuideMagenta = (r, g, b) => {
+  const m = Math.min(r, b);
+  return (m >= 60 && g <= m * 0.5 && Math.abs(r - b) <= 0.45 * Math.max(r, b)) || (m >= 170 && m - g >= 45 && Math.abs(r - b) <= 40);
+};
+/** 지울 점이 살핀 칸의 이만큼을 넘으면 선이 아니라 원래 그런 색(자홍 가구 · 벽지)으로 보고 손대지 않는다 */
+const MAGENTA_MAX_SHARE = 0.08;
+
+/**
+ * 결과(RGBA)에서 안내 선 자홍 점을 지운다 — 자리 상자(0~1, 넓혀서) 안만 살피고, 찾은 점을 2px 넓혀
+ * 둘레의 지우지 않을 점 평균으로 바깥부터 한 겹씩 채운다.
+ * @param {{width:number,height:number,data:Uint8Array}} img
+ * @param {{x0:number,x1:number,y0:number,y1:number}[]} boxes
+ * @returns {number} 지운 점 수 (원래 색으로 보고 건너뛰면 -1)
+ */
+export function eraseGuideLines(img, boxes) {
+  const { width: W, height: H, data } = img;
+  const look = new Uint8Array(W * H);
+  let looked = 0;
+  for (const b of boxes || []) {
+    const x0 = Math.max(0, Math.floor(b.x0 * W)), x1 = Math.min(W - 1, Math.ceil(b.x1 * W));
+    const y0 = Math.max(0, Math.floor(b.y0 * H)), y1 = Math.min(H - 1, Math.ceil(b.y1 * H));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (!look[y * W + x]) { look[y * W + x] = 1; looked++; }
+  }
+  let bad = new Uint8Array(W * H);
+  let found = 0;
+  for (let k = 0; k < W * H; k++) {
+    if (look[k] && isGuideMagenta(data[k * 4], data[k * 4 + 1], data[k * 4 + 2])) { bad[k] = 1; found++; }
+  }
+  if (!found) return 0;
+  if (found > looked * MAGENTA_MAX_SHARE) return -1;
+  // 2px 넓히기 — 선 가장자리의 섞인 점까지
+  for (let it = 0; it < 2; it++) {
+    const g = bad.slice();
+    for (let k = 0; k < W * H; k++) {
+      if (!bad[k]) continue;
+      const x = k % W, y = (k - x) / W;
+      if (x > 0) g[k - 1] = 1;
+      if (x < W - 1) g[k + 1] = 1;
+      if (y > 0) g[k - W] = 1;
+      if (y < H - 1) g[k + W] = 1;
+    }
+    bad = g;
+  }
+  let todo = [];
+  for (let k = 0; k < W * H; k++) if (bad[k]) todo.push(k);
+  const total = todo.length;
+  for (let pass = 0; pass < 64 && todo.length; pass++) {
+    const next = [];
+    const fill = [];
+    for (const k of todo) {
+      const x = k % W;
+      const y = (k - x) / W;
+      let r = 0, g = 0, b = 0, n = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx;
+          const yy = y + dy;
+          if ((dx || dy) && xx >= 0 && xx < W && yy >= 0 && yy < H && !bad[yy * W + xx]) {
+            const j = (yy * W + xx) * 4;
+            r += data[j]; g += data[j + 1]; b += data[j + 2]; n++;
+          }
+        }
+      }
+      if (n) fill.push([k, r / n, g / n, b / n]);
+      else next.push(k);
+    }
+    // 한 겹을 다 셈한 뒤에 채운다 (같은 겹끼리 서로 번지지 않게)
+    for (const [k, r, g, b] of fill) {
+      data[k * 4] = r; data[k * 4 + 1] = g; data[k * 4 + 2] = b;
+      bad[k] = 0;
+    }
+    todo = next;
+  }
+  return total;
+}
+
 /** 원본 좌표 다각형 → 결과 틀 좌표 (mapPt 의 거꾸로) */
 const toOutPoly = (T, P) => P.map((p) => ({ x: (p.x - 0.5 - T.tx) / T.sx + 0.5, y: (p.y - 0.5 - T.ty) / T.sy + 0.5 }));
 
@@ -393,6 +473,11 @@ export async function placeResult(room, out, plan) {
     return { x0: b.x0 - 0.04, x1: b.x1 + 0.04, y0: b.y0 - 0.04, y1: b.y1 + 0.04 };
   });
   const T = findAlignment(R, { width: W, height: H, data: O.data }, skip);
+  // 안내 그림의 자홍 선을 그림 모델이 따라 그렸으면 지운다 (12-07 시범 s24 TV장)
+  const magentaPx = eraseGuideLines(O, plan.zone.map((b) => {
+    const x = boxOf(b.poly);
+    return { x0: x.x0 - 0.04, x1: x.x1 + 0.04, y0: x.y0 - 0.04, y1: x.y1 + 0.04 };
+  }));
   // 섞음 값 — 자리(넓혀서) = 결과, 그대로 둘 것 = 원본
   const zoneA = polyAlpha(W, H, plan.zone.map((b) => toOutPoly(T, b.poly)), PLACE_ZONE_GROW, PLACE_ZONE_FEATHER);
   const keepA = plan.keep.length ? polyAlpha(W, H, plan.keep.map((k) => toOutPoly(T, k.poly)), PLACE_KEEP_GROW, PLACE_KEEP_FEATHER) : null;
@@ -431,7 +516,7 @@ export async function placeResult(room, out, plan) {
   }
   return {
     image: { base64: bytesToB64(encodeJpeg(O)), mimeType: 'image/jpeg' },
-    align: { ...T, edge_px: r4(outside / (W * H)) },
+    align: { ...T, edge_px: r4(outside / (W * H)), magenta_px: magentaPx },
   };
 }
 
