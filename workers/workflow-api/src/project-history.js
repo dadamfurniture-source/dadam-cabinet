@@ -64,6 +64,8 @@ export const EVENT_LABEL = Object.freeze({
   // 다섯째 묶음 (2026-12-04 전체 워크플로우 4차, DB 0099) — 고객 전용 링크
   customer_link_created: '고객 전용 링크를 만들었습니다',
   customer_link_closed: '고객 전용 링크를 닫았습니다',
+  // 여섯째 묶음 (2026-12-07 연출컷을 프로젝트로 잇기 — src/project-renders.js)
+  render_attached: '연출컷을 상담 단계에 넣었습니다',
   // 넷째 묶음 (2026-12-03 전체 워크플로우 3차, DB 0097) — 받은 팩토리의 진행 단계 (팩토리 프로젝트)
   request_stage_in_production: '생산을 시작했습니다',
   request_stage_shipped: '출고했습니다',
@@ -146,6 +148,8 @@ export function eventKind(ev) {
       };
     case 'design_started':
       return { kind: 'design_started', ref: subject, go: null };
+    case 'render_attached':
+      return { kind: 'render_attached', ref: subject, go: null };
     case 'customer_invited':
     case 'customer_joined':
     case 'customer_link_created':

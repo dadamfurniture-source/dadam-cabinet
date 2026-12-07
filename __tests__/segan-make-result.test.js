@@ -117,12 +117,6 @@ async function load(options = {}) {
   window.fetch = jest.fn(async (url, init = {}) => {
     calls.push({ url, method: init.method || 'GET', headers: init.headers || {}, body: init.body });
     if (url === API && init.method === 'POST') return opts.post;
-    if (url === `https://gen.example.workers.dev/api/generate/${ID}/share`) {
-      return res(200, {
-        success: true,
-        share_url: 'https://dadamfurniture.com/design-share.html#t=abc',
-      });
-    }
     if (url === `https://gen.example.workers.dev/api/generate/${ID}`) {
       const body = opts.gets[Math.min(g++, opts.gets.length - 1)];
       return body && body.status >= 400 ? body : res(200, { success: true, generation: body });
@@ -570,7 +564,7 @@ describe('두 번 차감하지 않는다 · 저절로 생성하지 않는다', (
     expect(visible($('mkResultTitle'))).toBe(true);
     expect(visible($('mkResGate'))).toBe(true);
     expect(visible($('mkShots'))).toBe(false);
-    expect(visible($('mkManage'))).toBe(false);
+    expect(visible($('mkShareBox'))).toBe(false);
     const href = $('mkResLogin').getAttribute('href');
     expect(href).toBe(
       '../login.html?redirect=' + encodeURIComponent(`segan/make.html?g=${ID}#result`)
@@ -599,7 +593,7 @@ describe('두 번 차감하지 않는다 · 저절로 생성하지 않는다', (
   });
 });
 
-describe('결과 아래 — 다시 만들기 · 공유', () => {
+describe('결과 아래 — 다시 만들기', () => {
   test('다른 사진으로 다시 만들기 → 사진 단계, 주소에서 ?g 를 뺀다', async () => {
     await load({ gets: [DONE] });
     $('mkRun').click();
@@ -611,23 +605,17 @@ describe('결과 아래 — 다시 만들기 · 공유', () => {
     expect(window.location.search).toBe('');
   });
 
-  test('공유 — ai-design.html 과 같은 share 경로, 공유 창이 없으면 복사', async () => {
+  test('방금 만든 결과 — 위 막대에는 다운로드만 (「공유」는 뺐다, 2026-12-07 대표님) · 공유 주소를 만들지 않는다', async () => {
     const { calls } = await load({ gets: [DONE] });
-    const writeText = jest.fn(async () => {});
-    Object.defineProperty(window.navigator, 'clipboard', {
-      value: { writeText },
-      configurable: true,
-    });
     $('mkRun').click();
     await tick();
     await tick(3000);
-    $('mkShare').click();
-    await tick();
-    const share = calls.filter((c) => c.url.endsWith('/share'));
-    expect(share).toHaveLength(1);
-    expect(share[0].method).toBe('POST');
-    expect(share[0].headers.Authorization).toBe('Bearer tok-1');
-    expect(writeText).toHaveBeenCalledWith('https://dadamfurniture.com/design-share.html#t=abc');
-    expect($('mkResMsg').textContent).toBe('공유 링크를 복사했습니다');
+    expect(visible($('mkResActs'))).toBe(true);
+    expect([...$('mkResActs').querySelectorAll('button')].map((b) => b.textContent)).toEqual([
+      '다운로드',
+    ]);
+    expect($('mkShare')).toBeNull();
+    expect(visible($('mkShareBox'))).toBe(false);
+    expect(calls.filter((c) => c.url.endsWith('/share'))).toEqual([]);
   });
 });

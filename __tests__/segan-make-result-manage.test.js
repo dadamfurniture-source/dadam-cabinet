@@ -4,10 +4,13 @@
  * SEGAN 만들기 ③ 결과 — 결과 관리 (예전 내 연출컷 「하나 열기」에서 옮겨 온 것).
  *
  * 연출컷 결과 화면은 make.html?g=<id>#result 하나다. 내 연출컷에 있던 것을 같은 호출 · 같은 글로 여기서 한다:
- *   이름 · 날짜 · 공유 링크(POST/DELETE /api/generate/:id/share) · 시공사례에서 내리기(collection_posts 행 → 파일)
- *   · AI 학습 동의(generations.consent_training) · 다시 생성(POST { parent_id, … }) · 삭제(DELETE /api/generate/:id)
+ *   이름 · 날짜 · 시공사례에서 내리기(collection_posts 행 → 파일) · AI 학습 동의(generations.consent_training)
  *   · 내려받기(받기 직전 서명 다시 확인) · 실패 · 멈춘 잡의 환불 안내
- * 막는 확인(삭제 · 시공사례에서 내리기)은 SeganShell.sheet 의 가운데 창(kind 'dialog')으로 묻는다.
+ * 2026-12-07 대표님 — 단추 정리:
+ *   뺀 것   위 막대 「공유」 · 「공유 링크 만들기」(복사 · 새 링크) · 「다시 생성」 · 「삭제」 · 「관리」 칸
+ *   남긴 것 이미 공유 중인 연출컷에만 「공유 중 · 날짜 까지」 + 「공유 중단」(DELETE /api/generate/:id/share)
+ *   옮긴 것 삭제 → 내 연출컷 목록의 줄마다 (segan-renders.test.js)
+ * 막는 확인(시공사례에서 내리기)은 SeganShell.sheet 의 가운데 창(kind 'dialog')으로 묻는다.
  */
 const fs = require('fs');
 const path = require('path');
@@ -153,17 +156,10 @@ async function load(options = {}) {
         success: true,
         generation: opts.gets[Math.min(g++, opts.gets.length - 1)],
       });
-    if (url === API && method === 'POST')
-      return opts.regen || res(202, { success: true, id: 'new-gen-id' });
-    if (url === `${API}/${ID}` && method === 'DELETE')
-      return opts.del || res(200, { success: true });
-    if (url === `${API}/${ID}/share` && method === 'POST')
-      return res(200, {
-        success: true,
-        share_url: 'https://dadamfurniture.com/design-share.html#t=new',
-        expires_at: new Date(Date.now() + 7 * 86400000).toISOString(),
-      });
-    if (url === `${API}/${ID}/share` && method === 'DELETE') return res(200, { success: true });
+    // 이 화면이 생성 API 에 보내는 것은 읽기(GET)와 공유 중단(DELETE …/share)뿐이다 —
+    // 공유 만들기(POST …/share) · 다시 생성(POST) · 삭제(DELETE /:id)를 부르면 아래 「예상하지 못한 요청」으로 깨진다
+    if (url === `${API}/${ID}/share` && method === 'DELETE')
+      return opts.stop || res(200, { success: true });
     if (url.startsWith('https://signed.example/')) {
       if (opts.dlFail) throw new TypeError('Failed to fetch');
       return { ok: true, status: 200, blob: async () => ({ type: 'image/png' }) };
@@ -184,7 +180,6 @@ const visible = (el) => {
   for (let n = el; n && n !== document.body; n = n.parentElement) if (n.hidden) return false;
   return true;
 };
-const flush = () => new Promise((r) => setTimeout(r, 0));
 async function until(fn) {
   for (let i = 0; i < 200; i++) {
     if (fn()) return;
@@ -205,16 +200,14 @@ afterEach(() => {
 });
 
 describe('목록에서 연 결과 — 내 연출컷 「하나 열기」에 있던 것이 모두 있다', () => {
-  test('이름 · 날짜, 컷 넷, 예상 견적 · 「상담 신청」(consult.html?g=<id>), 공유 · 시공사례 · 학습 · 관리', async () => {
+  test('이름 · 날짜, 컷 넷, 예상 견적 · 「상담 신청」(consult.html?g=<id>), 시공사례 · 학습', async () => {
     const { calls } = await load();
     expect($('mkResInfo').textContent).toMatch(/^붙박이장 연출컷 · \d{4}\.\d{2}\.\d{2}$/);
     expect($('mkShots').querySelectorAll('img')).toHaveLength(4);
     expect([$('mkQuoteBase').textContent, $('mkQuoteMin').textContent, $('mkQuoteMax').textContent]).toEqual(['174만 원', '156만 원', '261만 원']);
     expect($('mkConsult').getAttribute('href')).toBe(`consult.html?g=${ID}`);
-    for (const id of ['mkShareBox', 'mkPostBox', 'mkConsentBox', 'mkManage'])
+    for (const id of ['mkPostBox', 'mkConsentBox', 'mkAgain', 'mkDownload'])
       expect([id, visible($(id))]).toEqual([id, true]);
-    expect($('mkRegen').disabled).toBe(false);
-    expect($('mkDelete').disabled).toBe(false);
     // 생성 API 가 싣지 않는 칸 — 내 연출컷과 같은 표에서 본인 것만 읽는다
     expect(calls.reads[0].cols).toBe('consent_training');
     expect(calls.reads[0].filters).toEqual([
@@ -235,10 +228,9 @@ describe('목록에서 연 결과 — 내 연출컷 「하나 열기」에 있�
     await load({ posts: [], consentError: { message: 'denied' } });
     expect($('mkPostBox').hidden).toBe(true);
     expect($('mkConsentBox').hidden).toBe(true);
-    expect(visible($('mkManage'))).toBe(true);
   });
 
-  test('실패한 연출컷 — 서버 문구 + 환불 안내, 견적 · 공유 없음, 다시 생성 · 삭제는 있다', async () => {
+  test('실패한 연출컷 — 서버 문구 + 환불 안내, 견적 · 공유 없음', async () => {
     await load({
       gets: [
         gen({ status: 'failed', error: '사진에서 벽을 찾지 못했습니다', images: [], quote: null }),
@@ -250,7 +242,7 @@ describe('목록에서 연 결과 — 내 연출컷 「하나 열기」에 있�
     expect($('mkRefund').textContent).toBe('만들지 못한 연출컷의 크레딧은 돌려드립니다.');
     expect($('mkQuote').hidden).toBe(true);
     expect($('mkShareBox').hidden).toBe(true);
-    expect(visible($('mkManage'))).toBe(true);
+    expect(visible($('mkAgain'))).toBe(true); // 다른 사진으로 다시 만들기는 그대로
   });
 
   test('12분 넘게 진행 중인 잡은 실패로 본다 — 더 읽지 않고 환불 안내 (내 연출컷 목록과 같은 기준)', async () => {
@@ -272,7 +264,108 @@ describe('목록에서 연 결과 — 내 연출컷 「하나 열기」에 있�
     expect(calls.fetch.filter((f) => f.method === 'GET')).toHaveLength(1);
   });
 
-  test('진행 중 — 관리(다시 생성 · 삭제) 칸을 감추고, 끝나면 보인다 (막힌 버튼을 보이지 않는다)', async () => {
+  test('뺀 단추 — 위 막대 「공유」 · 공유 링크 만들기 · 다시 생성 · 삭제 · 관리 칸이 없다 (문서 · 코드 · 스타일)', async () => {
+    const { M, calls } = await load();
+    for (const id of [
+      'mkShare',
+      'mkShareMake',
+      'mkLinkRow',
+      'mkLink',
+      'mkCopy',
+      'mkManage',
+      'mkRegen',
+      'mkRegenAsk',
+      'mkRegenYes',
+      'mkRegenNo',
+      'mkDelete',
+    ])
+      expect([id, $(id)]).toEqual([id, null]);
+    // 위 막대에는 다운로드만
+    expect([...$('mkResActs').querySelectorAll('button')].map((b) => b.id)).toEqual(['mkDownload']);
+    const labels = [...document.querySelectorAll('[data-step="result"] button')].map((b) =>
+      b.textContent.trim()
+    );
+    for (const word of ['공유', '공유 링크 만들기', '새 링크 만들기', '복사', '다시 생성', '삭제'])
+      expect([word, labels.includes(word)]).toEqual([word, false]);
+    expect(labels).toContain('다른 사진으로 다시 만들기');
+    // 죽은 코드 · 스타일도 남기지 않는다
+    const js = read('segan/make.js');
+    for (const word of [
+      'makeShare',
+      'copyShare',
+      'shareUrl',
+      'navigator.share',
+      'clipboard',
+      'askRegen',
+      'regenAsk',
+      'REGEN_ASK',
+      'parent_id',
+      'askDelete',
+      'DELETE_ASK',
+      'LIST_NOTICE_KEY',
+      'segan.renders.notice',
+    ])
+      expect([word, js.includes(word)]).toEqual([word, false]);
+    expect(M.DELETE_ASK).toBeUndefined();
+    expect(M.LIST_NOTICE_KEY).toBeUndefined();
+    expect(read('segan/make.css')).not.toMatch(/\.mk-sharelink\b/);
+    // 여는 것만으로는 읽기(GET)만 한다
+    expect(calls.fetch.map((f) => f.method)).toEqual(['GET']);
+    // 지우는 곳은 내 연출컷 목록 — 결과 화면 아래 글이 알려 준다
+    expect($('mkResFoot').textContent).toContain('삭제도 내 연출컷에서 할 수 있습니다');
+  });
+});
+
+describe('공유 중단 — 이미 공유 중인 연출컷에만 (새로 만드는 길은 없다)', () => {
+  test('공유 중이 아니면 공유 칸이 없다 — 만든 적 없음 · 중단함 · 기한 지남', async () => {
+    for (const over of [
+      {},
+      {
+        share_expires_at: new Date(Date.now() + 5 * 86400000).toISOString(),
+        share_revoked_at: new Date(Date.now() - 60000).toISOString(),
+      },
+      { share_expires_at: new Date(Date.now() - 60000).toISOString() },
+    ]) {
+      await load({ gets: [gen(over)] });
+      expect([over, $('mkShareBox').hidden]).toEqual([over, true]);
+      expect([over, visible($('mkShareStop'))]).toEqual([over, false]);
+    }
+  });
+
+  test('공유 중이면 「공유 중 · 날짜 까지」 + 「공유 중단」만 → DELETE …/share → 칸이 사라지고 알린다', async () => {
+    const { calls } = await load({ gets: [gen({ share_expires_at: new Date(Date.now() + 5 * 86400000).toISOString() })] });
+    expect(visible($('mkShareBox'))).toBe(true);
+    expect($('mkShareState').textContent).toMatch(/^공유 중 · \d{4}\.\d{2}\.\d{2} 까지/);
+    expect([...$('mkShareBox').querySelectorAll('button')].map((b) => b.textContent)).toEqual([
+      '공유 중단',
+    ]);
+    expect($('mkShareBox').querySelector('input')).toBeNull(); // 링크를 다시 보여 주지 않는다
+    $('mkShareStop').click();
+    await until(() => $('mkShareBox').hidden);
+    expect(calls.fetch.filter((f) => f.url.endsWith('/share'))).toEqual([
+      { url: `${API}/${ID}/share`, method: 'DELETE', auth: 'Bearer tok-1', body: undefined },
+    ]);
+    expect(visible($('mkBoxMsg'))).toBe(true);
+    expect($('mkBoxMsg').textContent).toBe(
+      '공유를 중단했습니다 — 보낸 링크는 더 이상 열리지 않습니다'
+    );
+    // 중단한 뒤 다시 만드는 단추는 없다
+    expect(document.body.textContent).not.toMatch(/공유 링크 만들기|새 링크 만들기/);
+  });
+
+  test('중단하지 못하면 칸은 그대로 두고 서버 문구 — 다시 누를 수 있다', async () => {
+    await load({
+      gets: [gen({ share_expires_at: new Date(Date.now() + 5 * 86400000).toISOString() })],
+      stop: res(500, { success: false, error: '잠시 뒤 다시 시도해 주세요' }),
+    });
+    $('mkShareStop').click();
+    await until(() => $('mkBoxMsg').textContent);
+    expect($('mkBoxMsg').textContent).toBe('잠시 뒤 다시 시도해 주세요');
+    expect(visible($('mkShareBox'))).toBe(true);
+    expect($('mkShareStop').disabled).toBe(false);
+  });
+
+  test('진행 중에는 공유 칸이 없다', async () => {
     jest.useFakeTimers();
     const running = gen({
       status: 'rendering',
@@ -281,103 +374,10 @@ describe('목록에서 연 결과 — 내 연출컷 「하나 열기」에 있�
       quote: null,
       created_at: new Date().toISOString(),
     });
-    const { calls } = await load({ noWait: true, gets: [running, gen()] });
+    await load({ noWait: true, gets: [running] });
     await jest.advanceTimersByTimeAsync(0);
     expect(visible($('mkProgress'))).toBe(true);
-    expect($('mkManage').hidden).toBe(true);
-    expect($('mkRegenAsk').hidden).toBe(true);
-    expect($('mkRefund').hidden).toBe(true);
-    // 3초 뒤 다시 읽어 완료 — 관리 칸이 나오고 버튼은 누를 수 있다
-    await jest.advanceTimersByTimeAsync(3000);
-    expect(calls.fetch.filter((f) => f.method === 'GET' && f.url === `${API}/${ID}`)).toHaveLength(
-      2
-    );
-    expect(visible($('mkManage'))).toBe(true);
-    expect($('mkRegen').disabled).toBe(false);
-    expect($('mkDelete').disabled).toBe(false);
-  });
-
-  test('진행 중 → 실패해도 관리 칸이 나온다 (다시 생성 · 삭제)', async () => {
-    jest.useFakeTimers();
-    const running = gen({
-      status: 'rendering',
-      progress: 40,
-      images: [],
-      quote: null,
-      created_at: new Date().toISOString(),
-    });
-    await load({
-      noWait: true,
-      gets: [
-        running,
-        gen({ status: 'failed', error: '만들지 못했습니다', images: [], quote: null }),
-      ],
-    });
-    await jest.advanceTimersByTimeAsync(0);
-    expect($('mkManage').hidden).toBe(true);
-    await jest.advanceTimersByTimeAsync(3000);
-    expect(visible($('mkResError'))).toBe(true);
-    expect(visible($('mkManage'))).toBe(true);
-  });
-});
-
-describe('공유 링크 — 같은 generate-api 경로', () => {
-  test('만들기(POST) → 링크 · 복사, 중단(DELETE)', async () => {
-    const { calls } = await load();
-    const writeText = jest.fn(async () => {});
-    Object.defineProperty(window.navigator, 'clipboard', {
-      value: { writeText },
-      configurable: true,
-    });
-    expect($('mkShareMake').textContent).toBe('공유 링크 만들기');
-    expect($('mkShareStop').hidden).toBe(true);
-    $('mkShareMake').click();
-    await until(() => !$('mkLinkRow').hidden);
-    expect(calls.fetch.find((f) => f.url.endsWith('/share'))).toMatchObject({
-      url: `${API}/${ID}/share`,
-      method: 'POST',
-      auth: 'Bearer tok-1',
-    });
-    expect($('mkLink').value).toBe('https://dadamfurniture.com/design-share.html#t=new');
-    expect($('mkShareState').textContent).toMatch(
-      /로그인 없이 볼 수 있습니다 · \d{4}\.\d{2}\.\d{2} 까지$/
-    );
-    expect(visible($('mkShareStop'))).toBe(true);
-    expect($('mkShareMake').textContent).toBe('새 링크 만들기');
-    $('mkCopy').click();
-    await flush();
-    expect(writeText).toHaveBeenCalledWith('https://dadamfurniture.com/design-share.html#t=new');
-    expect($('mkBoxMsg').textContent).toBe('공유 링크를 복사했습니다');
-    $('mkShareStop').click();
-    await until(() => $('mkShareStop').hidden);
-    expect(calls.fetch.filter((f) => f.url.endsWith('/share')).map((f) => f.method)).toEqual([
-      'POST',
-      'DELETE',
-    ]);
-    expect($('mkLinkRow').hidden).toBe(true);
-    expect($('mkBoxMsg').textContent).toContain('공유를 중단했습니다');
-  });
-
-  test('이미 공유 중이면 「공유 중 · 날짜 까지」 + 새 링크 · 중단', async () => {
-    await load({
-      gets: [gen({ share_expires_at: new Date(Date.now() + 5 * 86400000).toISOString() })],
-    });
-    expect($('mkShareState').textContent).toMatch(/^공유 중 · \d{4}\.\d{2}\.\d{2} 까지/);
-    expect($('mkShareMake').textContent).toBe('새 링크 만들기');
-    expect(visible($('mkShareStop'))).toBe(true);
-  });
-
-  test('위 「공유」로 만든 링크도 공유 링크 칸에 보인다 (예전 링크는 막힌다)', async () => {
-    await load();
-    const writeText = jest.fn(async () => {});
-    Object.defineProperty(window.navigator, 'clipboard', {
-      value: { writeText },
-      configurable: true,
-    });
-    $('mkShare').click();
-    await until(() => !$('mkLinkRow').hidden);
-    expect($('mkLink').value).toBe('https://dadamfurniture.com/design-share.html#t=new');
-    expect(visible($('mkShareStop'))).toBe(true);
+    expect($('mkShareBox').hidden).toBe(true);
   });
 });
 
@@ -493,139 +493,5 @@ describe('AI 학습 동의 — consent_training (my-designs.html 과 같은 칸 
     ]) {
       expect([s, site.includes(s), js.includes(s)]).toEqual([s, true, true]);
     }
-  });
-});
-
-describe('다시 생성 — 크레딧이 다시 든다 (화면 안에서 한 번 더 묻는다)', () => {
-  test('확인에 단가 · 남은 횟수 → POST { parent_id, 원본 스타일 · 도어 색 } → 새 결과 주소', async () => {
-    const { calls, M } = await load();
-    $('mkRegen').click();
-    await until(() => /남은/.test($('mkRegenText').textContent));
-    expect(visible($('mkRegenAsk'))).toBe(true);
-    expect($('mkRegenText').textContent).toBe(
-      '같은 사진 · 같은 설정으로 다시 만듭니다. 20 크레딧이 차감됩니다 · 남은 50회.'
-    );
-    expect(calls.fetch.filter((f) => f.method === 'POST')).toEqual([]); // 묻기 전에는 보내지 않는다
-    $('mkRegenYes').click();
-    await until(() => M.go.mock.calls.length);
-    const post = calls.fetch.find((f) => f.url === API && f.method === 'POST');
-    expect(post.auth).toBe('Bearer tok-1');
-    expect(JSON.parse(post.body)).toEqual({
-      parent_id: ID,
-      design_style: 'classic',
-      door_color: 'oak woodgrain',
-    });
-    expect(M.go).toHaveBeenCalledWith('make.html?g=new-gen-id#result');
-  });
-
-  test('취소하면 보내지 않는다, 402 는 크레딧 부족 안내', async () => {
-    const { calls, M } = await load({ regen: res(402, { success: false }) });
-    $('mkRegen').click();
-    await flush();
-    $('mkRegenNo').click();
-    expect($('mkRegenAsk').hidden).toBe(true);
-    expect(calls.fetch.filter((f) => f.url === API)).toEqual([]);
-    $('mkRegen').click();
-    await flush();
-    $('mkRegenYes').click();
-    await until(() => $('mkBoxMsg').textContent);
-    expect($('mkBoxMsg').textContent).toBe(
-      '크레딧이 부족합니다. 구독 화면에서 크레딧을 충전하거나 구독을 올리면 더 만들 수 있습니다.'
-    );
-    expect($('mkRegenAsk').hidden).toBe(true);
-    expect(M.go).not.toHaveBeenCalled();
-  });
-
-  test('402 company_inactive — 팩토리 구독이 멈췄다는 서버 안내', async () => {
-    const { M } = await load({
-      regen: res(402, {
-        success: false,
-        code: 'company_inactive',
-        error: '팩토리 구독이 멈춰 있어 연출컷을 만들 수 없습니다. 결제를 확인해 주세요.',
-      }),
-    });
-    $('mkRegen').click();
-    await flush();
-    $('mkRegenYes').click();
-    await until(() => $('mkBoxMsg').textContent);
-    expect($('mkBoxMsg').textContent).toBe(
-      '팩토리 구독이 멈춰 있어 연출컷을 만들 수 없습니다. 결제를 확인해 주세요.'
-    );
-    expect(M.go).not.toHaveBeenCalled();
-  });
-
-  test('ai-design.html 의 다시 생성과 같은 칸만 보낸다', () => {
-    // ai-design.html 은 다시 생성 때 원본 값을 읽어 여러 줄로 보낸다 — 줄바꿈과 값 식은 건너뛰고 칸 이름만 본다
-    const ai = read('ai-design.html').match(/await submit\(\{\s*(parent_id[\s\S]*?)\}\);/)[1];
-    expect([...ai.matchAll(/(\w+):/g)].map((m) => m[1])).toEqual([
-      'parent_id',
-      'design_style',
-      'door_color',
-    ]);
-  });
-});
-
-describe('삭제 — 가운데 창으로 묻고 DELETE /api/generate/:id (my-designs.html 과 같은 경로 · 같은 글)', () => {
-  test('가운데 창(kind dialog) → 취소는 그대로, 삭제 → DELETE → 창을 닫은 뒤 내 연출컷 목록으로 (기록 칸을 바꿔)', async () => {
-    const { calls, M } = await load();
-    const seen = [];
-    M.go = jest.fn((url, replace) => {
-      seen.push({
-        url,
-        replace,
-        dialogOpen: !!dialog(),
-        sheetEntry: window.SeganShell.sheet.isSheetState(window.history.state),
-      });
-    });
-    const open = jest.spyOn(window.SeganShell.sheet, 'open');
-    $('mkDelete').click();
-    expect(open.mock.calls[0][0]).toMatchObject({ kind: 'dialog', title: '연출컷 삭제' });
-    expect(dialog().querySelector('[role="dialog"]')).not.toBeNull();
-    expect(dialog().textContent).toContain(
-      '이 연출컷을 삭제할까요? 이미지와 공유 링크, 시공사례에 올라간 사진이 함께 사라집니다.'
-    );
-    expect(window.SeganShell.sheet.isSheetState(window.history.state)).toBe(true);
-    button(dialog(), '취소').click();
-    await settled();
-    expect(calls.fetch.filter((f) => f.method === 'DELETE')).toEqual([]);
-
-    $('mkDelete').click();
-    button(dialog(), '삭제').click();
-    await until(() => seen.length);
-    expect(calls.fetch.find((f) => f.method === 'DELETE')).toMatchObject({
-      url: `${API}/${ID}`,
-      auth: 'Bearer tok-1',
-    });
-    expect(seen).toEqual([
-      { url: 'renders.html', replace: true, dialogOpen: false, sheetEntry: false },
-    ]);
-    // 목록이 한 번 보일 알림 코드 (segan/renders.js 와 같은 열쇠)
-    expect(M.LIST_NOTICE_KEY).toBe('segan.renders.notice');
-    expect(sessionStorage.getItem('segan.renders.notice')).toBe('deleted');
-    expect(read('segan/renders.js')).toContain("var NOTICE_KEY = 'segan.renders.notice';");
-    // 화면 안 확인 줄은 없다 — 창으로만 묻는다
-    expect(document.getElementById('mkDeleteAsk')).toBeNull();
-  });
-
-  test('삭제 실패 — 창을 닫고 서버 문구, 결과 화면 그대로', async () => {
-    const { M } = await load({
-      del: res(403, { success: false, error: '본인 것만 지울 수 있습니다' }),
-    });
-    $('mkDelete').click();
-    button(dialog(), '삭제').click();
-    await until(() => !dialog() && $('mkBoxMsg').textContent);
-    expect($('mkBoxMsg').textContent).toBe('본인 것만 지울 수 있습니다');
-    expect(M.go).not.toHaveBeenCalled();
-    expect(sessionStorage.getItem('segan.renders.notice')).toBeNull(); // 못 지웠으면 알림도 없다
-    expect(visible($('mkResultTitle'))).toBe(true);
-  });
-
-  test('my-designs.html 의 확인 글과 같은 내용', () => {
-    expect(read('my-designs.html')).toContain(
-      "confirm('이 연출컷을 삭제할까요?\\n이미지와 공유 링크, 시공사례에 올라간 사진이 함께 사라집니다.')"
-    );
-    expect(window.SeganMake.DELETE_ASK).toBe(
-      '이 연출컷을 삭제할까요? 이미지와 공유 링크, 시공사례에 올라간 사진이 함께 사라집니다.'
-    );
   });
 });

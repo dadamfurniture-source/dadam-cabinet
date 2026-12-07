@@ -424,6 +424,8 @@ test('소식 — 둘째 묶음: 제작 의뢰 · A/S 의 일지는 뽑은 줄과
     e(M, P(5), 'schedule_added', ago(0, 5), { subject_id: id('0b', 1), actor_user_id: M_OWNER, payload: { type: 'installation' } }),
     e(M, P(5), 'schedule_changed', ago(0, 4), { subject_id: id('0b', 1), actor_user_id: M_OWNER, to_status: 'scheduled', payload: { type: 'installation', moved: true } }),
     e(M, P(5), 'design_started', ago(0, 3), { subject_id: 'd-test-0001', actor_user_id: M_OWNER }),
+    // 연출컷을 상담 단계에 넣은 것 — 프로젝트 창에만 낸다 (2026-12-07)
+    e(M, P(5), 'render_attached', ago(0, 2), { subject_type: 'generation', subject_id: id('09', 1), actor_user_id: M_OWNER, payload: { added: 2 } }),
     // 받은 팩토리 — 받은 의뢰 id('06', 2) · 고객의 A/S 접수 id('05', 1) (뽑은 줄과 같은 일)
     e(F, P(2), 'request_received', ago(2), { subject_id: id('06', 2), actor_user_id: OWNER }),
     e(F, P(2), 'as_requested', ago(0, 4), { subject_id: id('05', 1), actor_kind: 'customer', actor_user_id: id('a9', 8) }),
