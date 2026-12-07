@@ -542,6 +542,6 @@ describe('사진 AI 학습 · 품질 검증', () => {
     $('stPhotoLearn').dispatchEvent(new window.Event('change', { bubbles: true }));
     await settle();
     expect($('stPhotoLearn').checked).toBe(false);
-    expect($('stPhotoLearnState').textContent).toBe('동의는 껐지만 지난 연출컷의 학습 허용을 끄지 못했습니다. 내 연출컷에서 꺼 주세요.');
+    expect($('stPhotoLearnState').textContent).toBe('동의는 껐지만 지난 연출컷의 학습 허용을 끄지 못했습니다. 아래 「모두 끄기」를 눌러 주세요.');
   });
 });

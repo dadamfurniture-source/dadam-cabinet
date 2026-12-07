@@ -55,9 +55,10 @@
   var LOGIN_PAGE = '../login.html';
   // 업체 제공 동의 문구 판 — consult.html 「제공하는 내용 보기」를 바꾸면 올린다
   //   v3 (2026-11-23 대표님) = 연출컷 신청서 제공 항목에 「현장 사진」(연출컷을 만들 때 올린 방 사진)을 더한 판.
-  //   업체 서버(workflow-api distribution/company.js ROOM_CONSENT_VERSIONS)는 v3 상담에만 현장 사진을 넘긴다.
+  //   v4 (2026-12-07 대표님) = 연출컷 신청서가 받지 않게 된 연락 시간 · 도어 마감 · 가격대를 제공 항목에서 뺀 판 — 「현장 사진」은 그대로.
+  //   업체 서버(workflow-api distribution/company.js ROOM_CONSENT_VERSIONS)는 v3 · v4 상담에만 현장 사진을 넘긴다.
   //   일반 상담(csgThirdDetail)은 연출컷 · 현장 사진이 없어 v2 그대로 — consultation.html 과 같은 글
-  var CONSENT_VERSION = 'v3';
+  var CONSENT_VERSION = 'v4';
   var GENERAL_CONSENT_VERSION = 'v2';
   // 상담 품목 키 = workflow-api consult-notify.js FURNITURE_LABELS 키 (정본 — 시험이 같은지 본다).
   //   책상장 · 책장 · 헤드보드장(office · study · bedroom)은 연출컷 품목 키 그대로다 (2026-12-07)
