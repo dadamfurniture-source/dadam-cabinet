@@ -267,3 +267,15 @@ describe('loadMyWork — 섹션 열고 닫기', () => {
     console.warn.mockRestore();
   });
 });
+
+describe('다음 작업 한 줄 — 영어 종류 이름 없이, 제목이 종류 이름이면 한 번만 (2026-12-05 리허설 F21)', () => {
+  test('재단 작업', () => {
+    const t = W.nextJobText({ starts_at: '2026-12-07T00:00:00Z', kind: 'cutting', title: '재단', region_label: '대구 북구' });
+    expect(t).not.toMatch(/cutting/);
+    expect(t.split('재단').length - 1).toBe(1);
+    expect(t).toContain('대구 북구');
+  });
+  test('모르는 종류도 영어를 적지 않는다', () => {
+    expect(W.nextJobText({ starts_at: null, kind: 'newkind', title: '특수 작업' })).not.toMatch(/newkind/);
+  });
+});

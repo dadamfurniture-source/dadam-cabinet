@@ -1859,3 +1859,14 @@ describe('납품 종류 · 연결 끊기', () => {
     expect(btn(L2)).not.toBeNull();
   });
 });
+
+describe('초대받은 일 상세 — 「모집중」 칩을 같이 붙이지 않는다 (2026-12-05 리허설 F22)', () => {
+  test('초대 받음 → 그 칩만, 직접 신청할 모집 일은 모집중', () => {
+    const invited = P.jobDetailHtml(detail({ status: 'open', effective_status: 'open', my: { assignment_id: A1, assignment_status: 'offered' } }), NOW, 'mine');
+    const chips = invited.match(/<div class="chips">[\s\S]*?<\/div>/)[0];
+    expect(chips).toContain('초대 받음');
+    expect(chips).not.toContain('모집중');
+    const open = P.jobDetailHtml(detail({ status: 'open', effective_status: 'open' }), NOW, 'open');
+    expect(open.match(/<div class="chips">[\s\S]*?<\/div>/)[0]).toContain('모집중');
+  });
+});
