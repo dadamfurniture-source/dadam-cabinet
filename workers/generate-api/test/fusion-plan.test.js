@@ -134,10 +134,15 @@ test('구성 차례 — 사진마다 무작위 (빠짐 · 겹침 없이), 묶음
   const seq = [0.9, 0.1, 0.5];
   let i = 0;
   const order = shuffledCompositions('tv', () => seq[i++ % seq.length]);
-  assert.deepEqual([...order].sort(), ['full', 'low', 'low_tall', 'shelf']);
+  // 판 4 (12-07 대표님 「키큰장 든 구성만」) — 낮은 장만 · 열린 선반은 내놓지 않는다
+  assert.deepEqual([...order].sort(), ['full', 'low_tall']);
   const seen = new Set();
-  for (let n = 0; n < 60; n++) seen.add(shuffledCompositions('laundry')[0]);
-  assert.equal(seen.size, 3, '첫 구성이 셋 모두 나온다');
+  for (let n = 0; n < 60; n++) {
+    const l = shuffledCompositions('laundry');
+    seen.add(l[0]);
+    assert.equal(l[2], 'above', '위 상부장만은 맨 뒤 (나머지가 자리가 안 될 때만)');
+  }
+  assert.deepEqual([...seen].sort(), ['above_tall', 'tall'], '첫 구성은 키큰장 든 둘');
   assert.deepEqual(shuffledCompositions(null), []);
 });
 

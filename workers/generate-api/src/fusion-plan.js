@@ -29,6 +29,8 @@
  *   → 고른 벽의 쓸 수 있는 길이를 다 쓴다 (모서리 · 사진 끝 → 첫 창 · 문 · 그대로 둘 것까지), 벽 가운데 짧은 장 하나로 두지 않는다.
  *     TV장은 어느 구성이든 그 벽 끝에서 끝까지, 세탁실 · 냉장고장은 그 벽을 꽉.
  *   → 벽 대부분이 사진 밖이면 그 벽을 고르지 않는다 (다른 벽 또는 wall_not_visible).
+ *
+ * 판 4 (2026-12-07 대표님): 판 3 으로 다시 세워도 낮은 장만 · 위 상부장만은 작다 → 키큰장 든 구성만 내놓는다 (PLAN_COMPOSITION_PICK).
  */
 
 import { CATEGORIES, resolveCategory } from './prompts.js';
@@ -37,7 +39,7 @@ import { boxOf, describeOpening } from './fusion-structure.js';
 import { REF_CATEGORY_HINTS } from './fusion-prompts.js';
 
 /** 계획 질의 판 — 문장을 바꾸면 올린다 (회차 결과에 같이 적는다) */
-export const FUSION_PLAN_VERSION = 3;
+export const FUSION_PLAN_VERSION = 4;
 
 export const PLAN_EXISTING_KINDS = Object.freeze([
   'kitchen',
@@ -131,14 +133,28 @@ export function compositionGroup(item, space) {
   return null;
 }
 
-/** 구성 보기를 무작위 차례로 — rand 는 시험에서 바꿔 끼운다 */
+/**
+ * 계획에 내놓는 구성 (판 4, 2026-12-07 대표님 「키큰장 든 구성만」 — TV장 · 세탁실 둘 다).
+ * 시범에서 낮은 장만 · 위 상부장만은 사진의 2 ~ 7 % 라 거의 안 보였다 (s24 · s26 · s27 · s29 ×, 벽 전체 s25 ○).
+ *   random  무작위 차례로 먼저 내놓는 것
+ *   last    random 이 모두 자리가 안 될 때만 (세탁실 「위 상부장」)
+ * 빠진 구성(낮은 장만 · 열린 선반)의 문장은 PLAN_COMPOSITIONS 에 남긴다 — 앞서 세운 계획을 그릴 때 쓴다.
+ */
+export const PLAN_COMPOSITION_PICK = Object.freeze({
+  tv: Object.freeze({ random: Object.freeze(['low_tall', 'full']), last: Object.freeze([]) }),
+  laundry: Object.freeze({ random: Object.freeze(['above_tall', 'tall']), last: Object.freeze(['above']) }),
+});
+
+/** 구성 보기를 무작위 차례로 (뒤에 last) — rand 는 시험에서 바꿔 끼운다 */
 export function shuffledCompositions(group, rand = Math.random) {
-  const keys = group && PLAN_COMPOSITIONS[group] ? Object.keys(PLAN_COMPOSITIONS[group]) : [];
+  const pick = group && PLAN_COMPOSITION_PICK[group];
+  if (!pick) return [];
+  const keys = [...pick.random];
   for (let i = keys.length - 1; i > 0; i--) {
     const k = Math.floor(rand() * (i + 1));
     [keys[i], keys[k]] = [keys[k], keys[i]];
   }
-  return keys;
+  return [...keys, ...pick.last];
 }
 
 /** 창 둘레 — 바닥부터 천장까지 서는 붙박이 품목 (대표님 구성 답 ③) */
