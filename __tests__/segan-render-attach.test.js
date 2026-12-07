@@ -393,8 +393,10 @@ describe('누구에게 — 지갑으로 가른다 (서버 canHoldProjects 와 �
     const html = read('segan/make.html');
     expect(html).toMatch(/id="mkConsult" href="consult\.html" hidden/);
     expect(html).toMatch(/id="mkAttach"[^>]* hidden/);
-    expect(html.indexOf('render-attach.js?v=')).toBeGreaterThan(0);
-    expect(html.indexOf('render-attach.js?v=')).toBeLessThan(html.indexOf('"make.js?v='));
+    // 실리는 차례 — render-attach.js 바로 다음이 make.js
+    expect(html).toMatch(
+      /<script src="render-attach\.js\?v=\d+" defer><\/script>\s*<script src="make\.js\?v=\d+" defer><\/script>/
+    );
     expect(read('segan/sw.js')).toContain("versioned(SCOPE + 'render-attach.js')");
   });
 });
