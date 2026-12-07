@@ -788,6 +788,17 @@ describe('단계 띠 · 단계 칸', () => {
     delete window.SeganPartnerConsults;
   });
 
+  test('「계약 · 수금」 — 취소 안 된 가장 최근 수주의 창을 바로 연다 (2026-12-05 리허설 F25)', async () => {
+    loadStages();
+    await window.SeganProjectSheet.open(P1);
+    await flush();
+    const btn = node().querySelector('[data-ps="order-open"] button');
+    expect([btn.textContent, btn.getAttribute('data-id')]).toEqual(['계약 · 수금', O2]);
+    btn.click();
+    await flush();
+    expect(window.SeganOrders.open).toHaveBeenCalledWith(O2, expect.anything());
+  });
+
   test('끝 칸 — A/S 기간이면 「A/S」 · ~날짜, 지났으면 「계약 종료」 (서버 as_until · closed — 2026-12-07 리허설 F24)', async () => {
     const done = (extra) => [...STAGES().slice(0, 7).map((x) => ({ ...x, state: 'done' })), { ...stage('done', '끝', 'now', '2026-11-20T00:00:00Z', null, 3), ...extra }];
     loadStages({});

@@ -38,6 +38,7 @@
     designs: '설계',
     quotes: '견적',
     orders: '계약',
+    orderPay: '계약 · 수금',
     requests: '제작 의뢰',
     as: 'A/S',
     asClosed: '계약 종료',
@@ -688,6 +689,27 @@
     if (s.key !== 'done') return s.label;
     return s.closed === true ? TEXT.asClosed : TEXT.as;
   }
+  /**
+   * 「계약 · 수금」 — 살아 있는 가장 최근 수주의 창을 바로 연다. 설치 · 완료로 넘어간 뒤에도 지나간 「계약」 칸을
+   * 다시 찾지 않게 (2026-12-05 리허설 F25). 수주가 없으면 없다
+   */
+  function orderButtonHtml(data) {
+    var live = arr(obj(data).orders).filter(function (o) {
+      return o && typeof o.id === 'string' && o.id && o.status !== 'cancelled';
+    });
+    live.sort(function (a, b) {
+      return String(b.ordered_at || '').localeCompare(String(a.ordered_at || ''));
+    });
+    if (!live.length) return '';
+    return (
+      '<div class="rd-acts" data-ps="order-open"><button type="button" class="mk-btn" data-act="order" data-id="' +
+      esc(live[0].id) +
+      '">' +
+      esc(TEXT.orderPay) +
+      '</button></div>'
+    );
+  }
+
   /** 끝 칸의 작은 글 — A/S 기간이면 「~YYYY.MM.DD」 */
   function asUntilText(s) {
     if (s.key !== 'done' || s.closed === true || typeof s.as_until !== 'string') return '';
@@ -1324,6 +1346,7 @@
       // 「품목」 칸 — 품목마다 단계 · 다음 할 일 · 플래너에서 열기 (품목이 있을 때만)
       html += itemsHtml(p);
       // 「관리」 칸 — 실측 일정 · 담당자 · 작업 배정 · 보류/그만둠 · 지우기. 프로젝트 칸(segan/partner-projects.js)이 그리고 듣는다
+      html += orderButtonHtml(data);
       html += '<div data-ps="manage"></div>';
       html += panelHtml(picked, obj(v.got)[picked.key], p, history, now, v.up);
       if (history.length)
