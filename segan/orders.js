@@ -2119,23 +2119,28 @@
             ? '대표 승인 요청을 보냈습니다. 승인되면 ' + label + '(으)로 바뀝니다.'
             : '상태를 ' + label + '(으)로 바꿨습니다.'
         );
-      });
+      }, form.querySelector('button[type="submit"]')); // 4 ~ 6초 — 「적는 중」 (2026-12-07 6차 리허설)
     } else if (kind === 'pay') {
       var amount = Number(form.elements.amount.value);
       var due = String(form.elements.due_on.value || '');
       if (!(amount > 0)) return fail(TEXT.payAmount);
       if (!DAY_RE.test(due)) return fail(TEXT.payDue);
       var stage = String(form.elements.stage.value || '');
-      act(O, async function () {
-        var r = await call('POST', sub(O, 'payments'), {
-          stage: stage,
-          amount: amount,
-          due_on: due,
-        });
-        if (J.open !== O) return;
-        if (!r.ok) return fail(errText(r));
-        await reload(O, TEXT.payAdded);
-      });
+      // 서버가 5 ~ 9초 걸린다 — 단추를 「적는 중」으로 막아 둔다 (2026-12-07 6차 리허설)
+      act(
+        O,
+        async function () {
+          var r = await call('POST', sub(O, 'payments'), {
+            stage: stage,
+            amount: amount,
+            due_on: due,
+          });
+          if (J.open !== O) return;
+          if (!r.ok) return fail(errText(r));
+          await reload(O, TEXT.payAdded);
+        },
+        form.querySelector('button[type="submit"]')
+      );
     }
   }
 
