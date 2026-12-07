@@ -1,0 +1,105 @@
+{
+  "title": "0101 고객 앱 알림 종류 customer_update · 상담 신청 시공 주소 consultations.address (200자) (scripts/rls-probe.mjs --migration database/migrations/0101_customer_update_consult_address.sql --probe database/probes/0101-customer-update-address.json)",
+  "ids": [],
+  "users": [
+    "cust_user"
+  ],
+  "setup": [],
+  "roles": {
+    "service_role": {
+      "role": "service_role"
+    }
+  },
+  "checks": [
+    {
+      "name": "알림 종류 — customer_update 가 들어 있고 0099 measure_visit · 0097 둘도 그대로",
+      "sql": "select (d like '%customer_update%' and d like '%measure_visit%' and d like '%production_stage%' and d like '%topup_expiring%')::text from (select pg_get_constraintdef(oid) as d from pg_constraint where conname = 'notification_outbox_kind_check') x",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "true"
+      }
+    },
+    {
+      "name": "상담 주소 칸 — text · 비어도 된다",
+      "sql": "select (data_type = 'text' and is_nullable = 'YES')::text from information_schema.columns where table_schema = 'public' and table_name = 'consultations' and column_name = 'address'",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "true"
+      }
+    },
+    {
+      "name": "상담 주소 — 200자는 받고, 201자 · 빈 글은 막는다 (제약 글)",
+      "sql": "select (pg_get_constraintdef(oid) like '%char_length(address)%' and pg_get_constraintdef(oid) like '%200%')::text from pg_constraint where conname = 'consultations_address_check'",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "true"
+      }
+    },
+    {
+      "name": "고객 알림 — 업체 없이 customer_update 를 넣을 수 있다",
+      "sql": "insert into public.notification_outbox (user_id, company_id, kind, title, body, url) values ({{cust_user}}, null, 'customer_update', '확인서가 왔습니다', '프로젝트에서 확인해 주세요.', '/segan/me.html#projects-mine')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "ok"
+      }
+    },
+    {
+      "name": "모르는 종류는 여전히 막힌다",
+      "sql": "insert into public.notification_outbox (user_id, company_id, kind, title, body, url) values ({{cust_user}}, null, 'customer_nope', 't', 'b', '/segan/me.html')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "업체 없는 알림은 정한 종류만 — consult_assigned 는 업체가 있어야",
+      "sql": "insert into public.notification_outbox (user_id, company_id, kind, title, body, url) values ({{cust_user}}, null, 'consult_assigned', 't', 'b', '/segan/me.html')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "상담 주소 200자 — 된다",
+      "sql": "insert into public.consultations (name, email, title, address) values ('probe', 'probe@example.invalid', 'probe', repeat('가', 200))",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "ok"
+      }
+    },
+    {
+      "name": "상담 주소 201자 — 막는다",
+      "sql": "insert into public.consultations (name, email, title, address) values ('probe', 'probe@example.invalid', 'probe', repeat('가', 201))",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "상담 주소 빈 글 — 막는다 (없으면 null)",
+      "sql": "insert into public.consultations (name, email, title, address) values ('probe', 'probe@example.invalid', 'probe', '')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    }
+  ]
+}
