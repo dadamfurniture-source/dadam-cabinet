@@ -185,6 +185,9 @@ export function drawingMissingOf(design, isoRenders) {
 /** 지시서 틀 판 — 2 = 원장 그림 중심 재단 · 도어재 발주 (templates/work-order-layout2.js) */
 export const SHEET_LAYOUT = 2;
 
+/** 고객 확인서 연출 사진 장수 — 2026-12-07 대표님 「플래너에서 고른 연출컷 1장 고른 것만 넣으면 됨」 (보낸 차례로 첫 장) */
+export const CONFIRM_PHOTO_MAX = 1;
+
 /**
  * 문서 종류마다 발행 때 고정하는 칸 — 현장 · 일정 · 그림 · 작업지시서 자료 · 라벨 차례 · 특별 지시 · 필수 확인 목록.
  *   발행(issueDocument)과 간편 플래너 미리보기(planner-preview.js — 저장 없이 같은 틀로 그린다)가 같이 쓴다.
@@ -222,12 +225,17 @@ export async function docPayloadOf(env, { docType, snapshot, designId, body = {}
   }
   if (docType === 'customer_confirmation') {
     // 외관 입체도 (2026-12-02 대표님 「확인서 입체도로」) — 플래너가 보낸 ISO 도면을 발행 때 고정. 없으면 칸 없음 (확인서는 정면도 그대로)
-    //   ISO 만 싣는다 — 3D 앞모습 · 속 구조 정면도는 고객 문서에 넣지 않는다 (내부 구조, 결정 D6)
+    //   2026-12-07 부터 정면도(서버 그림)와 같이 싣는다 (templates/customer-confirmation.js exteriorSheet both).
+    //   3D 앞모습 · 속 구조 정면도는 고객 문서에 넣지 않는다 (결정 D6 — 12-07 대표님 「3D는 안넣어도됨」으로 다시 확인)
     const iso = await take('iso', items, by);
     if (iso.some((r) => r.path)) out.iso_renders = iso;
     // 연출 사진 (2026-12-02 대표님 「확인서에 연출사진 칸을 두고 넣어줘. 플래너에서 고른 사진만 넣어줘」) — 이 판과 같이 온 것만 고정, 없으면 칸 없음
+    //   2026-12-07 대표님 「플래너에서 고른 연출컷 1장 고른 것만」 — 첫 장(보낸 차례)만 고정
     const photos = collect ? (await take('photo', items, by)).filter((r) => r && r.path) : await collectPhotos(env, designId, by);
-    if (photos.length) out.photo_renders = photos.map((r) => ({ path: r.path, width: r.width || null, height: r.height || null }));
+    if (photos.length) out.photo_renders = photos.slice(0, CONFIRM_PHOTO_MAX).map((r) => ({ path: r.path, width: r.width || null, height: r.height || null }));
+    // 배치 평면 (2026-12-07 대표님 「설계도면도 고객확인서에」 — 정면도 · 입체도 · 배치 평면) — 이 판의 그림이 있을 때만 (다른 판 표시는 고객 문서에 안 싣는다)
+    const layout = await take('layout', items, by);
+    if (layout.some((r) => r && r.path)) out.layout_renders = layout.filter((r) => r && r.path);
   }
   if (docType === 'installation_order') {
     // 정면 렌더도 발행 때 고정 (2026-11-05 사장님 C · E — 설치 지시서에도 그림). 없으면 빈 목록
@@ -632,8 +640,9 @@ export async function resolvePrintAssets(env, doc) {
   const rp = doc && doc.render_payload;
   // 그림을 싣는 문서 — 작업지시서 · 설치 · 철거 · 납품 지시서. 고객 확인서는 외관 입체도(iso_renders)만 (2026-12-02)
   if (doc && doc.doc_type === 'customer_confirmation') {
-    // 외관 입체도 + 연출 사진 (2026-12-02)
-    const iso = rp ? [...(Array.isArray(rp.iso_renders) ? rp.iso_renders : []), ...(Array.isArray(rp.photo_renders) ? rp.photo_renders : [])] : [];
+    // 외관 입체도 + 연출 사진 (2026-12-02) + 배치 평면 (2026-12-07)
+    const own = (v) => (Array.isArray(v) ? v : []);
+    const iso = rp ? [...own(rp.iso_renders), ...own(rp.layout_renders), ...own(rp.photo_renders)] : [];
     const isoPaths = iso.map((r) => r && r.path).filter((p) => typeof p === 'string' && p);
     if (isoPaths.length === 0) return { renderUrls: new Map() };
     try {

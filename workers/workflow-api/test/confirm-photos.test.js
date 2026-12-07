@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { collectPhotos } from '../src/work-order-data.js';
 import { docPayloadOf, resolvePrintAssets } from '../src/documents.js';
 import { renderCustomerConfirmation } from '../src/templates/customer-confirmation.js';
+import * as ef from './fixtures/elevation.js';
 
 const ENV = { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'service' };
 const json = (rows, status = 200) => ({ ok: true, status, headers: { get: () => 'application/json' }, json: async () => rows, text: async () => JSON.stringify(rows) });
@@ -62,19 +63,20 @@ test('확인서 발행 — 외관 입체도와 함께 연출 사진을 고정 (p
   const snapshot = { content_hash: 'H1', design_payload: { items: [{ uniqueId: 1, categoryId: 'sink', name: '싱크대' }] }, bom_payload: { materials: [] } };
   await withFetch((u) => {
     if (/\/design_renders\?/.test(u) && !/kind=eq\./.test(u)) return json(ROWS);
+    if (/\/design_renders\?/.test(u) && /kind=eq\.layout/.test(u)) return json([{ item_unique_id: 1, path: 'D1/1/layout.svg', width: 1200, height: 800, camera: { snapshot: 'H1' }, created_at: '2026-12-02T01:00:00Z' }]);
     if (/\/design_renders\?/.test(u)) return json([{ item_unique_id: 1, path: 'D1/1/iso.svg', width: 1400, height: 900, camera: { snapshot: 'H1' }, created_at: '2026-12-02T01:00:00Z' }]);
     return null;
   }, async () => {
     const out = await docPayloadOf(ENV, { docType: 'customer_confirmation', snapshot, designId: 'D1', prevRev: false });
-    assert.deepEqual(Object.keys(out).sort(), ['iso_renders', 'photo_renders']);
-    assert.deepEqual(out.photo_renders, [
-      { path: 'D1/1/photo-2-2.jpg', width: 1440, height: 1920 },
-      { path: 'D1/1/photo-2-10.jpg', width: 1920, height: 1440 },
-    ]);
+    assert.deepEqual(Object.keys(out).sort(), ['iso_renders', 'layout_renders', 'photo_renders']);
+    // 2026-12-07 대표님 「플래너에서 고른 연출컷 1장 고른 것만」 — 보낸 차례로 첫 장만
+    assert.deepEqual(out.photo_renders, [{ path: 'D1/1/photo-2-2.jpg', width: 1440, height: 1920 }]);
+    assert.deepEqual(out.layout_renders.map((r) => r.path), ['D1/1/layout.svg']);
   });
   await withFetch((u) => (/\/design_renders\?/.test(u) ? json([]) : null), async () => {
     const out = await docPayloadOf(ENV, { docType: 'customer_confirmation', snapshot, designId: 'D1', prevRev: false });
     assert.equal('photo_renders' in out, false);
+    assert.equal('layout_renders' in out, false, '배치 평면이 없으면 칸 없음');
   });
 });
 
@@ -106,4 +108,32 @@ test('확인서 인쇄 — 입체도 · 연출 사진 서명 주소, 「연출 �
   // 사진이 없는 확인서 — 칸째 없다
   const none = renderCustomerConfirmation({ ...doc, render_payload: { quote: { items: [] } } }, snapshot, { toolbar: false, renderUrls: new Map() });
   assert.equal(none.includes('>연출 사진<'), false);
+});
+
+test('확인서 외관 도면 (2026-12-07 「설계도면도 고객확인서에」) — 배치 평면 → 품목마다 정면도 + 플래너 입체도, 코너 품목은 입체도만 · 연출 사진 한 장은 한 칸 너비', () => {
+  const doc = {
+    id: 'DOC1', doc_type: 'customer_confirmation', rev: 1, doc_no: 'CC-1', status: 'issued', created_at: '2026-12-07T01:00:00Z',
+    render_payload: {
+      quote: { items: [] },
+      iso_renders: [{ item_index: 0, path: 'D1/1/iso-0.svg' }, { item_index: 1, path: 'D1/1/iso-1.svg' }],
+      layout_renders: [{ path: 'D1/1/layout.svg' }],
+      photo_renders: [{ path: 'D1/1/photo.jpg' }],
+    },
+  };
+  const item = { ...ef.sink3000(), labelName: '싱크대' };
+  const corner = { ...ef.lShape(), labelName: 'ㄱ자' };
+  const snapshot = { rev: 1, item_count: 2, design_payload: { items: [item, corner] }, bom_payload: { materials: [] } };
+  const urls = new Map([['D1/1/iso-0.svg', 'https://x/iso.svg'], ['D1/1/iso-1.svg', 'https://x/iso-corner.svg'], ['D1/1/layout.svg', 'https://x/layout.svg'], ['D1/1/photo.jpg', 'https://x/p.jpg']]);
+  const html = renderCustomerConfirmation(doc, snapshot, { toolbar: false, renderUrls: urls });
+  const at = (s) => html.indexOf(s);
+  assert.ok(at('배치 평면 (mm)') > at('외관 도면'), '배치 평면');
+  assert.ok(at('싱크대 · 정면도 (mm)') > at('배치 평면 (mm)'), '배치 평면 다음 정면도');
+  assert.ok(at('싱크대 · 입체도 (mm)') > at('싱크대 · 정면도 (mm)'), '정면도 다음 플래너 입체도');
+  assert.ok(html.includes('https://x/iso.svg') && html.includes('<svg'), '서버 정면도 SVG + 플래너 입체도 그림');
+  assert.ok(html.includes('https://x/iso-corner.svg') && !html.includes('ㄱ자 · 정면도'), '코너 품목은 플래너 입체도만');
+  assert.equal((html.match(/ㄱ자 · 입체도/g) || []).length, 1);
+  assert.match(html, /grid-template-columns:repeat\(1,1fr\)/, '연출 사진 한 장은 한 칸');
+  // 배치 평면 서명이 없으면 그 그림만 빠진다 · 입체도가 없으면 정면도만 (예전과 같다)
+  const bare = renderCustomerConfirmation(doc, snapshot, { toolbar: false, renderUrls: new Map() });
+  assert.ok(!bare.includes('배치 평면') && bare.includes('싱크대 · 정면도 (mm)') && !bare.includes('싱크대 · 입체도'));
 });
