@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { collectPhotos } from '../src/work-order-data.js';
 import { docPayloadOf, resolvePrintAssets } from '../src/documents.js';
-import { renderCustomerConfirmation } from '../src/templates/customer-confirmation.js';
+import { renderCustomerConfirmation, partsRowsOf } from '../src/templates/customer-confirmation.js';
 import * as ef from './fixtures/elevation.js';
 
 const ENV = { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'service' };
@@ -68,15 +68,13 @@ test('확인서 발행 — 외관 입체도와 함께 연출 사진을 고정 (p
     return null;
   }, async () => {
     const out = await docPayloadOf(ENV, { docType: 'customer_confirmation', snapshot, designId: 'D1', prevRev: false });
-    assert.deepEqual(Object.keys(out).sort(), ['iso_renders', 'layout_renders', 'photo_renders']);
+    assert.deepEqual(Object.keys(out).sort(), ['iso_renders', 'photo_renders'], '배치 평면(탑뷰)은 싣지 않는다 (2026-12-07 「탑뷰는 필요 없음」)');
     // 2026-12-07 대표님 「플래너에서 고른 연출컷 1장 고른 것만」 — 보낸 차례로 첫 장만
     assert.deepEqual(out.photo_renders, [{ path: 'D1/1/photo-2-2.jpg', width: 1440, height: 1920 }]);
-    assert.deepEqual(out.layout_renders.map((r) => r.path), ['D1/1/layout.svg']);
   });
   await withFetch((u) => (/\/design_renders\?/.test(u) ? json([]) : null), async () => {
     const out = await docPayloadOf(ENV, { docType: 'customer_confirmation', snapshot, designId: 'D1', prevRev: false });
     assert.equal('photo_renders' in out, false);
-    assert.equal('layout_renders' in out, false, '배치 평면이 없으면 칸 없음');
   });
 });
 
@@ -110,13 +108,13 @@ test('확인서 인쇄 — 입체도 · 연출 사진 서명 주소, 「연출 �
   assert.equal(none.includes('>연출 사진<'), false);
 });
 
-test('확인서 외관 도면 (2026-12-07 「설계도면도 고객확인서에」) — 배치 평면 → 품목마다 정면도 + 플래너 입체도, 코너 품목은 입체도만 · 연출 사진 한 장은 한 칸 너비', () => {
+test('확인서 외관 도면 (2026-12-07) — 탑뷰 없음 · 품목마다 정면도 + 작업지시서와 같은 플래너 입체도, 코너 품목은 입체도만 · 연출 사진 한 장은 한 칸 너비', () => {
   const doc = {
     id: 'DOC1', doc_type: 'customer_confirmation', rev: 1, doc_no: 'CC-1', status: 'issued', created_at: '2026-12-07T01:00:00Z',
     render_payload: {
       quote: { items: [] },
       iso_renders: [{ item_index: 0, path: 'D1/1/iso-0.svg' }, { item_index: 1, path: 'D1/1/iso-1.svg' }],
-      layout_renders: [{ path: 'D1/1/layout.svg' }],
+      layout_renders: [{ path: 'D1/1/layout.svg' }], // 오늘 낮에 낸 확인서에는 있을 수 있다 — 그려도 싣지 않는다
       photo_renders: [{ path: 'D1/1/photo.jpg' }],
     },
   };
@@ -126,14 +124,38 @@ test('확인서 외관 도면 (2026-12-07 「설계도면도 고객확인서에�
   const urls = new Map([['D1/1/iso-0.svg', 'https://x/iso.svg'], ['D1/1/iso-1.svg', 'https://x/iso-corner.svg'], ['D1/1/layout.svg', 'https://x/layout.svg'], ['D1/1/photo.jpg', 'https://x/p.jpg']]);
   const html = renderCustomerConfirmation(doc, snapshot, { toolbar: false, renderUrls: urls });
   const at = (s) => html.indexOf(s);
-  assert.ok(at('배치 평면 (mm)') > at('외관 도면'), '배치 평면');
-  assert.ok(at('싱크대 · 정면도 (mm)') > at('배치 평면 (mm)'), '배치 평면 다음 정면도');
-  assert.ok(at('싱크대 · 입체도 (mm)') > at('싱크대 · 정면도 (mm)'), '정면도 다음 플래너 입체도');
+  assert.ok(!html.includes('배치 평면') && !html.includes('https://x/layout.svg'), '탑뷰는 싣지 않는다');
+  assert.ok(at('싱크대 · 정면도 (mm)') > at('외관 도면'), '정면도');
+  assert.ok(at('싱크대 · 입체도 (작업지시서와 같은 그림 · mm)') > at('싱크대 · 정면도 (mm)'), '정면도 다음 플래너 입체도');
   assert.ok(html.includes('https://x/iso.svg') && html.includes('<svg'), '서버 정면도 SVG + 플래너 입체도 그림');
   assert.ok(html.includes('https://x/iso-corner.svg') && !html.includes('ㄱ자 · 정면도'), '코너 품목은 플래너 입체도만');
   assert.equal((html.match(/ㄱ자 · 입체도/g) || []).length, 1);
   assert.match(html, /grid-template-columns:repeat\(1,1fr\)/, '연출 사진 한 장은 한 칸');
-  // 배치 평면 서명이 없으면 그 그림만 빠진다 · 입체도가 없으면 정면도만 (예전과 같다)
+  // 입체도가 없으면 정면도만 (예전과 같다)
   const bare = renderCustomerConfirmation(doc, snapshot, { toolbar: false, renderUrls: new Map() });
-  assert.ok(!bare.includes('배치 평면') && bare.includes('싱크대 · 정면도 (mm)') && !bare.includes('싱크대 · 입체도'));
+  assert.ok(bare.includes('싱크대 · 정면도 (mm)') && !bare.includes('싱크대 · 입체도'));
+});
+
+test('확인서 설비 · 철물 (2026-12-07 「싱크볼 경첩 등 부자재 품목도 같이」) — 고른 설비 상품 + 철물 수량을 같은 것끼리 더해 금액 없이, 없으면 칸 없음', () => {
+  const doc = { id: 'DOC1', doc_type: 'customer_confirmation', rev: 1, doc_no: 'CC-1', status: 'issued', created_at: '2026-12-07T01:00:00Z', render_payload: { quote: { items: [] } } };
+  const item = { ...ef.sink3000(), labelName: '싱크대', specs: { fixtureParts: [{ slot: 'sink', name: '백조 사각볼 SQ850', vendor: '백조씽크' }, { slot: 'faucet', name: '원홀 수전', option: '크롬' }, { slot: 'bogus', name: 'x' }] } };
+  const snapshot = {
+    rev: 1, item_count: 1, design_payload: { items: [item] }, bom_payload: { materials: [] },
+    hardware_payload: { hardware: [
+      { category: '경첩', item: '댐핑 경첩', spec: '110°', unit: 'ea', qty: 4, price: 3000 },
+      { category: '경첩', item: '댐핑 경첩', spec: '110°', unit: 'ea', qty: 6, price: 3000 },
+      { category: '레일', item: '문주 댐핑 언더레일', spec: '450', unit: 'set', qty: 3 },
+    ] },
+  };
+  const { fixtures, hardware } = partsRowsOf(snapshot);
+  assert.deepEqual(fixtures.map((r) => [r.kind, r.text]), [['싱크볼', '백조 사각볼 SQ850'], ['수전', '원홀 수전 (크롬)']]);
+  assert.deepEqual(hardware.map((r) => [r.kind, r.text]), [['경첩', '댐핑 경첩 110°'], ['레일', '문주 댐핑 언더레일 450']]);
+  assert.match(hardware[0].qty, /^10/);
+  const html = renderCustomerConfirmation(doc, snapshot, { toolbar: false, renderUrls: new Map() });
+  assert.ok(html.indexOf('설비 · 철물') > html.indexOf('외관 도면'), '외관 도면 다음');
+  assert.ok(html.includes('백조 사각볼 SQ850') && html.includes('댐핑 경첩 110°'));
+  const part = html.slice(html.indexOf('설비 · 철물'), html.indexOf('</table>', html.indexOf('설비 · 철물')));
+  assert.ok(!part.includes('3,000') && !/\d원/.test(part) && !html.includes('백조씽크'), '금액 · 공급 회사는 싣지 않는다');
+  const none = renderCustomerConfirmation(doc, { ...snapshot, design_payload: { items: [ef.sink3000()] }, hardware_payload: null }, { toolbar: false, renderUrls: new Map() });
+  assert.equal(none.includes('설비 · 철물'), false);
 });

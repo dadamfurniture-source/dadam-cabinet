@@ -233,9 +233,7 @@ export async function docPayloadOf(env, { docType, snapshot, designId, body = {}
     //   2026-12-07 대표님 「플래너에서 고른 연출컷 1장 고른 것만」 — 첫 장(보낸 차례)만 고정
     const photos = collect ? (await take('photo', items, by)).filter((r) => r && r.path) : await collectPhotos(env, designId, by);
     if (photos.length) out.photo_renders = photos.slice(0, CONFIRM_PHOTO_MAX).map((r) => ({ path: r.path, width: r.width || null, height: r.height || null }));
-    // 배치 평면 (2026-12-07 대표님 「설계도면도 고객확인서에」 — 정면도 · 입체도 · 배치 평면) — 이 판의 그림이 있을 때만 (다른 판 표시는 고객 문서에 안 싣는다)
-    const layout = await take('layout', items, by);
-    if (layout.some((r) => r && r.path)) out.layout_renders = layout.filter((r) => r && r.path);
+    // 배치 평면은 싣지 않는다 (2026-12-07 넣었다가 같은 날 대표님 「탑뷰는 필요 없음」으로 뺌)
   }
   if (docType === 'installation_order') {
     // 정면 렌더도 발행 때 고정 (2026-11-05 사장님 C · E — 설치 지시서에도 그림). 없으면 빈 목록
@@ -640,9 +638,9 @@ export async function resolvePrintAssets(env, doc) {
   const rp = doc && doc.render_payload;
   // 그림을 싣는 문서 — 작업지시서 · 설치 · 철거 · 납품 지시서. 고객 확인서는 외관 입체도(iso_renders)만 (2026-12-02)
   if (doc && doc.doc_type === 'customer_confirmation') {
-    // 외관 입체도 + 연출 사진 (2026-12-02) + 배치 평면 (2026-12-07)
+    // 외관 입체도 + 연출 사진 (2026-12-02). 배치 평면은 싣지 않는다 (2026-12-07 대표님 「탑뷰는 필요 없음」)
     const own = (v) => (Array.isArray(v) ? v : []);
-    const iso = rp ? [...own(rp.iso_renders), ...own(rp.layout_renders), ...own(rp.photo_renders)] : [];
+    const iso = rp ? [...own(rp.iso_renders), ...own(rp.photo_renders)] : [];
     const isoPaths = iso.map((r) => r && r.path).filter((p) => typeof p === 'string' && p);
     if (isoPaths.length === 0) return { renderUrls: new Map() };
     try {
