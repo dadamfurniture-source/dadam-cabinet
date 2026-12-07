@@ -133,6 +133,8 @@
     stageBack: '단계는 앞으로만 갑니다.',
     stageNo: '그만두기',
     orderNotSynced: '영업 사원 수주는 옮기지 못했습니다 — 영업 사원에게 알려 주세요.',
+    // 잔금이 남아 일부러 「설치 중」에 둔 것 — 고장처럼 읽히지 않게 (2026-12-07 6차 리허설)
+    orderBalanceDue: '잔금이 남아 영업 사원 수주는 「설치 중」에 둡니다. 영업 사원이 잔금을 받으면 완료로 바꿉니다.',
     customer: '고객',
     phone: '전화',
     address: '설치 주소',
@@ -947,10 +949,14 @@
     return '/factory/production-requests/' + encodeURIComponent(id);
   }
 
-  /** 끝난 뒤 한 줄 — 영업 사원 수주를 못 옮겼으면(order_synced false) 알려 달라는 말을 붙인다 (까닭 코드는 적지 않는다) */
+  /**
+   * 끝난 뒤 한 줄 — 영업 사원 수주를 못 옮겼으면(order_synced false) 알려 달라는 말을 붙인다 (까닭 코드는 적지 않는다).
+   * 잔금이 남아 일부러 완료로 옮기지 않은 것(order_reason balance_due)은 그 뜻을 적는다 (2026-12-07 6차 리허설)
+   */
   function doneText(text, data) {
     var d = data && typeof data === 'object' ? data : {};
-    return d.order_synced === false ? text + ' ' + TEXT.orderNotSynced : text;
+    if (d.order_synced !== false) return text;
+    return text + ' ' + (d.order_reason === 'balance_due' ? TEXT.orderBalanceDue : TEXT.orderNotSynced);
   }
 
   /** 진행 단계 — 물은 뒤 POST stage { stage } → 다시 읽는다. 409 는 서버 글을 그 줄에 */
