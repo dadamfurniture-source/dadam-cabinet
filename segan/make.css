@@ -882,6 +882,158 @@
   gap: 8px;
 }
 
+/* ── 「프로젝트로 잇기」 시트 (segan/render-attach.js — SeganShell.sheet). 갈래 단추는 셸의 .cl-seg ── */
+.ra {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ra .cl-seg {
+  margin: 0;
+}
+
+.ra .cl-seg button {
+  font: inherit;
+  font-size: 13px;
+  word-break: keep-all;
+}
+
+.ra .cl-seg button:focus-visible,
+.ra-row:focus-within {
+  outline: 2px solid var(--v5-tan);
+  outline-offset: -2px;
+}
+
+.ra-pane,
+.ra-form,
+.ra-result {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ra-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--v5-line);
+  list-style: none;
+}
+
+/* 프로젝트 한 줄 — 고른 줄은 라디오 표시 + 굵은 이름 (색만으로 알리지 않는다) */
+.ra-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--v5-line);
+  cursor: pointer;
+}
+
+.ra-row input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--v5-ink);
+}
+
+.ra-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ra-row-text b {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ra-row input:checked + .ra-row-text b {
+  font-weight: 500;
+}
+
+.ra-row-text small {
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 300;
+  color: var(--mk-dim, var(--v5-ink-60));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 넣기 단추 — 목록을 넘겨도 아래에 붙는다 */
+.ra-foot {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 0 4px;
+  border-top: 1px solid var(--v5-line);
+  /* 시트(유리) 위에 붙는 줄 — 시트와 같은 빛의 불투명 바탕 */
+  background: var(--v5-glass-solid);
+}
+
+.ra-form .ra-foot {
+  position: static;
+  padding-top: 4px;
+  border-top: 0;
+  background: none;
+}
+
+.ra-head {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+
+.ra-head:focus {
+  outline: none;
+}
+
+.ra-sub {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 300;
+  color: var(--mk-dim, var(--v5-ink-60));
+}
+
+.ra-skips {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: -6px 0 0;
+  padding: 0 0 0 18px;
+  font-size: 13.5px;
+  font-weight: 300;
+  line-height: 1.6;
+}
+
+.ra-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ra-acts .mk-btn {
+  flex: 1 1 auto;
+}
+
+.ra-keep {
+  padding-top: 12px;
+  border-top: 1px solid var(--v5-line);
+}
+
 /* ── ④ 상담 신청 (consult.html) ── */
 .mk-back {
   display: inline-flex;

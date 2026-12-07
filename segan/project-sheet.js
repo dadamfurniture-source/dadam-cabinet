@@ -1951,8 +1951,50 @@
     return O && O.handle && typeof O.handle.close === 'function' ? O.handle.close() : null;
   }
 
+  // ── 주소로 열기 — me.html#<화면>?project=<번호> (연출컷 결과의 「프로젝트 열기」 — segan/render-attach.js) ──
+  //   이 파일은 me.js 보다 먼저 실린다. ?project= 를 떼고 화면 이름만 남겨 두면 me.js 가 그 화면을 열고,
+  //   프로젝트 목록이 온 뒤(segan/partner-projects.js 가 서버 주소 · 로그인을 안다) 그 프로젝트 한 건 창을 연다.
+  //   번호는 주소에 남기지 않는다 — 새로 고치거나 뒤로 가도 창이 다시 열리지 않는다. 목록이 오지 않으면(구성원이 아님) 그만둔다
+  var LINK_RE = /^#([a-z][a-z0-9-]*)\?project=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+  var LINK_WAIT_MS = 20000;
+  var LINK_TICK_MS = 200;
+
+  /** 주소의 ?project= 번호 — 있으면 주소에서 떼고 돌려준다 (없으면 '') */
+  function takeLink() {
+    var m = LINK_RE.exec(String(window.location.hash || ''));
+    if (!m) return '';
+    try {
+      window.history.replaceState(
+        window.history.state,
+        '',
+        window.location.pathname + window.location.search + '#' + m[1]
+      );
+    } catch {
+      // 주소를 못 고쳐도 창은 연다
+    }
+    return m[2].toLowerCase();
+  }
+
+  /** 프로젝트 목록이 오면 그 프로젝트 창을 연다 (LINK_WAIT_MS 까지 기다린다) */
+  function openWhenReady(id) {
+    var until = Date.now() + LINK_WAIT_MS;
+    var tick = function () {
+      var pp = PP();
+      if (canOpen() && pp.state && pp.state.data) {
+        open(id);
+        return;
+      }
+      if (Date.now() < until) window.setTimeout(tick, LINK_TICK_MS);
+    };
+    tick();
+  }
+
+  var linked = takeLink();
+  if (linked) openWhenReady(linked);
+
   window.SeganProjectSheet = {
     TEXT: TEXT,
+    LINK_RE: LINK_RE,
     state: S,
     whenText: whenText,
     quoteText: quoteText,

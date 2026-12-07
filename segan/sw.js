@@ -82,6 +82,7 @@ const SHELL = [
   versioned(SCOPE + 'customer.js'),
   versioned(SCOPE + 'make.css'),
   versioned(SCOPE + 'make.js'),
+  versioned(SCOPE + 'render-attach.js'), // 만들기 결과 — 「프로젝트로 잇기」 시트 (업체 계정)
   versioned(SCOPE + 'consult.js'),
   versioned(SCOPE + 'regions.js'),
   versioned(SCOPE + 'push.js'),
