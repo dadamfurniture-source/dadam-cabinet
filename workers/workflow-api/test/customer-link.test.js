@@ -311,16 +311,18 @@ test('공개 화면 — 모양 · 가린 이름 · 단계 띠 · 실측 / 설치
   assert.deepEqual(Object.keys(d).sort(), ['company', 'confirmations', 'link_until', 'project', 'reports', 'schedules', 'steps']);
   assert.deepEqual(d.company, { name: '가나 팩토리' });
   assert.deepEqual(d.project, { title: '예시 주방', stage: 'order', stage_label: '수주', customer_name_masked: '홍*동' });
-  assert.deepEqual(d.steps, stepsOf('order'));
+  // 고객 단계 띠 — 업체 띠를 고객 말로 (2026-12-07 D3). 수주가 생산 중이면 「제작」
   assert.deepEqual(
     d.steps.map((s) => [s.key, s.label, s.done, s.current]),
     [
       ['consult', '상담', true, false],
-      ['render', '연출컷', true, false],
+      ['measure', '실측', true, false],
       ['design', '설계', true, false],
-      ['quote', '견적', true, false],
-      ['order', '수주', true, true],
-      ['installed', '시공 완료', false, false],
+      ['quote', '확인서', true, false],
+      ['contract', '계약', true, false],
+      ['make', '제작', true, true],
+      ['install', '설치', false, false],
+      ['done', '완료', false, false],
     ]
   );
   assert.deepEqual(d.schedules.measure, { scheduled_at: '2026-12-10T05:00:00.000Z' });
