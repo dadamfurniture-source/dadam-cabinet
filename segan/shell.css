@@ -48,6 +48,10 @@
      이 값은 motion.js 를 싣지 않은 화면 · linear() 를 모르는 브라우저의 대신 곡선 (CLAUDE.md 「SEGAN 모션 규칙」) */
   --sg-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --sg-spring-ms: 520ms;
+
+  /* 영업 파랑 — 업무 달력(.cal)의 「영업」 색. 출처 태그 「영업 의뢰」(.src-tag--sales)도 같이 쓰려고 여기 둔다.
+     달력의 나머지 색과 한 묶음으로 색각 검사를 통과한 값이다 — 바꾸면 다시 검사한다 (.cal 의 설명) */
+  --cal-sales: #2f6fb0;
 }
 
 *,
@@ -372,6 +376,46 @@ a.sg-notes-row:active {
   margin: 8px 0;
   color: var(--v5-ink-55);
   font-size: 14px;
+}
+
+/* 출처 태그 — 그 일이 어디서 들어왔나: 「연출컷 상담」(황갈) · 「영업 의뢰」(파랑). SeganShell.sourceTag 가 그린다
+   (프로젝트 목록 줄 · 「새로 생긴 일」 소식 · 알림함 — 2026-12-07 대표님 「연출컷 상담 / 영업 제작 의뢰 색 구분」).
+   글자는 늘 잉크색이다 — 황갈 글자는 흰 바탕에서 대비 4.0:1 로 모자란다. 색은 테두리 + 왼쪽 띠에만.
+   색만으로 가르지 않는다: 글자가 곧 이름이다. 각진 모서리 · 그림자 없음. 한 줄로만 (좁은 폭에서 태그 안이 꺾이지 않는다) */
+.src-tag {
+  display: inline-block;
+  flex: none;
+  padding: 0 6px 0 5px;
+  border: 1px solid var(--v5-line-25);
+  border-left-width: 3px;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 400;
+  line-height: 18px;
+  letter-spacing: 0;
+  color: var(--v5-ink);
+  white-space: nowrap;
+  vertical-align: 1px;
+}
+
+.src-tag--render {
+  border-color: var(--v5-tan);
+}
+
+.src-tag--sales {
+  border-color: var(--cal-sales);
+}
+
+/* 프로젝트 목록 줄 — 이름 아래 한 줄 (이름은 한 줄 말줄임이라 옆에 두지 않는다) */
+.me-c-main > .src-tag {
+  align-self: flex-start;
+  margin: 2px 0;
+}
+
+/* 알림함 — 제목 옆. 제목이 길면 태그 · 「새」가 다음 줄로 내려간다 */
+.sg-notes-top:has(.src-tag) {
+  flex-wrap: wrap;
+  row-gap: 4px;
 }
 
 /* 「알림 꺼짐」 띠 — 알림함 맨 위 · 마이페이지 TODAY WORK 맨 위 */
@@ -1141,7 +1185,7 @@ a.sg-row.ad-row::after {
    종류 색 다섯은 흰 바탕에서 모든 짝이 색각 검사를 통과한 값이다 (영업 · 설계 · 생산 · 설치 · A/S) — 바꾸면 다시 검사한다.
    색만으로 가리지 않는다: 단추 · 줄에는 이름이 있고, 폰 월 달력의 네모는 종류마다 자리가 정해져 있다 */
 .cal {
-  --cal-sales: #2f6fb0;
+  /* --cal-sales 는 :root 에 있다 (출처 태그와 같이 쓴다) */
   --cal-design: #8a7ff4;
   --cal-make: #c96a2b;
   --cal-install: #1f9a86;
@@ -6724,6 +6768,11 @@ a.ch-row:focus-visible .ch-label {
 .pj-status > .mk-note,
 .pj-status > .mk-error {
   margin: 10px 0 0;
+}
+
+/* 고객 링크 칸 — 안내 글 바로 아래의 주소 칸 (안내 글과 붙지 않게) */
+.pj-clink > .mk-input {
+  margin-top: 14px;
 }
 
 .pj-held {

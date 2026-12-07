@@ -13,6 +13,7 @@ import { esc, num } from './html.js';
 import { unitNameOf } from '../hardware-units.js';
 import { moduleCadSvg } from './cad-views.js';
 import { hardwareShownOf } from '../hardware-names.js';
+import { hasDoorOption, isDoorRow } from '../module-doors.js';
 
 const FRONT_RE = /^(도어|서랍도어)$/;
 
@@ -57,11 +58,31 @@ function tally(list) {
 }
 
 /**
- * 모듈 카드 표 — 색상 · 부재 · 목찬넬 따내기 · 다리발 / 좌대 · 철물 · 전기 · 가전
- * @param {{rows:object[], hardware:object[], mod:object|null, colorName:(code:string)=>string, suppliers?:object|null}} o
- *   suppliers — 회사를 모르는 철물의 주문 거래처 (발행 때 고정, 2026-11-21) — 「거래처 품명」으로
+ * 합친 도어 (키큰장 단) · 나눈 도어 (붙박이장) 모듈의 「도어 · 경첩」 줄 (2026-12-07 대표님 — 엔진 extractors.js bomTallDoorMergeOf · bomWardrobeDoorSplitOf).
+ *   새 틀 카드는 철물을 수량으로만 모아 적어 비고가 안 보인다 — 엔진이 도어 행 · 경첩 행 비고에 적은 것
+ *   (「합친 도어 (2단) · 푸쉬」 · 「합친 도어 — 단 이음 자리 경첩 확인」 · 「나눈 도어 — 아래 도어」)을 그대로 옮긴다. 치수 · 자리는 새로 셈하지 않는다.
+ *   합쳐져 도어가 없는 단(doorMerge.role 'none' · 그 모듈에 도어 행이 없다)은 그 사실 한 줄.
+ *   값이 없는 모듈은 null — 줄이 생기지 않는다 (예전 카드 그대로).
+ * @param {object|null} designModule 동결 설계의 모듈 (doorMerge · doorSplit 을 실은 것)
+ * @returns {string[]|null} 줄마다 HTML
  */
-export function moduleInfoRows({ rows, hardware, mod, colorName, suppliers = null }) {
+export function doorOptionLines({ rows, hardware, designModule }) {
+  if (!hasDoorOption(designModule)) return null;
+  const doors = rows.filter(isDoorRow);
+  const lines = doors.map((m) => `도어 ${num(m.w)}×${num(m.h)} × ${num(m.qty)}${m.note ? ` — ${esc(m.note)}` : ''}`);
+  for (const h of hardware) if (h && h.category === '경첩') lines.push(`경첩 ${esc(h.spec || '')} × ${num(h.qty)}${h.note ? ` — ${esc(h.note)}` : ''}`);
+  const role = designModule.doorMerge && designModule.doorMerge.role;
+  if (role === 'none' && rows.length && !doors.length) lines.push('합친 도어 — 이 단에는 도어 · 경첩을 달지 않는다 (구간 맨 아래 단의 도어가 이 단 앞까지 덮는다)');
+  return lines.length ? lines : null;
+}
+
+/**
+ * 모듈 카드 표 — 색상 · 부재 · 목찬넬 따내기 · 다리발 / 좌대 · 철물 · 전기 · 가전 (+ 합친 · 나눈 도어 모듈은 「도어 · 경첩」)
+ * @param {{rows:object[], hardware:object[], mod:object|null, colorName:(code:string)=>string, suppliers?:object|null, designModule?:object|null}} o
+ *   suppliers — 회사를 모르는 철물의 주문 거래처 (발행 때 고정, 2026-11-21) — 「거래처 품명」으로
+ *   designModule — 동결 설계의 그 모듈 (합친 · 나눈 도어 값이 있을 때만 줄이 하나 더 생긴다 — doorOptionLines)
+ */
+export function moduleInfoRows({ rows, hardware, mod, colorName, suppliers = null, designModule = null }) {
   const body = [...new Set(rows.filter((m) => m.partClass === '본체' && m.color).map((m) => m.color))];
   const doorCodes = [...new Set(rows.filter((m) => FRONT_RE.test(String(m.part || '')) || m.partClass === '도어').map((m) => m.finishCode || m.color).filter(Boolean))];
   const back = [...new Set(rows.filter((m) => m.partClass === '뒷판' && m.color).map((m) => m.color))];
@@ -82,9 +103,11 @@ export function moduleInfoRows({ rows, hardware, mod, colorName, suppliers = nul
   const isElec = (h) => h.category === '전기';
   const metal = tally(hardware.filter((h) => !isElec(h) && h.category !== '다리발').map((h) => ({ key: `${esc(h.category || '')} ${esc(hardwareShownOf(h, suppliers).item)}${h.spec && h.spec !== '-' ? ` ${esc(h.spec)}` : ''}`, qty: Number(h.qty) || 0, unit: h.unit })));
   const elec = tally(hardware.filter(isElec).map((h) => ({ key: `${esc(h.item || '')}${h.spec && h.spec !== '-' ? ` ${esc(h.spec)}` : ''}`, qty: Number(h.qty) || 0, unit: h.unit })));
+  const doorLines = doorOptionLines({ rows, hardware, designModule });
   return [
     ['색상', color || '<span class="muted">—</span>'],
     ['부재', parts.length ? parts.join('<br>') : '<span class="muted">—</span>'],
+    ...(doorLines ? [['도어 · 경첩', doorLines.join('<br>')]] : []),
     ['목찬넬 따내기', notches.length ? notches.map(esc).join('<br>') : '<span class="muted">없음</span>'],
     ['다리발 · 좌대', support || '<span class="muted">없음</span>'],
     ['철물', metal.length ? metal.join('<br>') : '<span class="muted">없음</span>'],
@@ -122,6 +145,11 @@ export function assemblyCards(ctx) {
     keys.push(k);
   }
   for (const k of specMods.keys()) if (!labelOf.has(k)) { labelOf.set(k, { module: '', item: specMods.get(k).item }); keys.push(k); }
+  // 동결 설계의 모듈 — 자재 행 moduleKey (품목 차례-모듈 id) 로 찾는다 (합친 · 나눈 도어 값을 읽는다)
+  const designMods = new Map();
+  (Array.isArray(ctx.items) ? ctx.items : []).forEach((item, i) => (Array.isArray(item && item.modules) ? item.modules : []).forEach((m) => {
+    if (m && m.id !== undefined && m.id !== null && String(m.id) !== '') designMods.set(`${i}-${m.id}`, m);
+  }));
   const colorName = (code) => {
     const s = ctx.swatchByCode && ctx.swatchByCode.get(code);
     return s && s.color_name && s.color_name !== code ? `${s.color_name} (${code})` : code;
@@ -134,7 +162,7 @@ export function assemblyCards(ctx) {
     const svg = mod ? moduleCadSvg(mod) : '';
     const lab = labelOf.get(k);
     const size = mod && mod.box ? `몸통 ${num(mod.box.W)} × ${num(mod.box.H)} × ${num(mod.box.D)} · ${num(mod.box.T)}T` : '';
-    const info = moduleInfoRows({ rows, hardware, mod, colorName, suppliers: ctx.hardwareSuppliers }).map(([h, d]) => `<tr><th>${esc(h)}</th><td>${d}</td></tr>`).join('');
+    const info = moduleInfoRows({ rows, hardware, mod, colorName, suppliers: ctx.hardwareSuppliers, designModule: designMods.get(k) || null }).map(([h, d]) => `<tr><th>${esc(h)}</th><td>${d}</td></tr>`).join('');
     return `<div class="asm-card"><h3>${esc(lab.module || k)} <small>${esc(lab.item)}${size ? ` · ${esc(size)}` : ''}</small></h3><div class="asm-3d">${svg || '<div class="ph">조립 명세 없음 — 플래너에서 다시 보내 주세요</div>'}</div><table>${info}</table></div>`;
   });
   if (!cards.length) return '';

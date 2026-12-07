@@ -16,6 +16,13 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const CODE = read('segan/notifications.js');
+/** 셸의 출처 태그 도우미 — shell.js 의 그 함수 그대로 (셸을 통째로 올리지 않고 그 두 덩이만 읽는다) */
+const SOURCE_TAG = (() => {
+  const shell = read('segan/shell.js').replace(/\r\n/g, '\n');
+  const label = /\n {2}var SOURCE_LABEL = [^;]+;/.exec(shell)[0];
+  const fn = /\n {2}function sourceTag\(source\) \{[\s\S]*?\n {2}\}/.exec(shell)[0];
+  return new Function(label + fn + '\nreturn sourceTag;')();
+})();
 const WORK = 'https://work.example.workers.dev';
 const NOW = Date.parse('2026-12-03T12:00:00+09:00');
 const ago = (min) => new Date(NOW - min * 60000).toISOString();
@@ -60,6 +67,7 @@ function setup({
   status = { eligible: true, devices: 1 },
   readReply = null,
   inbox = false,
+  sourceTag = SOURCE_TAG, // false 면 옛 셸(도우미 없음)
 } = {}) {
   document.head.innerHTML = '';
   document.body.innerHTML =
@@ -114,6 +122,7 @@ function setup({
       },
     },
   };
+  if (sourceTag) window.SeganShell.sourceTag = sourceTag;
   jest.spyOn(Date, 'now').mockReturnValue(NOW);
   new Function(CODE)();
   return calls;
@@ -180,6 +189,51 @@ describe('알림함', () => {
     expect(rows[0].querySelector('a').getAttribute('href')).toBe('/segan/me.html#p-make');
     expect(rows[1].querySelector('a')).toBeNull();
     expect(document.querySelector('.sg-notes b, .sg-notes script')).toBeNull();
+  });
+
+  test('출처 태그 — 서버 source 가 있는 알림만 제목 옆에: 연출컷 상담 · 영업 의뢰 (2026-12-07 대표님, SeganShell.sourceTag)', async () => {
+    const items = [
+      { ...ITEMS[0], source: 'sales' },
+      { ...ITEMS[1], url: '/segan/me.html#p-consult', source: 'render' },
+      ITEMS[2], // 값이 없다 (칸 자체가 없다)
+      { ...ITEMS[2], id: id(4), title: '모르는 출처', source: 'phone' },
+    ];
+    setup({ list: { ready: true, unread: 2, items } });
+    await settle();
+    click(bell());
+    await settle();
+    const rows = [...document.querySelectorAll('.sg-notes li')];
+    expect(
+      rows.map((li) => {
+        const t = li.querySelector('.src-tag');
+        return [
+          li.querySelector('strong').textContent,
+          t ? [t.getAttribute('data-source'), t.textContent] : null,
+        ];
+      })
+    ).toEqual([
+      ['새 제작 의뢰', ['sales', '영업 의뢰']],
+      ['새 상담 <배정>', ['render', '연출컷 상담']],
+      ['사업자등록증 확인', null],
+      ['모르는 출처', null],
+    ]);
+    // 자리 — 제목 줄(.sg-notes-top) 안, 제목 뒤 · 「새」 앞. 줄 링크 안이라 화면 읽기가 제목과 같이 읽는다
+    expect([...rows[0].querySelector('.sg-notes-top').children].map((el) => el.className || el.tagName)).toEqual([
+      'STRONG',
+      'src-tag src-tag--sales',
+      'sg-notes-new',
+    ]);
+    expect(rows[0].querySelector('a.sg-notes-row .src-tag')).not.toBeNull();
+    expect(rows[1].querySelector('a.sg-notes-row').textContent).toContain('새 상담 <배정>연출컷 상담');
+  });
+
+  test('옛 셸(출처 도우미 없음)이면 태그 없이 예전 그대로 그린다', async () => {
+    setup({ list: { ready: true, unread: 1, items: [{ ...ITEMS[0], source: 'sales' }] }, sourceTag: false });
+    await settle();
+    click(bell());
+    await settle();
+    expect(document.querySelector('.sg-notes .src-tag')).toBeNull();
+    expect(document.querySelector('.sg-notes strong').textContent).toBe('새 제작 의뢰');
   });
 
   test('열면 안 읽은 줄을 읽음으로 적고 종의 수가 0 — 그림의 「새」는 열린 동안 그대로', async () => {

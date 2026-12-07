@@ -816,35 +816,78 @@
     // 대체된 문서 전부의 링크가 닫히는 것은 아니다 — 고객이 승인·반려한 문서는
     // 그 자체가 확인 기록이자 수주의 근거라 열람 가능하게 남는다.
     // 둘을 뭉뚱그리면 "옛 링크가 닫혔다" 는 잘못된 안내가 된다.
+    //
+    // 고객 링크 (2026-12-07 대표님 「같은 주소를 언제든 다시 복사」 — 워커 customer-link.js customerLinkForIssue):
+    // 확인서 발행 응답의 customer_link { status, url, reason? } — 프로젝트마다 하나뿐인 고객 전용 링크.
+    //   created · live  주소가 온다 → 고객에게는 이 주소 하나만 보내면 된다 (확인서를 다시 내도 같은 주소)
+    //   legacy          옛 링크가 살아 있지만 주소를 다시 보여 줄 수 없다 → 고객이 가진 그 링크에서 새 확인서가 보인다
+    //   pending · 없음  예전처럼 그 판의 확인서 주소(share_url)를 안내한다
+    // 주소(토큰)는 콘솔에 찍지 않는다.
+
+    // 발행 안내 — 화면을 다시 그린 뒤에도 남긴다 (아래 refresh 뒤에 다시 적는다)
+    let done = '';
+    const say = function (message) {
+      done = message;
+      setStatus(message, 'ok');
+    };
+
+    const link =data.customer_link && typeof data.customer_link === 'object' ? data.customer_link : null;
+    const linkUrl =
+      link &&
+      (link.status === 'created' || link.status === 'live') &&
+      typeof link.url === 'string' &&
+      /\/customer\.html#t=[A-Za-z0-9_-]{20,100}$/.test(link.url)
+        ? link.url
+        : '';
+    const legacyLink = !!link && link.status === 'legacy';
     let supersededNote = '';
     if (data.superseded_count > 0) {
       supersededNote = ' · 이전 ' + data.superseded_count + '건 대체';
       const closed = data.superseded_closed_count;
-      if (closed > 0) supersededNote += ' (옛 링크 ' + closed + '건 닫힘)';
+      // 닫히는 것은 옛 판의 확인서 주소다 — 고객 링크 주소는 그대로라 말을 가른다
+      if (closed > 0)
+        supersededNote += ' (' + (linkUrl || legacyLink ? '옛 확인서 주소 ' : '옛 링크 ') + closed + '건 닫힘)';
       if (closed === 0) supersededNote += ' (고객이 확인한 문서는 열람 가능하게 남습니다)';
     }
 
-    if (data.share_url) {
+    if (linkUrl) {
+      const made = link.status === 'created' ? '고객 링크를 새로 만들어 ' : '고객 링크를 ';
+      const one = '고객에게는 이 주소 하나만 보내면 됩니다 — 확인서를 다시 내도 주소는 같습니다.';
+      try {
+        await navigator.clipboard.writeText(linkUrl);
+        say(data.doc_no + ' 발행 완료' + supersededNote + ' · ' + made + '클립보드에 복사했습니다. ' + one);
+      } catch (e) {
+        window.prompt('아래 고객 링크를 복사해 고객에게 전달하세요. ' + one, linkUrl);
+        say(
+          data.doc_no + ' 발행 완료' + supersededNote +
+            ' · 고객 링크 주소는 SEGAN 앱 프로젝트의 「고객 링크」 칸에서 언제든 다시 복사할 수 있습니다.'
+        );
+      }
+    } else if (legacyLink) {
+      say(
+        data.doc_no + ' 발행 완료' + supersededNote +
+          ' · 고객이 이미 가진 고객 링크에서 새 확인서가 보입니다. 주소를 다시 복사하려면 SEGAN 앱 프로젝트의 「고객 링크」 칸에서 해 주세요.'
+      );
+    } else if (data.share_url) {
       // 평문 토큰은 이 응답에서만 볼 수 있다 — 지금 복사하지 않으면 재발행해야 한다
       try {
         await navigator.clipboard.writeText(data.share_url);
-        setStatus(
-          data.doc_no + ' 발행 완료 · 공유 링크를 클립보드에 복사했습니다.' + supersededNote,
-          'ok'
-        );
+        say(data.doc_no + ' 발행 완료 · 공유 링크를 클립보드에 복사했습니다.' + supersededNote);
       } catch (e) {
         window.prompt(
           '아래 공유 링크를 복사해 고객에게 전달하세요 (다시 볼 수 없습니다)',
           data.share_url
         );
-        setStatus(data.doc_no + ' 발행 완료' + supersededNote, 'ok');
+        say(data.doc_no + ' 발행 완료' + supersededNote);
       }
     } else {
       // 작업지시서 — 공유 링크가 없다
-      setStatus(data.doc_no + ' 발행 완료' + supersededNote, 'ok');
+      say(data.doc_no + ' 발행 완료' + supersededNote);
     }
 
     await refresh();
+    // refresh 가 패널을 통째로 다시 그려 상태 줄(#wfStatus)이 비워진다 — 발행 안내를 다시 적는다
+    if (done) setStatus(done, 'ok');
   }
 
   /**

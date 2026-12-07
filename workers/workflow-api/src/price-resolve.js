@@ -7,7 +7,7 @@
  *     1) 재고 — 자재 잇기로 이어진 품목의 단가 (판재 `B|재질|두께` · 철물 `H|분류|이름`, stock-needs.js 키) (source 'stock')
  *     1½) 철물만 — 철물 · 부속 카탈로그에서 그 분류에 「견적에 사용」으로 고른 상품 (매입가 → 참고가, catalog-prices.js) (source 'catalog')
  *         (2026-12-03 대표님 「부자재 값은 철물 · 부속 카탈로그에서」 — 견적 정확도 3단계, DB 0091)
- *     2) 생산 설정 quote — 판재 boardPriceKeyOf · 철물 hardwarePriceKeyOf (12 분류, 새 일곱은 0 = 단가 없음) · 엣지 0.6T · 상판 인조대리석 (source 'settings')
+ *     2) 생산 설정 quote — 판재 boardPriceKeyOf · 철물 hardwarePriceKeyOf (12 분류, 새 일곱은 0 = 단가 없음) · 엣지 0.6T · 1T (1T 는 0 = 단가 없음) · 상판 인조대리석 (source 'settings')
  *     상판은 따로 — 생산 설정(재질마다 — 세라믹은 원장 1장) → 고른 상판 색의 조사 참고가 → 그 재질 조사 참고가의 가운데 값 (source 'catalog', resolveTopPrice)
  *     3) 단가 없음 — { unit_price: null, unit: null, source: null } (값을 지어내지 않는다)
  *
@@ -22,6 +22,14 @@ import { topSheetsOf } from './top-sheets.js';
 
 /** 생산 설정의 엣지 단가가 가리키는 엣지 두께 (standards.js DEFAULT_QUOTE.edgeRoll — 0.6T PVC) */
 export const SETTINGS_EDGE_T = 0.6;
+/**
+ * 엣지 두께 → 생산 설정 칸 (1롤 값 · 1롤 길이). 여기 없는 두께는 단가 없음.
+ *   1T (2026-12-07 대표님 「1T 단가 칸 생산설정에 만들어」) 는 0 이면 아직 안 적은 것 — 0.6T 는 예전처럼 칸 값 그대로.
+ */
+export const EDGE_SETTING_KEYS = Object.freeze([
+  Object.freeze({ t: SETTINGS_EDGE_T, roll: 'edgeRoll', meters: 'edgeRollMeters', zeroIsEmpty: false }),
+  Object.freeze({ t: 1, roll: 'edgeRoll1T', meters: 'edgeRoll1TMeters', zeroIsEmpty: true }),
+]);
 /** 생산 설정의 상판 단가가 가리키는 재질 (standards.js DEFAULT_QUOTE.countertopPerMeter — 인조대리석 매입 + 시공) */
 export const SETTINGS_TOP_MATERIAL = '인조대리석';
 /**
@@ -85,13 +93,15 @@ export function resolveHardwarePrice(ctx, { category, item }) {
   return pick(stock, setting);
 }
 
-/** 엣지 한 줄 (m당) — 생산 설정 0.6T 만 (1롤 값 ÷ 롤 길이, 1전 단위) */
+/** 엣지 한 줄 (m당) — 생산 설정에 칸이 있는 두께만 (EDGE_SETTING_KEYS — 0.6T · 1T. 1롤 값 ÷ 그 롤 길이, 1전 단위) */
 export function resolveEdgePrice(ctx, { t }) {
   const Q = ctx.quote || {};
-  const rollMeters = priceOf(Q.edgeRollMeters);
-  const rollPrice = priceOf(Q.edgeRoll);
-  const perMeter = rollMeters && rollPrice !== null ? { unit_price: Math.round((rollPrice / rollMeters) * 100) / 100, unit: 'm' } : null;
-  return pick(null, Number(t) === SETTINGS_EDGE_T ? perMeter : null);
+  const k = EDGE_SETTING_KEYS.find((e) => e.t === Number(t));
+  if (!k) return pick(null, null);
+  const rollMeters = priceOf(Q[k.meters]);
+  const rollPrice = priceOf(Q[k.roll]);
+  const entered = rollPrice !== null && !(k.zeroIsEmpty && rollPrice === 0);
+  return pick(null, rollMeters && entered ? { unit_price: Math.round((rollPrice / rollMeters) * 100) / 100, unit: 'm' } : null);
 }
 
 /**
