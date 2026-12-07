@@ -28,6 +28,9 @@
     shoerack: '신발장',
     vanity: '화장대',
     storage: '수납장',
+    office: '책상장',
+    study: '책장',
+    bedroom: '헤드보드장',
     other: '기타',
   };
   var TIME_LABEL = {

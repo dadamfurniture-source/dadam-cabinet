@@ -454,6 +454,58 @@ test('후보 — 품목 키가 없는 상담은 품목으로 거르지 않는다
   assert.ok(!fake.calls.some((c) => c.table === 'generations'), '연출컷 표를 읽지 않는다');
 });
 
+// 새 상담 품목 셋 (2026-12-07 대표님 「상담 품목 셋을 새로 더한다」 — 책상장 office · 책장 study · 헤드보드장 bedroom)
+const NEW_ITEMS = { office: '책상장', study: '책장', bedroom: '헤드보드장' };
+/** P1 을 그 품목 상담으로 — A 는 함 · B 는 외주 · C 는 안 함 · 다담 공장과 그 밖은 값이 없다 */
+function newItemWorld(key) {
+  const fake = fakeOf();
+  fake.db.consultations.find((c) => c.id === P1).furniture_categories = [key];
+  const set = (id, mode) => {
+    fake.db.company_service_settings.find((x) => x.company_id === id).items = { sink: 'do', [key]: mode };
+  };
+  set(A, 'do');
+  set(B, 'outsource');
+  set(C, 'no');
+  return fake;
+}
+
+test('후보 — 새 품목 셋: 그 품목을 함 · 외주로 적은 업체만 후보, 안 함 · 값 없음은 item 으로 거른다', async () => {
+  for (const key of Object.keys(NEW_ITEMS)) {
+    const fake = newItemWorld(key);
+    const r = await call(fake, `/admin/consultations/${P1}/candidates`);
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    const { items, filtered } = r.json.data;
+    assert.deepEqual(items.map((i) => i.company_id).sort(), [A, B].sort(), key);
+    const why = (id) => (filtered.find((x) => x.company_id === id) || {}).reasons;
+    assert.deepEqual(why(FACTORY), ['item'], `${key} — 값이 없는 다담 공장`);
+    assert.deepEqual(why(C), ['item'], `${key} — 안 함`);
+    assert.deepEqual(why(D), ['item', 'docs'], key);
+    assert.equal(writesOf(fake).length, 0);
+  }
+  // 예전 품목 상담은 그대로 — 새 품목 값이 없어도 걸러지지 않는다
+  const old = await call(fakeOf(), `/admin/consultations/${P1}/candidates`);
+  assert.ok(!old.json.data.filtered.some((x) => x.reasons.includes('item')));
+});
+
+test('배정 — 새 품목 셋: 사본 제목 · 품목 · 앱 알림 글에 그 이름이 실린다, 값이 없는 업체는 422 not_eligible', async () => {
+  for (const [key, name] of Object.entries(NEW_ITEMS)) {
+    const fake = newItemWorld(key);
+    const no = await assign(fake, P1, FACTORY);
+    assert.equal(no.status, 422, key);
+    assert.deepEqual(no.json.details.reasons, ['item']);
+    assert.equal(writesOf(fake).length, 0);
+    const r = await assign(fake, P1, A);
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    const copy = fake.db.consultations.find((c) => c.id === r.json.data.copy_consultation_id);
+    assert.equal(copy.title, `${name} 상담`);
+    assert.deepEqual(copy.furniture_categories, [key]);
+    const notes = fake.db.notification_outbox;
+    assert.equal(notes.length, 2);
+    for (const n of notes)
+      assert.equal(n.body, `${name} · 강남구 상담이 배정되었습니다. 24시간 안에 받기 · 못 받음을 골라 주세요.`);
+  }
+});
+
 test('후보 — 업체 제공 동의가 없는 상담은 consent: false', async () => {
   const fake = fakeOf();
   const r = await call(fake, `/admin/consultations/${P7}/candidates`);

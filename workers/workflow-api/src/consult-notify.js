@@ -46,7 +46,12 @@ export const TYPE_LABELS = Object.freeze({
   other: '기타',
 });
 
-/** 사이트 신청서의 가구 종류(furniture_categories) — consultation.html 값 · admin CATEGORY_LABELS_KO 와 같다 */
+/**
+ * 상담 품목(furniture_categories) — 고객 · 업체 공통 키의 정본 (distribution/catalog.js ITEM_KEYS 가 이 키를 그대로 쓴다).
+ * 사이트 신청서(consultation.html)의 가구 종류 값은 모두 여기 있다.
+ * 책상장 · 책장 · 헤드보드장(office · study · bedroom)은 앱 연출컷 품목 키 · 이름 그대로다 (APP_KIND_LABELS — 2026-12-07 대표님
+ * 「상담 품목 셋을 새로 더한다」). 연출컷의 신발장만 키가 다르다 (shoe ↔ shoerack).
+ */
 export const FURNITURE_LABELS = Object.freeze({
   sink: '싱크대',
   island: '아일랜드',
@@ -55,6 +60,9 @@ export const FURNITURE_LABELS = Object.freeze({
   shoerack: '신발장',
   vanity: '화장대',
   storage: '수납장',
+  office: '책상장',
+  study: '책장',
+  bedroom: '헤드보드장',
   other: '기타',
 });
 
