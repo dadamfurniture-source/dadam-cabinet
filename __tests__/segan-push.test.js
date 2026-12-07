@@ -75,6 +75,7 @@ async function load(options = {}) {
     partner: partnerMe({ company: company() }),
     workMe: { ready: true, worker: null }, // GET /work/me — 셸의 작업 탭 판정
     keyRes: ok({ key: KEY }),
+    statusRes: fail(403, 'no_company', 'x'), // GET /push/status — 업체 · 작업자가 아닐 때만 묻는다
     push: true,
     serviceWorker: true,
     permission: 'default',
@@ -226,6 +227,7 @@ async function load(options = {}) {
     };
     if (url === ACC + '/partner/me') return reply(opts.partner);
     if (url === WORK + '/push/key') return reply(opts.keyRes);
+    if (url === WORK + '/push/status') return reply(opts.statusRes);
     if (url.startsWith(WORK + '/books/summary')) return reply(opts.books);
     if (url === WORK + '/push/subscriptions') {
       calls.order.push(method);
@@ -329,11 +331,24 @@ describe('누가 보나 — 협력업체 구성원 · 본사 구성원 · 팩토
     ['거둔 신청', partnerMe({ application: application('withdrawn') })],
     ['/partner/me 404', fail(404, 'not_found', 'x')],
     ['/partner/me 끊김', new TypeError('Failed to fetch')],
-  ])('%s — 묻지도 않고 칸이 없다', async (_n, partner) => {
+  ])('%s — 서버(/push/status)가 받는 사람이 아니라 하면 칸이 없다 · 키도 묻지 않는다', async (_n, partner) => {
     const { calls } = await load({ partner });
-    expect(pushCalls(calls)).toEqual([]);
+    expect(pushCalls(calls).map((f) => [f.url, f.method, f.auth])).toEqual([
+      [WORK + '/push/status', 'GET', 'Bearer ' + SESSION.access_token],
+    ]);
     expect(section().hidden).toBe(true);
     expect(body().textContent).toBe('');
+  });
+
+  test('고객 — 업체 · 신청이 없어도 서버가 받는 사람(who customer)이라 하면 칸이 보이고 고객 말로 (2026-12-07 리허설 F01 · D5)', async () => {
+    const { calls } = await load({
+      partner: fail(404, 'not_found', 'x'),
+      statusRes: ok({ eligible: true, devices: 0, who: 'customer' }),
+    });
+    expect(pushCalls(calls).map((f) => f.url)).toEqual([WORK + '/push/status', WORK + '/push/key']);
+    expect(section().hidden).toBe(false);
+    expect(body().textContent).toContain('확인서 도착 · 설치 날 · 설치 완료 보고 · A/S 소식이 이 기기로 옵니다.');
+    expect(body().textContent).not.toContain(LEAD);
   });
 
   test.each([

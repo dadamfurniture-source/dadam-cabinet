@@ -7,7 +7,9 @@
                다담 본사 구성원 (platform_member — 서버 pushCompanyFor 는 업체 종류를 가리지 않는다) ·
                업체 신청 진행 중 (application.status applied · meeting · approved) ·
                작업자 (셸의 작업 탭 판정 — load 의 opts.worker, 작업 초대 · 신청 결과 · 확정 · 일정 알림)
-             그 밖이면 칸이 없다. 서버도 그 밖이면 403 code 'no_company' 를 준다.
+             그 밖이면 서버 GET /push/status 에 묻는다 — eligible 이면 보인다 (고객 — 어느 업체의 고객 줄이 이 사람,
+               확인서 · 설치 날 · 완료 보고 · A/S 소식 customer_update, 2026-12-07 대표님 5차 리허설 F01 · D5)
+             그래도 아니면 칸이 없다. 서버도 그 밖이면 403 code 'no_company' 를 준다.
    서버      workflow-api (응답은 { success, data })
                GET    /push/key            VAPID 공개 키 (base64url) — 로그인 없이. 못 읽으면 칸째 감춘다
                POST   /push/subscriptions  (Bearer) { endpoint, keys: { p256dh, auth }, user_agent } → 201
@@ -32,6 +34,7 @@
   var APPLYING = ['applied', 'meeting', 'approved']; // 업체 신청 진행 중
   var LEAD =
     '업무 알림(승인 요청 · 확인서 결정 · 결제 · 작업 초대 · 작업 일정 등)이 이 기기로 옵니다.';
+  var LEAD_CUSTOMER = '확인서 도착 · 설치 날 · 설치 완료 보고 · A/S 소식이 이 기기로 옵니다.';
   var TEXT = {
     on: '이 기기에서 알림을 받고 있습니다.',
     unsupported:
@@ -80,6 +83,7 @@
     key: '', // VAPID 공개 키
     sub: null, // 이 기기 구독
     view: '', // inapp | iosold | ios | unsupported | denied | on | off
+    who: '', // 업체 · 작업자가 아닌데 서버가 받는 사람이라 한 때 — customer (안내 글)
     env: null, // envOf 결과 (안내 문구 고르기)
     msg: '',
     err: '',
@@ -244,7 +248,7 @@
       '<div class="me-pt-box" data-view="' +
       esc(S.view) +
       '"><p class="mk-note">' +
-      esc(LEAD) +
+      esc(S.who === 'customer' ? LEAD_CUSTOMER : LEAD) +
       '</p>' +
       bodyHtml() +
       (S.msg ? '<p class="me-pt-msg" role="status">' + esc(S.msg) + '</p>' : '') +
@@ -458,7 +462,15 @@
     S.base = (cfg.workflowApi && cfg.workflowApi.url) || '';
     S.sb = sb;
     S.session = session;
-    if (!S.base || !session || !canUse(me, opts)) return;
+    if (!S.base || !session) return;
+    S.who = '';
+    if (!canUse(me, opts)) {
+      // 업체 · 작업자가 아니면 서버에 묻는다 — 고객이면 eligible (못 읽으면 칸 없음)
+      var st = await call('GET', '/push/status', null, true);
+      var d = st.ok && st.body.success === true ? st.body.data : null;
+      if (!d || d.eligible !== true) return;
+      S.who = typeof d.who === 'string' ? d.who : '';
+    }
     try {
       S.key = await fetchKey();
       if (!S.key) return; // 서버가 아직 없다 (404 · 오류) — 칸째 감춘다
