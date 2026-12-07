@@ -227,8 +227,10 @@ describe('서랍 박스 치수 — 레일 종류·깊이·자재 두께·사쿠�
     expect(railLengthFor(500)).toBe(450);
     expect(railLengthFor(450)).toBe(400);
     expect(railLengthFor(350)).toBe(300);
-    expect(railLengthFor(300)).toBe(250);
-    expect(railLengthFor(299)).toBeNull();
+    // 2026-12-07 대표님 「300레일이 최소임」 — 250 규격 없음
+    expect(railLengthFor(350)).toBe(300);
+    expect(railLengthFor(349)).toBeNull();
+    expect(railLengthFor(300)).toBeNull();
   });
 
   test('언더레일 W800·D550·15T: 앞뒷판 728, 측판 490, 우라 757×489', () => {
@@ -258,7 +260,7 @@ describe('서랍 박스 치수 — 레일 종류·깊이·자재 두께·사쿠�
 
   test('깊이가 너무 얕으면 가장 짧은 레일에 경고', () => {
     const d = drawerBoxDims({ W: 600, D: 280, bodyT: 15, rail: 'ball', boxH: 60 });
-    expect(d.railLength).toBe(250);
+    expect(d.railLength).toBe(300);   // 서랍은 빼지 않고 가장 짧은 300 (2026-12-07 「300레일이 최소임」)
     expect(d.warnings.length).toBe(1);
   });
 });

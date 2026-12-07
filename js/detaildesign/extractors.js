@@ -2074,7 +2074,8 @@
         //            줄 끝에 붙어 깊이가 같아도 같다 (2026-10-26 사장님 확정 "잇는다.")
         // 걸레받이는 없다 — 다리발이 아니라 좌대가 받친다.
         // ========================================
-        addTallTierParts(materials, prefix, mod, tier, specs) {
+        addTallTierParts(materials, prefix, mod, tier, specs, opts) {
+          const floated = !!(opts && opts.floated);   // 띄움 시공 — 좌대 대신 띄움 (좌대를 내지 않는다)
           const T = this.thicknessFor(specs);
           const W = parseFloat(mod.w) || 600;
           // 몸통 높이 — 브리지가 좌대·상몰딩을 이미 뺀 값 (ui-step1.js _carcassHeight), 상세설계 화면도 같다 (addTallModule)
@@ -2126,7 +2127,7 @@
             this.add(materials, modLabel, '목찬넬(지면)', 'MDF', 18, 40, W, 1, '2면(장)');
           }
           // 좌대 — 스택에 한 벌, 바닥 단에 / 상몰딩 — 스택 맨 위 단에 한 장
-          if (grounded) this.addTallPedestalParts(materials, modLabel, mod, W, modD, T, specs);
+          if (grounded && !floated) this.addTallPedestalParts(materials, modLabel, mod, W, modD, T, specs);
           if (crowned) this.addTallMoldingPart(materials, modLabel, mod, W, specs);
         }
 
@@ -3355,6 +3356,15 @@
           const lowerModules = (item.modules || []).filter((m) => m.pos === 'lower');
           lowerModules.forEach((mod, idx) => {
             const tallTier = bomTallTierOf(mod);
+            // 2026-12-07 대표님 「짧은 레일로 서랍을 넣어야함. 300레일이 최소임.」
+            //   띄움 키큰장의 서랍 단(신발장 TT-LS · TL-S…)은 상부장 짜임 상자로 가면 서랍이 통째로 빠졌다 → 하부장 서랍 단 짜임 그대로, 좌대만 뺀다
+            if (tallTier && floatH > 0 && bomTallDrawerTier(mod) && DrawerRules) {
+              this.beginModule(mod, idx, 'tall');
+              const from = materials.length;
+              this.addTallTierParts(materials, prefix, mod, tallTier, specs, { floated: true });
+              this.addMirrorRow(materials, from, mod);
+              return;
+            }
             if (tallTier && floatH > 0) {
               // 띄움 키큰장 — 상부장 짜임 몸통 (좌대 없음 · 몸통 높이는 브리지가 띄움 · 상몰딩을 뺀 값), 맨 위 단이면 상몰딩
               this.beginModule(mod, idx, 'tall');
