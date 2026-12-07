@@ -40,6 +40,8 @@
     orders: '계약',
     requests: '제작 의뢰',
     as: 'A/S',
+    asClosed: '계약 종료',
+    asUntil: 'A/S ~',
     noName: '이름 없는 설계',
     edited: ' 고침',
     sent: ' 보냄',
@@ -61,6 +63,7 @@
     whoCustomer: '고객',
     whoAdmin: '본사',
     whoWorker: '작업자',
+    whoFactory: '팩토리',
     whoMember: '구성원',
     held: '보류 중',
     cancelled: '그만둔 프로젝트',
@@ -495,6 +498,8 @@
     if (w.kind === 'customer') return TEXT.whoCustomer;
     if (w.kind === 'admin') return TEXT.whoAdmin;
     if (w.kind === 'worker') return TEXT.whoWorker;
+    // 받은 팩토리가 옮긴 것 — 「다담 공장」 (2026-12-05 리허설 F33)
+    if (w.kind === 'factory') return typeof w.name === 'string' && w.name ? w.name : TEXT.whoFactory;
     return '';
   }
 
@@ -675,9 +680,19 @@
       ? Math.round(n).toLocaleString('ko-KR') + TEXT.won
       : '';
   }
-  /** 단계 이름 — 마지막 칸(끝)은 프로젝트 줄의 띠처럼 「A/S」 */
+  /**
+   * 단계 이름 — 마지막 칸(끝)은 프로젝트 줄의 띠처럼 「A/S」, 완료 + 1년(A/S 기간)이 지났으면 「계약 종료」
+   * (서버 as_until · closed — 2026-12-07 대표님 5차 리허설 F24 「1년 A/S 띠, 그 뒤 계약 종료」)
+   */
   function stageLabel(s) {
-    return s.key === 'done' ? TEXT.as : s.label;
+    if (s.key !== 'done') return s.label;
+    return s.closed === true ? TEXT.asClosed : TEXT.as;
+  }
+  /** 끝 칸의 작은 글 — A/S 기간이면 「~YYYY.MM.DD」 */
+  function asUntilText(s) {
+    if (s.key !== 'done' || s.closed === true || typeof s.as_until !== 'string') return '';
+    var d = dayText(s.as_until);
+    return d ? TEXT.asUntil + d : '';
   }
   /** 서버의 단계 띠 — 모양이 맞는 칸만 */
   function stagesOf(data) {
@@ -732,7 +747,7 @@
             '</span><b>' +
             esc(stageLabel(s)) +
             '</b><small>' +
-            esc([when, days].filter(Boolean).join(' · ')) +
+            esc([when, days, asUntilText(s)].filter(Boolean).join(' · ')) +
             '</small></button>'
           );
         })

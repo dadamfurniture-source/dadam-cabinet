@@ -72,7 +72,12 @@
   };
   var AS_STATE = { requested: '접수', received: '받음', done: '끝' }; // segan/as-requests.js 와 같다
   // 설계 마감(계약금 입금날) — 입금된 뒤에만 온다 (2026-11-10 대표님 결정)
-  var DESIGN_DUE_STATE = { deposit_paid: '계약금 입금' };
+  // 생산이 시작된 설계는 design_done — 「설계 끝」으로 흐리게 (2026-12-05 리허설 F36 「계약 뒤에도 설계 마감 줄이 남음」)
+  var DESIGN_DUE_STATE = { deposit_paid: '계약금 입금', design_done: '설계 끝' };
+  /** 흐리게 그리는 줄 — 취소한 일정 · 끝난 설계 마감 */
+  function isOff(x) {
+    return x.status === 'cancelled' || (x.source === 'design_due' && x.status === 'design_done');
+  }
   // 프로젝트의 작업 상태 — 워커 company-schedules.js WORK_STATES (배정 이름은 segan/project-work.js STATE 와 같은 글자)
   var WORK_STATE = {
     unassigned: '작업자 미정',
@@ -552,7 +557,7 @@
     var editing = C.form && C.form.mode === 'edit' && C.form.id === x.id;
     return (
       '<li class="cal-item' +
-      (x.status === 'cancelled' ? ' cal-item--off' : '') +
+      (isOff(x) ? ' cal-item--off' : '') +
       '" data-key="' +
       esc(x.key) +
       '">' +
@@ -775,7 +780,7 @@
           var time = o.full && TIME_RE.test(String(x.time || '')) ? x.time + ' ' : '';
           return (
             '<span class="cal-chip' +
-            (x.status === 'cancelled' ? ' cal-chip--off' : '') +
+            (isOff(x) ? ' cal-chip--off' : '') +
             '">' +
             swatch(x.kind) +
             '<span>' +

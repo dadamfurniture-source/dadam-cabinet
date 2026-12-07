@@ -788,6 +788,23 @@ describe('단계 띠 · 단계 칸', () => {
     delete window.SeganPartnerConsults;
   });
 
+  test('끝 칸 — A/S 기간이면 「A/S」 · ~날짜, 지났으면 「계약 종료」 (서버 as_until · closed — 2026-12-07 리허설 F24)', async () => {
+    const done = (extra) => [...STAGES().slice(0, 7).map((x) => ({ ...x, state: 'done' })), { ...stage('done', '끝', 'now', '2026-11-20T00:00:00Z', null, 3), ...extra }];
+    loadStages({});
+    const sheet = window.SeganProjectSheet;
+    // A/S 기간 — 서버가 준 띠
+    load({ project: () => ({ ok: true, status: 200, data: { ...DATA(), stages: done({ as_until: '2027-11-20T00:00:00Z', closed: false }) } }) });
+    await sheet.open(P1);
+    await flush();
+    expect(stepOf('done').querySelector('b').textContent).toBe('A/S');
+    expect(stepOf('done').querySelector('small').textContent).toContain('A/S ~2027.11.20');
+    load({ project: () => ({ ok: true, status: 200, data: { ...DATA(), stages: done({ as_until: '2025-11-20T00:00:00Z', closed: true }) } }) });
+    await window.SeganProjectSheet.open(P1);
+    await flush();
+    expect(stepOf('done').querySelector('b').textContent).toBe('계약 종료');
+    expect(stepOf('done').querySelector('small').textContent).not.toContain('A/S ~');
+  });
+
   test('다음 할 일 4차 — 「작업 배정」(data-id = 수주)은 openWork, 못 열면 수주 창 · 「설치일 정하기」 · 「완료 보고」는 그 칸(data-focus)과 함께 runNext', async () => {
     const { pp } = loadStages();
     pp.runNext = jest.fn();

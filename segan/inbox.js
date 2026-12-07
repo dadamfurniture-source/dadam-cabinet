@@ -85,6 +85,7 @@
     whoCustomer: '고객',
     whoAdmin: '본사',
     whoWorker: '작업자',
+    whoFactory: '팩토리',
     whoMember: '구성원',
   };
 
@@ -201,6 +202,8 @@
     if (w.kind === 'customer') return TEXT.whoCustomer;
     if (w.kind === 'admin') return TEXT.whoAdmin;
     if (w.kind === 'worker') return TEXT.whoWorker;
+    // 받은 팩토리가 옮긴 것 — 「다담 공장」 (2026-12-05 리허설 F33)
+    if (w.kind === 'factory') return typeof w.name === 'string' && w.name ? w.name : TEXT.whoFactory;
     return '';
   }
 

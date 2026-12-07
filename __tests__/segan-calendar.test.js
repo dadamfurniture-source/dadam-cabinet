@@ -500,6 +500,8 @@ describe('판정 · 본문 (순수 함수)', () => {
     expect(L.statusOf(due)).toBe('계약금 입금');
     expect(L.statusOf({ ...due, status: 'deposit_due' })).toBe(''); // 「입금 예정」은 없다 — 입금된 뒤에만
     expect(L.statusOf({ ...due, status: 'x' })).toBe('');
+    // 생산이 시작된 설계 — 「설계 끝」 (2026-12-05 리허설 F36)
+    expect(L.statusOf({ ...due, status: 'design_done' })).toBe('설계 끝');
     expect(L.detailOf(due)).toBe('싱크대 · 설계 싱크대 A · 수주 DD-1'); // 금액은 없다
     expect(L.detailOf(by['schedule:' + S1])).toBe(
       '설치 1차 · 싱크대 · 설계 싱크대 A · 대구광역시 북구 · 수주 DD-1 · 담당 설치 1팀'
@@ -695,7 +697,7 @@ describe('월 보기', () => {
             can_manage: false,
             items: [
               due('o1', '2026-11-10', 'deposit_paid'),
-              due('o2', '2026-11-18', 'deposit_paid'),
+              due('o2', '2026-11-18', 'design_done'),
             ],
           })
         ),
@@ -709,7 +711,9 @@ describe('월 보기', () => {
     expect(go.getAttribute('data-me-go')).toBe('p-design');
     expect(box().querySelector('[data-act="edit"]')).toBeNull(); // 일정 표의 줄이 아니다 — 고치기 없음
     await click('.cal-day[data-day="2026-11-18"]');
-    expect(rows()).toEqual(['설계 마감 | 설계 · 싱크대 · 설계 싱크대 A · 수주 DD-1 | 계약금 입금']);
+    // 생산이 시작된 설계 — 「설계 끝」, 흐리게 (F36)
+    expect(rows()).toEqual(['설계 마감 | 설계 · 싱크대 · 설계 싱크대 A · 수주 DD-1 | 설계 끝']);
+    expect(box().querySelector('.cal-item').classList.contains('cal-item--off')).toBe(true);
     await click('.cal-kind[data-kind="design"]');
     expect(rows()).toHaveLength(0);
   });
