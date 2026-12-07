@@ -25,7 +25,7 @@
  *     2) 생산 설정 (company_settings.settings.quote — 견적이 쓰는 원가 기준, 값이 없으면 기본값)
  *              판재: 견적이 원판을 가르는 조건 그대로 (quote-sheet.js boardPriceKeyOf — PB · MDF 뒷판 · MDF 도어)
  *              철물: 엔진 철물 분류 모두 (hardwarePriceKeyOf — 경첩 · 레일 · 다리발 · 브라켓 · 옷봉 + 손잡이 ~ 벤치 받침, 새 분류는 0 = 단가 없음)
- *              엣지: 0.6T 만 (edgeRoll ÷ edgeRollMeters, m당) · 상판: 재질마다 (price-resolve.js TOP_SETTING_KEYS — m당, 세라믹은 원장 1장)
+ *              엣지: 0.6T (edgeRoll ÷ edgeRollMeters) · 1T (edgeRoll1T ÷ edgeRoll1TMeters, 0 = 단가 없음) — m당, 다른 두께는 단가 없음 · 상판: 재질마다 (price-resolve.js TOP_SETTING_KEYS — m당, 세라믹은 원장 1장)
  *     3) 둘 다 없으면 단가 없음 — 값을 지어내지 않는다 (플래너는 그 줄을 합계에서 뺀다)
  *
  *   GET /planner/colors   내 팩토리의 몸통 색 · 우라 색 이름 목록 — 플래너 구성원 누구나 (설계할 때 고른다)
@@ -50,7 +50,7 @@ import { topCatalogFor } from './top-catalog.js';
 /** 한 묶음에 받는 줄 수 */
 export const PRICE_LINES_MAX = 200;
 /** 엣지 · 상판 단가가 가리키는 두께 · 재질 — 단가 고르기는 price-resolve.js 한 곳 (고객 견적과 같이 쓴다) */
-export { SETTINGS_EDGE_T, SETTINGS_TOP_MATERIAL } from './price-resolve.js';
+export { EDGE_SETTING_KEYS, SETTINGS_EDGE_T, SETTINGS_TOP_MATERIAL } from './price-resolve.js';
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isMissing = (e) => e instanceof DbError && /PGRST20[245]|42P01|42703|42883/.test(String(e.message || ''));

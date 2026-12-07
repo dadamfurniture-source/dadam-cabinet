@@ -131,6 +131,10 @@ export const DEFAULT_QUOTE = Object.freeze({
   edgeRoll: 16500, // 0.6T PVC 엣지 1롤
   // 1롤 길이 (m) — 100m (2026-11-18 대표 확정). 예전 기본 200 은 mergeSettings 가 바꿔 읽는다
   edgeRollMeters: 100,
+  // 1T 엣지 (2026-12-07 대표님 「1T 단가 칸 생산설정에 만들어」) — 0 = 아직 안 적음 → 견적에 「단가 없음」 (price-resolve.js resolveEdgePrice).
+  //   1롤 길이는 0.6T 와 따로 적는다 (처음 값은 0.6T 와 같은 100m — 팩토리가 쓰는 롤에 맞게 고친다)
+  edgeRoll1T: 0,
+  edgeRoll1TMeters: 100,
   doorSheet: 100000, // 도어 외주 원장 1장 (실적 평균 91,654)
   hinge: 460,
   rail: 8600,

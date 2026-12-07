@@ -12,7 +12,7 @@ import worker from '../src/worker.js';
 import { ForbiddenError, ValidationError, clearHqCompanyCache } from '../src/supabase.js';
 import { clearAdminCache } from '../src/reports/admin.js';
 import fs from 'node:fs';
-import { PRICE_LINES_MAX, SETTINGS_EDGE_T, SETTINGS_TOP_MATERIAL, plannerColors, plannerCut, plannerPrices, priceLines, stockPricesOf } from '../src/planner-prices.js';
+import { EDGE_SETTING_KEYS, PRICE_LINES_MAX, SETTINGS_EDGE_T, SETTINGS_TOP_MATERIAL, plannerColors, plannerCut, plannerPrices, priceLines, stockPricesOf } from '../src/planner-prices.js';
 import { COLOR_NAMES_MAX, COLOR_NAME_MAX, TOP_MATERIAL_NAMES, bandOf, mergeSettings, sanitizeSettings, writeCompanySettings } from '../src/production/service.js';
 import { BAND_MODES, CUT_LIMITS, DEFAULT_BAND, DEFAULT_CUT, DEFAULT_QUOTE } from '../src/production/standards.js';
 import { HARDWARE_PRICE_KEYS, areaSheets, boardPriceKeyOf, hardwareCounts } from '../src/quote-sheet.js';
@@ -248,6 +248,12 @@ test('priceLines — 생산 설정 단가는 견적이 가르는 조건 그대�
   // 예전 다섯은 기본값 · 새 일곱(손잡이 ~ 벤치 받침)은 기본 0 = 아직 안 적음 → 단가 없음 · 엔진 분류가 아닌 줄도 단가 없음
   assert.deepEqual(r.hardware.map((h) => h.unit_price), [DEFAULT_QUOTE.hinge, DEFAULT_QUOTE.rail, DEFAULT_QUOTE.leg, DEFAULT_QUOTE.shelfPin, DEFAULT_QUOTE.rod, null, null, null, null, null, null, null]);
   assert.equal(SETTINGS_EDGE_T, 0.6);
+  // 엣지 — 생산 설정에 칸이 있는 두께는 0.6T · 1T (1T 는 0 = 아직 안 적음), 다른 두께는 단가 없음 (2026-12-07 대표님 「1T 단가 칸 생산설정에 만들어」)
+  assert.deepEqual(EDGE_SETTING_KEYS.map((e) => [e.t, e.roll, e.meters]), [[0.6, 'edgeRoll', 'edgeRollMeters'], [1, 'edgeRoll1T', 'edgeRoll1TMeters']]);
+  const edgeAsk = { edge: [{ t: 0.6 }, { t: 1 }, { t: 2 }] };
+  assert.deepEqual(priceLines(edgeAsk, none, DEFAULT_QUOTE).edge.map((e) => [e.t, e.unit_price, e.source]), [[0.6, 165, 'settings'], [1, null, null], [2, null, null]]);
+  assert.deepEqual(priceLines(edgeAsk, none, { ...DEFAULT_QUOTE, edgeRoll1T: 25000, edgeRoll1TMeters: 200 }).edge.map((e) => [e.t, e.unit_price, e.unit, e.source]),
+    [[0.6, 165, 'm', 'settings'], [1, 125, 'm', 'settings'], [2, null, null, null]]);
   assert.equal(SETTINGS_TOP_MATERIAL, '인조대리석');
   // 견적의 장수 · 철물 셈이 같은 조건을 쓴다 — 값이 예전과 같다
   const bom = {
