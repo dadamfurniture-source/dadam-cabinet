@@ -14,6 +14,9 @@
  * 철물: 다리발(상자) · 레일(측면도 · 평면도에 길이 선, 정면도에 자리 표시) · 경첩 컵(정면도 원 — 도어 뒤라 가는 선).
  * 레일 설치 높이 (2026-12-03 대표님 「조립 작업 지시서에 서랍장 있으면 레일 설치 할 수 있게 서랍장 측면도에 레일 설치 높이 표시」):
  *   우측면도 앞(왼쪽) 바깥에 레일마다 「레일 N」 — N = 측판 밑단에서 레일 밑단(명세 hardware rail at[1])까지. 같은 높이(좌우 · 나란한 박스)는 한 번.
+ * 서랍 번호 (2026-12-07 대표님 — 플래너 화면은 「서랍 1 = 맨 위」인데 지시서는 아래부터 번호 없이 적어 차례가 반대로 읽혔다):
+ *   레일마다 「서랍 k · 레일 N」 — k = 명세 레일의 tags.box + 1 (엔진 서랍 박스 차례 = 위 → 아래, 플래너 레일 높이 칸의 번호와 같은 값).
+ *   번호는 명세가 스스로 맞을 때만 적는다 (railNumbersOf) — 하나라도 어긋나면 그 모듈은 번호 없이 예전 그대로 「레일 N」. 추측해서 매기지 않는다.
  */
 import { esc, num } from './html.js';
 
@@ -68,7 +71,11 @@ export function solidsOfPart(p) {
   return out.length ? out : box ? [box] : [];
 }
 
-/** 명세 모듈 → 그릴 것 { parts[{name, front, leg, shelf, solids}], rails[], hinges[], notches[] } */
+/**
+ * 명세 모듈 → 그릴 것 { parts[{name, front, leg, shelf, solids}], rails[{at, len, t, box}], hinges[], railGaps, drawerCount }
+ *   rails[].box = 명세 레일의 tags.box (서랍 박스 차례, 0 = 첫 박스) — 없거나 정수가 아니면 null
+ *   railGaps = 자리를 못 정한 레일 행 수 (at 없음 · pending), drawerCount = 명세 drawerBoxes 수 (없으면 null) — 서랍 번호를 믿을지 볼 때 쓴다
+ */
 export function cadModelOf(mod) {
   const parts = [];
   for (const p of Array.isArray(mod && mod.parts) ? mod.parts : []) {
@@ -77,19 +84,27 @@ export function cadModelOf(mod) {
     parts.push({ name: String(p.part || ''), front: FRONT_RE.test(String(p.part || '')), shelf: SHELF_RE.test(String(p.part || '')), leg: false, solids, src: p });
   }
   const rails = [], hinges = [];
+  let railGaps = 0;
   for (const h of Array.isArray(mod && mod.hardware) ? mod.hardware : []) {
-    if (!h || !Array.isArray(h.at) || h.at.some((v) => !Number.isFinite(Number(v)))) continue;
+    if (!h || !Array.isArray(h.at) || h.at.some((v) => !Number.isFinite(Number(v)))) {
+      if (h && h.kind === 'rail') railGaps += 1;
+      continue;
+    }
     const at = h.at.map(Number);
     if (h.kind === 'leg' && Array.isArray(h.size) && h.size.every((v) => Number(v) > 0)) {
       const [sx, sy, sz] = h.size.map(Number);
       parts.push({ name: '다리발', front: false, shelf: false, leg: true, solids: [{ min: [at[0] - sx / 2, at[1], at[2] - sz / 2], max: [at[0] + sx / 2, at[1] + sy, at[2] + sz / 2] }] });
     } else if (h.kind === 'rail' && Number(h.len) > 0) {
-      rails.push({ at, len: Number(h.len), t: Number(h.thickness) || 0 });
+      const box = h.tags && Number.isInteger(h.tags.box) && h.tags.box >= 0 ? h.tags.box : null;
+      rails.push({ at, len: Number(h.len), t: Number(h.thickness) || 0, box });
+    } else if (h.kind === 'rail') {
+      railGaps += 1;
     } else if (h.kind === 'hinge' && Number(h.cupD) > 0) {
       hinges.push({ at, d: Number(h.cupD) });
     }
   }
-  return { parts, rails, hinges };
+  const drawerCount = Array.isArray(mod && mod.drawerBoxes) ? mod.drawerBoxes.length : null;
+  return { parts, rails, hinges, railGaps, drawerCount };
 }
 
 // ── 투영 ─────────────────────────────────────────────────────────
@@ -295,18 +310,57 @@ function frontDims(model, b, mod, k) {
   return out.join('');
 }
 
+/** 측판 밑단 — 몸통 측판 가운데 가장 낮은 밑면, 없으면 몸통 바닥 0 */
+function sideBaseOf(model) {
+  const sides = model.parts.filter((p) => p.src && p.src.part === '측판').flatMap((p) => p.solids.map((s) => s.min[1]));
+  return sides.length ? Math.min(...sides) : 0;
+}
+
+/**
+ * 레일 설치 높이 → 서랍 번호 (1 = 맨 위). 명세가 아래를 모두 지킬 때만 — 하나라도 어긋나면 null (번호 없이 그린다, 추측하지 않는다).
+ *   · 자리를 못 정한 레일 행이 없다 (railGaps 0)
+ *   · 레일마다 서랍 박스 차례(tags.box)가 있고, 0 부터 빠짐없이 이어지며, 명세의 서랍 박스 수(drawerBoxes)와 같다
+ *   · 박스마다 레일이 좌우 한 쌍이고 둘의 높이가 같다
+ *   · 박스 차례가 위 → 아래다 (차례가 뒤일수록 낮다 — 같은 높이에 나란한 박스가 있으면 「맨 위」를 정할 수 없다)
+ * @returns {Map<number, number>|null} 설치 높이(mm 정수) → 서랍 번호
+ */
+export function railNumbersOf(model) {
+  const rails = model.rails || [];
+  if (!rails.length || model.railGaps || !Number.isInteger(model.drawerCount)) return null;
+  const base = sideBaseOf(model);
+  const byBox = new Map();
+  for (const r of rails) {
+    if (!Number.isInteger(r.box)) return null;
+    if (!byBox.has(r.box)) byBox.set(r.box, []);
+    byBox.get(r.box).push(Math.round(r.at[1] - base));
+  }
+  const n = byBox.size;
+  if (n !== model.drawerCount) return null;
+  const out = new Map();
+  let prev = Infinity;
+  for (let i = 0; i < n; i++) {
+    const hs = byBox.get(i);
+    if (!hs || hs.length !== 2 || hs[0] !== hs[1]) return null;
+    if (!(hs[0] < prev)) return null;
+    prev = hs[0];
+    out.set(hs[0], i + 1);
+  }
+  return out;
+}
+
 /**
  * 레일 설치 높이 — 측판 밑단(몸통 측판 가운데 가장 낮은 밑면, 없으면 몸통 바닥 0)에서 레일 밑단까지, 낮은 것부터.
- * @returns {Array<{y:number, h:number, z:number}>} y = 레일 밑단(명세 좌표), h = 설치 높이(mm 정수), z = 레일 앞끝
+ * @returns {Array<{y:number, h:number, z:number, k:number|null}>} y = 레일 밑단(명세 좌표), h = 설치 높이(mm 정수), z = 레일 앞끝,
+ *   k = 서랍 번호 (1 = 맨 위 — railNumbersOf 가 믿을 수 있다고 할 때만, 아니면 null)
  */
 export function railHeightsOf(model) {
-  const sides = model.parts.filter((p) => p.src && p.src.part === '측판').flatMap((p) => p.solids.map((s) => s.min[1]));
-  const base = sides.length ? Math.min(...sides) : 0;
+  const base = sideBaseOf(model);
+  const nums = railNumbersOf(model);
   const byH = new Map();
   model.rails.forEach((r) => {
     const h = Math.round(r.at[1] - base);
     const z = r.at[2] + r.len;
-    if (!byH.has(h) || byH.get(h).z < z) byH.set(h, { y: r.at[1], h, z });
+    if (!byH.has(h) || byH.get(h).z < z) byH.set(h, { y: r.at[1], h, z, k: nums ? nums.get(h) : null });
   });
   return [...byH.values()].sort((a, b) => a.h - b.h);
 }
@@ -332,7 +386,7 @@ function sideDims(model, b, mod, k) {
     const ty = Math.min(sy - k.text * 0.25, lastY - k.text * 1.15);
     lastY = ty;
     out.push(line([sx, sy, b.x0 - k.text * 0.4, sy], k.thin, ` stroke="#1d4f91" stroke-dasharray="${f1(k.dash)} ${f1(k.dash * 0.7)}"`));
-    out.push(`<text class="rail-h" x="${f1(tx)}" y="${f1(ty)}" font-size="${f1(k.text)}" font-weight="700" text-anchor="end" fill="#1d4f91">레일 ${num(r.h)}</text>`);
+    out.push(`<text class="rail-h" x="${f1(tx)}" y="${f1(ty)}" font-size="${f1(k.text)}" font-weight="700" text-anchor="end" fill="#1d4f91">${r.k ? `서랍 ${num(r.k)} · ` : ''}레일 ${num(r.h)}</text>`);
   });
   // 따내기 — 오른쪽 측판의 따내기 자리 (높이 · 깊이)
   const side = model.parts.filter((p) => p.src && p.src.part === '측판' && p.src.frame && AX[p.src.frame.u] && Array.isArray(p.src.features) && p.src.features.some((f) => f && f.type === 'notch'))
@@ -495,8 +549,9 @@ function layout(model, mod, S) {
   const I = isoView(model, k);
   const m = k.text * 6;   // 치수 자리
   // 정면도 원점 (0,0) — 평면도는 위, 측면도는 오른쪽 (3각법). x 는 정면도 · 평면도가 같고, y 는 정면도 · 측면도가 같다
-  // 측면도 앞 쪽 바깥에 「레일 N」 글자 자리 (정면도 오른쪽 치수와 겹치지 않게)
-  const railW = model.rails.length ? k.text * 5.5 : 0;
+  // 측면도 앞 쪽 바깥에 「레일 N」 글자 자리 (정면도 오른쪽 치수와 겹치지 않게) — 서랍 번호를 적으면 「서랍 k · 」 만큼 더
+  const numbered = !!railNumbersOf(model);
+  const railW = model.rails.length ? k.text * (numbered ? 10 : 5.5) : 0;
   const sideDx = F.bounds.x1 + m + k.gap + railW - Sd.bounds.x0;
   const topDy = F.bounds.y0 - m - k.gap - T.bounds.y1;
   const isoW = I.bounds.x1 - I.bounds.x0, isoH = I.bounds.y1 - I.bounds.y0;
@@ -513,8 +568,9 @@ function layout(model, mod, S) {
   const x0 = Math.min(F.bounds.x0, T.bounds.x0) - m - k.text * 2;
   const x1 = Math.max(sideDx + Sd.bounds.x1, isoDx + I.bounds.x0 + isoW) + m;
   const y0 = Math.min(topDy + T.bounds.y0, isoDy + I.bounds.y0) - k.title * 2.4;
-  // 레일이 있으면 범례 아래 한 줄 더 — 「레일 N」 읽는 법
-  const railNote = model.rails.length ? '레일 N = 측판 밑단에서 레일 밑단까지 (mm)' : '';
+  // 레일이 있으면 범례 아래 한 줄 더 — 「레일 N」 읽는 법 (서랍 번호를 적었으면 「서랍 1 = 맨 위」도)
+  const railNote = !model.rails.length ? ''
+    : numbered ? '서랍 1 = 맨 위 · 레일 N = 측판 밑에서 레일 밑까지 mm' : '레일 N = 측판 밑단에서 레일 밑단까지 (mm)';
   const y1 = Math.max(F.bounds.y1, Sd.bounds.y1) + m + k.title * 2.2 + (railNote ? k.text * 1.4 : 0);
   const legend = `축척 1:${S} · mm · 실선 = 보이는 선 · 점선 = 숨은 선 · 일점쇄선 = 도어 · 서랍 앞판 · 파란 선 = 레일 · 원 = 경첩 컵`;
   const xr = Math.max(x1, x0 + legend.length * k.text * 0.62);
