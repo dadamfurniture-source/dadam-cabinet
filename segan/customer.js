@@ -20,9 +20,9 @@
      POST /public/project/install/:id/confirm | change  { token, note? } → { customer_confirmed_at, customer_change_requested_at, … }
 
    화면 (위에서 아래로)  업체 이름 · 프로젝트 이름 · 「고객 이름 님」(가린 이름)
-                        진행 단계 띠 · 지금 단계 / 일정(실측 · 설치 날 — 「이 날 좋아요」 · 「바꿔 주세요」는 segan/customer-install.js 와 같은 말)
-                        확인서 목록(누르면 그 확인서 — 접근 번호 · 본문 · 「확인합니다」 · 「수정 요청」) / 완료 보고(메모 · 사진)
-   확인서 본문 · 답하기 칸은 공개 확인서(/confirm.html)와 같은 꼴이다 (사유 여섯 가지 · 「수정 요청」 첫 누름은 사유 칸을 펴기만).
+                        진행 단계 띠 · 지금 단계 / 일정(실측 · 설치 날 — 「이 날 좋아요」는 segan/customer-install.js 와 같은 말)
+                        확인서 목록(누르면 그 확인서 — 접근 번호 · 본문 · 「확인합니다」) / 완료 보고(메모 · 사진)
+   확인서 본문 · 답하기 칸은 공개 확인서(/confirm.html)와 같은 꼴이다 — 「확인합니다」만 (「수정 요청」은 2026-12-07 없앴다, F13).
    전화 · 주소는 서버가 싣지 않는다. 고객 이름은 가린 것만.
    ============================================================ */
 /* global window, document, fetch, location, sessionStorage, history */
@@ -58,7 +58,6 @@
     noSchedule: '날짜가 정해지면 여기에 보입니다.',
     // 설치 날 — segan/customer-install.js 와 같은 말
     ok: '이 날 좋아요',
-    change: '바꿔 주세요',
     confirmed: '확인했습니다',
     asked: '바꿔 달라고 했습니다 — 업체가 날짜를 고치면 알려 드립니다',
     noteLabel: '바라는 날 · 시간 (선택)',
@@ -94,7 +93,6 @@
     memo: '요청 사항 (선택)',
     approve: '확인합니다',
     reject: '수정 요청',
-    rejectSend: '수정 요청 보내기',
     print: '인쇄 · PDF 저장',
     nameEmpty: '성함을 적어 주세요.',
     doneApproved: '확인이 끝났습니다',
@@ -113,7 +111,6 @@
     data: null, // POST /public/project 의 data
     state: 'loading', // loading | ready | gone | fail
     busy: false,
-    changeOpen: false, // 「바꿔 주세요」 칸
     msg: null, // 설치 날 칸 글 { text, err }
     doc: null, // 연 확인서 { id, item, pin, needPin, pinErr, loading, err, data, reasonsOpen, done, decErr }
     bound: false,
@@ -544,7 +541,6 @@
         confirmed_at: d.customer_confirmed_at || null,
         change_requested_at: d.customer_change_requested_at || null,
       });
-      S.changeOpen = false;
       S.msg = { text: what === 'ok' ? TEXT.sentOk : TEXT.sentChange, err: false };
     } else {
       if (r.status === 404 && !installOf(S.data)) put('');
@@ -865,26 +861,8 @@
     else if (act === 'back') closeDoc(false);
     else if (act === 'print') printDoc();
     else if (act === 'approve') decide('approved');
-    else if (act === 'reject') {
-      // 첫 누름은 사유 칸을 펴기만 한다 — 고른 뒤 다시 누르면 보낸다 (사유는 골라도 안 골라도 된다)
-      if (S.doc && !S.doc.reasonsOpen) {
-        S.doc.reasonsOpen = true;
-        var form = decideForm();
-        var rs = form && form.querySelector('[data-cu="reasons"]');
-        if (rs) rs.hidden = false;
-        b.textContent = TEXT.rejectSend;
-        return;
-      }
-      decide('rejected');
-    } else if (act === 'ok') {
+    else if (act === 'ok') {
       if (!S.busy) sendInstall('ok');
-    } else if (act === 'change') {
-      if (S.busy) return;
-      S.changeOpen = !S.changeOpen;
-      S.msg = null;
-      repaintInstall();
-      var t = S.changeOpen && root().querySelector('[data-cu-form="change"] textarea');
-      if (t && t.focus) t.focus();
     }
   }
 
@@ -893,16 +871,7 @@
     if (!f) return;
     e.preventDefault();
     var kind = f.getAttribute('data-cu-form');
-    if (kind === 'change') {
-      var el = f.querySelector('textarea[name="note"]');
-      var note = el ? String(el.value || '').trim() : '';
-      if ([...note].length > NOTE_MAX) {
-        S.msg = { text: TEXT.noteLong, err: true };
-        repaintInstall();
-        return;
-      }
-      sendInstall('change', note);
-    } else if (kind === 'pin' && S.doc) {
+    if (kind === 'pin' && S.doc) {
       var p = f.querySelector('input[name="pin"]');
       var pin = p ? String(p.value || '').trim() : '';
       if (!pin) {
@@ -938,7 +907,6 @@
     S.doc = null;
     S.state = 'loading';
     S.busy = false;
-    S.changeOpen = false;
     S.msg = null;
     bind();
     render();
