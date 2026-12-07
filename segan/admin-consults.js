@@ -302,6 +302,10 @@
 
   function detailHtml(c) {
     var items = itemNames(c.furniture_categories).filter(Boolean);
+    // 도어 마감 · 가격대 · 희망 상담 — 연출컷 뒤 신청서는 묻지 않는다 (2026-12-07). 값이 있을 때만 줄을 그린다
+    var doorFinish = label(DOOR_FINISH_LABEL, c.door_finish, '');
+    var priceTier = label(PRICE_TIER_LABEL, c.wanted_price_tier, '');
+    var wanted = wantedTime(c);
     var facts =
       '<dl class="me-facts">' +
       fact(
@@ -310,11 +314,11 @@
       ) +
       fact('지역', esc(region(c))) +
       fact('품목', esc(items.length ? items.join(' · ') : '-')) +
-      fact('도어 마감', esc(label(DOOR_FINISH_LABEL, c.door_finish, '-'))) +
+      (doorFinish ? fact('도어 마감', esc(doorFinish)) : '') +
       fact('철거', esc(demolition(c.demolition_needed))) +
-      fact('가격대', esc(label(PRICE_TIER_LABEL, c.wanted_price_tier, '-'))) +
+      (priceTier ? fact('가격대', esc(priceTier)) : '') +
       fact('희망 시기', esc(doneBy(c))) +
-      fact('희망 상담', esc(wantedTime(c))) +
+      (wanted !== '-' ? fact('희망 상담', esc(wanted)) : '') +
       fact('상세 설계', esc(c.request_detail_design ? '요청함' : '요청 안 함')) +
       fact('예상 견적', esc(won(c.quote_total))) +
       fact('연출컷', esc(c.has_generation ? '있음' : '없음')) +

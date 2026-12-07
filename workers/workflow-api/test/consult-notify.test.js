@@ -359,7 +359,7 @@ test('상담 유형 · 가구 종류 · 시간대: consultation.html · segan/co
   const siteTimes = optionValues(site.slice(site.indexOf('id="preferredTime"')), /<option value="([^"]+)">/g).slice(0, 4);
   assert.deepEqual(siteTimes, Object.keys(TIME_LABELS));
   const app = readRepo('segan/consult.html');
-  const appTimes = optionValues(app.slice(app.indexOf('id="csTime"')), /<option value="([^"]*)">/g).filter(Boolean).slice(0, 4);
+  const appTimes = optionValues(app.slice(app.indexOf('id="csgTime"')), /<option value="([^"]*)">/g).filter(Boolean).slice(0, 4);
   assert.deepEqual(appTimes, Object.keys(TIME_LABELS));
   for (const [v, label] of Object.entries(TIME_LABELS)) assert.ok(site.includes(`<option value="${v}">${label}</option>`), label);
 });

@@ -291,6 +291,44 @@ describe('상담 열기', () => {
     expect(item(C2).querySelector('.ad-detail')).toBeNull();
   });
 
+  test('연출컷 뒤 신청서(2026-12-07)는 도어 마감 · 가격대 · 연락 시간을 묻지 않는다 — 빈 값이면 그 줄을 그리지 않는다', async () => {
+    await load({
+      inbox: () =>
+        ok({
+          items: [
+            consult(C1, {
+              furniture_categories: ['study'],
+              door_finish: null,
+              wanted_price_tier: null,
+              preferred_date: null,
+              preferred_time: null,
+              request_detail_design: false,
+            }),
+          ],
+        }),
+    });
+    await pick(C1);
+    expect([...item(C1).querySelectorAll('.me-facts dt')].map((d) => d.textContent)).toEqual([
+      '전화',
+      '지역',
+      '품목',
+      '철거',
+      '희망 시기',
+      '상세 설계',
+      '예상 견적',
+      '연출컷',
+      '신청일',
+      '유입',
+    ]);
+    const dd = (name) =>
+      [...item(C1).querySelectorAll('.me-facts div')]
+        .find((d) => d.querySelector('dt').textContent === name)
+        .querySelector('dd').textContent;
+    expect(dd('품목')).toBe('책장');
+    expect(dd('철거')).toBe('필요');
+    expect(dd('희망 시기')).toBe('2026-12-20 시공 완료');
+  });
+
   test('연출컷 · 고객 현장 사진 — 고른 상담에서만 본인 토큰으로 받아 고객 칸 아래, 없는 그림은 칸 없이 · 다른 상담을 고르면 놓아준다 (2026-11-23)', async () => {
     let n = 0;
     window.URL.createObjectURL = jest.fn(() => 'blob:pic-' + ++n);
