@@ -118,6 +118,8 @@
     //   top 상몰딩 = 도어 앞선 (도어 위) · in 인몰딩 = 몸통 앞선, 도어가 덮는다 · none 무몰딩 = 부재 없음 (틈)
     MOLDING_TYPES: Object.freeze(['top', 'in', 'none']),
     IN_MOLDING_TOP_GAP: 20,       // 인몰딩 도어 위 끝 = 천장 − 20 (2026-10-31 사장님 「천장 아래 20 남김」 — 무몰딩 틈과 같다)
+    // 나눈 도어 (2026-12-07 대표님) — 몸통 둘 위 통 도어를 몸통마다 한 장씩 나눌 때 두 도어 사이 간격. 두 몸통 이음 선에서 위아래 2 씩
+    DOOR_SPLIT_GAP: 4,
     EP_LENGTH: 2440,              // 몰딩 EP 세로 고정 (§11) — 가로가 이보다 길면 2장
     DEFAULT_D: 620,               // 2026-09-16: 600 → 620 (data-constants CATEGORIES.wardrobe.defaultD)
     DEFAULT_H: 2310,

@@ -1387,6 +1387,34 @@
         return place;
       }
 
+      /**
+       * 2026-12-07 대표님 「도어 합치기」 (키큰장 단 — sink.md §5.1): 구조 s.doorMerge 를 BOM 모듈 doorMerge 로 옮길 모양으로 읽는다.
+       *   { role: 'door' | 'none', span: [{ h, pedestalH, kind, doors, hinge }, …] } — 뜻과 판정은 BOM (extractors.js bomTallDoorMergeOf).
+       *   role  'door' = 구간 맨 아래 단 (합친 도어 한 장을 낸다) · 'none' = 그 위 단 (도어를 내지 않는다)
+       *   span  합치는 구간의 단들, 아래 → 위 (이 단 포함, 구간의 모든 단에 같은 값) — h 몸통 높이 · pedestalH 좌대 (맨 아래 단만) ·
+       *         kind 'door' = 여닫이 도어 단 (그 밖의 글자 = 합칠 수 없는 단) · doors 도어 수 · hinge 외짝 경첩 'left' | 'right'
+       *   모양이 다르면 null (값을 쓰지 않고 경고로 남긴다). 숫자 규칙은 여기 두지 않는다.
+       */
+      function _doorMergeOf(v) {
+        if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+        if (v.role !== 'door' && v.role !== 'none') return null;
+        if (!Array.isArray(v.span) || v.span.length < 2 || v.span.length > 12) return null;
+        const span = v.span.map((t) => {
+          if (!t || typeof t !== 'object') return null;
+          const h = Number(t.h);
+          if (!(h > 0)) return null;
+          const doors = Number(t.doors);
+          return {
+            h,
+            pedestalH: Number(t.pedestalH) > 0 ? Number(t.pedestalH) : 0,
+            kind: String(t.kind || ''),
+            doors: Number.isFinite(doors) ? doors : 0,
+            hinge: t.hinge === 'left' || t.hinge === 'right' ? t.hinge : null,
+          };
+        });
+        return span.some((t) => !t) ? null : { role: v.role, span };
+      }
+
       function _convertPlannerModules(payload, specs) {
         const src = Array.isArray(payload.modules) ? payload.modules : [];
         const structures = payload.structures || {};
@@ -1412,9 +1440,12 @@
         // W12-53: 멍장 id 는 extractors.js 가 알아보는 이름이어야 한다.
         // ㄷ자는 한 단에 둘까지 나오므로 두 번째부터 번호를 붙인다.
         const blindSeq = { lower: 0, upper: 0 };
+        // 2026-12-07: 플래너 모듈마다 그 모듈이 낸 BOM 모듈의 시작 자리 — 아래 「도어 합치기」 가 그 단의 모듈을 찾는다
+        const outFrom = [];
 
         src.forEach((m) => {
           if (!PLANNER_CABINET_SECTIONS.includes(m.section)) return;
+          outFrom.push({ m, from: out.length });
 
           const s = structures[m.id] || null;
           // 2026-09-17: 붙박이장은 pos 'wardrobe' 다 — extractWardrobe 가 그 pos 만 본다.
@@ -1867,9 +1898,27 @@
               const wf = _wardrobeFieldsOf(m, s, c.w, _carcassHeight(m.H, m.section, specs, s), fb);
               if (wf) Object.assign(out[out.length - 1], wf);
               else warnings.push(`${m.id}: 붙박이장 통 구조를 읽지 못했습니다 — 구조 단계에서 통 구조를 고르세요`);
+              // 2026-12-07 대표님 「도어 나누기」: 몸통 둘 위 통 도어를 몸통마다 한 장씩 — 구조 s.doorSplit true (BOM bomWardrobeDoorSplitOf — 간격 4).
+              //   표시가 없는 통의 payload 는 예전과 같다. 몸통이 하나인 통 · 외부 서랍 통은 BOM 이 값을 쓰지 않고 알린다.
+              if (s && s.doorSplit === true) out[out.length - 1].doorSplit = true;
             }
           });
           if (m.section !== 'wardrobe') _attachCutouts(out.slice(firstOut), m, s);
+        });
+
+        // 2026-12-07 대표님 「도어 합치기」 (키큰장 단): 구조 s.doorMerge { role, span } 를 그 단의 BOM 모듈에 그대로 싣는다 (_doorMergeOf).
+        //   키큰장 단 하나 = BOM 모듈 하나일 때만 싣는다 (상자 단 · 멍장 단에도 싣는다 — BOM 이 합치지 않는 까닭을 알린다).
+        //   키큰장 단이 아니거나 여러 칸으로 나뉜 단 · 모양이 다른 값은 싣지 않고 경고.
+        //   합칠지 · 합친 높이 · 까닭 알림은 BOM (extractors.js bomTallDoorMergeOf) — 값이 없는 모듈의 payload 는 예전과 같다.
+        outFrom.forEach((r, i) => {
+          const s = structures[r.m.id];
+          if (!s || s.doorMerge == null) return;
+          const mine = out.slice(r.from, i + 1 < outFrom.length ? outFrom[i + 1].from : out.length);
+          const tierMod = mine.length === 1 && (mine[0].type === 'tall' || mine[0].blindKind === 'tall') ? mine[0] : null;
+          const dm = _doorMergeOf(s.doorMerge);
+          if (r.m.section !== 'tall' || !tierMod) warnings.push(`${r.m.id}: 도어 합치기(doorMerge)는 칸 하나짜리 키큰장 단만 받습니다 — 값을 쓰지 않습니다`);
+          else if (!dm) warnings.push(`${r.m.id}: 도어 합치기 값(doorMerge)을 읽지 못해 합치지 않습니다`);
+          else tierMod.doorMerge = dm;
         });
 
         // 2026-09-17: 커튼박스는 품목 스펙이다 (배치 공간에서 정하고 플래너가 payload 에 싣는다).

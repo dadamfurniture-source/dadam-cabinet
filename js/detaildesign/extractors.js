@@ -704,6 +704,65 @@
         const H = parseFloat(mod && mod.h) || 0;
         return bomTallTierHasChannel(tier, specs) ? H - 30 : H - 4;
       }
+      /** 단 도어 밑단 자리 (몸통 밑에서) — 갭만 둔 도어(H − 4)는 위아래 2 씩, 목찬넬 단(H − 30)은 밑단 = 몸통 바닥 (bom-assembly.js doorYOf 와 같은 답) */
+      function bomTallTierDoorY0(H, doorH) {
+        return doorH === H - ASM.DOOR_GAP ? ASM.DOOR_GAP / 2 : 0;
+      }
+
+      // ============================================================
+      // 키큰장 단 「합친 도어」 — 2026-12-07 대표님 (sink.md §5.1 「도어 합치기」).
+      //   이웃한 단 구간(아래+가운데 · 가운데+위 · 셋 다)의 도어를 한 장으로: 구간 맨 아래 도어의 아래 끝 ~ 맨 위 도어의 위 끝.
+      //   새 숫자는 없다 — 단 도어 식(bomTallTierDoorH · bomTallTierDoorY0)에서 나온다 (세 단 801 · 979 · 400 몸통, 목찬넬이면 1778 · 1375 · 2178).
+      //   목찬넬 단(아래 단)을 낀 합치기는 합친 도어가 **푸쉬** — 그 단의 목찬넬 부재 · 측판 따내기를 빼고 도어 아래 끝은 그대로.
+      //   값 = 모듈 doorMerge { role, span } (브리지 ui-step1.js 가 구조 s.doorMerge 를 그대로 옮긴다):
+      //     role  'door' = 구간 맨 아래 단 — 합친 도어 한 장을 이 단이 낸다 / 'none' = 그 위 단 — 도어 · 경첩을 내지 않는다
+      //     span  구간의 단들 아래 → 위 [{ h 몸통 높이, pedestalH 좌대(맨 아래 단만), kind 'door' = 여닫이 도어 단, doors 도어 수, hinge 외짝 경첩 'left'|'right' }]
+      //   단마다 따로 셈해도(단 모듈 TT- 는 모듈 하나씩 온다) 같은 답이 나오게, 합칠지는 span 과 품목 스펙만으로 정한다. 그 뒤 이 단이 값과 같은지 본다.
+      //   합치지 않는 경우 (값을 쓰지 않고 까닭을 알린다): 여닫이 도어 단이 아닌 단(서랍 · 오픈 · 가전 · 밥솥 · 플랩 …)이 낌 · 단끼리 도어 수 / 경첩 방향이 다름 ·
+      //     합친 높이가 BOM_DOOR_MERGE_MAX_H 를 넘음 · 띄움 시공(단 도어 식이 다르다 — 정해지지 않았다) · 이 단이 값과 다름.
+      //   경첩 수는 기존 규칙 그대로(합친 높이로 셈), 경첩 **위치** 규칙은 정하지 않았다 — 「합친 도어 — 단 이음 자리 경첩 확인」 을 알린다.
+      // ============================================================
+      const BOM_DOOR_MERGE_MAX_H = 2420;
+      const BOM_DOOR_MERGE_CHECK = '합친 도어 — 단 이음 자리 경첩 확인';
+      /**
+       * @returns {null | {merged:false, reason:string} | {merged:true, role:'door'|'none', doorH:number, y0:number, tiers:number, dropChannel:boolean}}
+       *   null = 값 없음 (예전과 같다). doorH = 합친 도어 재단 높이, y0 = 도어 밑단 (맨 아래 단 몸통 밑에서), dropChannel = 이 단의 목찬넬을 뺀다
+       */
+      function bomTallDoorMergeOf(mod, specs) {
+        const dm = mod && mod.doorMerge;
+        if (!dm || typeof dm !== 'object') return null;
+        const tier = bomTallTierOf(mod);
+        if (!tier) return null;
+        const off = (reason) => ({ merged: false, reason });
+        const span = Array.isArray(dm.span) ? dm.span : [];
+        if ((dm.role !== 'door' && dm.role !== 'none') || span.length < 2 || span.some((t) => !t || typeof t !== 'object')) return off('합치기 값(doorMerge)을 읽지 못했습니다');
+        // ── 구간 판정 — span 과 스펙만 본다 (구간의 어느 단이 셈해도 같은 답) ──
+        const hs = span.map((t) => parseFloat(t.h));
+        if (hs.some((h) => !(h > 0)) || span.some((t, i) => i > 0 && parseFloat(t.pedestalH) > 0)) return off('합치기 값(doorMerge)의 단 높이 · 좌대가 맞지 않습니다');
+        const other = span.find((t) => t.kind !== 'door');
+        if (other) return off(`여닫이 도어 단이 아닌 단(${other.kind || '?'})이 구간에 있습니다`);
+        const doors = Number(span[0].doors);
+        if ((doors !== 1 && doors !== 2) || span.some((t) => Number(t.doors) !== doors)) return off('단끼리 도어 수가 다릅니다');
+        if (doors === 1 && (['left', 'right'].indexOf(span[0].hinge) < 0 || span.some((t) => t.hinge !== span[0].hinge))) return off('단끼리 경첩 방향이 다릅니다');
+        if (AsmRules.floatHOf(specs) > 0) return off('띄움 시공 키큰장은 도어 합치기 규칙이 정해지지 않았습니다');
+        // 합친 높이 = 맨 아래 도어 아래 끝 ~ 맨 위 도어 위 끝. 맨 위 단은 좌대가 없어 늘 푸쉬 단이다
+        const last = hs.length - 1;
+        const loH = bomTallTierDoorH({ h: hs[0] }, parseFloat(span[0].pedestalH) > 0 ? 'bottom' : 'middle', specs);
+        const hiH = bomTallTierDoorH({ h: hs[last] }, 'middle', specs);
+        const y0 = bomTallTierDoorY0(hs[0], loH);
+        const doorH = hs.reduce((a, h) => a + h, 0) - y0 - (hs[last] - bomTallTierDoorY0(hs[last], hiH) - hiH);
+        if (doorH > BOM_DOOR_MERGE_MAX_H) return off(`합친 도어 높이 ${doorH} 가 ${BOM_DOOR_MERGE_MAX_H} 을 넘습니다`);
+        // ── 이 단이 값과 같은가 (도어 수 · 경첩 · 몸통 높이 · 좌대, 여닫이 도어 단) ──
+        const ownDoors = mod.doorCount || 0;
+        const swing = !mod.isDrawer && !mod.isOpen && !mod.isEL && !mod.moduleKind && !isBlindModule(mod, 'lower') && mod.doorOpen !== 'up' && !mod.doorType && ownDoors > 0;
+        if (!swing) return off('이 단은 여닫이 도어 단이 아닙니다');
+        const grounded = tier === 'bottom';
+        const same = (t, i) => Math.abs(hs[i] - (parseFloat(mod.h) || 0)) <= 0.5 && Number(t.doors) === ownDoors && (doors === 2 || t.hinge === mod.hingeSide)
+          && (parseFloat(t.pedestalH) > 0) === grounded;
+        const mine = dm.role === 'door' ? same(span[0], 0) : span.some((t, i) => i > 0 && same(t, i));
+        if (tier === 'single' || !mine) return off('이 단이 합치기 값(doorMerge)과 다릅니다');
+        return { merged: true, role: dm.role, doorH, y0, tiers: span.length, dropChannel: dm.role === 'door' && bomTallTierHasChannel(tier, specs) };
+      }
 
       // ============================================================
       // B3: 단순 상자 카테고리 — 신발장·화장대·수납장·창고장 (simple-categories.md §6, 계획 §5 B3)
@@ -1056,7 +1115,12 @@
           const H = parseFloat(m.h) || (parseFloat(s.lowerH) || 870) - bomSimpleTopTOf(s) - floatH;
           return { count: bomSimpleDoorCountOf(m, W).count, doorH: H + overlap };
         }
-        if (tier) return { count: m.doorCount || 0, doorH: bomTallTierDoorH(m, tier, s) };
+        if (tier) {
+          // 2026-12-07 합친 도어 — 합친 도어를 낸 단은 그 높이, 합쳐진 위 단은 도어가 없다 (bomTallDoorMergeOf, 자재 행과 같다)
+          const mg = bomTallDoorMergeOf(m, s);
+          if (mg && mg.merged) return mg.role === 'none' ? { count: 0, doorH: 0 } : { count: m.doorCount || 0, doorH: mg.doorH };
+          return { count: m.doorCount || 0, doorH: bomTallTierDoorH(m, tier, s) };
+        }
         if (m.pos === 'upper') {
           const overlap = parseFloat(s.upperDoorOverlap) || 15;
           const H = parseFloat(m.h) || (parseFloat(s.upperH) || 720) - overlap;
@@ -1261,6 +1325,33 @@
         // 2026-10-31 인몰딩 — 도어가 몰딩을 덮어 위로 늘어난다 (bom-wardrobe-rules doorTopExtraOf, extractWardrobe 와 같은 식)
         const extra = WardrobeRules && WardrobeRules.doorTopExtraOf ? WardrobeRules.doorTopExtraOf(specs) : 0;
         return { count: mod.doorCount || Math.max(1, Math.round(W / 450)), h: (external ? bodyH - external : pedestalH + bodyH - 20) + extra };
+      }
+
+      /**
+       * 붙박이장 「나눈 도어」 — 2026-12-07 대표님 (wardrobe.md 「도어 나누기」). 몸통 둘(하부장 + 상부장) 위 통 도어 한 장을 몸통마다 한 장씩으로.
+       *   간격 4 (DOOR_SPLIT_GAP — 두 몸통 이음 선에서 위아래 2 씩). 아래 · 위 끝은 통 도어 그대로:
+       *     아래 도어 = 좌대 + 아래 몸통 − 20 − 2 · 위 도어 = 위 몸통 − 2 (+ 인몰딩 늘림 doorTopExtraOf)   → 아래 + 4 + 위 = 통 도어
+       *   값 = 모듈 doorSplit true (브리지가 구조 s.doorSplit 를 옮긴다). 몸통 높이는 extractWardrobe 상하분리형과 같은 식 (mod.upperH · lowerH).
+       *   나누지 않는 경우 (값을 쓰지 않고 까닭을 알린다): 몸통이 하나인 통 · 외부 서랍 통 (도어가 서랍모듈 위부터 — 나눈 도어 식이 정해지지 않았다) ·
+       *     두 몸통 높이의 합이 통 몸통 높이와 다른 통 (통 도어와 끝이 이어지지 않는다).
+       * @returns {null | {split:false, reason:string} | {split:true, lowerH:number, upperH:number}}  null = 값 없음 · 붙박이장 통 아님
+       */
+      function bomWardrobeDoorSplitOf(item, mod) {
+        if (!mod || mod.doorSplit !== true || !bomWardrobeDoorOf(item, mod) || !(WR_DEFAULTS.DOOR_SPLIT_GAP > 0)) return null;
+        const modType = mod.moduleType || 'long';
+        if (modType !== 'short' && modType !== 'shelf') return { split: false, reason: '몸통이 하나인 통입니다' };
+        if (mod.isExternalDrawer && (mod.drawerCount || 0) > 0) return { split: false, reason: '외부 서랍 통은 도어 나누기 규칙이 정해지지 않았습니다' };
+        const specs = item.specs || {};
+        const pedestalH = parseFloat(specs.wardrobePedestal) || WR_DEFAULTS.PEDESTAL_H;
+        const moldingH = parseFloat(specs.wardrobeMoldingH) || WR_DEFAULTS.MOLDING_H;
+        const bodyH = (parseFloat(item.h) || WR_DEFAULTS.DEFAULT_H) - pedestalH - moldingH;
+        const upperH = parseFloat(mod.upperH) || Math.floor(bodyH / 2);
+        const lowerH = parseFloat(mod.lowerH) || Math.floor(bodyH / 2);
+        // 두 몸통이 통 높이를 꽉 채워야 아래 + 4 + 위 = 통 도어다 (플래너 길은 늘 그렇다 — splitStack). 아니면 나누지 않는다
+        if (lowerH + upperH !== bodyH) return { split: false, reason: '두 몸통 높이의 합이 통 몸통 높이와 다릅니다' };
+        const extra = WardrobeRules && WardrobeRules.doorTopExtraOf ? WardrobeRules.doorTopExtraOf(specs) : 0;
+        const half = WR_DEFAULTS.DOOR_SPLIT_GAP / 2;
+        return { split: true, lowerH: pedestalH + lowerH - 20 - half, upperH: upperH - half + extra };
       }
 
       /**
@@ -2103,6 +2194,27 @@
         //            줄 끝에 붙어 깊이가 같아도 같다 (2026-10-26 사장님 확정 "잇는다.")
         // 걸레받이는 없다 — 다리발이 아니라 좌대가 받친다.
         // ========================================
+        /** 키큰장 단 「합친 도어」 판정 — 조립 명세(bom-assembly.js)가 같은 답을 쓴다 (bomTallDoorMergeOf) */
+        tallDoorMergeOf(mod, specs) {
+          return bomTallDoorMergeOf(mod, specs || {});
+        }
+
+        /**
+         * 「합친 도어」 판정 + 알림 (2026-12-07 대표님) — 합치지 않았으면 까닭, 합쳤으면 합친 도어를 낸 단에서 「단 이음 자리 경첩 확인」.
+         *   같은 품목의 같은 글은 한 번만 (구간의 단마다 같은 까닭이 나온다).
+         */
+        tallDoorMergeNoticeOf(mod, specs, modLabel, stackLabel) {
+          const merge = bomTallDoorMergeOf(mod, specs);
+          if (!merge || !this._notices) return merge;
+          const itemIdx = (this._ctx && this._ctx.itemIdx) | 0;
+          const say = (code, message) => {
+            if (!this._notices.some((n) => n.itemIdx === itemIdx && n.code === code && n.message === message)) this._notices.push({ itemIdx, code, message });
+          };
+          if (!merge.merged) say('door-merge-off', `${stackLabel || modLabel}: 도어를 합치지 않았습니다 — ${merge.reason}`);
+          else if (merge.role === 'door') say('door-merge-hinge', `${modLabel}: ${BOM_DOOR_MERGE_CHECK} (도어 H ${merge.doorH} · ${merge.tiers}단)`);
+          return merge;
+        }
+
         addTallTierParts(materials, prefix, mod, tier, specs, opts) {
           const floated = !!(opts && opts.floated);   // 띄움 시공 — 좌대 대신 띄움 (좌대를 내지 않는다)
           const T = this.thicknessFor(specs);
@@ -2114,7 +2226,12 @@
           const modLabel = `${prefix}${mod.name || '키큰장'}${tierLabel ? `(${tierLabel})` : ''}`;
           const grounded = tier === 'bottom' || tier === 'single';   // 바닥에 닿는 단 — 좌대·목찬넬
           const crowned = tier === 'top' || tier === 'single';       // 천장에 닿는 단 — 상몰딩
-          const channelHere = bomTallTierHasChannel(tier, specs);
+          // 2026-12-07 대표님 「도어 합치기」 (bomTallDoorMergeOf): 합친 도어를 내는 단(구간 맨 아래)은 푸쉬 — 목찬넬 단이어도 목찬넬 부재 · 측판 따내기를 뺀다.
+          //   합쳐진 위 단은 도어를 내지 않는다. 몸통 W · H · 자리는 그대로. 값이 없으면 예전과 같다
+          const merge = this.tallDoorMergeNoticeOf(mod, specs, modLabel, `${prefix}${mod.name || '키큰장'}`);
+          const mergedDoor = !!(merge && merge.merged && merge.role === 'door');
+          const mergedInto = !!(merge && merge.merged && merge.role === 'none');
+          const channelHere = bomTallTierHasChannel(tier, specs) && !(mergedDoor && merge.dropChannel);
           // 2026-10-24 사장님 (키큰장 조합) "싱크 서랍장 규칙 그대로": 맨 아래 단 서랍 — 전면 · 박스 · 중간 목찬넬을
           //   싱크 하부장 서랍장과 같은 함수(drawerLayoutOf · addDrawerModuleParts)로, 단 몸통을 전면 영역으로 (bomTallDrawerTier).
           const drawerLayout = (bomTallDrawerTier(mod) && DrawerRules) ? this.drawerLayoutOf(mod, H, T, floated ? bomFloatDrawerDropOf(mod, specs) : 0) : null;
@@ -2135,7 +2252,7 @@
           // 2026-10-29 세로칸막이 · 속서랍 (서랍 단에는 없다) — 칸막이 깊이 = 지판 깊이 D
           if (!drawerLayout) this.addInteriorRows(materials, modLabel, mod, W, H, T, modD, modD, H - T * 2 - bandH);
           // 도어 — 목찬넬 단만 H−30, 나머지는 푸쉬 H−4 (bomTallTierDoorH — 경첩 수도 같은 높이를 본다)
-          const doorH = bomTallTierDoorH(mod, tier, specs);
+          const doorH = mergedDoor ? merge.doorH : bomTallTierDoorH(mod, tier, specs);
           if (isBlindModule(mod, 'lower')) {
             const blindDoorW = this.blindDoorPartW(mod, W); // doorW + 11 — 도어가 목대를 덮는다 (corner.md §3.5.1)
             this.add(materials, modLabel, '도어', 'MDF', 18, blindDoorW, doorH, mod.doorCount || 1, '4면', '멍장 도어(도어폭 기준) — 목대를 덮는다: doorW + 15 − 4 (corner.md §3.5.1)', mod);
@@ -2144,10 +2261,15 @@
             // 서랍 단 — 전면(위 칸도 서랍이면 도어 없음) · 박스 · 중간 목찬넬, 싱크 하부장 서랍장과 같다
             this.addDrawerModuleParts(materials, modLabel, mod, W, T, mod.doorCount || 0, drawerLayout, modD, channelHere);
           } else {
-            const doorCount = mod.doorCount || 0;
+            const doorCount = mergedInto ? 0 : (mod.doorCount || 0);
             if (doorCount > 0) {
               const doorW = Math.floor(W / doorCount) - 4;
               this.add(materials, modLabel, '도어', 'MDF', 18, doorW, doorH, doorCount, '4면', '', mod);
+              // 합친 도어 — 색 비고(카탈로그 라벨) 뒤에 덧붙인다
+              if (mergedDoor) {
+                const row = materials[materials.length - 1];
+                row.note = [row.note, `합친 도어 (${merge.tiers}단) · 푸쉬`].filter(Boolean).join(' · ');
+              }
             }
           }
           // 목찬넬 — 하부단 폭으로 그 단에 (3D 도 모듈마다 모듈 폭으로 그린다)
@@ -2270,6 +2392,7 @@
         addTallStackParts(materials, modLabel, mod, specs) {
           const tier = bomTallTierOf(mod);
           if (!tier) return;
+          this.tallDoorMergeNoticeOf(mod, specs, modLabel, modLabel);   // 2026-12-07 합친 도어 — 상자 단은 합치지 않는다 (까닭만 알린다)
           const W = parseFloat(mod.w) || 0;
           const modD = parseFloat(mod.d) || 0;
           if (!(W > 0) || !(modD > 0)) return;
@@ -2942,6 +3065,11 @@
             const drawerCount = mod.drawerCount || 0;
             const isExternalDrawer = mod.isExternalDrawer || false;
             const doorCount = mod.doorCount || Math.max(1, Math.round(W / 450));
+            // 2026-12-07 대표님 「도어 나누기」 — 몸통 둘 위 통 도어를 몸통마다 한 장씩 (값이 없으면 null — 예전과 같다). 나누지 않으면 까닭을 알린다
+            const doorSplit = bomWardrobeDoorSplitOf(item, mod);
+            if (doorSplit && !doorSplit.split && this._notices) {
+              this._notices.push({ itemIdx: (this._ctx && this._ctx.itemIdx) | 0, code: 'door-split-off', message: `${name}: 도어를 나누지 않았습니다 — ${doorSplit.reason}` });
+            }
 
             totalW += W;
 
@@ -3048,6 +3176,13 @@
                     drawerDoorQty = 3;
                   }
                   this.add(materials, `${name}-서랍모듈`, '서랍도어', 'MDF', 18, drawerDoorW, drawerDoorH, drawerDoorQty, '4면', '', mod);
+                } else if (doorSplit && doorSplit.split) {
+                  // 2026-12-07 대표님 「도어 나누기」: 몸통마다 한 장씩 — 아래 도어 · 위 도어 (간격 4, bomWardrobeDoorSplitOf). 행 차례 = 아래 → 위
+                  [[doorSplit.lowerH, '아래 도어'], [doorSplit.upperH, '위 도어']].forEach(([h, label]) => {
+                    this.add(materials, `${name}`, '도어', 'MDF', 18, doorW, h, doorCount, '4면', '', mod);
+                    const row = materials[materials.length - 1];
+                    row.note = [row.note, `나눈 도어 — ${label}`].filter(Boolean).join(' · ');
+                  });
                 } else {
                   this.add(materials, `${name}`, '도어', 'MDF', 18, doorW, doorH, doorCount, '4면', '', mod);
                 }
@@ -3401,6 +3536,7 @@
               const tierLabel = BOM_TALL_TIER_LABEL[tallTier] || '';
               const modLabel = `${prefix}${mod.name || '키큰장'}${tierLabel ? `(${tierLabel})` : ''}`;
               const from = materials.length;
+              this.tallDoorMergeNoticeOf(mod, specs, modLabel, `${prefix}${mod.name || '키큰장'}`);   // 2026-12-07 합친 도어 — 띄움 시공은 합치지 않는다 (까닭만 알린다)
               this.addSimpleSakuriBox(materials, modLabel, mod, W, parseFloat(mod.h) || 0, bomSimpleDepthOf(mod, 'lower', item, rules), T, rules, overlap, notes);
               if (tallTier === 'top' || tallTier === 'single') this.addTallMoldingPart(materials, modLabel, mod, W, specs);
               this.addMirrorRow(materials, from, mod);
@@ -3823,6 +3959,9 @@
           (item.modules || []).forEach((mod) => {
             // 2026-10-18: 서랍장 전면은 마이다 — 보링 없음 (bomIsMaidaModule)
             if (bomIsMaidaModule(mod)) return;
+            // 2026-12-07 합친 도어 (키큰장 단) — 합쳐진 위 단은 도어가 없어 경첩도 없다. 합친 도어를 낸 단은 아래에서 그 높이로 센다
+            const merge = mod.pos === 'lower' ? bomTallDoorMergeOf(mod, specs) : null;
+            if (merge && merge.merged && merge.role === 'none') return;
             let doorCount = mod.doorCount || 0;
             let simpleDoorH = null;
             // 2026-10-20: 밥솥장 — 도어 수·높이는 자재 행과 같은 규칙 파일 doorOf (카테고리 규칙을 타지 않는다)
@@ -3868,6 +4007,10 @@
             if (drawerTopH != null) doorH = drawerTopH;
             if (riceDoor) doorH = riceDoor.h;
             if (wardrobeDoor) doorH = wardrobeDoor.h;
+            if (merge && merge.merged) doorH = merge.doorH;   // 합친 도어 — 경첩 수 · 보링은 기존 규칙을 합친 높이로 (위치 규칙은 따로 정하지 않았다)
+            // 2026-12-07 붙박이장 나눈 도어 — 도어 행이 둘(아래 · 위)이라 경첩 행도 도어 높이마다 (doorSeq 0 아래 · 1 위 — 조립 명세가 그 도어에 잇는다)
+            const wSplit = (!riceDoor && !hcDoor) ? bomWardrobeDoorSplitOf(item, mod) : null;
+            const doorHs = wSplit && wSplit.split ? [wSplit.lowerH, wSplit.upperH] : [doorH];
 
             // 2026-10-13: 위로 여는 도어(플랩) — 경첩이 천판 쪽에 달려 도어 **폭** 변을 따라 보링하고 가스쇼바 2 가 붙는다
             if (mod.doorOpen === 'up' || mod.doorType === 'flap') {
@@ -3877,11 +4020,14 @@
 
             // 2026-10-13 사장님: 여닫이 도어 폭이 600 을 넘으면 경첩 1개 더 (보링 끝 110 은 그대로 — 가운데를 균등 분배)
             const swingDoorW = parseFloat(mod.doorW) || (Math.floor((parseFloat(mod.w) || 0) / Math.max(1, doorCount)) - 4);
+            doorHs.forEach((doorH, seq) => {
             const hingesPerDoor = this.getHingeCount(doorH) + (swingDoorW > BOM_HINGE_WIDE_DOOR_W ? 1 : 0);
             const boring = this.boringFor(doorH, hingesPerDoor);
             // 끝 110 규칙은 짧은 도어에서 컵 간격이 무너진다 (서랍 위 244 도어 → 110 · 134). 값은 규칙대로 두고 알린다.
             const gap = boring.length >= 2 ? Math.min(...boring.slice(1).map((v, i) => v - boring[i])) : Infinity;
             const shortNote = gap < BOM_HINGE_MIN_GAP ? ` [확인 필요] 도어 H ${Math.round(doorH)} — 컵 간격 ${gap}` : '';
+            const mergeNote = merge && merge.merged ? ` · ${BOM_DOOR_MERGE_CHECK}` : '';
+            const splitNote = doorHs.length > 1 ? (seq === 0 ? ' · 나눈 도어 — 아래 도어' : ' · 나눈 도어 — 위 도어') : '';
 
             hardware.push({
               category: '경첩',
@@ -3890,10 +4036,12 @@
               spec: `${hingesPerDoor}구`,
               qty: hingesPerDoor * doorCount,
               unit: 'EA',
-              note: `${mod.name || mod.type} (보링: ${boring.join(', ')})${shortNote}${bomGlassDoorOf(mod) ? ` ${BOM_GLASS_DOOR.HINGE_NOTE}` : ''}`,
+              note: `${mod.name || mod.type} (보링: ${boring.join(', ')})${shortNote}${bomGlassDoorOf(mod) ? ` ${BOM_GLASS_DOOR.HINGE_NOTE}` : ''}${mergeNote}${splitNote}`,
               // B4: 구조화 — 작업지시서가 비고 글자를 파싱하지 않아도 된다 (도어 상단 기준 mm)
               ...this.moduleTagOf(mod),
               boring: boring.slice(),
+              ...(doorHs.length > 1 ? { doorSeq: seq } : {}),
+            });
             });
           });
         }
@@ -4099,7 +4247,13 @@
           const simpleRules = BOM_SIMPLE_CATEGORY_RULES[category];
           (item.modules || []).forEach((mod) => {
             if (simpleRules && (mod.pos === 'upper' || mod.pos === 'lower')) totalDoors += bomSimpleHingeDoorsOf(mod, specs).count;
-            else totalDoors += mod.doorCount || 0;
+            else {
+              // 2026-12-07 합친 도어 — 합쳐진 위 단은 도어가 없다 · 붙박이장 나눈 도어 — 도어가 몸통마다 한 장씩이라 두 배 (자재 도어 행과 같은 장수)
+              const mg = mod.pos === 'lower' ? bomTallDoorMergeOf(mod, specs) : null;
+              const sp = bomWardrobeDoorSplitOf(item, mod);
+              if (mg && mg.merged && mg.role === 'none') return;
+              totalDoors += (mod.doorCount || 0) * (sp && sp.split ? 2 : 1);
+            }
           });
 
           if (totalDoors === 0) return;
@@ -4506,6 +4660,8 @@
           bomLinePlacesOf, bomPlanPlaces, bomLinePieceRowsOf, bomIsBoxModule, BOM_LINE_PIECE_SITE_NOTE, BOM_LINE_PIECE_CHECK_NOTE,
           // 2026-10-26 상몰딩은 같은 벽 상부장 사이 빈 자리도 건너 잇는다 · 벽마다 · 깊이가 같은 키큰장은 이어서 · 깊이가 다르면 양옆이 다른 자리
           bomSinkMoldingLenOf, bomSinkMoldingPlanOf,
+          // 2026-12-07 키큰장 단 합친 도어 · 붙박이장 나눈 도어
+          bomTallDoorMergeOf, bomWardrobeDoorSplitOf, BOM_DOOR_MERGE_MAX_H, BOM_DOOR_MERGE_CHECK,
         };
       }
 
