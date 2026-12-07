@@ -128,8 +128,19 @@ export async function requestMyScheduleChange(env, { user, params, body, ctx }) 
   return requestInstallChange(env, ctx, { ...found, body, by: user.id });
 }
 
+/**
+ * 「바꿔 주세요」 — 없앴다 (2026-12-07 대표님 — 5차 리허설 F32 · F41 「설치 날 것도 없앰」). 고객은 「이 날 좋아요」만,
+ * 날짜를 바꾸려면 업체에 직접 말한다. 예전 화면이 보내면 422 change_by_contact. 아래 몸통은 이미 받은 요청을 읽는 쪽과 맞추려고 남긴다.
+ */
+export const INSTALL_CHANGE_OPEN = false;
+
 /** 「바꿔 주세요」 — by = 누른 고객 계정 (고객 전용 링크면 null). 알림(업체 · 받은 팩토리) · 일지는 같다 */
 export async function requestInstallChange(env, ctx, { schedule, design, project, body, by = null }) {
+  if (!INSTALL_CHANGE_OPEN) {
+    const e = new ValidationError('설치 날을 바꾸려면 업체에 직접 말씀해 주세요');
+    e.code = 'change_by_contact';
+    throw e;
+  }
   const raw = body && typeof body === 'object' && !Array.isArray(body) ? body.note : undefined;
   if (raw !== undefined && raw !== null && typeof raw !== 'string') throw new ValidationError('note 는 글입니다');
   const note = typeof raw === 'string' ? raw.trim() : '';

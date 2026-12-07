@@ -28,6 +28,7 @@ import {
 import { assertCounterparty, NEED_SQL as COUNTERPARTY_NEED_SQL } from './counterparties.js';
 import { assertDepositFor } from './order-events.js';
 import { assertBalanceFor } from './order-balance.js';
+import { assertNotFactoryLed, factoryLeadOf } from './order-factory.js';
 import { isMissingRelation } from './work-order-data.js';
 import { EVIDENCE_TYPES, idempotencyKeyOf } from './ledger/checks.js';
 import { planStatusChange, requestStatusChange, applyStatusChange, statusPatch, statusClears, assertNoPendingEvent, staleError } from './order-events.js';
@@ -292,7 +293,9 @@ async function viewOf(env, order) {
 export async function getOrder(env, { orderId, user }) {
   const { order, money } = await orderAccess(env, orderId, user);
   const view = await viewOf(env, order);
-  if (!money) return { order: orderForViewer(order, false, view), money: false };
+  // 받은 팩토리가 이끄는 수주 — 화면은 상태 바꾸기 · 완료 보고 · 작업 배정을 감추고 팩토리 단계를 읽기만 (2026-12-05 리허설 F30)
+  const factory_led = await factoryLeadOf(env, order).catch(() => null);
+  if (!money) return { order: orderForViewer(order, false, view), factory_led, money: false };
   const costs = (await selectMany(env, 'order_costs', {
     select: '*',
     order_id: `eq.${orderId}`,
@@ -303,7 +306,7 @@ export async function getOrder(env, { orderId, user }) {
     id: `eq.${order.snapshot_id}`,
     select: 'rev,quote_payload',
   });
-  return { order: orderForViewer(order, true, view), costs, margin: summarizeMargin(order, costs, snapshot && snapshot.quote_payload), money: true };
+  return { order: orderForViewer(order, true, view), factory_led, costs, margin: summarizeMargin(order, costs, snapshot && snapshot.quote_payload), money: true };
 }
 
 /**
@@ -378,6 +381,8 @@ export async function updateOrder(env, { orderId, user, patch }) {
     if (patch.status !== order.status) {
       await assertNoPendingEvent(env, order.id);
       await assertDepositFor(env, order, patch.status);
+      // 받은 팩토리가 이끄는 수주는 팩토리가 옮긴다 — 설치를 마친 뒤의 「완료」만 (2026-12-05 리허설 F30)
+      await assertNotFactoryLed(env, order, patch.status);
       // 잔금이 남았으면 완료로 바꾸지 않는다 — 남은 돈만큼 잔금 일정을 만들고 409 balance_due (2026-12-07 리허설 D1 · D2)
       await assertBalanceFor(env, order, patch.status, user);
       plan = await planStatusChange(env, { order, user, to: patch.status, reason: patch.reason });

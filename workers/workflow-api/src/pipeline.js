@@ -173,10 +173,10 @@ export function stepOf(facts) {
     if (led && (led.work_stage === 'shipped' || led.work_stage === 'installed')) return 'install';
     if (order.status === 'delivered') return 'install';
     if (order.status === 'in_production') return 'make';
-    // 접수 — 영업 사원(Manager 업체)이 제작 의뢰를 냈으면 생산으로 넘어간 것으로 본다.
-    //   계약금 전에 낸 의뢰(2026-12-02 — 팩토리가 미리 받아 본다)는 아직 계약 단계다: 계약금이 들어왔거나 제작이 시작된 뒤에 「생산」
+    // 접수 — 영업 사원(Manager 업체)의 제작 의뢰는 제작이 시작된 뒤(받음 accepted)에 「생산」.
+    //   계약금만 들어오고 제작 시작 전이면 아직 「계약」 (2026-12-05 리허설 F35 — 전에는 계약금이 들어오면 「생산」이었다)
     const request = !f.factory ? obj(f.request) : null;
-    return request && (f.deposit === 'paid' || request.status === 'accepted') ? 'make' : 'contract';
+    return request && request.status === 'accepted' ? 'make' : 'contract';
   }
   if (f.stage === 'installed') return 'done';
   if (f.born) {

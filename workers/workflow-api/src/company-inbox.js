@@ -89,10 +89,10 @@ export const TODO_LABEL = Object.freeze({
 export const INSTALL_CONFIRM_DAYS = 7;
 export const NEWS_LABEL = Object.freeze({
   consult_assigned: '새 상담이 배정됐습니다',
-  quote_sent: '견적서를 보냈습니다',
-  quote_viewed: '고객이 견적을 열어 봤습니다',
-  quote_approved: '고객이 견적을 승인했습니다',
-  quote_rejected: '고객이 견적 수정을 요청했습니다',
+  quote_sent: '확인서를 보냈습니다', // 앱의 다른 곳과 같이 「확인서」 (2026-12-05 리허설 F14)
+  quote_viewed: '고객이 확인서를 열어 봤습니다',
+  quote_approved: '고객이 확인서를 승인했습니다',
+  quote_rejected: '고객이 확인서 수정을 요청했습니다',
   order_created: '계약(수주)이 생겼습니다',
   order_delivered: '설치로 넘어갔습니다',
   order_completed: '설치가 끝났습니다',

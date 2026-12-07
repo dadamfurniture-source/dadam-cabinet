@@ -122,7 +122,12 @@ test('whoOf — 구성원은 이름(나간 사람은 null), 고객 · 본사는 
   assert.equal(
     whoOf(ev('x', at(1), { actor_kind: 'system', actor_user_id: null }), memberOf),
     null
+  );  // 받은 팩토리가 옮긴 줄 — 팩토리 이름 (2026-12-05 리허설 F33)
+  assert.deepEqual(
+    whoOf(ev('x', at(1), { actor_kind: 'system', actor_user_id: null, payload: { by: 'factory', factory_name: '다담 공장' } }), memberOf),
+    { kind: 'factory', name: '다담 공장' }
   );
+  assert.deepEqual(whoOf(ev('x', at(1), { actor_kind: 'system', payload: { by: 'factory' } }), memberOf), { kind: 'factory', name: null });
 });
 
 test('mergeEvents — 같은 일에는 「누가」만 붙고, 일지에만 있는 일 · 앞 차례는 줄이 더해진다', () => {

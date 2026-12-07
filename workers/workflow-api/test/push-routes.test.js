@@ -99,7 +99,7 @@ test('글 — 종류마다 제목 · 본문 · 열 곳, DB 글자 수 안, /sega
     ['order_request_decided', { eventKind: 'revive', orderNo: 'SO-20261029-A1B2', approved: true }, '요청 결과', '수주 SO-20261029-A1B2 되살리기 요청이 승인되었습니다.', CONTRACTS_URL],
     ['order_request_decided', { eventKind: 'revert', approved: false }, '요청 결과', '수주 완료 되돌리기 요청이 반려되었습니다.', CONTRACTS_URL],
     ['confirmation_decided', { approved: true }, '고객 확인서', '고객이 확인서를 승인했습니다.', QUOTES_URL],
-    ['confirmation_decided', { approved: false }, '고객 확인서', '고객이 확인서를 반려했습니다. 수정 요청을 확인해 주세요.', QUOTES_URL],
+    ['confirmation_decided', { approved: false }, '고객 확인서', '고객이 확인서 수정을 요청했습니다.', QUOTES_URL],
     ['partner_application', { status: 'meeting' }, '팩토리 신청', '팩토리 신청 미팅이 잡혔습니다. 내 정보에서 일정을 확인해 주세요.'],
     ['partner_application', { status: 'meeting', rescheduled: true }, '팩토리 신청', '팩토리 신청 미팅 일정이 바뀌었습니다. 내 정보에서 확인해 주세요.'],
     ['partner_application', { status: 'approved' }, '팩토리 신청', '팩토리 신청이 승인되었습니다. 내 정보에서 다음 단계를 확인해 주세요.'],

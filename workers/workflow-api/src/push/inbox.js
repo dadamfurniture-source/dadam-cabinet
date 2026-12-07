@@ -95,8 +95,9 @@ export async function listMyNotifications(env, { user, nowMs = Date.now() }) {
       url: r.url,
       at: r.created_at,
       read: ready ? Boolean(r.read_at) : null,
-      // 기기로 갔나 — 안 갔으면(켠 기기 없음 · 실패) 화면이 「기기로 못 보냄」을 작게 적는다
-      delivered: r.state === 'sent',
+      // 기기로 갔나 — 안 갔으면(켠 기기 없음 · 실패) 화면이 「기기로 못 보냄」을 작게 적는다.
+      //   아직 보내는 중(queued)은 모름(null) — 보내기 전에 열면 「못 보냄」이 붙었다 (2026-12-05 리허설 F37)
+      delivered: r.state === 'sent' ? true : r.state === 'skipped' || r.state === 'failed' ? false : null,
     }));
   return { ready, unread: ready ? items.filter((i) => !i.read).length : 0, items };
 }

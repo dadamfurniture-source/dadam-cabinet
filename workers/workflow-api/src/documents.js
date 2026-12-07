@@ -793,10 +793,23 @@ function normalizeReasons(input) {
   return [...seen];
 }
 
+/**
+ * 고객 확인서 「수정 요청」은 없앴다 (2026-12-07 대표님 — 5차 리허설 F13 「바꿔주세요는 제거」): 고칠 것은 업체에 직접 말하고,
+ * 업체가 설계를 고쳐 새 판을 낸다. 예전 화면이 보내면 422 change_by_contact. 이미 받은 수정 요청 줄은 그대로 읽힌다.
+ */
+export function changeByContactError(message = '고칠 것은 업체에 직접 말씀해 주세요 — 업체가 고친 확인서를 다시 보내 드립니다') {
+  const e = new ValidationError(message);
+  e.code = 'change_by_contact';
+  return e;
+}
+
+function assertDecision(decision) {
+  if (decision === 'rejected') throw changeByContactError();
+  if (decision !== 'approved') throw new ValidationError('decision 은 approved 여야 합니다');
+}
+
 export async function recordDecision(env, request, { token, pin, decision, signerName, memo, reasons }) {
-  if (!['approved', 'rejected'].includes(decision)) {
-    throw new ValidationError('decision 은 approved 또는 rejected 여야 합니다');
-  }
+  assertDecision(decision);
   if (!signerName || !String(signerName).trim()) {
     throw new ValidationError('성함을 입력해 주세요');
   }
@@ -810,9 +823,7 @@ export async function recordDecision(env, request, { token, pin, decision, signe
  * @param {object} doc  design_documents 줄 전체 (부르는 쪽이 그 프로젝트의 확인서인지 이미 봤다)
  */
 export async function recordDecisionForDocument(env, request, { doc: found, pin, decision, signerName, memo, reasons }) {
-  if (!['approved', 'rejected'].includes(decision)) {
-    throw new ValidationError('decision 은 approved 또는 rejected 여야 합니다');
-  }
+  assertDecision(decision);
   if (!signerName || !String(signerName).trim()) {
     throw new ValidationError('성함을 입력해 주세요');
   }

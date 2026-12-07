@@ -401,7 +401,7 @@ export const MY_REPORTS_MAX = 3;
 /**
  * 고객이 보는 설치 완료 보고 — Map(프로젝트 id → [{ created_at, note, photos: [서명 주소 1시간], by }]).
  * 2026-12-03 대표님 답 ④ (DB 0097): 제작 의뢰를 받은 팩토리의 완료 보고(메모 · 사진)는 영업 사원과 고객에게 보인다.
- *   by = 쓴 팩토리 이름(팩토리가 쓴 줄), 아니면 그 수주 업체 이름. 누른 사람 · 업체 id 는 싣지 않는다.
+ *   by = 그 수주 업체(계약한 업체) 이름 — 팩토리가 쓴 줄도 (2026-12-07 D10). 누른 사람 · 업체 id 는 싣지 않는다.
  * 표가 없으면(0043 전) 빈 것, 쓴 팩토리 칸이 없으면(0097 전) 그 칸 없이 읽는다.
  */
 export async function reportsOf(env, orders, companyName) {
@@ -439,12 +439,9 @@ export async function reportsOf(env, orders, companyName) {
     kept.push(r);
   }
   if (!kept.length) return out;
-  const factoryIds = [...new Set(kept.map((r) => r.factory_company_id).filter((id) => id && !companyName.has(id)))];
+  // 고객에게는 계약한 업체(수주 업체) 이름만 — 받은 팩토리가 쓴 보고도 (2026-12-07 대표님 — 5차 리허설 D10 「계약 업체 이름만」).
+  //   팩토리 이름은 업체 화면(수주 창 · 팩토리 의뢰함)에만 보인다
   const names = new Map(companyName);
-  if (factoryIds.length) {
-    for (const c of (await selectMany(env, 'companies', { id: `in.(${factoryIds.join(',')})`, select: 'id,name', limit: '100' })) || [])
-      names.set(c.id, c.name);
-  }
   const photosOf = await signPhotos(env, kept);
   for (const r of kept) {
     const pid = projectOf.get(r.order_id);
@@ -453,7 +450,7 @@ export async function reportsOf(env, orders, companyName) {
       created_at: r.created_at,
       note: r.note || null,
       photos: photosOf(r),
-      by: names.get(r.factory_company_id || r.company_id) || null,
+      by: names.get(r.company_id) || null,
     });
   }
   return out;

@@ -310,3 +310,15 @@ test('관리자 — 대표 · 실장 누구도 기기가 없는 활동 업체 (�
   });
   assert.equal((await call(fake, 't_f', '/admin/push/coverage')).status, 403);
 });
+
+test('내 알림 — 아직 보내는 중(queued)인 줄은 delivered null (「기기로 못 보냄」 아님 — 2026-12-05 리허설 F37)', async () => {
+  const t = tables();
+  t.notification_outbox.push(
+    row(F_OWNER, HQ, 'production_stage', { id: id('0b', 7), state: 'queued', attempts: 0, last_error: null, created_at: ago(0, 0.5) })
+  );
+  const r = await call(createFake({ tables: t, users: USERS, nowMs: AT }), 't_f', '/me/notifications');
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const it = r.json.data.items.find((i) => i.id === id('0b', 7));
+  assert.equal(it.delivered, null);
+  assert.equal(r.json.data.items.find((i) => i.id === id('0b', 1)).delivered, false);
+});

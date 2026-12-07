@@ -141,7 +141,7 @@ function confirmationDecided({ approved } = {}) {
   if (typeof approved !== 'boolean') return null;
   return {
     title: '고객 확인서',
-    body: approved ? '고객이 확인서를 승인했습니다.' : '고객이 확인서를 반려했습니다. 수정 요청을 확인해 주세요.',
+    body: approved ? '고객이 확인서를 승인했습니다.' : '고객이 확인서 수정을 요청했습니다.', // 「반려」는 업체 말 (2026-12-05 리허설 F04)
     url: QUOTES_URL,
   };
 }
