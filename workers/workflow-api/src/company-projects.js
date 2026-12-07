@@ -11,6 +11,8 @@
  *                                + 지금 단계 step · 다음 할 일 next { key, label, go, act?, wait, since, allowed }
  *                                (pipeline.js — 2026-11-21 「프로젝트 한 길」. 값은 company-pipeline.js 가 모은다.
  *                                못 모았으면 두 칸 없이 준다 — 화면은 stage 로 그린다) · 내 직책 role
+ *                                + 출처 source 'render'(연출컷 상담) | 'sales'(영업 사원 제작 의뢰) — 출처가 있는 줄에만
+ *                                (project-source.js, 2026-12-07. 없거나 못 읽으면 칸 자체가 없다)
  *   GET  /company/projects/:id   프로젝트 하나 — 같은 줄 + 설계 · 견적 · 수주 · 의뢰 · A/S · 일어난 일 (src/company-project.js)
  *   PATCH /company/projects/:id/status  보류 · 그만둠 · 다시 진행 (src/company-project-status.js, DB 0078)
  *   POST /company/projects       새 프로젝트 (대표 · 실장) { title, customer_id } | { title, customer: { name, phone } }
@@ -46,13 +48,14 @@ import { idempotencyKeyOf } from './ledger/checks.js';
 import { membersOf } from './company-assignee.js';
 import { isMissingRelation } from './work-order-data.js';
 import { projectStage } from './projects.js';
-import { pipelineOf } from './company-pipeline.js';
+import { isFactory, pipelineOf } from './company-pipeline.js';
 import { visitOf } from './company-project-visits.js';
 import { lateOf, stayRow } from './project-stay.js';
 import { kstDate } from './production/service.js';
 import { logProject } from './project-log.js';
 import { invitesReady } from './customer-invites.js';
 import { liveProjects } from './project-live.js';
+import { PROJECT_SOURCES, projectSourcesOf } from './project-source.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (v) => typeof v === 'string' && UUID_RE.test(v);
@@ -169,9 +172,11 @@ function textOf(value, field, max) {
  * 2026-11-23: 한 프로젝트에 품목 설계가 여럿이면 step · next 는 가장 늦은 품목 것이고 next.item 에 그 품목 이름이 온다)
  * @param {object} p        projects 행
  * @param {{ customer?: object|null, designCount?: number, stage?: { stage, order }, flow?: { step, next }, memberOf: Map,
- *           stay?: { today, orderOf, lateMake, lateInstall } }} parts   stay = 머문 날을 잴 값 (project-stay.js) — 주면 줄에 stay 를 싣는다
+ *           stay?: { today, orderOf, lateMake, lateInstall }, source?: string|null }} parts
+ *           stay = 머문 날을 잴 값 (project-stay.js) — 주면 줄에 stay 를 싣는다
+ *           source = 출처 'render' | 'sales' (project-source.js) — 있으면 줄에 source 를 싣는다, 없으면 칸 자체가 없다
  */
-export function projectRow(p, { customer, designCount, stage, flow, memberOf, stay = null }) {
+export function projectRow(p, { customer, designCount, stage, flow, memberOf, stay = null, source = null }) {
   const c = customer || null;
   const visitRow = flow && flow.visit !== undefined ? visitOf(flow.visit, memberOf) : undefined;
   // 머문 날 — 느림 · 멈춤 (진행 중이고 단계를 아는 줄에만. 대시보드와 같은 판정)
@@ -190,6 +195,8 @@ export function projectRow(p, { customer, designCount, stage, flow, memberOf, st
     design_count: designCount || 0,
     stage: stage.stage,
     order: stage.order,
+    // 출처 — 연출컷 상담 · 영업 사원 제작 의뢰 (그 밖은 칸 없음)
+    ...(PROJECT_SOURCES.includes(source) ? { source } : {}),
     ...(flow || {}),
     // 실측 일정 — 지금의 것 하나 (DB 0079. 갈 사람이 구성원이면 그 이름). 표가 없으면 칸 자체가 없다
     ...(visitRow !== undefined ? { visit: visitRow } : {}),
@@ -282,6 +289,8 @@ export async function listCompanyProjects(env, { user, nowMs = Date.now() }) {
     console.error('company projects: late schedules failed —', e && e.message);
   }
   const stay = flow.size ? { today, orderOf: meta.order_at || new Map(), ...late } : null;
+  // 출처 — 덧붙이는 값 (못 읽으면 빈 것 — 줄은 출처 없이 그대로)
+  const sources = await projectSourcesOf(env, { companyId: company.id, projectIds: ids, factory: isFactory(company) });
   // 고객 초대 링크를 쓸 수 있나 (DB 0082 의 표가 있다) — 화면이 그때만 「고객 초대」를 낸다
   const inviteReady = await invitesReady(env, company.id).catch((e) => {
     console.error('company projects: invites check failed —', e && e.message);
@@ -308,6 +317,7 @@ export async function listCompanyProjects(env, { user, nowMs = Date.now() }) {
         flow: flow.get(p.id),
         memberOf,
         stay,
+        source: sources.get(p.id),
       })
     ),
   };
