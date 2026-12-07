@@ -6,11 +6,14 @@
    가까운 업체(다담 협력업체 · 다담 공장)에 나눠 준다. 그래서 고객이 상담받을 곳을 고르지 않고,
    접수 화면은 특정 업체를 약속하지 않는다.
 
-   고객이 적는 것: 이름 · 연락처(필수, 프로필에서 채움), 시공 지역(시/도 · 시/군/구, 필수 — signup.html 과
-   같은 목록), 품목(여러 개, 필수 — consultation.html 가구 종류와 같은 키 → furniture_categories.
-   연출컷 품목 키가 그 목록에 똑같이 있을 때만 미리 골라 둔다 — 다른 키를 바꾸는 규칙은 없다),
-   원하는 도어 마감 · 철거 필요 · 원하는 가격대(필수, 「모름」 있음), 연락 받기 좋은 시간
-   (consultation.html 과 같은 값), 시공 완료 희망 날짜(예: 입주 날, 선택 → wanted_done_date), 요청 사항, 동의:
+   고객이 적는 것 — 필수만 (2026-12-07 대표님): 이름 · 연락처(필수, 프로필에서 채움), 시공 지역(시/도 · 시/군/구, 필수),
+   철거 필요(필수), 시공 완료 희망 날짜(예: 입주 날, 선택 — 연 · 월 · 일 select 셋 → wanted_done_date), 요청 사항, 동의.
+   뺀 것: 연락 방법(「지금 전화하기」 갈래) · 품목 칩 · 원하는 도어 마감 · 원하는 가격대 · 연락 받기 좋은 시간
+     — preferred_time · door_finish · wanted_price_tier 는 보내지 않는다 (DB 는 비어도 된다).
+   품목은 고르지 않는다 — 이 연출컷의 품목을 그대로 보낸다 (furniture_categories 는 늘 1개, itemKeyOf):
+     연출컷 품목 키와 상담 품목 키(workflow-api consult-notify.js FURNITURE_LABELS)는 신발장만 다르다
+     (shoe → shoerack — 바꾸는 규칙은 이 하나). 상담 품목 목록에 없는 키면 기타(other).
+   동의:
      개인정보 수집 · 이용 — 체크 칸 없이 안내 글 (2026-11-23 대표님, 개인정보 보호법 15조 1항 4호 — 고객이 요청한 상담에
        꼭 필요한 정보). privacy_agreed_at 에는 안내를 보고 신청한 시각을 그대로 남긴다
      「모두 동의」 칸 하나가 아래 선택 둘을 같이 켜고 끈다 (bindAgreeAll — 칸은 따로 남는다, 법 22조 1항)
@@ -19,11 +22,11 @@
        (v2 = 제공 항목에 시공 완료 희망 날짜를 더한 판)
        동의하지 않아도 신청은 간다 — 다담 본사가 직접 상담한다 (두 칸은 비운다).
    저절로 채우는 것: 이메일(로그인 계정), 상담 제목(「AI 연출컷 상담 — 품목」), 상담 유형 'ai-design',
-   이 연출컷(generation_id)과 그 예상 견적(quote).
-   「지금 전화하기」는 저장하지 않고 대표 전화(사업자 정보와 같은 번호)를 연다.
+   이 연출컷(generation_id)과 그 예상 견적(quote), 품목(위).
+   신청을 보내지 못하면 전화 한 줄(csTelLine — 사업자 정보와 같은 번호)을 신청서 아래에 보인다.
 
-   앱 칸(generation_id · quote · sido · gugun)은 database/consultations-app.sql, 도어 마감 · 철거 · 가격대 ·
-   업체 제공 동의 칸은 database/migrations/0019, 시공 완료 희망 날짜 칸은 0021 이 더한다. 그 칸이 아직 없으면 신청서 대신
+   앱 칸(generation_id · quote · sido · gugun)은 database/consultations-app.sql, 철거 · 업체 제공 동의 칸은
+   database/migrations/0019, 시공 완료 희망 날짜 칸은 0021 이 더한다. 그 칸이 아직 없으면 신청서 대신
    「아직 받을 수 없습니다」 + 전화를 보인다.
 
    일반 상담 (주소에 ?g= 가 없을 때 — 연출컷 없이): 사이트 consultation.html 과 같은 신청서다.
@@ -43,11 +46,11 @@
   'use strict';
 
   var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
   // 넣는 칸 중 consultation.html 에 없는 것 — 하나라도 없으면 신청서를 열지 않는다
+  //   (도어 마감 · 가격대는 이 신청서가 더는 넣지 않아 묻지 않는다 — 2026-12-07)
   var NEW_COLUMNS =
     'generation_id,quote,sido,gugun,privacy_agreed_at,' +
-    'door_finish,demolition_needed,wanted_price_tier,third_party_agreed_at,consent_version,wanted_done_date,' +
+    'demolition_needed,third_party_agreed_at,consent_version,wanted_done_date,' +
     'photo_learn_agreed_at';
   var LOGIN_PAGE = '../login.html';
   // 업체 제공 동의 문구 판 — consult.html 「제공하는 내용 보기」를 바꾸면 올린다
@@ -56,7 +59,8 @@
   //   일반 상담(csgThirdDetail)은 연출컷 · 현장 사진이 없어 v2 그대로 — consultation.html 과 같은 글
   var CONSENT_VERSION = 'v3';
   var GENERAL_CONSENT_VERSION = 'v2';
-  // 품목 — consultation.html 가구 종류 = workflow-api consult-notify.js FURNITURE_LABELS 키 (시험이 같은지 본다)
+  // 상담 품목 키 = workflow-api consult-notify.js FURNITURE_LABELS 키 (정본 — 시험이 같은지 본다).
+  //   책상장 · 책장 · 헤드보드장(office · study · bedroom)은 연출컷 품목 키 그대로다 (2026-12-07)
   var ITEM_KEYS = [
     'sink',
     'island',
@@ -65,9 +69,15 @@
     'shoerack',
     'vanity',
     'storage',
+    'office',
+    'study',
+    'bedroom',
     'other',
   ];
-  // consultations CHECK 값 (도어 마감 · 가격대)
+  // 시공 완료 희망 날짜 — 고르는 연도 수 (올해 ~ 내후년) · 일부만 골랐을 때의 글
+  var WANT_YEARS = 3;
+  var WANT_PARTIAL = '시공 완료 희망 날짜는 연 · 월 · 일을 모두 고르거나, 모두 비워 주세요.';
+  // consultations CHECK 값 (도어 마감 · 가격대) — 일반 상담이 쓴다
   var DOOR_FINISHES = ['pet', 'highgloss', 'paint', 'veneer', 'ceramic', 'unknown'];
   var PRICE_TIERS = ['basic', 'mid', 'high', 'unknown'];
   var DONE_TEXT = {
@@ -187,15 +197,6 @@
     return el ? el.value : '';
   }
 
-  function renderHow() {
-    var call = picked('how') === 'call';
-    $('csFields').hidden = call;
-    $('csCall').hidden = !call;
-    $('csSubmit').hidden = call;
-    $('csTel').hidden = !call;
-    $('csError').hidden = true;
-  }
-
   function error(msg) {
     $('csError').textContent = msg;
     $('csError').hidden = !msg;
@@ -291,32 +292,67 @@
   }
 
   // ── 보내기 ─────────────────────────────────────────────
-  /** 고른 값이 목록 안이면 그 값, 아니면 null */
-  function oneOf(list, v) {
-    return list.indexOf(v) >= 0 ? v : null;
-  }
-
-  /** 고른 품목 — 목록 차례대로, 목록 안 값만 */
-  function pickedItems() {
-    var on = [];
-    document.querySelectorAll('input[name="item"]:checked').forEach(function (el) {
-      on.push(el.value);
-    });
-    return ITEM_KEYS.filter(function (k) {
-      return on.indexOf(k) >= 0;
-    });
-  }
-
-  /** 연출컷 품목 키가 품목 목록에 똑같이 있을 때만 미리 골라 둔다 (다른 키는 바꾸지 않는다) */
-  function preselectItem(category) {
-    if (ITEM_KEYS.indexOf(category) < 0) return;
-    var el = document.querySelector('input[name="item"][value="' + category + '"]');
-    if (el) el.checked = true;
+  /**
+   * 연출컷 품목 키 → 상담 품목 키 (furniture_categories 에 넣는 한 개).
+   * 같은 키는 그대로, 신발장만 키가 다르다 (shoe → shoerack — 바꾸는 규칙은 이 하나). 상담 품목 목록에 없으면 기타
+   */
+  function itemKeyOf(category) {
+    var k = category === 'shoe' ? 'shoerack' : category;
+    return ITEM_KEYS.indexOf(k) >= 0 ? k : 'other';
   }
 
   /** 오늘(KST) 'YYYY-MM-DD' — 시공 완료 희망 날짜는 오늘부터 고른다 */
   function kstToday() {
     return new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+  }
+
+  // ── 시공 완료 희망 날짜 — 연 · 월 · 일 ──────────────────
+  /** 그 달의 날 수 (윤년은 Date 가 센다) */
+  function daysIn(y, m) {
+    return new Date(Date.UTC(y, m, 0)).getUTCDate();
+  }
+
+  function pad2(n) {
+    return (n < 10 ? '0' : '') + n;
+  }
+
+  function wantNum(id) {
+    return parseInt($(id).value, 10) || 0;
+  }
+
+  /** select 한 칸 — 첫 줄은 빈 값, 그 뒤 from ~ to. on 이 아니면 잠근다. 고른 값이 새 목록에 있으면 지킨다 */
+  function fillNumbers(id, first, from, to, unit, on) {
+    var sel = $(id);
+    var keep = wantNum(id);
+    var html = '<option value="">' + first + '</option>';
+    if (on) for (var n = from; n <= to; n++) html += '<option value="' + n + '">' + n + unit + '</option>';
+    sel.innerHTML = html;
+    sel.disabled = !on;
+    sel.value = on && keep >= from && keep <= to ? String(keep) : '';
+  }
+
+  /**
+   * 날짜 select 를 다시 채운다 — level 0 연 · 월 · 일, 1 월 · 일, 2 일.
+   * 연도는 올해 ~ 내후년. 지난 달 · 지난 날은 목록에 없다 (오늘은 고를 수 있다).
+   * 월은 연도를, 일은 월을 고른 뒤에 열린다 (시/군/구 칸과 같다)
+   */
+  function renderWant(level) {
+    var t = kstToday().split('-').map(Number);
+    if (level <= 0) fillNumbers('csWantY', '연도', t[0], t[0] + WANT_YEARS - 1, '년', true);
+    var y = wantNum('csWantY');
+    if (level <= 1) fillNumbers('csWantM', '월', y === t[0] ? t[1] : 1, 12, '월', !!y);
+    var m = wantNum('csWantM');
+    fillNumbers('csWantD', '일', y === t[0] && m === t[1] ? t[2] : 1, m ? daysIn(y, m) : 0, '일', !!m);
+  }
+
+  /** 고른 날 — 셋 다 비면 value null, 일부만 골랐으면 partial, 셋 다 골랐으면 'YYYY-MM-DD' */
+  function wantedDate() {
+    var y = wantNum('csWantY');
+    var m = wantNum('csWantM');
+    var d = wantNum('csWantD');
+    if (!y && !m && !d) return { value: null, partial: false };
+    if (!(y && m && d)) return { value: null, partial: true };
+    return { value: y + '-' + pad2(m) + '-' + pad2(d), partial: false };
   }
 
   /** 유입 경로 칸 — 값이 있는 칸만 (segan/source.js, DB 0080). source.js 가 없으면 {} — 예전 상담과 같은 모양.
@@ -342,19 +378,17 @@
         consultation_type: 'ai-design',
         title: titleFor(C.gen),
         description: $('csDesc').value.trim() || null,
-        preferred_time: $('csTime').value || null,
         // 시공 완료 희망 날짜 — 다담 본사가 업체를 고를 때 업체의 「고객 확정 ~ 시공 완료 기간」과 견준다
-        wanted_done_date: DATE_RE.test($('csWantDate').value) ? $('csWantDate').value : null,
+        wanted_done_date: wantedDate().value,
         status: 'pending',
         privacy_agreed_at: now,
         generation_id: C.id,
         quote: (C.gen && C.gen.quote) || null,
         sido: $('csSido').value || null,
         gugun: $('csGugun').value || null,
-        furniture_categories: pickedItems(),
-        door_finish: oneOf(DOOR_FINISHES, picked('doorFinish')),
+        // 품목 — 고르지 않는다. 이 연출컷의 품목 하나
+        furniture_categories: [itemKeyOf(C.gen && C.gen.category)],
         demolition_needed: demolition === 'yes' ? true : demolition === 'no' ? false : null,
-        wanted_price_tier: oneOf(PRICE_TIERS, picked('priceTier')),
         // 업체 제공 동의 — 안 하면 둘 다 비운다 (다담 본사가 직접 상담)
         third_party_agreed_at: third ? now : null,
         consent_version: third ? CONSENT_VERSION : null,
@@ -369,10 +403,9 @@
     if (!row.name) return '이름을 적어 주세요.';
     if (!row.phone) return '연락처를 적어 주세요.';
     if (!(row.sido && row.gugun)) return '시공 지역(시/도 · 시/군/구)을 골라 주세요.';
-    if (!row.furniture_categories.length) return '품목을 하나 이상 골라 주세요.';
-    if (!row.door_finish) return '원하는 도어 마감을 골라 주세요.';
     if (row.demolition_needed == null) return '철거가 필요한지 골라 주세요.';
-    if (!row.wanted_price_tier) return '원하는 가격대를 골라 주세요.';
+    if (wantedDate().partial) return WANT_PARTIAL;
+    // 목록에는 지난 날이 없다 — 화면을 열어 둔 채 날이 바뀐 때를 막는다
     if (row.wanted_done_date && row.wanted_done_date < kstToday())
       return '시공 완료 희망 날짜는 오늘이나 그 뒤로 골라 주세요.';
     if (!row.email) return '로그인 계정의 이메일을 읽지 못했습니다. 다시 로그인해 주세요.';
@@ -387,7 +420,7 @@
 
   async function submit(e) {
     if (e) e.preventDefault();
-    if (C.sending || picked('how') === 'call') return;
+    if (C.sending) return;
     var row = buildRow();
     var msg = check(row);
     if (msg) return error(msg);
@@ -405,6 +438,8 @@
         '신청을 보내지 못했습니다. 잠시 뒤 다시 시도하거나 전화로 연락해 주세요.' +
           (err && err.message ? ' (' + err.message + ')' : '')
       );
+      // 신청서에는 전화 갈래가 없다 — 못 보냈을 때 전화 한 줄을 보인다 (show 가 번호를 채워 둔다)
+      $('csTelLine').hidden = !biz().tel;
     }
     C.sending = false;
     $('csSubmit').disabled = false;
@@ -600,23 +635,18 @@
       'href',
       C.id ? 'make.html?g=' + encodeURIComponent(C.id) + '#result' : 'make.html'
     );
-    var b = biz();
-    if (b.tel) {
-      $('csTel').setAttribute('href', telHref(b.tel));
-      $('csCallNum').textContent = b.tel;
-    }
-    if (b.hours) $('csHoursNote').textContent = '남겨 주시면 ' + b.hours + ' 사이에 연락드립니다.';
-    $('csWantDate').min = kstToday();
-
-    document.querySelectorAll('input[name="how"]').forEach(function (el) {
-      el.addEventListener('change', renderHow);
+    renderWant(0);
+    $('csWantY').addEventListener('change', function () {
+      renderWant(1);
+    });
+    $('csWantM').addEventListener('change', function () {
+      renderWant(2);
     });
     $('csSido').addEventListener('change', function () {
       fillGugun('');
     });
     $('csForm').addEventListener('submit', submit);
     bindAgreeAll('csAgreeAll');
-    renderHow();
 
     C.sb = client();
     if (C.sb) {
@@ -652,7 +682,6 @@
       return show('no-gen');
     }
     renderSummary(C.gen);
-    preselectItem(C.gen.category);
     await prefill();
     show('form');
   }
@@ -665,7 +694,9 @@
     DONE_TEXT: DONE_TEXT,
     CONSULT_TYPES: CONSULT_TYPES,
     GENERAL_ERR: GENERAL_ERR,
+    WANT_PARTIAL: WANT_PARTIAL,
     buildGeneralRow: buildGeneralRow,
+    itemKeyOf: itemKeyOf,
     genId: genId,
     telHref: telHref,
     titleFor: titleFor,

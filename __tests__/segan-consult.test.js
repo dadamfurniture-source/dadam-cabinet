@@ -4,11 +4,13 @@
  * SEGAN ④ 상담 신청 (segan/consult.html + segan/consult.js) + database/consultations-app.sql.
  *
  *   - 저장은 consultation.html 과 같은 길 (Supabase consultations insert) — 새 엔드포인트 없음
- *   - 고객이 적는 칸 / 저절로 채우는 칸 / 뺀 칸 (상담 종류 · 공간 · 치수 · 예산 · 스타일 · 희망 날짜)
- *   - 품목 칩 (여러 개, 필수 — consultation.html 가구 종류 키, 연출컷 품목 키가 같을 때만 미리 고름)
+ *   - 고객이 적는 칸은 필수만 (2026-12-07 대표님) — 이름 · 연락처 · 시공 지역 · 철거 · 시공 완료 희망 날짜 · 요청 사항 · 동의.
+ *     뺀 칸: 연락 방법(전화 갈래) · 품목 칩 · 도어 마감 · 가격대 · 연락 시간 (+ 상담 종류 · 공간 · 치수 · 예산 · 스타일)
+ *   - 품목은 고르지 않는다 — 연출컷 품목 하나를 그대로 보낸다 (shoe → shoerack 만 바꾸고, 서버 목록에 없으면 other)
+ *   - 시공 완료 희망 날짜 = 연 · 월 · 일 select 셋 (올해 ~ 내후년, 지난 달 · 날은 목록에 없다, 일부만 고르면 막는다)
  *   - 상담받을 곳은 고르지 않는다 (모두 다담 본사 → 업체 배정). 시공 지역은 언제나 필수
- *   - 도어 마감 · 철거 · 가격대 (필수, 「모름」 있음), 동의 둘 — 수집 · 이용(필수) · 업체 제공(선택)
- *   - 시공 지역 목록 = signup.html, 연락 시간 값 = consultation.html
+ *   - 동의 — 수집 · 이용(안내 글) · 업체 제공(선택) · 시공 사진 학습(선택). 글은 그대로다
+ *   - 시공 지역 목록 = consultation.html
  *   - 보내는 칸은 consultation.html 이 쓰는 칸 + SQL 파일 · 0019 가 더하는 칸뿐
  *   - 새 칸이 없으면 신청서 대신 「아직 받을 수 없습니다」 + 전화
  *   - ?g= 가 없으면 일반 상담 — consultation.html 과 같은 칸 · 검사 · 동의 · insert, 로그인 없이도
@@ -58,6 +60,8 @@ const SESSION = {
     user_metadata: { name: '메타 이름', phone: '010-9999-0000' },
   },
 };
+// 시계를 세워 둔다 — 한국 시간 2026-12-07 낮 12시 (load 가 Date.now 를 이 값으로 둔다, 시험마다 now 로 바꿀 수 있다)
+const NOW = Date.parse('2026-12-07T03:00:00Z');
 /** 오늘(KST)에서 days 날 뒤 'YYYY-MM-DD' */
 const kstDay = (days) =>
   new Date(Date.now() + 9 * 3600 * 1000 + days * 86400000).toISOString().slice(0, 10);
@@ -86,8 +90,10 @@ async function load(options = {}) {
     columnsMissing: false,
     insertError: null,
     gen: GEN,
+    now: NOW,
     ...options,
   };
+  jest.spyOn(Date, 'now').mockReturnValue(opts.now);
   const doc = new DOMParser().parseFromString(read('segan/consult.html'), 'text/html');
   document.body.innerHTML = doc.body.innerHTML;
   for (const a of [...document.body.attributes]) document.body.removeAttribute(a.name);
@@ -173,11 +179,14 @@ function pick(name, value) {
   el.checked = true;
   el.dispatchEvent(new window.Event('change'));
 }
-/** 필수로 고르는 칸 (수집 · 이용은 체크 칸 없이 안내 글 — 2026-11-23) */
+/** select 한 칸을 고른다 (시공 완료 희망 날짜의 연 · 월 · 일) */
+function choose(id, value) {
+  $(id).value = value;
+  $(id).dispatchEvent(new window.Event('change'));
+}
+/** 필수로 고르는 칸은 철거 하나 (이름 · 연락처 · 지역은 프로필로 채워진다. 수집 · 이용은 체크 칸 없이 안내 글 — 2026-11-23) */
 function fillRequired() {
-  pick('doorFinish', 'highgloss');
   pick('demolition', 'yes');
-  pick('priceTier', 'mid');
 }
 const radios = (name) =>
   [...document.querySelectorAll(`input[name="${name}"]`)].map((el) => [
@@ -211,7 +220,7 @@ describe('들어오기 전', () => {
     expect(view()).toEqual(['unavailable']);
     expect(calls.probes).toEqual([
       'generation_id,quote,sido,gugun,privacy_agreed_at,' +
-        'door_finish,demolition_needed,wanted_price_tier,third_party_agreed_at,consent_version,wanted_done_date,photo_learn_agreed_at',
+        'demolition_needed,third_party_agreed_at,consent_version,wanted_done_date,photo_learn_agreed_at',
     ]);
     expect(visible($('csTelLine'))).toBe(true);
     expect(calls.inserts).toEqual([]);
@@ -253,9 +262,56 @@ describe('신청서', () => {
     expect($('csSido').value).toBe('');
   });
 
-  test('뺀 칸 — 상담 종류 · 공간 · 치수 · 예산 · 스타일이 없다 (가구 종류는 「품목」 칩, 날짜는 「시공 완료 희망 날짜」 한 칸)', async () => {
+  test('적는 칸은 필수만 — 이름 · 연락처 · 지역 · 철거 · 희망 날짜 · 요청 사항 · 동의 (2026-12-07 대표님)', async () => {
+    await load();
+    // 칸 차례 — 신청서 안의 고르는 것 · 적는 것 모두
+    expect(
+      [...$('csForm').querySelectorAll('input, select, textarea')].map(
+        (el) => el.id || `${el.name}=${el.value}`
+      )
+    ).toEqual([
+      'csName',
+      'csPhone',
+      'csSido',
+      'csGugun',
+      'demolition=yes',
+      'demolition=no',
+      'csWantY',
+      'csWantM',
+      'csWantD',
+      'csDesc',
+      'csAgreeAll',
+      'csAgreeThird',
+      'csAgreePhoto',
+    ]);
+    expect([...$('csForm').querySelectorAll('.mk-input > span')].map((s) => s.textContent)).toEqual([
+      '이름 · 필수',
+      '연락처 · 필수',
+      '시공 지역 · 시/도 · 필수',
+      '시/군/구 · 필수',
+      '요청 사항 · 선택',
+    ]);
+    expect([...$('csForm').querySelectorAll('legend')].map((l) => l.textContent)).toEqual([
+      '철거가 필요한가요? · 필수',
+      '시공 완료 희망 날짜 (예: 입주 날) · 선택',
+    ]);
+    expect($('csDesc').getAttribute('placeholder')).toBe('언제쯤 현장상담 가능해요');
+    // 단추는 「상담 신청하기」 하나
+    expect(
+      [...$('csForm').querySelectorAll('button, a.mk-btn')].map((b) => [b.id, b.textContent.trim()])
+    ).toEqual([['csSubmit', '상담 신청하기']]);
+  });
+
+  test('뺀 칸 — 연락 방법(전화 갈래) · 품목 칩 · 도어 마감 · 가격대 · 연락 시간, 그리고 상담 종류 · 공간 · 치수 · 예산 · 스타일', async () => {
     await load();
     for (const id of [
+      'csItems',
+      'csTime',
+      'csWantDate',
+      'csCall',
+      'csCallNum',
+      'csTel',
+      'csHoursNote',
       'consultationType',
       'furnitureCategories',
       'spaceType',
@@ -264,23 +320,117 @@ describe('신청서', () => {
       'stylePreference',
       'preferredDate',
     ]) {
-      expect(document.getElementById(id)).toBeNull();
+      expect([id, document.getElementById(id)]).toEqual([id, null]);
     }
-    const form = $('csForm').textContent;
-    expect(form.replace(/시공 완료 희망 날짜/g, '')).not.toMatch(
-      /예산|상담 유형|가구 종류|희망 날짜|설치 공간/
+    for (const name of ['how', 'item', 'doorFinish', 'priceTier'])
+      expect([name, document.querySelectorAll(`input[name="${name}"]`).length]).toEqual([name, 0]);
+    expect($('csForm').querySelectorAll('input[type="date"]')).toHaveLength(0);
+    // 칸 이름 — 수집 안내 글(고치지 않는다)은 빼고 본다
+    const names = [...$('csForm').querySelectorAll('legend, .mk-input > span, .cs-opt, .cs-choice')]
+      .map((el) => el.textContent)
+      .join(' ');
+    expect(names.replace(/시공 완료 희망 날짜/g, '')).not.toMatch(
+      /연락할까요|전화하기|품목|도어 마감|가격대|연락 받기|예산|상담 유형|가구 종류|희망 날짜|설치 공간/
     );
-    expect([...$('csForm').querySelectorAll('input[type="date"]')].map((el) => el.id)).toEqual([
-      'csWantDate',
-    ]);
   });
 
-  test('시공 완료 희망 날짜 · 선택 — 오늘(KST)부터 고른다', async () => {
-    await load();
-    expect($('csWantDate').min).toBe(kstDay(0));
-    expect($('csWantDate').closest('label').textContent).toContain(
-      '시공 완료 희망 날짜 (예: 입주 날) · 선택'
-    );
+  describe('시공 완료 희망 날짜 — 연 · 월 · 일 (시계: 2026-12-07 낮, 한국 시간)', () => {
+    const values = (id) => [...$(id).options].map((o) => o.value);
+    const texts = (id) => [...$(id).options].map((o) => o.textContent);
+    const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => String(from + i));
+
+    test('처음 — 연도는 올해 ~ 내후년, 월 · 일은 앞 칸을 고른 뒤에 열린다, 아무것도 골라 두지 않는다', async () => {
+      await load();
+      expect(texts('csWantY')).toEqual(['연도', '2026년', '2027년', '2028년']);
+      expect(values('csWantY')).toEqual(['', '2026', '2027', '2028']);
+      expect([$('csWantY').value, $('csWantM').value, $('csWantD').value]).toEqual(['', '', '']);
+      expect([$('csWantY').disabled, $('csWantM').disabled, $('csWantD').disabled]).toEqual([
+        false,
+        true,
+        true,
+      ]);
+      expect(texts('csWantM')).toEqual(['월']);
+      expect(texts('csWantD')).toEqual(['일']);
+      // 화면 읽기 — 묶음 이름 + 칸 이름
+      expect($('csWantY').closest('fieldset').querySelector('legend').textContent).toBe(
+        '시공 완료 희망 날짜 (예: 입주 날) · 선택'
+      );
+      expect(['csWantY', 'csWantM', 'csWantD'].map((id) => $(id).getAttribute('aria-label'))).toEqual([
+        '연도',
+        '월',
+        '일',
+      ]);
+    });
+
+    test('지난 달 · 지난 날은 목록에 없다 — 올해는 이번 달부터, 이번 달은 오늘부터', async () => {
+      await load();
+      choose('csWantY', '2026');
+      expect($('csWantM').disabled).toBe(false);
+      expect(values('csWantM')).toEqual(['', '12']);
+      expect(texts('csWantM')).toEqual(['월', '12월']);
+      expect($('csWantD').disabled).toBe(true);
+      choose('csWantM', '12');
+      expect($('csWantD').disabled).toBe(false);
+      expect(values('csWantD')).toEqual([''].concat(range(7, 31)));
+      expect(texts('csWantD').slice(0, 2)).toEqual(['일', '7일']);
+      // 다음 해는 1월 1일부터
+      choose('csWantY', '2027');
+      expect(values('csWantM')).toEqual([''].concat(range(1, 12)));
+      choose('csWantM', '1');
+      expect(values('csWantD')).toEqual([''].concat(range(1, 31)));
+    });
+
+    test.each([
+      ['2027', '1', 31],
+      ['2027', '2', 28],
+      ['2028', '2', 29], // 윤년
+      ['2027', '4', 30],
+      ['2027', '12', 31],
+    ])('달마다 날 수 — %s년 %s월은 %i일까지', async (y, m, last) => {
+      await load();
+      choose('csWantY', y);
+      choose('csWantM', m);
+      expect(values('csWantD')).toEqual([''].concat(range(1, last)));
+    });
+
+    test('앞 칸을 바꾸면 — 새 목록에 있는 값은 지키고, 없는 값은 비운다. 연도를 비우면 월 · 일도 비우고 잠근다', async () => {
+      await load();
+      choose('csWantY', '2028');
+      choose('csWantM', '2');
+      choose('csWantD', '29');
+      // 2027년 2월에는 29일이 없다 — 월은 남고 일만 비운다
+      choose('csWantY', '2027');
+      expect([$('csWantM').value, $('csWantD').value]).toEqual(['2', '']);
+      expect(values('csWantD')).toEqual([''].concat(range(1, 28)));
+      choose('csWantD', '15');
+      // 3월에도 15일은 있다
+      choose('csWantM', '3');
+      expect($('csWantD').value).toBe('15');
+      // 올해(2026)에는 3월이 지났다 — 월 · 일을 비우고 일은 잠근다
+      choose('csWantY', '2026');
+      expect([$('csWantM').value, $('csWantD').value, $('csWantD').disabled]).toEqual(['', '', true]);
+      choose('csWantM', '12');
+      choose('csWantD', '31');
+      choose('csWantY', '');
+      expect([$('csWantM').value, $('csWantD').value]).toEqual(['', '']);
+      expect([$('csWantM').disabled, $('csWantD').disabled]).toEqual([true, true]);
+    });
+
+    test.each([
+      // 한국 시간으로 해가 바뀐 직후 (UTC 로는 아직 12-31)
+      ['2026-12-31T15:30:00Z', ['2027', '2028', '2029'], '2027', range(1, 12), '1', range(1, 31)],
+      // 달의 마지막 날 — 그 날 하나만 남는다
+      ['2027-01-31T03:00:00Z', ['2027', '2028', '2029'], '2027', range(1, 12), '1', ['31']],
+      // 윤년 2월 29일
+      ['2028-02-29T03:00:00Z', ['2028', '2029', '2030'], '2028', range(2, 12), '2', ['29']],
+    ])('시계 %s — 연도 %j', async (now, years, y, months, m, days) => {
+      await load({ now: Date.parse(now) });
+      expect(values('csWantY')).toEqual([''].concat(years));
+      choose('csWantY', y);
+      expect(values('csWantM')).toEqual([''].concat(months));
+      choose('csWantM', m);
+      expect(values('csWantD')).toEqual([''].concat(days));
+    });
   });
 
   test('시공 지역 목록 = 사이트 상담 신청(consultation.html)의 locationData', async () => {
@@ -308,21 +458,19 @@ describe('신청서', () => {
     expect(labels).toEqual(['시공 지역 · 시/도 · 필수', '시/군/구 · 필수']);
   });
 
-  test('도어 마감 · 철거 · 가격대 — 값은 consultations 칸 값, 이름은 업체 상담 칸(partner-consults.js)과 같다', async () => {
+  test('철거 — 고르는 칸은 이것 하나 (필수 · 처음엔 골라 두지 않는다). 도어 마감 · 가격대 값은 일반 상담이 쓴다', async () => {
     await load();
-    (0, eval)(read('segan/partner-consults.js'));
-    const P = window.SeganPartnerConsults;
-    expect(radios('doorFinish')).toEqual(Object.entries(P.DOOR_FINISH));
-    expect(radios('priceTier')).toEqual(Object.entries(P.PRICE_TIER));
     expect(radios('demolition')).toEqual([
       ['yes', '예'],
       ['no', '아니요'],
     ]);
+    expect(document.querySelector('input[name="demolition"]:checked')).toBeNull();
+    expect($('csForm').querySelectorAll('input[type="radio"]')).toHaveLength(2);
+    // 도어 마감 · 가격대 값 목록(일반 상담) — 이름은 업체 상담 칸(partner-consults.js)과 같다
+    (0, eval)(read('segan/partner-consults.js'));
+    const P = window.SeganPartnerConsults;
     expect(window.SeganConsult.DOOR_FINISHES).toEqual(Object.keys(P.DOOR_FINISH));
     expect(window.SeganConsult.PRICE_TIERS).toEqual(Object.keys(P.PRICE_TIER));
-    // 처음엔 아무것도 골라 두지 않는다
-    for (const n of ['doorFinish', 'demolition', 'priceTier'])
-      expect(document.querySelector(`input[name="${n}"]:checked`)).toBeNull();
     // DB 쪽 마이그레이션이 들어와 있으면 CHECK 값과도 같다
     if (MIGRATION_0019) {
       const list = (col) =>
@@ -404,50 +552,51 @@ describe('신청서', () => {
     expect(all.checked).toBe(true);
   });
 
-  test('품목 칩 — 여러 개, 값 · 이름 = consultation.html 가구 종류 = consult-notify.js FURNITURE_LABELS', async () => {
+  test('품목은 고르지 않는다 — 상담 품목 키 = consult-notify.js FURNITURE_LABELS, 연출컷 품목 이름 = 그 이름', async () => {
     await load();
     const notify = read('workers/workflow-api/src/consult-notify.js');
     const labels = Function(
       `return ${notify.match(/FURNITURE_LABELS = Object\.freeze\((\{[\s\S]*?\})\);/)[1]}`
     )();
-    const chips = [...document.querySelectorAll('input[name="item"]')];
-    expect(chips.every((el) => el.type === 'checkbox')).toBe(true);
-    const site = [
-      ...read('consultation.html').matchAll(/name="furnitureCategory" value="([^"]+)"/g),
-    ].map((m) => m[1]);
-    // 칩은 사이트 신청서와 같은 품목, 이름은 서버 목록 그대로.
-    // 서버 목록에만 있는 책상장 · 책장 · 헤드보드장(office · study · bedroom, 2026-12-07 서버 먼저)은 아직 칩이 없다
-    expect(chips.map((el) => [el.value, el.closest('label').textContent.trim()])).toEqual(
-      Object.entries(labels).filter(([k]) => site.includes(k))
+    const C = window.SeganConsult;
+    expect(C.ITEM_KEYS).toEqual(Object.keys(labels));
+    // 연출컷 품목(make.js KINDS)마다 — 보내는 키는 서버 목록에 있고, 요약에 보이는 이름이 서버 이름과 같다
+    const kinds = window.SeganMake.KINDS;
+    expect(kinds.map((k) => [k.key, labels[C.itemKeyOf(k.key)]])).toEqual(
+      kinds.map((k) => [k.key, k.label])
     );
-    expect(window.SeganConsult.ITEM_KEYS).toEqual(site);
-    expect(Object.keys(labels).filter((k) => !site.includes(k))).toEqual(['office', 'study', 'bedroom']);
-    // 이 연출컷(싱크대 sink)은 같은 키가 있어 미리 골라 둔다
-    expect(chips.filter((el) => el.checked).map((el) => el.value)).toEqual(['sink']);
+    // 키가 다른 것은 신발장 하나 (shoe → shoerack). 기타로 떨어지는 연출컷 품목은 없다
+    expect(kinds.filter((k) => C.itemKeyOf(k.key) !== k.key).map((k) => [k.key, C.itemKeyOf(k.key)])).toEqual([
+      ['shoe', 'shoerack'],
+    ]);
+    // 서버 목록에 없는 키 · 빈 값은 기타
+    for (const k of ['tv', 'toString', '', null, undefined])
+      expect([k, C.itemKeyOf(k)]).toEqual([k, 'other']);
   });
 
   test.each([
-    ['wardrobe', ['wardrobe']],
-    ['storage', ['storage']],
-    // 목록에 똑같은 키가 없으면 골라 두지 않는다 (shoe → shoerack 같은 바꾸기 규칙은 없다)
-    ['shoe', []],
-    ['office', []],
-    ['bedroom', []],
-  ])('연출컷 품목 %s → 미리 고른 품목 %j', async (category, expected) => {
-    await load({ gen: { ...GEN, category } });
-    expect(
-      [...document.querySelectorAll('input[name="item"]:checked')].map((el) => el.value)
-    ).toEqual(expected);
-  });
-
-  test('연락 받기 좋은 시간 값 = consultation.html #preferredTime', async () => {
-    await load();
-    const site = [
-      ...read('consultation.html')
-        .match(/<select id="preferredTime">([\s\S]*?)<\/select>/)[1]
-        .matchAll(/value="([^"]*)"/g),
-    ].map((m) => m[1]);
-    expect([...$('csTime').options].map((o) => o.value)).toEqual(site);
+    ['sink', '싱크대', 'sink'],
+    ['island', '아일랜드', 'island'],
+    ['wardrobe', '붙박이장', 'wardrobe'],
+    ['storage', '수납장', 'storage'],
+    ['fridge', '냉장고장', 'fridge'],
+    ['vanity', '화장대', 'vanity'],
+    // 키가 다른 것은 신발장 하나
+    ['shoe', '신발장', 'shoerack'],
+    // 서버에 같은 키로 새로 생긴 셋 (2026-12-07)
+    ['office', '책상장', 'office'],
+    ['study', '책장', 'study'],
+    ['bedroom', '헤드보드장', 'bedroom'],
+    // 서버 목록에 없는 키
+    ['tv', '가구', 'other'],
+  ])('연출컷 품목 %s — 요약에 「%s」로 보이고 furniture_categories 는 [%s] 하나', async (category, name, key) => {
+    const calls = await load({ gen: { ...GEN, category } });
+    expect($('csSumLine1').textContent).toBe(`${name} · 모던 미니멀 · 화이트`);
+    fillRequired();
+    await send();
+    expect(calls.inserts).toHaveLength(1);
+    expect(calls.inserts[0].row.furniture_categories).toEqual([key]);
+    expect(calls.inserts[0].row.title).toBe(`AI 연출컷 상담 — ${name}`);
   });
 });
 
@@ -462,8 +611,9 @@ describe('보내기 — consultations insert (consultation.html 과 같은 길)'
 
   test('한 줄 — 저절로 채우는 칸(이메일 · 제목 · 유형 · 연출컷 · 견적 · 동의 시각)과 고객 칸', async () => {
     const calls = await load();
-    $('csWantDate').value = kstDay(40);
-    $('csTime').value = '15:00-18:00';
+    choose('csWantY', '2027');
+    choose('csWantM', '1');
+    choose('csWantD', '16');
     $('csDesc').value = '다음 달 입주라 급해요';
     fillRequired();
     await send();
@@ -478,8 +628,7 @@ describe('보내기 — consultations insert (consultation.html 과 같은 길)'
       consultation_type: 'ai-design',
       title: 'AI 연출컷 상담 — 싱크대',
       description: '다음 달 입주라 급해요',
-      preferred_time: '15:00-18:00',
-      wanted_done_date: kstDay(40),
+      wanted_done_date: '2027-01-16',
       status: 'pending',
       privacy_agreed_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
       generation_id: ID,
@@ -487,9 +636,7 @@ describe('보내기 — consultations insert (consultation.html 과 같은 길)'
       sido: '대구광역시',
       gugun: '북구',
       furniture_categories: ['sink'],
-      door_finish: 'highgloss',
       demolition_needed: true,
-      wanted_price_tier: 'mid',
       third_party_agreed_at: null,
       consent_version: null,
       photo_learn_agreed_at: null,
@@ -497,6 +644,9 @@ describe('보내기 — consultations insert (consultation.html 과 같은 길)'
     // 상담받을 곳 · 회사는 보내지 않는다 (company_id 는 DB 기본값 — 다담 본사)
     expect(row).not.toHaveProperty('consult_target');
     expect(row).not.toHaveProperty('company_id');
+    // 뺀 칸은 키째 보내지 않는다 — DB 에 빈 값으로 남는다 (2026-12-07)
+    for (const k of ['preferred_time', 'door_finish', 'wanted_price_tier'])
+      expect(row).not.toHaveProperty(k);
     // 보내는 칸은 consultation.html 이 쓰는 칸 + SQL 파일 · 0019 가 더하는 칸뿐
     const allowed = new Set(
       siteKeys().concat(sqlColumns(), COLUMNS_0019, COLUMNS_0021, COLUMNS_0044)
@@ -553,36 +703,30 @@ describe('보내기 — consultations insert (consultation.html 과 같은 길)'
     expect($('csDoneText').textContent).not.toMatch(/협력업체|공장|팩토리 이름/);
   });
 
-  test('품목 여러 개 — 목록 차례대로 furniture_categories, 미리 고른 것을 빼도 된다', async () => {
-    const calls = await load();
-    fillRequired();
-    for (const v of ['other', 'wardrobe', 'island']) {
-      document.querySelector(`input[name="item"][value="${v}"]`).checked = true;
-    }
-    document.querySelector('input[name="item"][value="sink"]').checked = false;
-    await send();
-    expect(calls.inserts[0].row.furniture_categories).toEqual(['island', 'wardrobe', 'other']);
-  });
-
   test.each([
-    ['아니요 · 모름 · 보급', 'no', 'unknown', 'basic', false],
-    ['예 · 세라믹 · 고급', 'yes', 'ceramic', 'high', true],
-  ])('고른 값 그대로 — %s', async (_n, demolition, door, tier, dem) => {
+    ['아니요', 'no', false],
+    ['예', 'yes', true],
+  ])('철거 — 고른 값 그대로 (%s)', async (_n, demolition, dem) => {
     const calls = await load();
-    fillRequired();
     pick('demolition', demolition);
-    pick('doorFinish', door);
-    pick('priceTier', tier);
     await send();
-    expect(calls.inserts[0].row).toMatchObject({
-      demolition_needed: dem,
-      door_finish: door,
-      wanted_price_tier: tier,
-    });
+    expect(calls.inserts[0].row.demolition_needed).toBe(dem);
   });
 
-  const uncheck = (name) => () =>
-    document.querySelectorAll(`input[name="${name}"]`).forEach((el) => (el.checked = false));
+  test('시공 완료 희망 날짜 — 셋 다 비우면 null, 셋 다 고르면 YYYY-MM-DD (한 자리 월 · 일은 0 을 붙인다)', async () => {
+    const calls = await load();
+    fillRequired();
+    await send();
+    expect(calls.inserts[0].row.wanted_done_date).toBeNull();
+    const again = await load();
+    fillRequired();
+    choose('csWantY', '2027');
+    choose('csWantM', '3');
+    choose('csWantD', '5');
+    await send();
+    expect(again.inserts[0].row.wanted_done_date).toBe('2027-03-05');
+  });
+
   test.each([
     ['이름 없음', () => ($('csName').value = ''), '이름을 적어 주세요.'],
     ['연락처 없음', () => ($('csPhone').value = ' '), '연락처를 적어 주세요.'],
@@ -591,13 +735,33 @@ describe('보내기 — consultations insert (consultation.html 과 같은 길)'
       () => ($('csGugun').value = ''),
       '시공 지역(시/도 · 시/군/구)을 골라 주세요.',
     ],
-    ['품목 안 고름', uncheck('item'), '품목을 하나 이상 골라 주세요.'],
-    ['도어 마감 안 고름', uncheck('doorFinish'), '원하는 도어 마감을 골라 주세요.'],
-    ['철거 안 고름', uncheck('demolition'), '철거가 필요한지 골라 주세요.'],
-    ['가격대 안 고름', uncheck('priceTier'), '원하는 가격대를 골라 주세요.'],
     [
-      '시공 완료 희망 날짜가 지남',
-      () => ($('csWantDate').value = kstDay(-1)),
+      '철거 안 고름',
+      () => document.querySelectorAll('input[name="demolition"]').forEach((el) => (el.checked = false)),
+      '철거가 필요한지 골라 주세요.',
+    ],
+    [
+      '희망 날짜 — 연도만 고름',
+      () => choose('csWantY', '2027'),
+      '시공 완료 희망 날짜는 연 · 월 · 일을 모두 고르거나, 모두 비워 주세요.',
+    ],
+    [
+      '희망 날짜 — 연 · 월만 고름',
+      () => {
+        choose('csWantY', '2027');
+        choose('csWantM', '6');
+      },
+      '시공 완료 희망 날짜는 연 · 월 · 일을 모두 고르거나, 모두 비워 주세요.',
+    ],
+    [
+      // 목록에는 지난 날이 없다 — 화면을 열어 둔 채 날이 바뀌면 보낼 때 막는다
+      '희망 날짜 — 고른 뒤 날이 바뀌어 지난 날이 됨',
+      () => {
+        choose('csWantY', '2026');
+        choose('csWantM', '12');
+        choose('csWantD', '7');
+        Date.now.mockReturnValue(NOW + 86400000);
+      },
       '시공 완료 희망 날짜는 오늘이나 그 뒤로 골라 주세요.',
     ],
   ])('%s → 보내지 않고 안내', async (_n, change, message) => {
@@ -607,7 +771,21 @@ describe('보내기 — consultations insert (consultation.html 과 같은 길)'
     await send();
     expect(calls.inserts).toEqual([]);
     expect(visible($('csError'))).toBe(true);
+    expect($('csError').getAttribute('role')).toBe('alert');
     expect($('csError').textContent).toBe(message);
+  });
+
+  test('일부만 고른 날짜를 마저 고르면 보낸다', async () => {
+    const calls = await load();
+    fillRequired();
+    choose('csWantY', '2026');
+    choose('csWantM', '12');
+    await send();
+    expect(calls.inserts).toEqual([]);
+    choose('csWantD', '7'); // 오늘은 고를 수 있다
+    await send();
+    expect(calls.inserts[0].row.wanted_done_date).toBe('2026-12-07');
+    expect(view()).toEqual(['done']);
   });
 
   test('지역은 언제나 필수 — 프로필에 없으면 골라야 보낸다', async () => {
@@ -624,26 +802,31 @@ describe('보내기 — consultations insert (consultation.html 과 같은 길)'
     expect(view()).toEqual(['done']);
   });
 
-  test('지금 전화하기 — 신청서 대신 대표 전화, 저장하지 않는다', async () => {
+  test('전화 갈래는 없다 — 신청서에서는 전화 한 줄을 감추고, 「상담 신청하기」만 보인다', async () => {
     const calls = await load();
-    pick('how', 'call');
-    expect($('csFields').hidden).toBe(true);
-    expect($('csSubmit').hidden).toBe(true);
-    expect(visible($('csTel'))).toBe(true);
-    expect($('csTel').getAttribute('href')).toBe('tel:01077386822');
-    expect($('csCallNum').textContent).toBe('010-7738-6822');
+    expect(document.querySelectorAll('input[name="how"]')).toHaveLength(0);
+    expect(visible($('csFields'))).toBe(true);
+    expect(visible($('csSubmit'))).toBe(true);
+    expect($('csForm').querySelector('a[href^="tel:"]')).toBeNull();
+    expect($('csTelLine').hidden).toBe(true);
+    fillRequired();
     await send();
-    expect(calls.inserts).toEqual([]);
+    expect(calls.inserts).toHaveLength(1);
   });
 
-  test('저장 실패 — 안내하고 다시 누를 수 있다', async () => {
+  test('저장 실패 — 안내하고 다시 누를 수 있다, 전화 한 줄을 보인다', async () => {
     const calls = await load({ insertError: { message: 'permission denied' } });
+    expect($('csTelLine').hidden).toBe(true);
     fillRequired();
     await send();
     expect(calls.inserts).toHaveLength(1);
     expect(view()).toEqual(['form']);
     expect($('csError').textContent).toContain('신청을 보내지 못했습니다');
+    expect($('csError').textContent).toContain('전화로 연락해 주세요');
     expect($('csSubmit').disabled).toBe(false);
+    expect(visible($('csTelLine'))).toBe(true);
+    expect($('csTelLine').querySelector('a').getAttribute('href')).toBe('tel:01077386822');
+    expect($('csTelLine').textContent).toContain('010-7738-6822');
   });
 });
 

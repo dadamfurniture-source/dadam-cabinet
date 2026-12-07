@@ -924,7 +924,6 @@
 
 .cs-form[hidden],
 .cs-fields[hidden],
-.cs-call[hidden],
 .cs-done[hidden] {
   display: none;
 }
@@ -1018,6 +1017,13 @@
 .cs-region {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+/* 시공 완료 희망 날짜 — 연 · 월 · 일 select 셋 한 줄 (연도 칸이 조금 넓다) */
+.cs-date {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -1134,24 +1140,6 @@
   font-weight: 300;
   line-height: 1.8;
   color: var(--mk-dim);
-}
-
-.cs-call {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 18px 16px;
-  background: var(--v5-well);
-}
-
-.cs-call-label {
-  font-size: 12.5px;
-  color: var(--mk-dim);
-}
-
-.cs-call-num {
-  font-size: 22px;
-  letter-spacing: 0.04em;
 }
 
 .cs-done {
