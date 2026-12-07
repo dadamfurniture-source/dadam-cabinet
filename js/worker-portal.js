@@ -375,6 +375,14 @@
     return eff === 'open' && deadlinePassed(c.apply_deadline, nowMs) ? 'expired' : eff;
   }
 
+  /**
+   * 작업 상태 칩을 붙일까 — 초대를 받은 일(내 상태 초대 받음)에 「모집중」을 같이 붙이지 않는다.
+   * 나는 모집에 신청하는 사람이 아니라 초대를 받은 사람이다 (2026-12-05 리허설 F22 「모집중 · 초대 받음이 같이」)
+   */
+  function jobChipShown(st, eff) {
+    return !(st && st.key === 'offered' && eff === 'open');
+  }
+
   /** 카드의 내 상태 — 배정 > 신청 > 작업 상태 */
   function myStatus(c, nowMs) {
     const my = (c && c.my) || {};
@@ -709,7 +717,7 @@
     const showTimeline = !!(d.my && d.my.assignment_id) || (Array.isArray(d.timeline) && d.timeline.length);
     return `<a class="back" href="#tab=${back}">← 목록으로</a>` +
       '<div class="card">' +
-      `<div class="chips">${kindChip(d.kind)}${chip(label(JOB_STATUS_LABEL, eff), TONE[eff])}${st.key !== eff ? chip(st.text, st.tone) : ''}</div>` +
+      `<div class="chips">${kindChip(d.kind)}${jobChipShown(st, eff) ? chip(label(JOB_STATUS_LABEL, eff), TONE[eff]) : ''}${st.key !== eff ? chip(st.text, st.tone) : ''}</div>` +
       `<h2 class="jt">${esc(d.title)}</h2>` +
       `<dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl>` +
       `${d.detail ? `<div class="detail-text">${esc(d.detail)}</div>` : ''}${site.note}</div>` +

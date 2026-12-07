@@ -22,7 +22,10 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  const KIND_LABEL = Object.freeze({ install: '설치', as: 'A/S', assembly: '조립 추가 인원' });
+  // 작업 종류 이름 — 서버 work/validate.js KIND_LABEL 과 같은 말 (조립은 예전 모집 글 그대로). 모르는 종류는 영어 이름을 적지 않는다
+  const KIND_LABEL = Object.freeze({
+    install: '설치', as: 'A/S', assembly: '조립 추가 인원', demolition: '철거', cutting: '재단', edge: '엣지', delivery: '납품',
+  });
   const ASSIGN_STATUS_LABEL = Object.freeze({
     offered: '초대 받음', confirmed: '확정', started: '작업 중', submitted: '완료 보고 · 검수 대기', revision: '보완요청',
   });
@@ -78,7 +81,9 @@
   }
 
   function nextJobText(j) {
-    const parts = [fmtWhen(j.starts_at), KIND_LABEL[j.kind] || j.kind];
+    // 제목이 종류 이름뿐이면(프로젝트 작업 배정 — 제목 = 「재단」) 한 번만 (2026-12-05 리허설 F21 「cutting · 재단」)
+    const kind = KIND_LABEL[j.kind] || '';
+    const parts = [fmtWhen(j.starts_at), j.title && String(j.title).trim() === kind ? '' : kind];
     if (j.region_label) parts.push(j.region_label);
     parts.push(j.title);
     const st = j.my && ASSIGN_STATUS_LABEL[j.my.assignment_status];
