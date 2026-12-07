@@ -398,7 +398,9 @@ test('issueDocument(customer_confirmation) — v2 자료를 모으지 않는다,
     const renderReads = calls.filter((c) => /\/design_renders\?/.test(c.url));
     // 외관 입체도(ISO) + 연출 사진(photo — 2026-12-02 「확인서에 연출사진 칸」)만 찾는다
     //   (연출 사진은 그 판의 가장 최근 보내기 묶음을 가리려고 종류 없이 읽는다 — collectPhotos)
-    assert.ok(renderReads.every((c) => !/kind=eq\./.test(c.url) || /kind=eq\.iso/.test(c.url)), '3D 앞모습 · 속 구조는 찾지 않는다');
+    //   + 배치 평면 (layout — 2026-12-07 「설계도면도 고객확인서에」)
+    assert.ok(renderReads.every((c) => !/kind=eq\./.test(c.url) || /kind=eq\.(iso|layout)/.test(c.url)), '3D 앞모습 · 속 구조는 찾지 않는다');
+    assert.ok(renderReads.some((c) => /kind=eq\.layout/.test(c.url)), '배치 평면을 찾는다');
   });
 });
 
@@ -758,7 +760,7 @@ test('collectRenders — kind layout · inside 를 찾고, inside 줄에는 그�
   });
 });
 
-test('resolvePrintAssets — 철거 · 납품 지시서의 그림도 서명 주소를 만든다 (배치 평면 · 속 구조 정면도 포함), 고객 확인서는 만들지 않는다', async () => {
+test('resolvePrintAssets — 철거 · 납품 지시서의 그림도 서명 주소를 만든다 (배치 평면 · 속 구조 정면도 포함), 고객 확인서는 배치 평면만', async () => {
   const signedCalls = [];
   const route = (u, init) => {
     const body = init.body ? JSON.parse(init.body) : null;
@@ -774,9 +776,10 @@ test('resolvePrintAssets — 철거 · 납품 지시서의 그림도 서명 주�
     const inst = { doc_type: 'installation_order', render_payload: { renders: [{ path: 'D1/1/front.png' }], inside_renders: [{ path: 'D1/1/inside.svg' }, { path: null, stale: true }], layout_renders: [{ path: 'D1/1/layout.svg' }] } };
     assert.equal((await resolvePrintAssets(ENV, inst)).renderUrls.size, 3);
     assert.deepEqual(signedCalls, [['D1/1/layout.svg'], ['D1/1/front.png', 'D1/1/layout.svg', 'D1/1/inside.svg']]);
-    const cc = { doc_type: 'customer_confirmation', render_payload: { layout_renders: [{ path: 'D1/1/layout.svg' }] } };
-    assert.equal((await resolvePrintAssets(ENV, cc)).renderUrls.size, 0);
-    assert.equal(signedCalls.length, 2);
+    // 고객 확인서 — 배치 평면은 서명한다 (2026-12-07 「설계도면도 고객확인서에」), 3D 앞모습 · 속 구조는 하지 않는다
+    const cc = { doc_type: 'customer_confirmation', render_payload: { layout_renders: [{ path: 'D1/1/layout.svg' }], renders: [{ path: 'D1/1/front.png' }], inside_renders: [{ path: 'D1/1/inside.svg' }] } };
+    assert.equal((await resolvePrintAssets(ENV, cc)).renderUrls.size, 1);
+    assert.deepEqual(signedCalls[2], ['D1/1/layout.svg']);
   });
 });
 
