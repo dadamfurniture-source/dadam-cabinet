@@ -144,12 +144,16 @@ test('확인서 설비 · 철물 (2026-12-07 「싱크볼 경첩 등 부자재 �
       { category: '경첩', item: '댐핑 경첩', spec: '110°', unit: 'ea', qty: 4, price: 3000 },
       { category: '경첩', item: '댐핑 경첩', spec: '110°', unit: 'ea', qty: 6, price: 3000 },
       { category: '레일', item: '문주 댐핑 언더레일', spec: '450', unit: 'set', qty: 3 },
+      { category: '손잡이', item: '목찬넬', spec: '-', unit: 'ea', qty: 5 },
+      { category: '손잡이', item: '목찬넬', spec: '', unit: 'ea', qty: 4 },
     ] },
   };
   const { fixtures, hardware } = partsRowsOf(snapshot);
   assert.deepEqual(fixtures.map((r) => [r.kind, r.text]), [['싱크볼', '백조 사각볼 SQ850'], ['수전', '원홀 수전 (크롬)']]);
-  assert.deepEqual(hardware.map((r) => [r.kind, r.text]), [['경첩', '댐핑 경첩 110°'], ['레일', '문주 댐핑 언더레일 450']]);
+  assert.deepEqual(hardware.map((r) => [r.kind, r.text]), [['경첩', '댐핑 경첩 110°'], ['레일', '문주 댐핑 언더레일 450'], ['손잡이', '목찬넬']]);
   assert.match(hardware[0].qty, /^10/);
+  // 규격이 줄표뿐이면 없는 것 — 「목찬넬 -」로 나오지 않고, 빈 규격 줄과 한 줄로 더한다 (2026-12-07 점검)
+  assert.match(hardware[2].qty, /^9/);
   const html = renderCustomerConfirmation(doc, snapshot, { toolbar: false, renderUrls: new Map() });
   assert.ok(html.indexOf('설비 · 철물') > html.indexOf('외관 도면'), '외관 도면 다음');
   assert.ok(html.includes('백조 사각볼 SQ850') && html.includes('댐핑 경첩 110°'));
