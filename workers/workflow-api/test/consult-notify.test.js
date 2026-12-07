@@ -182,6 +182,12 @@ test('품목: 앱은 연출컷 품목, 사이트는 고른 가구 종류, 없으
   assert.equal(itemLabel({ furniture_categories: ['sink', 'sink', 'other'], consultation_type: 'estimate' }), '싱크대·기타 (견적 상담)');
   assert.equal(itemLabel({ consultation_type: 'other' }), '기타');
   assert.equal(itemLabel({}), '품목 미지정');
+  // 새 상담 품목 셋 (2026-12-07) — 연출컷 품목과 키 · 이름이 같아 한 번만 나온다
+  assert.equal(itemLabel({ furniture_categories: ['office', 'study', 'bedroom'], consultation_type: 'estimate' }), '책상장·책장·헤드보드장 (견적 상담)');
+  assert.equal(itemLabel({ category: 'bedroom', furniture_categories: ['bedroom'], consultation_type: 'ai-design' }), '헤드보드장 (AI 설계)');
+  for (const k of ['office', 'study', 'bedroom']) assert.equal(FURNITURE_LABELS[k], APP_KIND_LABELS[k], k);
+  // 연출컷의 신발장만 키가 다르다 — 그 밖의 연출컷 품목은 모두 같은 키로 상담 품목에 있다
+  assert.deepEqual(Object.keys(APP_KIND_LABELS).filter((k) => !(k in FURNITURE_LABELS)), ['shoe']);
   // 연출컷이 지워져 generation_id 가 비어도 상담받을 곳이 있으면 앱
   assert.equal(isFromApp({ has_generation: false, consult_target: 'hq' }), true);
   assert.equal(isFromApp({ has_generation: false, consult_target: null }), false);
@@ -346,7 +352,10 @@ const optionValues = (html, re) => [...html.matchAll(re)].map((m) => m[1]);
 test('상담 유형 · 가구 종류 · 시간대: consultation.html · segan/consult.html 의 값과 같다', () => {
   const site = readRepo('consultation.html');
   assert.deepEqual(optionValues(site, /name="consultationType" value="([^"]+)"/g).sort(), Object.keys(TYPE_LABELS).sort());
-  assert.deepEqual(optionValues(site, /name="furnitureCategory" value="([^"]+)"/g).sort(), Object.keys(FURNITURE_LABELS).sort());
+  // 사이트 신청서의 가구 종류는 모두 상담 품목 목록에 있다. 목록에만 있는 셋(책상장 · 책장 · 헤드보드장)은 앱 연출컷에서 온다 (2026-12-07)
+  const siteItems = optionValues(site, /name="furnitureCategory" value="([^"]+)"/g);
+  assert.deepEqual(Object.keys(FURNITURE_LABELS).filter((k) => siteItems.includes(k)), siteItems);
+  assert.deepEqual(Object.keys(FURNITURE_LABELS).filter((k) => !siteItems.includes(k)), ['office', 'study', 'bedroom']);
   const siteTimes = optionValues(site.slice(site.indexOf('id="preferredTime"')), /<option value="([^"]+)">/g).slice(0, 4);
   assert.deepEqual(siteTimes, Object.keys(TIME_LABELS));
   const app = readRepo('segan/consult.html');

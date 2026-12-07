@@ -375,7 +375,9 @@ describe('자리 · 이름', () => {
     const site = [
       ...read('consultation.html').matchAll(/name="furnitureCategory" value="([^"]+)"/g),
     ].map((m) => m[1]);
-    expect(Object.keys(C.ITEMS)).toEqual(site);
+    // 사이트 신청서의 가구 종류는 모두 이 목록에 있다. 목록에만 있는 셋(책상장 · 책장 · 헤드보드장)은 앱 연출컷에서 온다 (2026-12-07)
+    expect(Object.keys(C.ITEMS).filter((k) => site.includes(k))).toEqual(site);
+    expect(Object.keys(C.ITEMS).filter((k) => !site.includes(k))).toEqual(['office', 'study', 'bedroom']);
     // 도어 마감 · 가격대 — consultations CHECK 값
     expect(Object.keys(C.DOOR_FINISH)).toEqual([
       'pet',
@@ -1077,6 +1079,9 @@ describe('상담 설정', () => {
       shoerack: 'no',
       vanity: 'no',
       storage: 'no',
+      office: 'no',
+      study: 'no',
+      bedroom: 'no',
       other: 'no',
     });
     expect(
@@ -1177,6 +1182,9 @@ describe('상담 설정', () => {
             shoerack: 'no',
             vanity: 'outsource',
             storage: 'no',
+            office: 'no',
+            study: 'no',
+            bedroom: 'no',
             other: 'no',
           },
           monthly_limit: 20,
@@ -1289,6 +1297,9 @@ describe('상담 설정', () => {
         shoerack: 'no',
         vanity: 'no',
         storage: 'no',
+        office: 'no',
+        study: 'no',
+        bedroom: 'no',
         other: 'no',
       },
       monthly_limit: null,

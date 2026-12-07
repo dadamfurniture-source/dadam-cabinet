@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import worker from '../src/worker.js';
 import { clearHqCompanyCache } from '../src/supabase.js';
 import { clearAdminCache } from '../src/reports/admin.js';
-import { runAssignmentExpiry, renderRef } from '../src/distribution/company.js';
+import { runAssignmentExpiry, renderRef, ROOM_CONSENT_VERSIONS, roomConsented } from '../src/distribution/company.js';
 import { PUSH_SEND_CRON } from '../src/push/sender.js';
 import { createFake, callWorker, withFetch, writesOf, ENV } from './helpers/distribution-fake.js';
 import { HQ as FACTORY } from './fixtures/company.js';
@@ -357,6 +357,29 @@ test('현장 사진 — 「현장 사진」을 적은 동의(v3)로 신청한 �
   assert.equal(writesOf(fake).length, 0);
 });
 
+test('현장 사진 — 다음 판 동의(v4)로 신청한 상담도 넘긴다 (화면이 v4 로 바뀌기 전에 서버가 먼저 안다 — 2026-12-07), 모르는 판은 넘기지 않는다', async () => {
+  assert.deepEqual([...ROOM_CONSENT_VERSIONS], ['v3', 'v4']);
+  const fake = withRoom('v4');
+  const list = await call(fake, '/company/consults', OWNER_A);
+  const c1 = list.json.data.items.find((i) => i.id === C1);
+  assert.equal(c1.has_room_image, true);
+  assert.equal(c1.has_generation_image, true);
+  assert.ok(!JSON.stringify(list.json).includes('room.jpg'), '버킷 경로 없음');
+  const r = await room(fake, C1, OWNER_A);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.bytes, JPG);
+  assert.equal(r.headers.get('Content-Type'), 'image/jpeg');
+  assert.equal(writesOf(fake).length, 0);
+  // 동의 시각이 없으면 판이 v4 여도 넘기지 않는다
+  assert.equal(roomConsented({ third_party_agreed_at: null, consent_version: 'v4' }), false);
+  for (const consent of ['v5', 'V4', 'v4 ', '4']) {
+    const odd = withRoom(consent);
+    const items = (await call(odd, '/company/consults', OWNER_A)).json.data.items;
+    assert.equal(items.find((i) => i.id === C1).has_room_image, false, consent);
+    assert.equal((await room(odd, C1, OWNER_A)).status, 404, consent);
+  }
+});
+
 test('현장 사진 — 옛 동의(v2) · 동의 없음은 넘기지 않는다 (버킷도 읽지 않는다), 다른 업체 · 돌려보낸 상담 · 틀린 kind 404', async () => {
   for (const consent of ['v2', 'v1', null]) {
     const fake = withRoom(consent);
@@ -652,6 +675,19 @@ test('상담 설정 — 없으면 빈 값 (구성원), 대표 · 실장이 고�
       .params.get('on_conflict'),
     'company_id'
   );
+});
+
+test('상담 설정 — 새 품목 셋(책상장 office · 책장 study · 헤드보드장 bedroom, 2026-12-07)을 적어도 422 가 아니다, 연출컷 키 shoe 는 여전히 목록 밖', async () => {
+  const fake = fakeOf();
+  const put = (items) => call(fake, '/company/service-settings', OWNER_A, { method: 'PUT', body: { items } });
+  const items = { sink: 'do', office: 'do', study: 'outsource', bedroom: 'no', other: 'no' };
+  const ok = await put(items);
+  assert.equal(ok.status, 200, JSON.stringify(ok.json));
+  assert.deepEqual(ok.json.data.items, items);
+  assert.deepEqual(fake.db.company_service_settings.find((x) => x.company_id === A).items, items);
+  const shoe = await put({ shoe: 'do' });
+  assert.equal(shoe.status, 422);
+  assert.deepEqual(shoe.json.details.unknown_keys, ['items.shoe']);
 });
 
 test('상담 설정 — 목록 밖 품목 · 틀린 값 · 지역 · 한도 · 기간(1~14)은 422', async () => {

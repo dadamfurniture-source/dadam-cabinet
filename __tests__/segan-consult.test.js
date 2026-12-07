@@ -412,14 +412,16 @@ describe('신청서', () => {
     )();
     const chips = [...document.querySelectorAll('input[name="item"]')];
     expect(chips.every((el) => el.type === 'checkbox')).toBe(true);
-    expect(chips.map((el) => [el.value, el.closest('label').textContent.trim()])).toEqual(
-      Object.entries(labels)
-    );
     const site = [
       ...read('consultation.html').matchAll(/name="furnitureCategory" value="([^"]+)"/g),
     ].map((m) => m[1]);
+    // 칩은 사이트 신청서와 같은 품목, 이름은 서버 목록 그대로.
+    // 서버 목록에만 있는 책상장 · 책장 · 헤드보드장(office · study · bedroom, 2026-12-07 서버 먼저)은 아직 칩이 없다
+    expect(chips.map((el) => [el.value, el.closest('label').textContent.trim()])).toEqual(
+      Object.entries(labels).filter(([k]) => site.includes(k))
+    );
     expect(window.SeganConsult.ITEM_KEYS).toEqual(site);
-    expect(window.SeganConsult.ITEM_KEYS).toEqual(Object.keys(labels));
+    expect(Object.keys(labels).filter((k) => !site.includes(k))).toEqual(['office', 'study', 'bedroom']);
     // 이 연출컷(싱크대 sink)은 같은 키가 있어 미리 골라 둔다
     expect(chips.filter((el) => el.checked).map((el) => el.value)).toEqual(['sink']);
   });
@@ -540,9 +542,10 @@ describe('보내기 — consultations insert (consultation.html 과 같은 길)'
     const { row } = calls.inserts[0];
     expect(row.third_party_agreed_at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect(row.third_party_agreed_at).toBe(row.privacy_agreed_at);
-    // v3 — workflow-api distribution/company.js ROOM_CONSENT_VERSIONS 와 같다 (이 판일 때만 업체가 현장 사진을 받는다)
+    // v3 — workflow-api distribution/company.js ROOM_CONSENT_VERSIONS 에 있다 (그 목록의 판일 때만 업체가 현장 사진을 받는다.
+    //      서버는 다음 판 v4 도 먼저 안다 — 2026-12-07)
     expect(row.consent_version).toBe('v3');
-    expect(read('workers/workflow-api/src/distribution/company.js')).toContain("ROOM_CONSENT_VERSIONS = Object.freeze(['v3'])");
+    expect(read('workers/workflow-api/src/distribution/company.js')).toContain("ROOM_CONSENT_VERSIONS = Object.freeze(['v3', 'v4'])");
     expect($('csDoneText').textContent).toBe(
       '신청 내용을 확인한 뒤 가까운 팩토리를 연결해 드립니다.'
     );
