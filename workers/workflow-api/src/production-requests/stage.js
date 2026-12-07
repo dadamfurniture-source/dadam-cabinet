@@ -36,7 +36,8 @@ import {
   planStatusChange,
   statusPatch,
 } from '../order-events.js';
-import { NOTE_MAX, PHOTOS_MAX, photoPathRe, storeReportPhoto } from '../order-reports.js';
+import { INSTALL_PHOTOS_MIN, NOTE_MAX, PHOTOS_MAX, photoPathRe, photosMinError, storeReportPhoto } from '../order-reports.js';
+import { balanceDueOf, ensureBalanceSchedule } from '../order-balance.js';
 import {
   ACT_ROLES,
   REQUEST_COLUMNS,
@@ -133,10 +134,11 @@ export async function managerOrderOf(env, req) {
 /**
  * 영업 사원 수주를 그 단계로 (앞으로만). 던지지 않는다.
  * @returns {Promise<{ synced: boolean, reason: string|null, order_id: string|null, status: string|null }>}
- *   reason: null(옮김) · already(이미 그 상태거나 뒤) · no_order · pending_exists · deposit_required · stale · approval · error
+ *   reason: null(옮김) · already(이미 그 상태거나 뒤) · no_order · pending_exists · deposit_required · stale · approval · error ·
+ *           balance_due(잔금이 남아 완료 대신 「설치 중」까지 — 남은 돈만큼 잔금 일정을 만든다, 2026-12-07 리허설 D1 · D2 · F29)
  */
 export async function syncManagerOrder(env, ctx, { req, stage, user, order: known }) {
-  const to = ORDER_OF_STAGE[stage];
+  let to = ORDER_OF_STAGE[stage];
   let order = known;
   try {
     if (order === undefined) order = await managerOrderOf(env, req);
@@ -146,7 +148,23 @@ export async function syncManagerOrder(env, ctx, { req, stage, user, order: know
   }
   if (!order || !to) return { synced: false, reason: 'no_order', order_id: null, status: null };
   const here = { order_id: order.id, status: order.status };
-  if (ORDER_RANK.indexOf(order.status) >= ORDER_RANK.indexOf(to)) return { synced: true, reason: 'already', ...here };
+  // 잔금이 남았으면 완료로 옮기지 않는다 — 「설치 중」까지만, 남은 돈만큼 잔금 일정 (영업 사원이 잔금 받은 날을 적은 뒤 완료로 바꾼다)
+  let held = false;
+  if (to === 'completed') {
+    try {
+      const b = await balanceDueOf(env, order.id);
+      if (b.remaining > 0) {
+        await ensureBalanceSchedule(env, order.id, b, user);
+        held = true;
+        to = 'delivered';
+      }
+    } catch (e) {
+      warn('잔금 확인 실패', e);
+      return { synced: false, reason: 'error', ...here };
+    }
+  }
+  if (ORDER_RANK.indexOf(order.status) >= ORDER_RANK.indexOf(to))
+    return held ? { synced: false, reason: 'balance_due', ...here } : { synced: true, reason: 'already', ...here };
   if (!ORDER_RANK.includes(order.status)) return { synced: false, reason: 'cancelled', ...here };
   try {
     await assertNoPendingEvent(env, order.id);
@@ -168,7 +186,9 @@ export async function syncManagerOrder(env, ctx, { req, stage, user, order: know
         payload: { kind: plan.kind, by: 'factory' },
       }
     );
-    return { synced: true, reason: null, order_id: order.id, status: to };
+    return held
+      ? { synced: false, reason: 'balance_due', order_id: order.id, status: to }
+      : { synced: true, reason: null, order_id: order.id, status: to };
   } catch (e) {
     warn('수주 맞추기 실패', e);
     return { synced: false, reason: (e && e.code) || 'error', ...here };
@@ -331,6 +351,7 @@ export function parseFactoryReport(body, order) {
   const photos = [...new Set(raw.map(String))];
   if (photos.some((p) => !re.test(p)))
     throw new ValidationError('이 의뢰의 완료 보고에 올린 사진만 붙일 수 있습니다', { field: 'photos' });
+  if (photos.length < INSTALL_PHOTOS_MIN) throw photosMinError('photos');
   return { note, photos };
 }
 

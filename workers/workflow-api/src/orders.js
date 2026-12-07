@@ -27,6 +27,7 @@ import {
 } from './supabase.js';
 import { assertCounterparty, NEED_SQL as COUNTERPARTY_NEED_SQL } from './counterparties.js';
 import { assertDepositFor } from './order-events.js';
+import { assertBalanceFor } from './order-balance.js';
 import { isMissingRelation } from './work-order-data.js';
 import { EVIDENCE_TYPES, idempotencyKeyOf } from './ledger/checks.js';
 import { planStatusChange, requestStatusChange, applyStatusChange, statusPatch, statusClears, assertNoPendingEvent, staleError } from './order-events.js';
@@ -377,6 +378,8 @@ export async function updateOrder(env, { orderId, user, patch }) {
     if (patch.status !== order.status) {
       await assertNoPendingEvent(env, order.id);
       await assertDepositFor(env, order, patch.status);
+      // 잔금이 남았으면 완료로 바꾸지 않는다 — 남은 돈만큼 잔금 일정을 만들고 409 balance_due (2026-12-07 리허설 D1 · D2)
+      await assertBalanceFor(env, order, patch.status, user);
       plan = await planStatusChange(env, { order, user, to: patch.status, reason: patch.reason });
       if (plan.pending) {
         return { pending: true, order: null, event: await requestStatusChange(env, { order, user, plan }) };

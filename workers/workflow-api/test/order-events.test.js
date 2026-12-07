@@ -116,13 +116,15 @@ function eventViolation(e) {
  * 가짜 DB — 수주 · 기록 · 설계 · 구성원 · 관리자.
  *   failEventInsert: 기록 쓰기가 실패한다 (수주를 되돌리는지 본다)
  */
-function fakeDb({ orders = [], events = [], failEventInsert = false, deposit = true } = {}) {
+function fakeDb({ orders = [], events = [], failEventInsert = false, deposit = true, balanceDue = false } = {}) {
   const db = {
     orders: new Map(orders.map((o) => [o.id, { note: null, delivered_at: null, completed_at: null, ...o }])),
     events: events.map((e) => ({ ...e })),
     violations: [],
     seq: 0,
     deposit,
+    balanceDue,
+    payments: [],
   };
   db.order = (id) => db.orders.get(id);
   db.route = (u, method, body) => {
@@ -148,7 +150,17 @@ function fakeDb({ orders = [], events = [], failEventInsert = false, deposit = t
     // 계약금 줄 — deposit 이 true 면 모든 수주에 받은 날이 적힌 계약금 줄이 있다
     if (table === 'order_payments' && method === 'GET') {
       const ids = (q.get('order_id') || '').replace(/^eq\.|^in\.\(|\)$/g, '').split(',');
+      // 잔금 셈 (order-balance.js — stage 거르기 없음): balanceDue 면 일정 없음 → 수주 수금액 칸, 아니면 계약금액을 다 받은 줄 하나
+      if (!q.get('stage')) {
+        if (db.balanceDue) return json(db.payments.filter((p) => ids.includes(p.order_id)));
+        return json(ids.map((id) => ({ stage: 'balance', amount: (db.order(id) || {}).contract_amount || 0, paid_on: '2026-10-02' })));
+      }
       return json(db.deposit ? ids.map((id) => ({ order_id: id })) : []);
+    }
+    if (table === 'order_payments' && method === 'POST') {
+      const row = { id: `pay-${++db.seq}`, ...body };
+      db.payments.push(row);
+      return json([row], 201);
     }
     if (table === 'order_events' && method === 'GET') {
       let rows = db.events.filter((e) => matches(e, q));
@@ -668,6 +680,40 @@ test('날짜 — 배송 · 완료에 들어가면 찍는다 (예전 그대로), 
   assert.equal(db.order('O1').completed_at, '2026-10-28T00:00:00.000Z');
   assert.equal(db.order('O1').delivered_at, null, '배송을 건너뛰면 배송일은 비어 있다');
   assert.deepEqual(db.violations, []);
+});
+
+test('잔금이 남은 수주는 완료로 안 바뀐다 — 409 balance_due · 남은 돈만큼 잔금 일정 · 수주 · 기록 그대로 (2026-12-07 리허설 D1 · D2)', async () => {
+  // 계약금 500,000 받음 · 계약 1,100,000 → 남은 600,000
+  const db = fakeDb({ orders: [partnerOrder('delivered')], balanceDue: true });
+  db.payments.push({ order_id: 'O1', stage: 'deposit', amount: 500000, paid_on: '2026-10-01' });
+  const r = await patchOrder(db, P_STAFF, { status: 'completed' });
+  assert.equal(r.status, 409);
+  assert.equal(r.body.code, 'balance_due');
+  assert.match(r.body.message, /잔금 600,000원/);
+  assert.equal(db.order('O1').status, 'delivered', '수주는 그대로');
+  assert.equal(db.events.length, 0, '기록 없음');
+  assert.equal(db.payments.length, 2);
+  assert.equal(db.payments[1].stage, 'balance');
+  assert.equal(db.payments[1].amount, 600000);
+  assert.match(db.payments[1].due_on, /^\d{4}-\d{2}-\d{2}$/);
+  // 다시 눌러도 일정을 또 만들지 않는다 (안 받은 일정이 남은 돈을 덮는다)
+  const again = await patchOrder(db, P_STAFF, { status: 'completed' });
+  assert.equal(again.status, 409);
+  assert.equal(db.payments.length, 2, '잔금 일정은 한 줄');
+  // 받은 날을 적으면 완료로 바뀐다
+  db.payments[1].paid_on = '2026-12-07';
+  const ok = await patchOrder(db, P_STAFF, { status: 'completed' });
+  assert.equal(ok.status, 200);
+  assert.equal(db.order('O1').status, 'completed');
+
+  // 일정이 없는 옛 수주(수금액 칸만 500,000) — 막기만 하고 일정은 만들지 않는다 (앞서 받은 돈이 사라지지 않게)
+  const old = fakeDb({ orders: [partnerOrder('delivered')], balanceDue: true });
+  const r2 = await patchOrder(old, P_STAFF, { status: 'completed' });
+  assert.equal(r2.status, 409);
+  assert.equal(r2.body.code, 'balance_due');
+  assert.match(r2.body.message, /받은 돈과 잔금을 적은 뒤/);
+  assert.equal(old.payments.length, 0);
+  assert.equal(old.order('O1').status, 'delivered');
 });
 
 test('날짜 — 배송에서 생산 중으로 돌아가면 배송일을 지운다 (보낸 날짜보다 앞선다)', async () => {
