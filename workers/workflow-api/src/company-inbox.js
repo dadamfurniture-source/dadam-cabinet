@@ -65,6 +65,8 @@ const NEWS_SKIP = Object.freeze([
   'assignee_set',
   'assignee_cleared',
   'design_started',
+  // 내가 넣은 사진 — 프로젝트 창 「일어난 일」에만 (2026-12-07 연출컷 잇기)
+  'render_attached',
   // 일정 날짜를 바꾼 것 — 달력에서 보면 된다 (잡음 · 취소는 소식에 낸다)
   ...Object.keys(EVENT_LABEL).filter((k) => k.startsWith('schedule_moved_')),
 ]);
