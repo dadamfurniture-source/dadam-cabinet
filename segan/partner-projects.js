@@ -17,8 +17,10 @@
                PUT  /company/projects/:id/assignee  { assignee_id | null } (대표 · 실장 — DB 0042)
                POST /company/projects/:id/trash     { reason? } → { project_id, trashed_at, purge_after, designs }
                                         (대표 · 실장 · 담당자 — 「관리」 칸의 「지우기」. 수주 · 제작 의뢰가 있으면 422 reason_required)
-               GET  /company/projects/:id/customer-link        → { ready, live { created_at, created_by_name, last_opened_at } | null, can_manage }
-               POST /company/projects/:id/customer-link        → 201 { url, created_at } (주소는 이 응답에서 한 번만 · 앞 링크는 닫힌다)
+               GET  /company/projects/:id/customer-link        → { ready, can_manage,
+                                          live { created_at, created_by_name, last_opened_at, reshow, url? } | null }
+                                        (reshow = 주소를 다시 보여 줄 수 있는 링크 · url 은 can_manage 이고 reshow 일 때만)
+               POST /company/projects/:id/customer-link        → 201 { url, created_at, reshow } (앞 링크는 닫힌다 · reshow false 면 주소는 이 응답에서만)
                POST /company/projects/:id/customer-link/close  → { closed, closed_at }
                                         (「관리」 칸의 「고객 링크」 — 보기는 구성원 모두, 만들기 · 닫기는 대표 · 실장 · 담당자(can_manage).
                                          고객은 로그인 없이 segan/customer.html#t= 로 진행 · 확인서를 본다 — DB 0099 전이면 ready false)
@@ -55,6 +57,8 @@
   var NAME_MAX = 50; // 워커 CUSTOMER_NAME_MAX
   var PHONE_RE = /^[0-9][0-9-]{7,19}$/; // 워커 PHONE_RE (account-api partner.js 와 같은 꼴)
   var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  // 고객 링크 주소 — segan/customer.html#t=토큰 (워커 share.js buildCustomerLinkUrl)
+  var LINK_URL_RE = /\/customer\.html#t=[A-Za-z0-9_-]{20,100}$/;
   // 프로젝트 관리 하위 메뉴 단계 이름 — segan/me.js MENU_STAGES 와 같다
   var STAGE_LABEL = {
     consult: '상담',
@@ -178,21 +182,31 @@
     doneTrash: '프로젝트를 휴지통으로 옮겼습니다.',
     // 고객 링크 (2026-12-04 대표님 「고객 링크는 별도로 고객 전용으로 고객 확인서와 진행 사항 알 수 있도록」 — 워커 customer-link.js, DB 0099)
     linkBtn: '고객 링크',
-    linkLead:
-      '고객이 로그인 없이 진행 단계 · 일정 · 확인서 · 완료 보고를 보는 링크입니다. 링크 주소는 만들 때 한 번만 보입니다.',
+    //   2026-12-07 대표님 「같은 주소를 언제든 다시 복사」 — 서버가 주소를 다시 주면(live.url) 언제든 복사 · 새 링크는 한 번 더 묻는다
+    linkLead: '고객이 로그인 없이 진행 단계 · 일정 · 확인서 · 완료 보고를 보는 링크입니다.',
+    linkSame: '확인서를 새로 내도 · 단계가 바뀌어도 고객 링크 주소는 그대로이고, 고객이 보는 내용만 바뀝니다.',
+    linkAnytime: '이 주소는 언제든 다시 복사해 보낼 수 있습니다.',
+    linkLegacy:
+      '이 링크는 주소를 다시 보여 줄 수 없습니다. 고객이 가진 주소는 그대로 열립니다. 다시 복사하려면 새 링크를 만드세요 — 앞 주소는 닫힙니다.',
     linkNone: '아직 없음',
     linkLive: '보낸 링크',
     linkMadeAt: '만든 날 ',
     linkSeen: '마지막으로 본 때 ',
     linkUnseen: '고객이 아직 열어 보지 않았습니다',
     linkPending: '준비 중 — 고객 링크는 곧 쓸 수 있습니다.',
-    linkMine: '링크는 대표 · 실장 · 담당자가 만들고 닫습니다.',
+    linkMine: '링크 주소 복사 · 만들기 · 닫기는 대표 · 실장 · 담당자가 합니다.',
     linkMake: '링크 만들기',
     linkRemake: '새 링크 만들기 — 앞 링크는 닫힙니다',
     linkShut: '링크 닫기',
     linkCopy: '복사',
     linkShare: '공유',
     linkMade: '링크를 만들었습니다. 지금 복사해 고객에게 보내 주세요 — 이 칸을 닫으면 다시 볼 수 없습니다.',
+    linkMadeKeep: '링크를 만들었습니다. 복사해 고객에게 보내 주세요 — 언제든 다시 복사할 수 있습니다.',
+    linkFound: '그 사이 고객 링크가 만들어져 있어 새로 만들지 않았습니다.',
+    linkAsk:
+      '새 링크를 만들면 지금 고객이 가진 주소는 닫힙니다. 고객은 그 주소로 더 볼 수 없고, 새 주소를 다시 보내야 합니다. 새 링크를 만들까요?',
+    linkAskYes: '새 링크 만들기',
+    linkAskFail: '확인 창을 열지 못했습니다. 화면을 새로 고친 뒤 다시 해 주세요.',
     linkCopied: '링크를 복사했습니다. 문자 · 메신저로 고객에게 보내 주세요.',
     linkCopyFail: '복사하지 못했습니다. 칸의 링크를 길게 눌러 복사해 주세요.',
     linkShut1: '링크를 닫았습니다. 고객은 그 링크로 더 볼 수 없습니다.',
@@ -241,7 +255,7 @@
     trashFor: '', // 「지우기」 칸을 펼친 프로젝트 id
     trashUi: null, // { reason, err } — 다시 그려도 적던 사유가 남게
     linkFor: '', // 「고객 링크」 칸을 펼친 프로젝트 id
-    linkUi: null, // { loading, ready, live, can, url, err, msg, loadErr }
+    linkUi: null, // { loading, ready, live, can, url, once, err, msg, loadErr } — once = 이 칸에서만 보이는 주소 (reshow 아님)
   };
 
   var $ = function (id) {
@@ -1834,7 +1848,11 @@
   // ── 고객 링크 (2026-12-04 대표님 「고객 링크는 별도로 고객 전용으로 고객 확인서와 진행 사항 알 수 있도록」) ──
   //   고객이 로그인 없이 segan/customer.html#t= 로 진행 단계 · 일정 · 확인서 · 완료 보고를 본다 (워커 customer-link.js, DB 0099).
   //   펼치면 지금 상태를 읽는다 (GET — 구성원 모두). 만들기 · 닫기는 서버가 can_manage 라고 답할 때만 (대표 · 실장 · 담당자).
-  //   만든 주소는 이 칸에서 한 번만 보인다 — 저장소에 두지 않고, 칸을 접으면 화면에서도 지운다.
+  //   주소 (2026-12-07 대표님 「같은 주소를 언제든 다시 복사」): 서버가 다시 보여 줄 수 있는 링크(live.reshow)면 can_manage 에게
+  //   주소(live.url)를 준다 → 펼칠 때마다 복사 · 공유할 수 있다. 옛 링크(reshow false)는 주소가 없다 — 새 링크를 만들어야 다시 본다.
+  //   reshow 가 아닌 링크를 방금 만들었으면 그 주소는 이 칸에서 한 번만 보인다 (once).
+  //   어느 쪽이든 주소는 저장소에 두지 않고, 칸을 접으면 화면에서도 지운다.
+  //   「새 링크 만들기」는 살아 있는 링크가 있으면 한 번 더 묻는다 — 고객이 가진 주소가 닫히기 때문 (askDialog).
 
   /** 「고객 링크」 칸을 접는다 (다른 칸을 펼칠 때) */
   function foldLink() {
@@ -1867,6 +1885,10 @@
           : esc(TEXT.linkUnseen))
       : esc(TEXT.linkNone);
     var canShare = !!(window.navigator && typeof window.navigator.share === 'function');
+    // 주소 안내 — 다시 볼 수 있는 링크: 「언제든 다시 복사」 · 옛 링크(주소 없음): 「새 링크를 만들어야」 (만들고 닫는 사람에게만)
+    var how = '';
+    if (live && u.can && live.reshow === true && u.url) how = TEXT.linkAnytime;
+    else if (live && u.can && live.reshow !== true && !u.url) how = TEXT.linkLegacy;
     return (
       out +
       '<p class="mk-note">' +
@@ -1874,6 +1896,8 @@
       '</p><p class="pj-visit-line" data-pj="clink-state"><b>' +
       state +
       '</b></p>' +
+      (live ? '<p class="mk-note" data-pj="clink-same">' + esc(TEXT.linkSame) + '</p>' : '') +
+      (how ? '<p class="mk-note" data-pj="clink-how">' + esc(how) + '</p>' : '') +
       (u.url
         ? '<label class="mk-input"><span>링크</span><input type="text" readonly data-pj="clink-url" value="' +
           esc(u.url) +
@@ -1906,18 +1930,38 @@
     );
   }
 
-  /** GET /company/projects/:id/customer-link — 칸의 상태를 채운다 (만든 주소 · 글은 그대로 둔다) */
+  /** 고객 링크 주소 꼴인가 — segan/customer.html#t= (그 밖의 글은 칸에 넣지 않는다) */
+  function linkUrlOf(v) {
+    return typeof v === 'string' && LINK_URL_RE.test(v) ? v : '';
+  }
+
+  /**
+   * GET 답을 칸에 담는다. 주소: 서버가 주면(live.url — can_manage 이고 다시 보여 줄 수 있는 링크) 그 주소,
+   * 링크가 없으면 지운다. 주소 없이 살아 있는 링크(옛 링크)면 이 칸에서 방금 만든 주소(once)만 남긴다.
+   */
+  function applyLink(ui, d) {
+    ui.loadErr = '';
+    ui.ready = d.ready !== false;
+    ui.live = d.live && typeof d.live === 'object' ? d.live : null;
+    ui.can = d.can_manage === true;
+    var url = ui.live && ui.can ? linkUrlOf(ui.live.url) : '';
+    if (url) {
+      ui.url = url;
+      ui.once = false;
+    } else if (!ui.live || !ui.can || !ui.once) {
+      ui.url = '';
+      ui.once = false;
+    }
+  }
+
+  /** GET /company/projects/:id/customer-link — 칸의 상태를 채운다 (글은 그대로 둔다) */
   async function readLink(ui, id) {
     var r = await call('GET', '/company/projects/' + id + '/customer-link');
     if (J.linkUi !== ui) return;
     ui.loading = false;
     var d = r.ok && r.body.data && typeof r.body.data === 'object' ? r.body.data : null;
-    if (d) {
-      ui.loadErr = '';
-      ui.ready = d.ready !== false;
-      ui.live = d.live && typeof d.live === 'object' ? d.live : null;
-      ui.can = d.can_manage === true;
-    } else if (!ui.url) ui.loadErr = errText(r);
+    if (d) applyLink(ui, d);
+    else if (!ui.url) ui.loadErr = errText(r);
     render();
   }
 
@@ -1929,7 +1973,7 @@
       render();
       return;
     }
-    var ui = { loading: true, ready: true, live: null, can: false, url: '', err: '', msg: '', loadErr: '' };
+    var ui = { loading: true, ready: true, live: null, can: false, url: '', once: false, err: '', msg: '', loadErr: '' };
     J.linkFor = id;
     J.linkUi = ui;
     closeTrash();
@@ -1947,11 +1991,56 @@
     return readLink(ui, id);
   }
 
-  /** POST /company/projects/:id/customer-link → 주소 (이 응답에서만 보인다 · 앞 링크는 서버가 닫는다) */
+  /**
+   * 「링크 만들기」 · 「새 링크 만들기」 단추.
+   * 살아 있는 링크가 있으면 한 번 더 묻는다 — 새로 만들면 서버가 앞 링크를 닫아 고객이 가진 주소가 열리지 않는다.
+   * 없다고 알고 있어도 그 사이 생겼을 수 있다 (확인서를 내면 서버가 만든다 — customerLinkForIssue) → 먼저 다시 읽고,
+   * 생겨 있으면 만들지 않고 그 링크를 보여 준다.
+   */
   async function makeLink() {
     var ui = J.linkUi;
     var id = J.linkFor;
     if (!ui || !id || !UUID_RE.test(id) || J.busy || !ui.can) return;
+    if (ui.live || ui.url) return askRemake(ui, id);
+    J.busy = true;
+    ui.err = '';
+    ui.msg = '';
+    render();
+    var r = await call('GET', '/company/projects/' + id + '/customer-link');
+    J.busy = false;
+    if (J.linkUi !== ui) return;
+    var d = r.ok && r.body.data && typeof r.body.data === 'object' ? r.body.data : null;
+    if (!d) {
+      ui.err = errText(r);
+      render();
+      return;
+    }
+    applyLink(ui, d);
+    if (ui.ready && ui.can && !ui.live) return postLink(ui, id);
+    if (ui.live) ui.msg = TEXT.linkFound;
+    render();
+  }
+
+  /** 살아 있는 링크를 새 링크로 바꾸기 전에 묻는다 — 「새 링크 만들기」를 눌러야 보낸다 */
+  function askRemake(ui, id) {
+    var p = projectOf(id);
+    var h = askDialog((p && p.title) || TEXT.askTitle, TEXT.linkAsk, TEXT.linkAskYes, async function (dialog) {
+      dialog.close();
+      // 묻는 사이 칸을 접었거나 다른 프로젝트 칸을 폈으면 보내지 않는다
+      if (J.linkUi === ui && J.linkFor === id) await postLink(ui, id);
+      return '';
+    });
+    if (h) return;
+    ui.err = TEXT.linkAskFail;
+    render();
+  }
+
+  /**
+   * POST /company/projects/:id/customer-link → 주소 (앞 링크는 서버가 닫는다).
+   * reshow true 면 언제든 다시 복사할 수 있는 주소, 아니면 이 응답에서만 보인다 (once — 칸을 접으면 다시 볼 수 없다)
+   */
+  async function postLink(ui, id) {
+    if (J.busy || !ui.can) return;
     J.busy = true;
     ui.err = '';
     ui.msg = '';
@@ -1960,11 +2049,13 @@
     J.busy = false;
     if (J.linkUi !== ui) return;
     var d = r.ok && r.body.data && typeof r.body.data === 'object' ? r.body.data : null;
-    var url = d && typeof d.url === 'string' ? d.url : '';
-    if (url && /\/customer\.html#t=[A-Za-z0-9_-]{20,100}$/.test(url)) {
+    var url = linkUrlOf(d && d.url);
+    if (url) {
+      var reshow = d.reshow === true;
       ui.url = url;
-      ui.msg = TEXT.linkMade;
-      ui.live = { created_at: d.created_at || null, created_by_name: null, last_opened_at: null };
+      ui.once = !reshow;
+      ui.msg = reshow ? TEXT.linkMadeKeep : TEXT.linkMade;
+      ui.live = { created_at: d.created_at || null, created_by_name: null, last_opened_at: null, reshow: reshow };
       render();
       await readLink(ui, id); // 만든 사람 이름 · 상태를 서버 값으로
       return;
@@ -1989,6 +2080,7 @@
     var d = r.ok && r.body.data && typeof r.body.data === 'object' ? r.body.data : null;
     if (d) {
       ui.url = '';
+      ui.once = false;
       ui.live = null;
       ui.msg = d.closed ? TEXT.linkShut1 : TEXT.linkShut0;
     } else ui.err = errText(r);
