@@ -30,6 +30,8 @@
  * 항목 키는 DB 0035 work_checks.item_key 모양(소문자 · 숫자 · -)을 따른다.
  */
 
+import { moduleDoorCount } from '../module-doors.js';
+
 export const CHECK_ROLES = Object.freeze(['cut', 'edge', 'assembly', 'install', 'demolition', 'delivery']);
 export const CHECK_SCOPES = Object.freeze(['sheet', 'module', 'order']);
 export const CHECK_ROLE_LABEL = Object.freeze({ cut: '재단', edge: '엣지', assembly: '조립', install: '설치', demolition: '철거', delivery: '납품' });
@@ -176,15 +178,18 @@ function planHasBandCuts(plan) {
 
 /**
  * 칸에 해당하는가 — 도어 · 서랍 (모듈), [확인 필요] · 콘센트 (동결본), 밴드 재고 (재단 배치).
+ *   도어 — 키큰장 단 「합친 도어」의 위 단(도어 · 경첩을 내지 않는 단)은 모듈의 doorCount 가 그대로라, 동결 BOM 의 도어 행으로 본다
+ *   (module-doors.js moduleDoorCount — 품목 차례 itemIndex 와 동결본이 있을 때만. 값이 없는 예전 모듈은 doorCount 그대로).
  * @param {object} it      항목
  * @param {object} [module] 모듈 범위 칸의 모듈
- * @param {object} [snapshot] 동결본 (confirm · outlet)
+ * @param {object} [snapshot] 동결본 (confirm · outlet · 합친 도어)
  * @param {object} [plan]  문서의 재단 배치 (band — cutPlanOfDoc)
+ * @param {number} [itemIndex] 모듈이 든 품목 차례 (합친 도어 — 자재 행 moduleKey 를 찾는다)
  */
-export function itemApplies(it, module, snapshot, plan) {
+export function itemApplies(it, module, snapshot, plan, itemIndex) {
   if (!it || !it.when) return true;
   if (it.when === 'band') return planHasBandCuts(plan);
-  if (it.when === 'door') return Number(module && module.doorCount) > 0;
+  if (it.when === 'door') return Number(module && moduleDoorCount(module, itemIndex, snapshotRows(snapshot).materials)) > 0;
   if (it.when === 'drawer') return Boolean(module && module.isDrawer);
   if (it.when === 'confirm') {
     const { materials, hardware } = snapshotRows(snapshot);

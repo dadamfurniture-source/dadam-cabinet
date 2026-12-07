@@ -50,7 +50,7 @@ export async function docContextOfDesign(env, designId, docType, lead = '') {
 
 /**
  * 체크하는 칸 — 범위마다 (원장 = 문서에 고정된 재단 배치의 원장, 모듈 = 동결 설계의 모듈, 주문 = 하나).
- * @returns {{scope_key:string, scope:string, label:string, module:object|null}[]}
+ * @returns {{scope_key:string, scope:string, label:string, module:object|null, item_index?:number}[]}  item_index = 모듈 칸의 품목 차례
  */
 export function cellsOf(doc, snapshot, scope) {
   if (scope === 'order') return [{ scope_key: '', scope, label: '주문', module: null }];
@@ -62,7 +62,7 @@ export function cellsOf(doc, snapshot, scope) {
   if (scope === 'module') {
     const items = (snapshot && snapshot.design_payload && Array.isArray(snapshot.design_payload.items)) ? snapshot.design_payload.items : [];
     return items.flatMap((item, i) => (Array.isArray(item.modules) ? item.modules : []).map((m, j) => ({
-      scope_key: `module:${i}:${j}`, scope, label: `${itemLabel(item, i)} · ${j + 1} ${m.name || m.type || ''}`.trim(), module: m,
+      scope_key: `module:${i}:${j}`, scope, label: `${itemLabel(item, i)} · ${j + 1} ${m.name || m.type || ''}`.trim(), module: m, item_index: i,
     })));
   }
   return [];
@@ -81,7 +81,7 @@ export function roleChecks(ctx, role, rows) {
   const cells = scopes.flatMap((scope) => cellsOf(ctx.doc, ctx.snapshot, scope).map((c) => ({
     scope_key: c.scope_key,
     label: c.label,
-    items: items.filter((x) => x.scope === scope && itemApplies(x, c.module, ctx.snapshot, plan)).map((x) => {
+    items: items.filter((x) => x.scope === scope && itemApplies(x, c.module, ctx.snapshot, plan, c.item_index)).map((x) => {
       const r = latest.get(`${role}|${c.scope_key}|${x.key}`);
       return { key: x.key, label: x.label, must: x.must, photo: x.photo, finish: !!x.finish, checked: !!(r && r.checked), at: r ? r.created_at : null, memo: r ? r.memo || null : null, photo_path: r && r.checked ? r.photo_path || null : null };
     }),
