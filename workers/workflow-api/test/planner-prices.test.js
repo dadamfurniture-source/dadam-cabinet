@@ -135,7 +135,7 @@ const BODY = {
     { category: '경첩', item: 'H052W-5 105도 저압 경첩' },   // 재고 단가
     { category: '레일', item: '문주 언더레일' },               // 생산 설정
     { category: '가스쇼바', item: '가스쇼바 7kg' },            // 재고 단가 (생산 설정에는 없는 분류)
-    { category: '손잡이', item: '목찬넬' },                    // 어디에도 없다
+    { category: '손잡이', item: '스마트바' },                  // 어디에도 없다
   ],
   edge: [{ t: 0.6 }, { t: 1 }],
   tops: [{ material: '인조대리석', thickness: 12 }, { material: '세라믹', thickness: 12 }],
@@ -433,11 +433,12 @@ test('주문 거래처 · 바뀐 품명 (2026-11-21) — 회사를 모르는 철
     const body = { hardware: [
       { category: '경첩', item: '문주 H052W-5 105도 저압 경첩', manufacturer: '문주' },   // 지금 품명 — 예전 품명 짝(H052W-5 …)으로 재고 단가
       { category: '가스쇼바', item: '가스쇼바 7kg' },                                     // 회사 모름 — 재고 품목 공급처
-      { category: '손잡이', item: '목찬넬', manufacturer: '-' },                          // 짝 없음
+      { category: '손잡이', item: '스마트바', manufacturer: '-' },                        // 짝 없음
+      { category: '손잡이', item: '목찬넬', manufacturer: '-' },                          // 공장 자체 제작 — 값 0 (2026-12-08 대표님)
     ] };
     const r = await plannerPrices(ENV, { user: u(OWNER), body });
-    assert.deepEqual(r.hardware.map((h) => [h.item, h.unit_price, h.source]), [['문주 H052W-5 105도 저압 경첩', 520, 'stock'], ['가스쇼바 7kg', 4200, 'stock'], ['목찬넬', null, null]]);
-    assert.deepEqual(r.suppliers, [null, '모아가구철물', null], '회사가 있는 경첩에는 붙이지 않는다');
+    assert.deepEqual(r.hardware.map((h) => [h.item, h.unit_price, h.source]), [['문주 H052W-5 105도 저압 경첩', 520, 'stock'], ['가스쇼바 7kg', 4200, 'stock'], ['스마트바', null, null], ['목찬넬', 0, 'self']]);
+    assert.deepEqual(r.suppliers, [null, '모아가구철물', null, null], '회사가 있는 경첩에는 붙이지 않는다');
     const staff = await plannerPrices(ENV, { user: u(STAFF), body });
     assert.equal(staff.suppliers, undefined, '직원 계정은 재고를 읽지 않는다');
   });

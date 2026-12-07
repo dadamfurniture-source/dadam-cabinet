@@ -9,6 +9,7 @@
  *         (2026-12-03 대표님 「부자재 값은 철물 · 부속 카탈로그에서」 — 견적 정확도 3단계, DB 0091)
  *     2) 생산 설정 quote — 판재 boardPriceKeyOf · 철물 hardwarePriceKeyOf (12 분류, 새 일곱은 0 = 단가 없음) · 엣지 0.6T · 1T (1T 는 0 = 단가 없음) · 상판 인조대리석 (source 'settings')
  *     상판은 따로 — 생산 설정(재질마다 — 세라믹은 원장 1장) → 고른 상판 색의 조사 참고가 → 그 재질 조사 참고가의 가운데 값 (source 'catalog', resolveTopPrice)
+ *     철물 가운데 공장에서 직접 만드는 줄(SELF_MADE_HARDWARE — 손잡이 목찬넬)은 차례를 타지 않는다 — 값 0 · source 'self' (2026-12-08 대표님)
  *     3) 단가 없음 — { unit_price: null, unit: null, source: null } (값을 지어내지 않는다)
  *
  * 순수 함수 — DB 를 읽지 않는다. 재고 Map · 가격표 줄 · 생산 설정 quote 는 부르는 쪽이 읽어 넘긴다.
@@ -78,10 +79,23 @@ export function resolveBoardPrice(ctx, { material, thickness, kind, color }) {
 }
 
 /**
+ * 공장에서 직접 만드는 철물 줄 — 사 오는 값이 없다 (2026-12-08 대표님 「목찬넬은 단가가 없음. 공장자체 제작임」).
+ *   엔진은 목찬넬을 손잡이 철물 줄(도어 수만큼)로도 내지만, 판재는 BOM 자재 줄(목찬넬 EP)로 따로 나가 원장 값에 이미 들어 있다.
+ *   그래서 값 0 · source 'self' — 「단가 없음」으로 세지 않고, 손잡이 분류의 카탈로그 「견적에 사용」 상품 · 생산 설정 손잡이 칸도 타지 않는다.
+ */
+export const SELF_MADE_HARDWARE = Object.freeze([Object.freeze({ category: '손잡이', item: '목찬넬' })]);
+export function isSelfMadeHardware(category, item) {
+  const c = String(category || '').trim();
+  const i = String(item || '').trim();
+  return SELF_MADE_HARDWARE.some((h) => h.category === c && h.item === i);
+}
+
+/**
  * 철물 한 줄 (개당) — 재고 → 카탈로그 「견적에 사용」 → 생산 설정 (엔진 철물 분류 모두, 새 분류는 0 이면 건너뜀) → 단가 없음.
  *   카탈로그에서 고른 상품이면 part_id · part_name 을 같이 준다 (값이 없는 상품이면 그 다음 차례로 넘어간다).
  */
 export function resolveHardwarePrice(ctx, { category, item }) {
+  if (isSelfMadeHardware(category, item)) return { unit_price: 0, unit: '개', source: 'self' };
   const key = hardwareKey(category, item);
   const stock = key ? ctx.stock.get(key.key) : null;
   const cat = !stock && ctx.catalog instanceof Map ? ctx.catalog.get(String(category || '').trim()) : null;

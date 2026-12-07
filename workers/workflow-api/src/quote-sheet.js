@@ -568,7 +568,8 @@ export function missingPricesOf(quote) {
 const EXTRA_SOURCE = Object.freeze({ countertop: 'settings', demolition: 'settings', sinkBowl: 'flat', faucet: 'flat', hood: 'flat' });
 
 /** price-resolve 출처 → 견적 줄 출처 이름 */
-const SOURCE_NAME = Object.freeze({ list: 'price_list', stock: 'stock', catalog: 'catalog', settings: 'settings' });
+//   self = 공장에서 직접 만드는 철물 (손잡이 목찬넬 — 값 0, price-resolve.js SELF_MADE_HARDWARE)
+const SOURCE_NAME = Object.freeze({ list: 'price_list', stock: 'stock', catalog: 'catalog', settings: 'settings', self: 'self' });
 const hasPrice = (p) => Boolean(p) && typeof p.unit_price === 'number' && Number.isFinite(p.unit_price) && p.unit_price >= 0;
 const sourceName = (p) => SOURCE_NAME[p.source] || 'settings';
 /** 여러 묶음의 출처를 줄 하나로 — 같으면 그 값, 섞이면 mixed (묶음마다는 cost.boards) */
