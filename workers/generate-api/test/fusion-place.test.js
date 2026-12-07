@@ -14,7 +14,7 @@ import jpeg from 'jpeg-js';
 import { GenerateJob } from '../src/job.js';
 import { FUSION_CLOSING_LINE, FUSION_HANDLES_LINE } from '../src/fusion-prompts.js';
 import { PLAN_COMPOSITIONS } from '../src/fusion-plan.js';
-import { PLACE_MAX_DRAWS, buildPlacePrompt, drawZoneGuide, findAlignment, placeResult, planForJob } from '../src/fusion-place.js';
+import { PLACE_MAX_DRAWS, buildPlacePrompt, drawZoneGuide, eraseGuideLines, findAlignment, isGuideMagenta, placeResult, planForJob } from '../src/fusion-place.js';
 import { prepareGuideCanvas } from '../src/guide.js';
 
 const box = (x0, y0, x1, y1) => [
@@ -80,7 +80,7 @@ test('지시문 — 안내 그림 · 자리 목록 · 같은 자리 바꾸기 ·
   const s = buildPlacePrompt({ ...WALL, style: STYLE, fingerprint: FP }, p);
   assert.ok(s.startsWith('Edit the first photo: build a built-in '));
   assert.ok(s.includes('exactly inside the area outlined in magenta in the second image'));
-  assert.ok(s.includes('draw no lines, outlines or markings'));
+  assert.ok(s.includes('the magenta outline must not appear in the result'));
   assert.ok(s.includes('- base run: about 10–60 % across and 50–80 % down the frame'));
   assert.ok(s.includes('- wall cabinets: about 10–60 % across and 15–35 % down the frame'));
   assert.ok(s.includes('REPLACE: the existing kitchen inside the outlined area is removed'));
@@ -344,4 +344,32 @@ test(`잡 — 그림이 안 나오면 한 번만 다시 (모두 ${PLACE_MAX_DRAW
   assert.equal(last.images[0].draws, 2);
   assert.equal(last.images[0].path, `${USER_ID}/${ROW_ID}/a2.jpg`);
   assert.equal(last.images[0].attempts[0].verdict, 'error');
+});
+
+test('자홍 선 지우기 — 그림 모델이 따라 그린 안내 선을 둘레 색으로 채운다, 다른 색은 그대로', () => {
+  const W = 40;
+  const H = 30;
+  const data = new Uint8Array(W * H * 4);
+  for (let k = 0; k < W * H; k++) {
+    data[k * 4] = 120; data[k * 4 + 1] = 100; data[k * 4 + 2] = 80; data[k * 4 + 3] = 255;
+  }
+  // 세로 자홍 선 3px (실제 결과처럼 조금 흐린 자홍) + 빨간 점 하나(가구 색일 수 있다)
+  for (let y = 0; y < H; y++) for (let x = 18; x < 21; x++) { const i = (y * W + x) * 4; data[i] = 235; data[i + 1] = 40; data[i + 2] = 225; }
+  const red = (5 * W + 5) * 4;
+  data[red] = 220; data[red + 1] = 30; data[red + 2] = 30;
+  const n = eraseGuideLines({ width: W, height: H, data }, [{ x0: 0, x1: 1, y0: 0, y1: 1 }]);
+  assert.equal(n, 7 * H, '찾은 선 3px 을 양쪽 2px 씩 넓혀 지운다');
+  for (let y = 0; y < H; y++) for (let x = 18; x < 21; x++) { const i = (y * W + x) * 4; assert.ok(!isGuideMagenta(data[i], data[i + 1], data[i + 2]) && Math.abs(data[i] - 120) < 3, `${x},${y}`); }
+  assert.deepEqual([data[red], data[red + 1], data[red + 2]], [220, 30, 30]);
+  // 자리 상자 밖은 살피지 않는다 · 자홍이 너무 많으면 원래 색으로 보고 손대지 않는다
+  const d2 = new Uint8Array(W * H * 4).fill(255);
+  for (let y = 0; y < H; y++) { const i = (y * W + 30) * 4; d2[i] = 230; d2[i + 1] = 20; d2[i + 2] = 230; }
+  assert.equal(eraseGuideLines({ width: W, height: H, data: d2 }, [{ x0: 0, x1: 0.5, y0: 0, y1: 1 }]), 0);
+  const d3 = new Uint8Array(W * H * 4);
+  for (let k = 0; k < W * H; k++) { d3[k * 4] = 200; d3[k * 4 + 1] = 40; d3[k * 4 + 2] = 200; }
+  assert.equal(eraseGuideLines({ width: W, height: H, data: d3 }, [{ x0: 0, x1: 1, y0: 0, y1: 1 }]), -1);
+  assert.equal(d3[0], 200);
+  // 12-07 시범 s24 에서 잰 색들
+  for (const c of [[224, 0, 224], [160, 32, 160], [96, 32, 96], [192, 64, 128], [235, 180, 232]]) assert.equal(isGuideMagenta(...c), true, String(c));
+  for (const c of [[220, 30, 30], [240, 225, 230], [120, 100, 80], [40, 40, 40], [180, 140, 170]]) assert.equal(isGuideMagenta(...c), false, String(c));
 });
