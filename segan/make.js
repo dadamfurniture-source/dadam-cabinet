@@ -34,16 +34,14 @@
    ?ref=<시공사례 id> (또는 ?refs=a,b — 자체 시공 사진은 파일 이름, 예: kitchen-n1-1) 로 열면 그 사진을 미리 담는다.
 
    결과(./?g=<id>#result)가 연출컷 결과 화면 하나다 — 방금 만든 것도, 내 연출컷 목록(renders.html)에서
-   연 것도 여기서 본다. 내 연출컷에 있던 관리는 이 화면으로 옮겼다 (같은 호출 · 같은 글, my-designs.html 과 같다):
-     공유 링크  POST /api/generate/:id/share (만들기 · 새로 만들면 예전 링크는 막힌다), DELETE 같은 경로 (중단)
+   연 것도 여기서 본다. 이 화면에 있는 관리 (같은 호출 · 같은 글, my-designs.html 과 같다):
+     공유 링크  새로 만들지 않는다 (2026-12-07 대표님 — 위 막대 「공유」 · 「공유 링크 만들기」 · 「다시 생성」을 뺐다).
+                이미 보낸 링크가 살아 있는 연출컷에만 「공유 중 · 날짜 까지」와 「공유 중단」
+                (DELETE /api/generate/:id/share) 이 보인다 — 보낸 링크를 끌 길은 남긴다
      시공사례   collection_posts (본인 · source ai_render) 가 있으면 「시공사례에서 내리기」 — 가운데 창으로 묻고
                 행을 먼저 지우고 collection 버킷 파일을 지운다
      학습 동의  generations.consent_training 을 켜고 끈다
-     다시 생성  POST /api/generate { parent_id, design_style, door_color } (ai-design.html ?regen=1 과 같은 호출,
-                크레딧이 다시 든다 — 화면 안에서 단가 · 남은 횟수를 보이고 한 번 더 묻는다) → 새 결과 주소로
-     삭제       DELETE /api/generate/:id (워커가 공유 링크 · 시공사례 게시물 · 파일까지 지운다) — 가운데 창으로 묻고
-                내 연출컷 목록으로 (목록이 「삭제했습니다」를 한 번 보인다 — sessionStorage LIST_NOTICE_KEY)
-     다시 생성 · 삭제 칸은 생성이 끝나거나 실패한 뒤에만 보인다 (진행 중에는 감춘다)
+     삭제       이 화면에 없다 — 내 연출컷 목록(segan/renders.js)의 줄마다 있다 (2026-12-07 대표님)
      내려받기   받기 직전에 서명 URL 을 다시 확인한다 (js/storage-urls.js)
    만들지 못한 연출컷(실패 · 12분 넘게 멈춘 잡)은 크레딧을 돌려드린다는 안내를 붙인다.
    로그인 없이 결과 주소를 열면 로그인으로 보내고, 로그인하면 같은 결과 주소로 돌아온다.
@@ -59,7 +57,7 @@
    쓰는 페이지: segan/make.html (data-tab="make")
    의존: js/config.js · supabase-js (없으면 로그인 안 된 것으로 본다)
    ============================================================ */
-/* global window, document, location, history, navigator, sessionStorage, FileReader, Image, URL, URLSearchParams, atob, fetch, setTimeout, CustomEvent, Blob */
+/* global window, document, location, history, sessionStorage, FileReader, Image, URL, URLSearchParams, atob, fetch, setTimeout, CustomEvent, Blob */
 (function () {
   'use strict';
 
@@ -335,19 +333,13 @@
   var POLL_MS = 3000;
   var MAX_SHOTS = 4; // 기본안 + 추천안 (ai-design.html 과 같이 넷까지)
   var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  var LIST_PAGE = 'renders.html'; // 내 연출컷 목록
-  // 목록에 한 번 보일 알림 — segan/renders.js 가 읽고 바로 지운다 (같은 열쇠 · 같은 코드)
-  var LIST_NOTICE_KEY = 'segan.renders.notice';
   var ACTIVE = ['queued', 'analyzing', 'rendering', 'qc', 'variants']; // my-designs.html 과 같다
   var STALE_MS = 12 * 60000; // 12분 넘게 진행 중이면 멈춘 잡으로 본다 (워커와 같은 기준)
   var REFUND_NOTE = '만들지 못한 연출컷의 크레딧은 돌려드립니다.';
   // my-designs.html 과 같은 글
   var CONSENT_ON = '이 연출컷과 함께 올린 사진이 다담 AI 학습 · 품질 검증에 쓰입니다. 누르면 끕니다.';
   var CONSENT_OFF = '학습에 쓰이지 않습니다. 누르면 켭니다.';
-  var DELETE_ASK =
-    '이 연출컷을 삭제할까요? 이미지와 공유 링크, 시공사례에 올라간 사진이 함께 사라집니다.';
   var UNPOST_ASK = '내린 뒤에는 다시 올릴 수 없습니다. 내릴까요?';
-  var REGEN_ASK = '같은 사진 · 같은 설정으로 다시 만듭니다.';
 
   // ② 요청 · AI 상담 — 워커 CUSTOMER_REQUEST_MAX · CHAT_MAX_TEXT 와 같은 길이
   var REQUEST_MAX = 600;
@@ -398,11 +390,9 @@
     error: '',
     resMsg: '',
     // 결과 관리 (예전 내 연출컷 하나 열기)
-    gen: null, // 서버가 준 행 — { id, status, error, category, title, options, created_at, share_* }
+    gen: null, // 서버가 준 행 — { id, status, error, category, title, created_at, share_* }
     consent: null, // generations.consent_training — 못 읽으면 null (칸을 감춘다)
     post: null, // 시공사례에 올라간 게시물 — { id, storage_path } | null
-    shareUrl: '', // 방금 만든 공유 링크 (예전 링크는 다시 볼 수 없다 — 토큰은 해시로만 남는다)
-    regenAsk: '', // 다시 생성 확인 글 — 비어 있으면 감춘다
     boxMsg: '',
   };
 
@@ -1546,7 +1536,7 @@
     $('mkResFoot').hidden = !(done || S.phase === 'failed');
   }
 
-  // ── 결과 관리 — 공유 링크 · 시공사례 · AI 학습 · 다시 생성 · 삭제 ──
+  // ── 결과 관리 — 공유 중단 · 시공사례 · AI 학습 ──
   function paintConsent(on) {
     var b = $('mkConsent');
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -1559,34 +1549,20 @@
     var on = !!g && S.phase !== 'signin';
     var done = on && S.phase === 'done';
 
-    // 공유 링크 — 완료된 것만 (워커도 그렇게 막는다)
-    $('mkShareBox').hidden = !done;
-    if (done) {
-      var shared = isShared(g);
-      $('mkShareState').textContent = S.shareUrl
-        ? '아래 링크를 보내면 로그인 없이 볼 수 있습니다 · ' + when(g.share_expires_at) + ' 까지'
-        : shared
-          ? '공유 중 · ' +
-            when(g.share_expires_at) +
-            ' 까지. 링크를 다시 보려면 새로 만드세요 (예전 링크는 막힙니다).'
-          : '링크를 만들면 로그인 없이 이 연출컷을 볼 수 있습니다.';
-      $('mkLinkRow').hidden = !S.shareUrl;
-      $('mkLink').value = S.shareUrl;
-      $('mkShareMake').textContent = shared || S.shareUrl ? '새 링크 만들기' : '공유 링크 만들기';
-      $('mkShareStop').hidden = !shared;
-    }
+    // 공유 링크 — 새로 만들지 않는다. 이미 보낸 링크가 살아 있을 때만 칸이 보이고, 끌 수만 있다
+    var shared = done && isShared(g);
+    $('mkShareBox').hidden = !shared;
+    if (shared)
+      $('mkShareState').textContent =
+        '공유 중 · ' +
+        when(g.share_expires_at) +
+        ' 까지. 그때까지 보낸 링크로 로그인 없이 이 연출컷을 볼 수 있습니다.';
 
     // 시공사례에서 내리기 · AI 학습 동의 — 읽은 것만 그린다
     $('mkPostBox').hidden = !(on && S.post);
     $('mkConsentBox').hidden = !(on && S.consent !== null);
     if (S.consent !== null) paintConsent(S.consent);
 
-    // 다시 생성 · 삭제 — 진행 중에는 칸째 감추고, 끝나거나(완료) 실패하면 보인다
-    // (my-designs.html 은 막아 두지만, 누를 수 없는 버튼을 보이지 않는다)
-    var settled = on && (S.phase === 'done' || S.phase === 'failed');
-    $('mkManage').hidden = !settled;
-    $('mkRegenAsk').hidden = !(settled && S.regenAsk);
-    $('mkRegenText').textContent = S.regenAsk;
     $('mkBoxMsg').textContent = S.boxMsg;
     $('mkBoxMsg').hidden = !S.boxMsg;
   }
@@ -1669,41 +1645,7 @@
     return h;
   }
 
-  // 공유 링크 — 만들기 · 복사 · 중단
-  async function makeShare() {
-    var g = S.gen;
-    if (!g || S.phase !== 'done') return;
-    $('mkShareMake').disabled = true;
-    try {
-      var res = await fetch(API_BASE + '/api/generate/' + g.id + '/share', {
-        method: 'POST',
-        headers: await authHeaders(),
-        body: '{}',
-      });
-      var data = await res.json();
-      if (!res.ok || !data.share_url)
-        throw new Error(data.error || '공유 링크를 만들지 못했습니다');
-      S.shareUrl = data.share_url;
-      g.share_expires_at = data.expires_at || g.share_expires_at;
-      g.share_revoked_at = null;
-      S.boxMsg = '';
-    } catch (e) {
-      S.boxMsg = e.message || '공유 링크를 만들지 못했습니다';
-    }
-    $('mkShareMake').disabled = false;
-    renderManage();
-  }
-
-  async function copyShare() {
-    try {
-      await navigator.clipboard.writeText(S.shareUrl);
-      boxMsg('공유 링크를 복사했습니다');
-    } catch {
-      $('mkLink').select();
-      boxMsg('링크를 길게 눌러 복사해 주세요');
-    }
-  }
-
+  // 공유 중단 — 보낸 링크를 끈다 (새로 만드는 길은 없다)
   async function stopShare() {
     var g = S.gen;
     if (!g) return;
@@ -1718,7 +1660,6 @@
       });
       if (!res.ok) throw new Error(data.error || '공유를 중단하지 못했습니다');
       g.share_revoked_at = new Date().toISOString();
-      S.shareUrl = '';
       S.boxMsg = '공유를 중단했습니다 — 보낸 링크는 더 이상 열리지 않습니다';
     } catch (e) {
       S.boxMsg = e.message || '공유를 중단하지 못했습니다';
@@ -1778,107 +1719,6 @@
       return;
     }
     boxMsg(next ? '학습에 사용하도록 켰습니다' : '학습에서 뺐습니다');
-  }
-
-  // 다시 생성 — 크레딧이 다시 든다. 단가 · 남은 횟수는 만들기 ② 와 같은 출처 (credit_costs · my_credit_wallet)
-  async function askRegen() {
-    var g = S.gen;
-    if (!g || S.phase === 'loading') return;
-    S.regenAsk = REGEN_ASK + ' 크레딧이 다시 차감됩니다.';
-    renderManage();
-    try {
-      var cc = await S.sb
-        .from('credit_costs')
-        .select('credits')
-        .eq('action', 'generate')
-        .maybeSingle();
-      var cost = cc && cc.data ? cc.data.credits : null;
-      var left = await loadBalance(S.sb);
-      if (left != null) S.balance = left;
-      if (cost && S.regenAsk && S.gen === g) {
-        S.regenAsk =
-          REGEN_ASK +
-          ' ' +
-          cost +
-          ' 크레딧이 차감됩니다' +
-          (left != null ? ' · 남은 ' + Math.floor(left / cost) + '회' : '') +
-          '.';
-      }
-    } catch {
-      /* 단가를 못 읽으면 일반 안내 */
-    }
-    renderManage();
-  }
-
-  /** ai-design.html ?regen=1 과 같은 호출 — parent_id 와 원본의 스타일 · 도어 색 (요청 글 customer_request 는 워커가 원본에서 잇는다) */
-  async function regen() {
-    var g = S.gen;
-    if (!g || S.phase === 'loading') return;
-    var o = g.options || {};
-    $('mkRegenYes').disabled = true;
-    try {
-      var res = await fetch(API, {
-        method: 'POST',
-        headers: await authHeaders(),
-        body: JSON.stringify({
-          parent_id: g.id,
-          design_style: o.design_style || 'modern-minimal',
-          door_color: o.door_color || 'white',
-        }),
-      });
-      // 402 — 크레딧 부족 · 업체 구독 멈춤 (생성과 같은 안내)
-      if (res.status === 402) throw await paymentRequiredError(res);
-      if (res.status === 409)
-        throw new Error('이미 생성 중인 작업이 있습니다. 끝난 뒤 다시 시도해 주세요.');
-      var data = await res.json();
-      if (!res.ok || !data.success || !data.id)
-        throw new Error((data && data.error) || '다시 생성하지 못했습니다');
-      // 새 결과 주소 — 이 화면이 읽어 진행을 보여 준다 (읽기만 한다)
-      api.go('make.html?g=' + encodeURIComponent(data.id) + '#result');
-    } catch (e) {
-      S.regenAsk = '';
-      boxMsg(e.message || '다시 생성하지 못했습니다');
-    }
-    $('mkRegenYes').disabled = false;
-  }
-
-  // 삭제 (my-designs.html remove 와 같은 경로 · 같은 확인 글) — 지우면 내 연출컷 목록으로
-  function askDelete() {
-    if (!S.gen || S.phase === 'loading') return;
-    S.regenAsk = '';
-    renderManage();
-    confirmDialog('연출컷 삭제', DELETE_ASK, '삭제', remove);
-  }
-
-  async function remove(h) {
-    var g = S.gen;
-    var fail = '';
-    try {
-      var res = await fetch(API_BASE + '/api/generate/' + g.id, {
-        method: 'DELETE',
-        headers: await authHeaders(),
-      });
-      var data = await res.json().catch(function () {
-        return {};
-      });
-      if (!res.ok) fail = data.error || '삭제하지 못했습니다';
-    } catch (e) {
-      fail = (e && e.message) || '삭제하지 못했습니다';
-    }
-    // 창의 기록 칸을 먼저 되돌린다 — 그 뒤에 주소를 바꾼다
-    await h.close();
-    if (fail) {
-      boxMsg(fail);
-      return;
-    }
-    // 목록에서 「삭제했습니다」를 한 번 보인다
-    try {
-      sessionStorage.setItem(LIST_NOTICE_KEY, 'deleted');
-    } catch {
-      /* 알림 없이 목록으로 간다 */
-    }
-    // 지운 결과로 뒤로 가지 않게 지금 칸을 목록으로 바꾼다
-    api.go(LIST_PAGE, true);
   }
 
   /**
@@ -2178,7 +2018,6 @@
       error: g.error || '',
       category: g.category || null,
       title: g.title || null,
-      options: g.options || {},
       created_at: g.created_at || null,
       share_expires_at: g.share_expires_at || null,
       share_revoked_at: g.share_revoked_at || null,
@@ -2196,8 +2035,6 @@
     S.gen = null;
     S.consent = null;
     S.post = null;
-    S.shareUrl = '';
-    S.regenAsk = '';
     S.boxMsg = '';
   }
 
@@ -2388,38 +2225,6 @@
       }, 10000);
     } catch {
       window.open(src, '_blank');
-    }
-  }
-
-  /** 공유 — ai-design.html 과 같은 POST /api/generate/:id/share 로 공유 주소를 받는다 */
-  async function share() {
-    if (!S.genId || S.phase !== 'done') return;
-    try {
-      var res = await fetch(API_BASE + '/api/generate/' + S.genId + '/share', {
-        method: 'POST',
-        headers: await authHeaders(),
-        body: '{}',
-      });
-      var data = await res.json();
-      if (!res.ok || !data.share_url) throw new Error('공유 링크를 만들지 못했습니다');
-      // 새 링크를 만들면 예전 링크는 막힌다 — 아래 공유 링크 칸도 이 링크로 바꾼다
-      S.shareUrl = data.share_url;
-      if (S.gen) {
-        S.gen.share_expires_at = data.expires_at || S.gen.share_expires_at;
-        S.gen.share_revoked_at = null;
-      }
-      renderManage();
-      if (navigator.share) {
-        await navigator.share({ title: 'SEGAN 연출컷', url: data.share_url });
-      } else {
-        await navigator.clipboard.writeText(data.share_url);
-        S.resMsg = '공유 링크를 복사했습니다';
-        renderResult();
-      }
-    } catch (e) {
-      if (e && e.name === 'AbortError') return; // 공유 창을 닫았다
-      S.resMsg = '공유 링크를 만들지 못했습니다';
-      renderResult();
     }
   }
 
@@ -2695,24 +2500,14 @@
       renderResult();
     };
     $('mkDownload').onclick = download;
-    $('mkShare').onclick = share;
     $('mkAgain').onclick = restart;
     $('mkRetry').onclick = function () {
       setStep(S.photo ? 'refs' : 'photo', true);
     };
     // 결과 관리
-    $('mkShareMake').onclick = makeShare;
-    $('mkCopy').onclick = copyShare;
     $('mkShareStop').onclick = stopShare;
     $('mkUnpost').onclick = askUnpost;
     $('mkConsent').onclick = toggleConsent;
-    $('mkRegen').onclick = askRegen;
-    $('mkRegenNo').onclick = function () {
-      S.regenAsk = '';
-      renderManage();
-    };
-    $('mkRegenYes').onclick = regen;
-    $('mkDelete').onclick = askDelete;
 
     window.addEventListener('popstate', function (e) {
       // 시트 · 옆 패널이 넣은 기록 칸 (shell.js SeganShell.sheet) — 주소가 그대로라 단계를 바꾸지 않는다
@@ -2846,8 +2641,6 @@
     CASE_KINDS: CASE_KINDS,
     CASE_STATIC: CASE_STATIC,
     REFUND_NOTE: REFUND_NOTE,
-    DELETE_ASK: DELETE_ASK,
-    LIST_NOTICE_KEY: LIST_NOTICE_KEY,
     state: S,
     readImage: readImage,
     exifFocal35: exifFocal35,
@@ -2858,10 +2651,9 @@
     quoteParts: quoteParts,
     quoteRange: quoteRange,
     loginHref: loginHref,
-    /** 페이지 이동 — replace 면 지금 기록 칸을 바꾼다. 시험이 바꿔 끼운다 */
-    go: function (url, replace) {
-      if (replace) location.replace(url);
-      else location.assign(url);
+    /** 페이지 이동 — 시험이 바꿔 끼운다 */
+    go: function (url) {
+      location.assign(url);
     },
     start: start,
     buildBody: buildBody,

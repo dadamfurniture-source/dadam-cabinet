@@ -51,6 +51,7 @@
  *   GET /company/projects/:id — 프로젝트 하나: 목록 줄 + 설계 · 견적 · 수주 · 의뢰 · A/S · 일어난 일 · 단계 띠, 읽기만 (src/company-project.js)
  *   GET /company/projects/:id/stages/:key — 그 프로젝트 한 단계의 자료: 정보 · 일정 · 문서 · 사진(서명 주소), 읽기만 (src/company-project-stage.js)
  *   POST /company/projects/:id/stages/:key/photos · DELETE /company/projects/:id/photos/:fileId — 단계 칸에 사진 올리기 · 지우기 (src/company-project-files.js, DB 0083)
+ *   POST /company/projects/:id/renders — 내 연출컷의 완성 컷 · 방 사진을 상담 단계 사진으로 잇기 (src/project-renders.js)
  *   PATCH /company/projects/:id/status — 보류 · 그만둠 · 다시 진행. 계약금을 받은 프로젝트는 보류 · 그만둠 불가 (src/company-project-status.js, DB 0078)
  *   PUT · PATCH /company/projects/:id/visit — 실측 일정 잡기 · 고치기 / 완료 처리 · 취소. 대표 · 실장 · 담당자 (src/company-project-visits.js, DB 0079)
  *   GET /company/customers · PATCH /company/customers/:id — 업체 고객 목록 · 이름 · 전화 고치기 (src/company-customers.js)
@@ -328,6 +329,7 @@ import { getCompanySummary } from './company-summary.js';
 import { getCompanyDashboard } from './company-dashboard.js';
 import { getCompanyProjectStage } from './company-project-stage.js';
 import { addProjectPhoto, removeProjectPhoto } from './company-project-files.js';
+import { attachProjectRenders } from './project-renders.js';
 import { listShifts, putShift } from './work-shifts.js';
 import { listStockItems, createStockItem, updateStockItem, addStockMove, listStockMoves } from './stock.js';
 import { listOffcuts, createOffcut, updateOffcut, listOffcutEvents, makeOffcutLabels, getStockSummary } from './stock-offcuts.js';
@@ -2023,6 +2025,8 @@ const router = createRouter([
   { method: 'GET',  path: '/company/projects/:id/stages/:key',    auth: 'jwt', handler: workRoute((env, a) => getCompanyProjectStage(env, a)) },
   { method: 'POST', path: '/company/projects/:id/stages/:key/photos', auth: 'jwt', handler: rawRoute(addProjectPhoto, 201) },
   { method: 'DELETE', path: '/company/projects/:id/photos/:fileId', auth: 'jwt', handler: rawRoute(removeProjectPhoto) },
+  // 내 연출컷을 상담 단계 사진으로 잇기 (src/project-renders.js)
+  { method: 'POST', path: '/company/projects/:id/renders',        auth: 'jwt', handler: workRoute((env, a) => attachProjectRenders(env, a)) },
   // 프로젝트 상태 — 보류 · 그만둠 · 다시 진행 (src/company-project-status.js, DB 0078)
   { method: 'PATCH', path: '/company/projects/:id/status',        auth: 'jwt', handler: workRoute((env, a) => setProjectStatus(env, a)) },
   // 휴지통 — 지우면 30일 보관 뒤 지움 (src/company-trash.js, DB 0096)

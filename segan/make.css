@@ -850,7 +850,7 @@
   color: var(--mk-dim);
 }
 
-/* 결과 관리 — 공유 링크 · 시공사례 · AI 학습 · 다시 생성 · 삭제 (예전 내 연출컷 하나 열기) */
+/* 결과 관리 — 공유 중단 · 시공사례 · AI 학습 */
 .mk-box {
   display: flex;
   flex-direction: column;
@@ -859,9 +859,7 @@
   border-top: 1px solid var(--v5-line);
 }
 
-.mk-box[hidden],
-.mk-sharelink[hidden],
-.mk-confirm[hidden] {
+.mk-box[hidden] {
   display: none;
 }
 
@@ -871,31 +869,13 @@
   font-weight: 400;
 }
 
-.mk-sharelink {
-  display: flex;
-  gap: 8px;
-}
-
-.mk-sharelink input {
-  flex: 1;
-  min-width: 0;
-  min-height: 44px;
-  padding: 0 12px;
-  border: 1px solid var(--v5-line-18);
-  border-radius: 0;
-  background: var(--v5-paper);
-  color: var(--v5-ink);
-  font: inherit;
-  font-size: 13px;
-}
-
 .mk-acts {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
 
-/* 화면 안 확인(다시 생성) · 가운데 창 확인(삭제 · 시공사례에서 내리기 — SeganShell.sheet) */
+/* 가운데 창 확인 (시공사례에서 내리기 · 내 연출컷 삭제 — SeganShell.sheet) */
 .mk-confirm {
   display: flex;
   flex-direction: column;
@@ -1188,7 +1168,7 @@
   color: var(--mk-dim);
 }
 
-/* ── 내 연출컷 (renders.html) — 목록만, 하나는 ③ 결과로 연다 ── */
+/* ── 내 연출컷 (renders.html) — 목록 · 줄마다 「삭제」, 하나는 ③ 결과로 연다 ── */
 .rd-list {
   display: flex;
   flex-direction: column;
@@ -1232,6 +1212,9 @@
 
 .rd-card {
   display: grid;
+  /* 긴 이름 · 「삭제」가 칸을 밀어 넓히지 않게 — 칸 폭은 목록 격자가 정한다 */
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start; /* 옆 줄이 더 길어도 이름 · 「삭제」는 사진 바로 아래에 */
   gap: 8px;
   min-width: 0;
 }
@@ -1264,8 +1247,17 @@
   color: var(--v5-tan);
 }
 
+/* 사진 아래 한 줄 — 이름 · 날짜(왼쪽) + 「삭제」(오른쪽) */
+.rd-foot {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
 .rd-cap {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
@@ -1287,6 +1279,33 @@
 
 .rd-cap .rd-fail-note {
   color: var(--v5-tan);
+}
+
+.rd-tools {
+  flex: none;
+  margin: -4px -8px 0 0; /* 누르는 넓이(44px)는 그대로 두고 글자만 칸 오른쪽 끝 · 이름 줄에 맞춘다 */
+}
+
+/* 누르는 넓이 44px — 글자는 밑줄 글 버튼 (.mk-link 와 같은 모양) */
+.rd-del {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--v5-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 300;
+  text-decoration: underline;
+  text-decoration-color: rgba(45, 42, 38, 0.2);
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+
+.rd-del:disabled {
+  color: var(--mk-dim);
+  cursor: default;
 }
 
 /* ── PC ── */
