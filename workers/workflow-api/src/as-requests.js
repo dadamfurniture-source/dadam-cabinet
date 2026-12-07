@@ -13,7 +13,12 @@
  *   팩토리 (그 팩토리 구성원 — 받기 · 끝은 대표 · 실장 또는 그 접수의 담당자)
  *     GET  /company/as-requests                     우리 A/S함 (사진은 서명 주소 1시간)
  *     POST /company/as-requests/:id/receive         받기
- *     POST /company/as-requests/:id/done            { report_id? } 끝 — 그 수주의 A/S 완료 보고(0043)와 잇는다
+ *     POST /company/as-requests/:id/photo           A/S 완료 보고 사진 한 장 (본문 = JPEG · PNG) → { photo_path } — 받은 접수만
+ *     POST /company/as-requests/:id/done            { note?, photo_paths? } | { report_id } 끝 — A/S 완료 보고와 함께 끝난다
+ *       (2026-12-07 대표님 — 5차 리허설 D9 「보고와 함께」): 메모나 사진이 하나는 있어야 한다(없으면 422 report_required).
+ *       서버가 그 수주의 「A/S 완료」 보고 줄을 만들고 done_report_id 로 잇는다 — 만든 팩토리가 처리한 A/S 도 같은 길
+ *       (보고는 수주한 업체의 수주에, 쓴 팩토리 표시). 예전 화면처럼 먼저 올린 보고(report_id)를 이어도 된다 (그 업체 수주만).
+ *       고객 「A/S 접수」에 그 보고(메모 · 사진)가 보인다.
  *   본사
  *     GET  /admin/as-requests?days=                 관리자 — 기록 (접수 · 받기 · 끝 시간, 팩토리마다 A/S 수 · 끝낸 수주 수)
  *     runAsAlerts (cron)                            48시간 넘게 아무도 안 받은 접수 → 회사 Slack 한 메시지, alerted_at 을 찍는다
@@ -36,6 +41,7 @@ import { isMissingRelation } from './work-order-data.js';
 import { uploadObject, createSignedUrls } from './storage.js';
 import { readBodyCapped } from './ledger/documents.js';
 import { sniffImage, PHOTO_MAX_BYTES, PHOTO_MAX_EDGE, PHOTO_MAX_PIXELS } from './ledger/checks.js';
+import { REPORT_BUCKET, storeReportPhoto } from './order-reports.js';
 import { assertUuid } from './work/validate.js';
 import { enqueueNotification, notifyRoles } from './push/outbox.js';
 import { buildMessage, safeOrderNo } from './push/messages.js';
@@ -261,7 +267,7 @@ export async function listMyAsRequests(env, { user }) {
   try {
     rows = (await selectMany(env, 'as_requests', {
       customer_user_id: `eq.${user.id}`,
-      select: 'id,company_id,order_id,body,state,created_at,received_at,done_at,cancelled_at',
+      select: 'id,company_id,order_id,body,state,created_at,received_at,done_at,cancelled_at,done_report_id',
       order: 'created_at.desc',
       limit: '100',
     })) || [];
@@ -270,6 +276,7 @@ export async function listMyAsRequests(env, { user }) {
     throw e;
   }
   const names = await namesOf(env, rows);
+  const reports = await doneReportsOf(env, rows);
   return {
     ready: true,
     items: rows.map((r) => ({
@@ -282,6 +289,8 @@ export async function listMyAsRequests(env, { user }) {
       created_at: r.created_at,
       received_at: r.received_at || null,
       done_at: r.done_at || null,
+      // A/S 완료 보고 — 메모 · 사진(서명 주소 1시간). 쓴 팩토리 이름은 싣지 않는다 (D10)
+      report: reports.get(r.done_report_id) || null,
       can_cancel: r.state === 'requested',
     })),
   };
@@ -442,23 +451,107 @@ export async function receiveAsRequest(env, { user, params, ctx }) {
   return { id: row.id, state: 'received', received_at: got.received_at || null };
 }
 
-/** POST /company/as-requests/:id/done { report_id? } — 그 수주의 A/S 완료 보고(0043)와 잇는다 */
+/** 끝낸 접수의 보고 → Map(report id → { note, photo_urls, created_at }) — 못 읽으면 빈 Map */
+async function doneReportsOf(env, rows) {
+  const ids = [...new Set(rows.map((r) => r.done_report_id).filter(Boolean))];
+  if (!ids.length) return new Map();
+  try {
+    const reps = (await selectMany(env, 'order_reports', { id: `in.(${ids.join(',')})`, select: 'id,note,photos,created_at' })) || [];
+    const paths = reps.flatMap((r) => (Array.isArray(r.photos) ? r.photos : []));
+    let urls = new Map();
+    if (paths.length) urls = await createSignedUrls(env, REPORT_BUCKET, paths).catch(() => new Map());
+    return new Map(reps.map((r) => [r.id, {
+      note: r.note || null,
+      photo_urls: (Array.isArray(r.photos) ? r.photos : []).map((p) => urls.get(p) || null).filter(Boolean),
+      created_at: r.created_at || null,
+    }]));
+  } catch (e) {
+    console.warn('[as-requests] 완료 보고 읽기 실패:', e && (e.code || e.statusCode) ? e.code || e.statusCode : 'error');
+    return new Map();
+  }
+}
+
+/** 보고가 붙을 수주 (수주한 업체의 수주 — 사진 경로 · 보고 줄의 업체) */
+async function reportOrderOf(env, row) {
+  const order = await selectOne(env, 'orders', { id: `eq.${row.order_id}`, company_id: `eq.${row.company_id}`, select: 'id,company_id,project_id' });
+  if (!order) throw conflict('이 A/S 의 수주를 찾을 수 없습니다', 'no_order');
+  return order;
+}
+
+async function companyNameOf(env, id) {
+  const c = await selectOne(env, 'companies', { id: `eq.${id}`, select: 'name' }).catch(() => null);
+  return (c && typeof c.name === 'string' && c.name.trim()) || null;
+}
+
+function reportRequired() {
+  const e = new ValidationError('A/S 완료 보고(메모나 사진)를 적어 주세요', { field: 'note' });
+  e.code = 'report_required';
+  return e;
+}
+
+/** 보낼 A/S 완료 보고 (순수) — { note, photos }, 메모나 사진 하나는 있어야 한다 */
+export function asReportOf(body, order) {
+  const b = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+  let note = null;
+  if (b.note != null) {
+    if (typeof b.note !== 'string') throw new ValidationError('메모는 글이어야 합니다', { field: 'note' });
+    note = b.note.trim() || null;
+    if (note && note.length > BODY_MAX) throw new ValidationError(`메모는 ${BODY_MAX}자까지입니다`, { field: 'note' });
+  }
+  const raw = b.photo_paths != null ? b.photo_paths : b.photos != null ? b.photos : [];
+  if (!Array.isArray(raw)) throw new ValidationError('photo_paths 는 배열입니다', { field: 'photo_paths' });
+  if (raw.length > PHOTOS_MAX) throw new ValidationError(`사진은 ${PHOTOS_MAX}장까지입니다`, { field: 'photo_paths' });
+  const re = photoPathRe(order);
+  const photos = [...new Set(raw.map(String))];
+  if (photos.some((p) => !re.test(p))) throw new ValidationError('이 A/S 에 올린 사진만 붙일 수 있습니다', { field: 'photo_paths' });
+  if (!note && !photos.length) throw reportRequired();
+  return { note, photos };
+}
+
+/** POST /company/as-requests/:id/photo — 본문 = 사진 (받은 접수만) */
+export async function addAsDonePhoto(env, { user, params, request }) {
+  const row = await myCompanyRequest(env, user, params.id);
+  if (row.state !== 'received') throw conflict('받은 접수만 끝낼 수 있습니다', 'not_received');
+  return storeReportPhoto(env, request, await reportOrderOf(env, row));
+}
+
+/** POST /company/as-requests/:id/done { note?, photo_paths? } | { report_id } — A/S 완료 보고와 함께 끝 (D9) */
 export async function finishAsRequest(env, { user, params, body, ctx }) {
   const row = await myCompanyRequest(env, user, params.id);
   if (row.state !== 'received') throw conflict('받은 접수만 끝낼 수 있습니다', 'not_received');
-  const reportId = body && body.report_id != null ? assertUuid(body.report_id, '보고 id') : null;
-  // 처리하는 팩토리는 보고를 잇지 않는다 — 완료 보고는 수주한 업체의 수주에 붙는다
+  let reportId = body && body.report_id != null ? assertUuid(body.report_id, '보고 id') : null;
+  // 예전 길 — 먼저 올린 보고를 잇는다. 처리하는 팩토리는 남의 수주 보고를 고를 수 없다
   if (reportId && row.handler_company_id)
-    throw new ValidationError('만든 팩토리가 처리한 A/S 에는 완료 보고를 잇지 않습니다', { field: 'report_id' });
+    throw new ValidationError('만든 팩토리가 처리한 A/S 는 메모 · 사진으로 보고합니다', { field: 'report_id' });
   if (reportId) {
     const rep = await selectOne(env, 'order_reports', { id: `eq.${reportId}`, order_id: `eq.${row.order_id}`, select: 'id,kind' });
     if (!rep || rep.kind !== 'as_done') throw new ValidationError('이 수주의 「A/S 완료」 보고만 이을 수 있습니다', { field: 'report_id' });
+  } else {
+    // 보고와 함께 — 서버가 수주한 업체의 수주에 「A/S 완료」 보고 줄을 적는다
+    const order = await reportOrderOf(env, row);
+    const r = asReportOf(body, order);
+    const base = { company_id: order.company_id, order_id: order.id, kind: 'as_done', note: r.note, photos: r.photos, reported_by: user.id };
+    let rep;
+    try {
+      rep = await insertOne(env, 'order_reports', row.handler_company_id ? { ...base, factory_company_id: row.handler_company_id } : base);
+    } catch (e) {
+      // 쓴 팩토리 칸(DB 0097) 전이면 표시 없이
+      if (!(row.handler_company_id && isMissingRelation(e))) throw e;
+      rep = await insertOne(env, 'order_reports', base);
+    }
+    reportId = rep.id;
+    await logAt(env, ctx, { order: row.order_id }, {
+      actor: row.handler_company_id ? { kind: 'system' } : { id: user.id },
+      type: 'report_added',
+      subject: { type: 'report', id: rep.id },
+      payload: row.handler_company_id ? { kind: 'as_done', by: 'factory', factory_name: await companyNameOf(env, row.handler_company_id) } : { kind: 'as_done' },
+    });
   }
   const out = await updateBy(
     env,
     'as_requests',
     { id: `eq.${row.id}`, state: 'eq.received', select: 'id,done_at' },
-    reportId ? { state: 'done', done_report_id: reportId } : { state: 'done' }
+    { state: 'done', done_report_id: reportId }
   );
   const got = Array.isArray(out) ? out[0] : out;
   if (!got) throw conflict('그 사이 바뀌었습니다 — 새로 불러온 뒤 다시 해 주세요', 'stale');

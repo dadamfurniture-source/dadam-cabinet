@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import worker from '../src/worker.js';
 import { clearHqCompanyCache } from '../src/supabase.js';
 import { clearAdminCache } from '../src/reports/admin.js';
-import { timelineOf } from '../src/company-project-stage.js';
+import { asUntilOf, timelineOf } from '../src/company-project-stage.js';
 import { STEPS } from '../src/pipeline.js';
 import { createFake, callWorker, writesOf } from './helpers/distribution-fake.js';
 
@@ -458,4 +458,16 @@ test('프로젝트 창의 stages — 단계 띠가 목록의 단계와 같은 �
       ['done', 'now', null],
     ]
   );
+});
+
+test('끝 칸 — 완료 뒤 1년은 A/S 기간(as_until), 지나면 closed (2026-12-07 리허설 F24)', () => {
+  const NOW = Date.parse('2026-12-07T03:00:00Z');
+  const fact = (completed_at) => ({ step: 'done', created_at: '2025-10-01T00:00:00Z', order: { ordered_at: '2025-10-10T00:00:00Z', delivered_at: '2025-11-20T00:00:00Z', completed_at } });
+  const doneOf = (c) => timelineOf(fact(c), NOW).find((s) => s.key === 'done');
+  assert.deepEqual([doneOf('2026-03-01T00:00:00Z').as_until, doneOf('2026-03-01T00:00:00Z').closed], ['2027-03-01T00:00:00.000Z', false]);
+  assert.deepEqual([doneOf('2025-12-01T00:00:00Z').as_until, doneOf('2025-12-01T00:00:00Z').closed], ['2026-12-01T00:00:00.000Z', true]);
+  // 아직 끝 칸이 아니면 칸 없음
+  const now = timelineOf({ ...fact(null), step: 'install' }, NOW).find((s) => s.key === 'done');
+  assert.equal('as_until' in now, false);
+  assert.equal(asUntilOf('nope'), null);
 });

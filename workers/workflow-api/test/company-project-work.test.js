@@ -252,6 +252,18 @@ test('읽기 — 철거 · 재단 · 엣지 · 조립 줄 + 그 프로젝트의 
 
 // ── 배정 ──────────────────────────────────────────────────────────
 
+test('읽기 — 실측이 「철거 없음」이면 철거 줄이 없다, 이미 만든 철거 작업은 그대로 (2026-12-07 리허설 D8)', async () => {
+  const t = tables();
+  t.project_measures = [{ id: 'm1', company_id: A, project_id: P(1), walls: [], demolition: { state: 'none' } }];
+  let d = (await view(world(t), 't_owner')).json.data;
+  assert.ok(!d.rows.some((x) => x.kind === 'demolition'));
+  assert.deepEqual(d.rows.filter((x) => x.source === 'project').map((x) => x.kind), ['cutting', 'edge', 'assembly']);
+  // 철거 있음 · 미확정이면 그대로
+  t.project_measures[0].demolition = { state: 'yes', upper_mm: 2400 };
+  d = (await view(world(t), 't_owner')).json.data;
+  assert.equal(d.rows[0].kind, 'demolition');
+});
+
 test('배정 — 철거: 작업이 없으면 만들고 수락 대기로. 제목은 종류 이름뿐, 프로젝트 · 가장 새 수주의 설계에 잇는다', async () => {
   const fake = world();
   const r = await assign(fake, 't_owner', { kind: 'demolition', link_ids: [L(1)], at: '2026-11-18T09:00:00+09:00' });

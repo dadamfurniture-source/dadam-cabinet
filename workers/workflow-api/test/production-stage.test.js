@@ -419,6 +419,10 @@ test('받은 팩토리가 이끄는 영업 사원 수주 — 수주 창에 facto
     assert.deepEqual([no.status, no.json.code], [409, 'factory_led'], status);
   }
   assert.equal(orderRow(fake).status, 'confirmed');
+  // 상태 고르기에도 단추가 없다
+  const ev = await call(fake, `/orders/${O1}/events`, M_OWNER);
+  assert.equal(ev.status, 200, JSON.stringify(ev.json));
+  assert.deepEqual([ev.json.data.moves, ev.json.data.factory_led && ev.json.data.factory_led.request_id], [[], REQ]);
   // 팩토리 단계는 그대로 옮긴다
   await stage(fake, E_OWNER, 'shipped');
   assert.equal(orderRow(fake).status, 'delivered');
