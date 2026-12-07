@@ -4,8 +4,8 @@
  * 작업지시서와 달리 금액을 표시하고, 고객이 [확인] 을 눌러 승인할 수 있다.
  * 공유 링크로 열리므로 고객명은 마스킹본만 싣는다 (연락처·상세주소는 미포함).
  *
- * 외관 도면 (2026-12-07 대표님 「설계도면도 고객확인서에」): 품목마다 정면도(치수 · 번호) + 플래너 입체도(작업지시서와 같은 ISO 그림).
- *   배치 평면(탑뷰)은 싣지 않는다 (같은 날 「탑뷰는 필요 없음」).
+ * 외관 도면 (2026-12-07 대표님): 품목마다 플래너 입체도(작업지시서와 같은 ISO 그림)만 — 「탑뷰는 필요 없음」 · 「정면도는 빼자」.
+ *   플래너 입체도가 없는 품목만 서버 그림(정면도 · 코너 아이소)으로 대신한다.
  * 설비 · 철물 (2026-12-07 대표님 「싱크볼 경첩 등 부자재 품목도 같이」): 설계에서 고른 설비 상품 + 철물 수량 — 금액 없이.
  *   (예전 — 사장님 결정 D6, 2026-10-19): 작업지시서와 같은 정면도(elevation.js)·코너 아이소(isometric.js)를
  * 싣는다. 두 그림은 모듈 겉모양(몸통·다리·상판·몰딩·도어 나눔)만 그린다 — 뒷판·처짐방지목·따내기·밴드·보링 같은
@@ -120,7 +120,7 @@ function partsSheet(snapshot) {
  * 없으면 예전대로 정면도 · 코너 품목은 아이소메트릭. 그릴 것이 없는 품목은 건너뛴다.
  * renderUrls = 고정한 그림의 서명 주소 (documents.js resolvePrintAssets — 고객 확인서는 입체도만)
  */
-export function exteriorSheet(snapshot, doc, renderUrls, { note = true, both = false } = {}) {
+export function exteriorSheet(snapshot, doc, renderUrls, { note = true } = {}) {
   const design = snapshot.design_payload || {};
   const items = Array.isArray(design.items) ? design.items : [];
   const rp = (doc && doc.render_payload) || {};
@@ -134,15 +134,16 @@ export function exteriorSheet(snapshot, doc, renderUrls, { note = true, both = f
     .map((item, i) => {
       const label = esc(item.labelName || CATEGORY_NAMES[item.categoryId] || `품목 ${i + 1}`);
       const iso = isoUrlOf(i);
-      const corner = isCornerItem(item);
       const isoBox = iso
         ? `<div class="elev-box"><img src="${esc(iso)}" alt="${label} 입체도" style="width:100%;height:auto"><div class="elev-cap">${label} · 입체도 (작업지시서와 같은 그림 · mm)</div></div>`
         : '';
-      // 플래너 입체도가 있으면 예전엔 그것만 — both(고객 확인서, 2026-12-07)면 치수 정면도를 앞에 같이 (코너 품목은 정면도가 없어 입체도만)
-      if (iso && !(both && !corner)) return isoBox;
+      // 플래너 입체도가 있으면 그것만 (2026-12-07 대표님 「정면도는 빼자」 — 낮에 잠깐 정면도를 같이 실었다).
+      //   입체도가 없는 품목만 예전대로 서버 그림 (발행 답의 「도면 빠짐」이 알린다 — documents.js drawingMissingOf)
+      if (iso) return isoBox;
+      const corner = isCornerItem(item);
       const svg = corner ? isoSvg(item) : elevationSvg(item, { warnings: false });
-      if (!svg) return isoBox;
-      return `<div class="elev-box">${svg}<div class="elev-cap">${label} · ${corner ? '입체도' : '정면도'} (mm)</div></div>${isoBox}`;
+      if (!svg) return '';
+      return `<div class="elev-box">${svg}<div class="elev-cap">${label} · ${corner ? '입체도' : '정면도'} (mm)</div></div>`;
     })
     .filter(Boolean)
     .join('');
@@ -270,7 +271,7 @@ ${toolbar ? PRINT_TOOLBAR : ''}
   </dl>
 
   ${specSheet(doc, snapshot)}
-  ${exteriorSheet(snapshot, doc, renderUrls, { both: true })}${partsSheet(snapshot)}${photoSheet(doc, renderUrls)}
+  ${exteriorSheet(snapshot, doc, renderUrls)}${partsSheet(snapshot)}${photoSheet(doc, renderUrls)}
   ${quoteSheet(quote)}
 
   <div class="note">
