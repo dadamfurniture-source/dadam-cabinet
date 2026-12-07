@@ -4,12 +4,14 @@
  * SEGAN 만들기 ③ 결과 — 결과 관리 (예전 내 연출컷 「하나 열기」에서 옮겨 온 것).
  *
  * 연출컷 결과 화면은 make.html?g=<id>#result 하나다. 내 연출컷에 있던 것을 같은 호출 · 같은 글로 여기서 한다:
- *   이름 · 날짜 · 시공사례에서 내리기(collection_posts 행 → 파일) · AI 학습 동의(generations.consent_training)
+ *   이름 · 날짜 · 시공사례에서 내리기(collection_posts 행 → 파일)
  *   · 내려받기(받기 직전 서명 다시 확인) · 실패 · 멈춘 잡의 환불 안내
  * 2026-12-07 대표님 — 단추 정리:
  *   뺀 것   위 막대 「공유」 · 「공유 링크 만들기」(복사 · 새 링크) · 「다시 생성」 · 「삭제」 · 「관리」 칸
  *   남긴 것 이미 공유 중인 연출컷에만 「공유 중 · 날짜 까지」 + 「공유 중단」(DELETE /api/generate/:id/share)
  *   옮긴 것 삭제 → 내 연출컷 목록의 줄마다 (segan-renders.test.js)
+ *   뺀 것   「AI 학습」 칸(연출컷마다 켜고 끄기) — 학습 동의는 설정에서만 (segan-settings.test.js).
+ *           이 화면은 generations.consent_training 을 읽지도 고치지도 않는다
  * 막는 확인(시공사례에서 내리기)은 SeganShell.sheet 의 가운데 창(kind 'dialog')으로 묻는다.
  */
 const fs = require('fs');
@@ -55,7 +57,6 @@ async function load(options = {}) {
     session: SESSION,
     url: `/segan/?g=${ID}#result`,
     gets: [gen()],
-    consent: false,
     posts: [
       {
         id: 'post-1',
@@ -121,16 +122,15 @@ async function load(options = {}) {
         maybeSingle: async () => {
           if (table === 'credit_costs') return { data: { credits: 20 }, error: null };
           if (table === 'generations') {
-            calls.reads.push(q);
-            if (opts.consentError) return { data: null, error: opts.consentError };
-            return { data: { consent_training: opts.consent }, error: null };
+            calls.reads.push(q); // 이 화면은 generations 를 읽지 않는다 — 읽으면 시험이 잡는다
+            return { data: { consent_training: true }, error: null };
           }
           return { data: null, error: null };
         },
         then: (resolve) => {
           if (table === 'generations' && q.update) {
             calls.updates.push(q);
-            return resolve({ data: null, error: opts.updateError || null });
+            return resolve({ data: null, error: null });
           }
           if (table === 'collection_posts' && q.del) {
             calls.deletes.push(q);
@@ -200,20 +200,15 @@ afterEach(() => {
 });
 
 describe('목록에서 연 결과 — 내 연출컷 「하나 열기」에 있던 것이 모두 있다', () => {
-  test('이름 · 날짜, 컷 넷, 예상 견적 · 「상담 신청」(consult.html?g=<id>), 시공사례 · 학습', async () => {
+  test('이름 · 날짜, 컷 넷, 예상 견적 · 「상담 신청」(consult.html?g=<id>), 시공사례', async () => {
     const { calls } = await load();
     expect($('mkResInfo').textContent).toMatch(/^붙박이장 연출컷 · \d{4}\.\d{2}\.\d{2}$/);
     expect($('mkShots').querySelectorAll('img')).toHaveLength(4);
     expect([$('mkQuoteBase').textContent, $('mkQuoteMin').textContent, $('mkQuoteMax').textContent]).toEqual(['174만 원', '156만 원', '261만 원']);
     expect($('mkConsult').getAttribute('href')).toBe(`consult.html?g=${ID}`);
-    for (const id of ['mkPostBox', 'mkConsentBox', 'mkAgain', 'mkDownload'])
+    for (const id of ['mkPostBox', 'mkAgain', 'mkDownload'])
       expect([id, visible($(id))]).toEqual([id, true]);
     // 생성 API 가 싣지 않는 칸 — 내 연출컷과 같은 표에서 본인 것만 읽는다
-    expect(calls.reads[0].cols).toBe('consent_training');
-    expect(calls.reads[0].filters).toEqual([
-      ['eq', 'id', ID],
-      ['eq', 'user_id', 'user-1'],
-    ]);
     expect(calls.posts[0].filters).toEqual([
       ['eq', 'user_id', 'user-1'],
       ['eq', 'source', 'ai_render'],
@@ -224,10 +219,9 @@ describe('목록에서 연 결과 — 내 연출컷 「하나 열기」에 있�
     expect(document.body.textContent).not.toMatch(/즐겨찾기|★|☆/);
   });
 
-  test('시공사례에 없으면 내리기가 없다, 학습 동의를 못 읽으면 그 칸을 감춘다', async () => {
-    await load({ posts: [], consentError: { message: 'denied' } });
+  test('시공사례에 없으면 내리기가 없다', async () => {
+    await load({ posts: [] });
     expect($('mkPostBox').hidden).toBe(true);
-    expect($('mkConsentBox').hidden).toBe(true);
   });
 
   test('실패한 연출컷 — 서버 문구 + 환불 안내, 견적 · 공유 없음', async () => {
@@ -456,42 +450,31 @@ describe('내려받기 — 받기 직전 서명 확인 → blob 저장, 못 받�
   });
 });
 
-describe('AI 학습 동의 — consent_training (my-designs.html 과 같은 칸 · 같은 글)', () => {
-  test('끔 → 켬: generations.update({ consent_training: true }).eq(id), 글 · aria-pressed', async () => {
+describe('AI 학습 — 결과 화면에 칸이 없다 (학습 동의는 설정에서만)', () => {
+  test('「AI 학습」 칸 · 단추가 없고, generations.consent_training 을 읽지도 고치지도 않는다', async () => {
     const { calls } = await load();
-    expect($('mkConsent').textContent).toBe('AI 학습 안 함');
-    expect($('mkConsent').getAttribute('aria-pressed')).toBe('false');
-    expect($('mkConsentNote').textContent).toBe('학습에 쓰이지 않습니다. 누르면 켭니다.');
-    $('mkConsent').click();
-    await until(() => calls.updates.length && $('mkBoxMsg').textContent);
-    expect(calls.updates[0].update).toEqual({ consent_training: true });
-    expect(calls.updates[0].filters).toEqual([['eq', 'id', ID]]);
-    expect($('mkConsent').textContent).toBe('AI 학습 허용');
-    expect($('mkConsentNote').textContent).toBe(
-      '이 연출컷과 함께 올린 사진이 다담 AI 학습 · 품질 검증에 쓰입니다. 누르면 끕니다.'
-    );
-    expect($('mkBoxMsg').textContent).toBe('학습에 사용하도록 켰습니다');
+    for (const id of ['mkConsentBox', 'mkConsent', 'mkConsentNote', 'mkConsentTitle'])
+      expect([id, $(id)]).toEqual([id, null]);
+    expect(document.querySelector('[data-step="result"]').textContent).not.toMatch(/AI 학습|학습에/);
+    expect(calls.reads).toEqual([]);
+    expect(calls.updates).toEqual([]);
+    // 남은 것 — 시공사례에서 내리기 · 다시 만들기 (공유 중단은 아래 「공유 링크」 시험)
+    expect([visible($('mkUnpost')), visible($('mkAgain'))]).toEqual([true, true]);
   });
 
-  test('바꾸지 못하면 되돌리고 안내', async () => {
-    await load({ updateError: { message: 'denied' } });
-    $('mkConsent').click();
-    await until(() => $('mkBoxMsg').textContent);
-    expect($('mkConsent').textContent).toBe('AI 학습 안 함');
-    expect($('mkBoxMsg').textContent).toBe('학습 동의를 바꾸지 못했습니다');
-  });
-
-  test('my-designs.html 과 같은 글', () => {
-    const site = read('my-designs.html');
+  test('make.html · make.js 에 단추 묶음이 남아 있지 않다', () => {
+    const html = read('segan/make.html');
     const js = read('segan/make.js');
-    for (const s of [
-      '이 연출컷과 함께 올린 사진이 다담 AI 학습 · 품질 검증에 쓰입니다. 누르면 끕니다.',
-      '학습에 쓰이지 않습니다. 누르면 켭니다.',
-      '학습에 사용하도록 켰습니다',
-      '학습에서 뺐습니다',
-      '학습 동의를 바꾸지 못했습니다',
-    ]) {
-      expect([s, site.includes(s), js.includes(s)]).toEqual([s, true, true]);
-    }
+    expect(html).not.toMatch(/mkConsent|AI 학습/);
+    expect(js).not.toMatch(/mkConsent|paintConsent|toggleConsent|CONSENT_ON|CONSENT_OFF/);
+    // 연출컷의 학습 허용을 이 화면에서 바꾸는 길이 없다 (만들 때 값은 workers/generate-api 가 정한다)
+    expect(js).not.toMatch(/consent_training\s*:/);
+    for (const s of ['학습에 사용하도록 켰습니다', '학습에서 뺐습니다', '학습 동의를 바꾸지 못했습니다'])
+      expect([s, js.includes(s)]).toEqual([s, false]);
+  });
+
+  test('「상담 신청」 아래 글 — 신청서에 없는 「전화 상담」을 말하지 않는다', () => {
+    const doc = new DOMParser().parseFromString(read('segan/make.html'), 'text/html');
+    expect(doc.getElementById('mkConsultNote').textContent).toBe('가까운 팩토리 연결도 여기서 할 수 있습니다.');
   });
 });

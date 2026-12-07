@@ -440,20 +440,31 @@ describe('회원탈퇴 — mypage.html submitWithdraw', () => {
 
 // ─── 사진 AI 학습 · 품질 검증 (2026-12-02 대표님 「처음 가입할 때 동의에 포함되도록」 · DB 0087) ───
 describe('사진 AI 학습 · 품질 검증', () => {
-  /** 표를 흉내 낸다 — profiles 한 줄을 읽고 고치고, generations 고치기를 적어 둔다 */
-  function db({ profile = {}, noColumn = false, genError = null } = {}) {
-    const state = { profile: { ...profile }, log: [] };
+  /**
+   * 표를 흉내 낸다 — profiles 한 줄을 읽고 고치고, generations 고치기 · 세기를 적어 둔다.
+   * genOn = 학습 허용이 켜진 내 연출컷 수 (null 이면 세지 못한다), genError = 고치기 실패, countError = 세기 실패
+   */
+  function db({ profile = {}, noColumn = false, genError = null, genOn = null, countError = null } = {}) {
+    const state = { profile: { ...profile }, log: [], genError, genOn };
     const from = (table) => {
       const q = { table, eq: [] };
       const done = () => {
         state.log.push(q);
-        if (table === 'generations') return { data: null, error: genError };
+        if (table === 'generations') {
+          if (q.update) {
+            if (state.genError) return { data: null, error: state.genError };
+            if (state.genOn !== null) state.genOn = 0;
+            return { data: null, error: null };
+          }
+          return { data: null, count: countError ? null : state.genOn, error: countError };
+        }
         if (q.update) Object.assign(state.profile, q.update);
         return { data: [{ id: 'user-1' }], error: null };
       };
       const chain = {
-        select: (cols) => {
+        select: (cols, selectOpts) => {
           q.select = cols;
+          q.selectOpts = selectOpts;
           return chain;
         },
         update: (row) => {
@@ -478,6 +489,7 @@ describe('사진 AI 학습 · 품질 검증', () => {
   const settle = async () => {
     for (let i = 0; i < 6; i++) await tick();
   };
+  const S = () => window.SeganSettings;
 
   test('구역 — 가입 동의 창의 [선택] 칸과 같은 말, 사람이 본다는 것을 알린다', async () => {
     const d = db();
@@ -543,5 +555,167 @@ describe('사진 AI 학습 · 품질 검증', () => {
     await settle();
     expect($('stPhotoLearn').checked).toBe(false);
     expect($('stPhotoLearnState').textContent).toBe('동의는 껐지만 지난 연출컷의 학습 허용을 끄지 못했습니다. 아래 「모두 끄기」를 눌러 주세요.');
+  });
+
+  // ── 연출컷에 남은 학습 허용 — 「모두 끄기」 (2026-12-07 대표님: 연출컷 결과 화면의 「AI 학습」 단추를 뺐다) ──
+  describe('연출컷에 남은 학습 허용 — 「모두 끄기」', () => {
+    const MINE_ON = [
+      ['user_id', 'user-1'],
+      ['consent_training', true],
+    ];
+    const counts = (d) => d.state.log.filter((q) => q.table === 'generations' && !q.update);
+    const offs = (d) => d.state.log.filter((q) => q.table === 'generations' && q.update);
+    const toggle = async (on) => {
+      $('stPhotoLearn').checked = on;
+      $('stPhotoLearn').dispatchEvent(new window.Event('change', { bubbles: true }));
+      await settle();
+    };
+
+    test('동의는 꺼져 있고 허용이 남은 연출컷이 있으면 — 「연출컷 N개에 학습 허용이 남아 있습니다」 + 「모두 끄기」', async () => {
+      const d = db({ genOn: 3 });
+      await load({ from: d.from });
+      await settle();
+      expect($('stLearnLeft').hidden).toBe(false);
+      expect($('stLearnLeftText').textContent).toBe('연출컷 3개에 학습 허용이 남아 있습니다');
+      expect($('stLearnLeftOff').textContent).toBe('모두 끄기');
+      expect($('stLearnLeftOff').tagName).toBe('BUTTON');
+      expect([$('stLearnLeftError').hidden, $('stLearnLeftDone').hidden]).toEqual([true, true]);
+      // 「사진 AI 학습 · 품질 검증」 구역 안에 있다
+      expect($('stPhotoLearnBox').contains($('stLearnLeft'))).toBe(true);
+      // 세기 — 화면이 열릴 때 한 번, 내 것 · 켜진 것만 (줄을 받지 않고 수만)
+      expect(counts(d)).toHaveLength(1);
+      expect(counts(d)[0].select).toBe('id');
+      expect(counts(d)[0].selectOpts).toEqual({ count: 'exact', head: true });
+      expect(counts(d)[0].eq).toEqual(MINE_ON);
+      expect(offs(d)).toHaveLength(0);
+    });
+
+    test('누르면 — 동의를 끌 때와 같은 길로 모두 끄고, 줄이 사라지고 「연출컷 N개의 학습 허용을 껐습니다」', async () => {
+      const d = db({ genOn: 3 });
+      await load({ from: d.from });
+      await settle();
+      $('stLearnLeftOff').click();
+      await settle();
+      expect(offs(d)).toHaveLength(1);
+      expect(offs(d)[0].update).toEqual({ consent_training: false });
+      expect(offs(d)[0].eq).toEqual(MINE_ON);
+      expect($('stLearnLeft').hidden).toBe(true);
+      expect($('stLearnLeftDone').hidden).toBe(false);
+      expect($('stLearnLeftDone').textContent).toBe('연출컷 3개의 학습 허용을 껐습니다');
+      expect($('stLearnLeftDone').getAttribute('role')).toBe('status');
+      expect(document.activeElement).toBe($('stLearnLeftDone'));
+      // 동의 칸 · 동의 기록은 건드리지 않는다, 다시 세지도 않는다
+      expect(d.state.log.filter((q) => q.table === 'profiles' && q.update)).toHaveLength(0);
+      expect($('stPhotoLearn').checked).toBe(false);
+      expect($('stPhotoLearnState').textContent).toBe('동의하지 않았습니다.');
+      expect(counts(d)).toHaveLength(1);
+    });
+
+    test('끄지 못하면 — 줄 · 단추는 그대로 두고 그 자리에 알린다, 다시 누르면 꺼진다', async () => {
+      const d = db({ genOn: 2, genError: { message: 'x' } });
+      await load({ from: d.from });
+      await settle();
+      $('stLearnLeftOff').click();
+      await settle();
+      expect($('stLearnLeft').hidden).toBe(false);
+      expect($('stLearnLeftText').textContent).toBe('연출컷 2개에 학습 허용이 남아 있습니다');
+      expect($('stLearnLeftOff').disabled).toBe(false);
+      expect($('stLearnLeftError').hidden).toBe(false);
+      expect($('stLearnLeftError').getAttribute('role')).toBe('alert');
+      expect($('stLearnLeftError').textContent).toBe('끄지 못했습니다. 잠시 뒤 다시 눌러 주세요.');
+      expect($('stLearnLeft').contains($('stLearnLeftError'))).toBe(true);
+      expect($('stLearnLeftDone').hidden).toBe(true);
+
+      d.state.genError = null;
+      $('stLearnLeftOff').click();
+      await settle();
+      expect(offs(d)).toHaveLength(2);
+      expect($('stLearnLeft').hidden).toBe(true);
+      expect($('stLearnLeftError').hidden).toBe(true);
+      expect($('stLearnLeftDone').textContent).toBe('연출컷 2개의 학습 허용을 껐습니다');
+    });
+
+    test('끊겨서 던져도 같은 안내 (다시 누를 수 있다)', async () => {
+      const d = db({ genOn: 1 });
+      const from = (table) => {
+        const chain = d.from(table);
+        if (table !== 'generations') return chain;
+        const update = chain.update;
+        chain.update = (row) => {
+          if (d.state.cut) throw new TypeError('Failed to fetch');
+          return update(row);
+        };
+        return chain;
+      };
+      await load({ from });
+      await settle();
+      d.state.cut = true;
+      $('stLearnLeftOff').click();
+      await settle();
+      expect($('stLearnLeftError').textContent).toBe('끄지 못했습니다. 잠시 뒤 다시 눌러 주세요.');
+      expect([$('stLearnLeft').hidden, $('stLearnLeftOff').disabled]).toEqual([false, false]);
+    });
+
+    test('남은 것이 없으면(0개) 줄이 없다, 세지 못해도 줄이 없다', async () => {
+      for (const o of [{ genOn: 0 }, { genOn: 3, countError: { message: 'x' } }, {}]) {
+        const d = db(o);
+        await load({ from: d.from });
+        await settle();
+        expect([o, $('stPhotoLearnBox').hidden, $('stLearnLeft').hidden]).toEqual([o, false, true]);
+        expect($('stLearnLeftDone').hidden).toBe(true);
+      }
+    });
+
+    test('동의가 켜진 동안에는 줄이 없다 — 동의를 끄면 지난 것도 같이 꺼지므로 그 뒤에도 없다', async () => {
+      const d = db({ profile: { photo_learn_agreed_at: '2026-12-02T01:00:00Z' }, genOn: 4 });
+      await load({ from: d.from });
+      await settle();
+      expect($('stPhotoLearn').checked).toBe(true);
+      expect($('stLearnLeft').hidden).toBe(true);
+      await toggle(false);
+      expect(offs(d)).toHaveLength(1);
+      expect($('stLearnLeft').hidden).toBe(true);
+      expect($('stLearnLeftDone').hidden).toBe(true);
+      expect($('stPhotoLearnState').textContent).toContain('지금까지 만든 연출컷의 학습 허용도 함께 껐습니다');
+    });
+
+    test('줄이 보이는 채로 동의를 켜면 줄이 사라진다 (지난 연출컷은 건드리지 않는다)', async () => {
+      const d = db({ genOn: 2 });
+      await load({ from: d.from });
+      await settle();
+      expect($('stLearnLeft').hidden).toBe(false);
+      await toggle(true);
+      expect($('stLearnLeft').hidden).toBe(true);
+      expect(offs(d)).toHaveLength(0);
+    });
+
+    test('동의를 끌 때 지난 연출컷을 끄지 못했으면 — 이 줄로 다시 끌 수 있고, 꺼지면 위 안내도 고쳐 적는다', async () => {
+      const d = db({
+        profile: { photo_learn_agreed_at: '2026-12-02T01:00:00Z' },
+        genOn: 5,
+        genError: { message: 'x' },
+      });
+      await load({ from: d.from });
+      await settle();
+      await toggle(false);
+      expect($('stPhotoLearnState').textContent).toBe(S().TEXT.photoLearnPartFail);
+      expect($('stLearnLeft').hidden).toBe(false);
+      expect($('stLearnLeftText').textContent).toBe('연출컷 5개에 학습 허용이 남아 있습니다');
+
+      d.state.genError = null;
+      $('stLearnLeftOff').click();
+      await settle();
+      expect($('stLearnLeft').hidden).toBe(true);
+      expect($('stLearnLeftDone').textContent).toBe('연출컷 5개의 학습 허용을 껐습니다');
+      expect($('stPhotoLearnState').textContent).toContain('지금까지 만든 연출컷의 학습 허용도 함께 껐습니다');
+      expect($('stPhotoLearn').checked).toBe(false);
+    });
+
+    test('브라우저 기본 확인 창을 쓰지 않는다, 새 서버 길도 없다 (generations 고치기 하나뿐)', () => {
+      const js = read('segan/settings.js');
+      expect(js).not.toMatch(/\b(confirm|alert)\s*\(/);
+      expect(js.match(/\.update\(\{ consent_training: false \}\)/g)).toHaveLength(1);
+      expect(js).not.toMatch(/consent_training: true \}\)/);
+    });
   });
 });

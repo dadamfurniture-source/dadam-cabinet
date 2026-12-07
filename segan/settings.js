@@ -38,6 +38,9 @@
     photoLearnNever: '동의하지 않았습니다.',
     photoLearnSaveFail: '바꾸지 못했습니다. 잠시 뒤 다시 눌러 주세요.',
     photoLearnPartFail: '동의는 껐지만 지난 연출컷의 학습 허용을 끄지 못했습니다. 아래 「모두 끄기」를 눌러 주세요.',
+    learnLeft: '연출컷 {n}개에 학습 허용이 남아 있습니다',
+    learnLeftDone: '연출컷 {n}개의 학습 허용을 껐습니다',
+    learnLeftFail: '끄지 못했습니다. 잠시 뒤 다시 눌러 주세요.',
     nameRequired: '이름을 입력해주세요.',
     saved: '프로필이 수정되었습니다.',
     saveFail: '프로필 수정 중 오류가 발생했습니다: ',
@@ -50,7 +53,8 @@
   // 로그인 수단 이름 — 고정 목록에서만 (모르는 값은 적지 않는다)
   var PROVIDER_KO = { kakao: '카카오', google: '구글', email: '이메일(예전 가입)' };
 
-  var S = { sb: null, session: null, user: null, saving: false };
+  // learnLeft — 학습 허용이 켜진 내 연출컷 수. 화면이 열릴 때 한 번 센다 (못 세면 null — 줄을 그리지 않는다)
+  var S = { sb: null, session: null, user: null, saving: false, learnLeft: null };
 
   var $ = function (id) {
     return document.getElementById(id);
@@ -292,6 +296,7 @@
       renderPhotoLearn(S.photoLearn);
       $('stPhotoLearn').disabled = false;
       $('stPhotoLearnBox').hidden = false;
+      renderLearnLeft();
     } catch {
       /* 감춘 채로 */
     }
@@ -303,6 +308,7 @@
     var now = new Date().toISOString();
     var patch = on ? { photo_learn_agreed_at: now } : { photo_learn_agreed_at: null, photo_learn_withdrawn_at: now };
     box.disabled = true;
+    learnLeftNote('', '');
     try {
       var r = await S.sb.from('profiles').update(patch).eq('id', S.user.id).select('id');
       if (r.error || !r.data || !r.data.length) throw new Error('no row');
@@ -310,14 +316,91 @@
       renderPhotoLearn(S.photoLearn);
       // 끄면 지금까지 켜 둔 연출컷도 끈다 (약관 11조 「철회하면 학습 자료에서 뺍니다」). 켤 때는 지난 연출컷을 건드리지 않는다
       if (!on) {
-        var g = await S.sb.from('generations').update({ consent_training: false }).eq('user_id', S.user.id).eq('consent_training', true);
+        var g = await learnOffAll();
         if (g && g.error) $('stPhotoLearnState').textContent = TEXT.photoLearnPartFail;
+        else S.learnLeft = 0; // 다 껐다 — 남은 것이 없다. 끄지 못했으면 열 때 센 수 그대로 「모두 끄기」 줄이 보인다
       }
     } catch {
       box.checked = !on;
       $('stPhotoLearnState').textContent = TEXT.photoLearnSaveFail;
     }
     box.disabled = false;
+    renderLearnLeft();
+  }
+
+  // ── 연출컷에 남은 학습 허용 — 「모두 끄기」 (2026-12-07 대표님: 연출컷 결과 화면의 「AI 학습」 단추를 뺐다) ──
+  // 동의는 꺼져 있는데 예전에 연출컷마다 켠 허용이 남은 경우만을 위한 줄이다. 동의가 켜진 동안에는 그리지 않는다 —
+  // 그때 끄면 지난 것만 꺼지고 새로 만드는 것은 동의에 따라 다시 켜진 채 만들어져 헷갈린다 (동의를 끄면 지난 것도 같이 꺼진다).
+
+  /**
+   * 내 연출컷의 학습 허용을 모두 끈다 — 동의를 끌 때와 「모두 끄기」가 같이 쓰는 하나뿐인 길.
+   * generations 에서 user_id = 나 · consent_training = true 인 줄을 false 로 (RLS generations_update_own).
+   * 던지지 않는다: 끊기면 { error } 로 돌려준다
+   */
+  async function learnOffAll() {
+    try {
+      return await S.sb
+        .from('generations')
+        .update({ consent_training: false })
+        .eq('user_id', S.user.id)
+        .eq('consent_training', true);
+    } catch (e) {
+      return { error: e };
+    }
+  }
+
+  /** 줄 아래 글 — 끄지 못함(줄 안, 다시 누를 수 있다) · 껐음(줄이 사라진 자리) */
+  function learnLeftNote(error, done) {
+    if (!$('stLearnLeft')) return;
+    $('stLearnLeftError').textContent = error;
+    $('stLearnLeftError').hidden = !error;
+    $('stLearnLeftDone').textContent = done;
+    $('stLearnLeftDone').hidden = !done;
+  }
+
+  function renderLearnLeft() {
+    if (!$('stLearnLeft')) return;
+    var consentOff = !!S.photoLearn && !S.photoLearn.photo_learn_agreed_at;
+    var n = S.learnLeft;
+    var show = consentOff && typeof n === 'number' && n >= 1;
+    $('stLearnLeft').hidden = !show;
+    if (show) $('stLearnLeftText').textContent = TEXT.learnLeft.replace('{n}', String(n));
+  }
+
+  /** 화면이 열릴 때 한 번 센다 (동의를 끌 때와 같은 조건 — 내 것 · 켜진 것). 못 세면 줄 없이 */
+  async function loadLearnLeft() {
+    try {
+      var q = await S.sb
+        .from('generations')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', S.user.id)
+        .eq('consent_training', true);
+      if (!q || q.error || typeof q.count !== 'number') throw new Error('no count');
+      S.learnLeft = q.count;
+    } catch {
+      S.learnLeft = null;
+    }
+    renderLearnLeft();
+  }
+
+  async function learnLeftOff() {
+    var btn = $('stLearnLeftOff');
+    var n = S.learnLeft;
+    if (btn.disabled || !(typeof n === 'number' && n >= 1)) return;
+    btn.disabled = true;
+    learnLeftNote('', '');
+    var res = await learnOffAll();
+    btn.disabled = false;
+    if (res && res.error) {
+      learnLeftNote(TEXT.learnLeftFail, ''); // 줄 · 단추는 그대로 — 다시 누를 수 있다
+      return;
+    }
+    S.learnLeft = 0;
+    renderLearnLeft();
+    // 「동의는 껐지만 … 끄지 못했습니다」가 남아 있었다면 지금 상태(껐습니다)로 고쳐 적는다
+    if ($('stPhotoLearnState').textContent === TEXT.photoLearnPartFail) renderPhotoLearn(S.photoLearn);
+    learnLeftNote('', TEXT.learnLeftDone.replace('{n}', String(n)));
+    $('stLearnLeftDone').focus(); // 단추가 사라진 자리 — 초점을 잃지 않게
   }
 
   // ── 회원탈퇴 ───────────────────────────────────────────
@@ -411,6 +494,7 @@
     $('stWithdrawBtn').addEventListener('click', submitWithdraw);
     if ($('stMarketing')) $('stMarketing').addEventListener('change', saveMarketing);
     if ($('stPhotoLearn')) $('stPhotoLearn').addEventListener('change', savePhotoLearn);
+    if ($('stLearnLeftOff')) $('stLearnLeftOff').addEventListener('click', learnLeftOff);
   }
 
   function start(auth) {
@@ -427,6 +511,7 @@
     renderInfo(S.user);
     bind();
     if ($('stPhotoLearn')) loadPhotoLearn();
+    if ($('stLearnLeft')) loadLearnLeft();
     if ($('stMarketing')) return loadMarketing();
   }
 

@@ -7,7 +7,7 @@
      진행   진행 중(queued · analyzing · rendering · qc · variants, 12분 안)이면 5초마다 다시 읽는다
      시공사례 collection_posts (본인 · source ai_render · 본사가 고른 것 hq_picked_at, DB 0075) 가 있으면 카드에 「시공사례」 표시
    하나를 누르면 만들기 ③ 결과 화면(./?g=<id>#result)으로 간다 — 연출컷 결과 화면은 그것 하나다.
-   컷 · 예상 견적 · 「상담 신청」 · 공유 중단 · 시공사례에서 내리기 · 학습 동의는 그 화면(segan/make.js)에 있다.
+   컷 · 예상 견적 · 「상담 신청」 · 공유 중단 · 시공사례에서 내리기는 그 화면(segan/make.js)에 있다. 학습 동의는 설정(segan/settings.js).
    삭제는 여기 — 줄마다 「삭제」 (2026-12-07 대표님, 결과 화면에서 옮겼다. 생성 중인 줄에는 없다 — 워커도 막는다):
      가운데 창(SeganShell.sheet, kind 'dialog')으로 한 번 묻고 → DELETE /api/generate/:id (결과 화면이 부르던 것과
      같은 호출 — 워커가 공유 링크 · 시공사례 게시물 · 파일까지 지운다) → 줄을 빼고 알림 칸에 「삭제했습니다」.
@@ -39,7 +39,7 @@
   var ACTIVE = ['queued', 'analyzing', 'rendering', 'qc', 'variants']; // my-designs.html 과 같다
   var STALE_MS = 12 * 60000; // 12분 넘게 진행 중이면 멈춘 잡으로 본다 (워커와 같은 기준)
   var POLL_MS = 5000;
-  // 목록 카드가 쓰는 칸만 (견적 · 학습 동의 · 설정은 결과 화면이 읽는다)
+  // 목록 카드가 쓰는 칸만 (견적 · 설정은 결과 화면이 읽는다)
   var COLUMNS =
     'id,status,progress,step_label,category,title,images,share_expires_at,share_revoked_at,created_at';
   var REFUND_NOTE = '만들지 못한 연출컷의 크레딧은 돌려드립니다.';
