@@ -291,6 +291,7 @@
       stepsHtml(p.stage, p.steps) +
       (facts.length ? '<dl class="me-facts">' + facts.join('') + '</dl>' : '') +
       payBox +
+      (window.SeganConfirm ? window.SeganConfirm.slotHtml(p) : '') +
       (window.SeganInstall ? window.SeganInstall.slotHtml(p) : '') +
       (window.SeganInstall && window.SeganInstall.reportHtml
         ? window.SeganInstall.reportHtml(p)

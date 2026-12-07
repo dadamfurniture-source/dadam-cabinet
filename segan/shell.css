@@ -6927,6 +6927,56 @@ a.ch-row:focus-visible .ch-label {
   color: var(--v5-ink-55);
 }
 
+/* 내 프로젝트 — 설계 확인서 열기 · 승인 (segan/customer-confirm.js, 2026-12-07 리허설 F17) */
+.cc-box {
+  margin-top: 10px;
+  display: grid;
+  gap: 8px;
+}
+.cc-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 6px 10px;
+}
+.cc-row .ci-line {
+  margin: 0;
+}
+.cc-view {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 10px;
+}
+.cc-frame {
+  width: 100%;
+  min-height: 240px;
+  border: 1px solid var(--v5-line);
+  background: #fff;
+}
+.cc-from {
+  margin: 0;
+  font-weight: 600;
+}
+.cc-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--v5-ink-55);
+}
+.cc-note--err {
+  color: var(--v5-tan);
+}
+.cc-pin,
+.cc-decide {
+  display: grid;
+  gap: 8px;
+}
+.cc-pin label,
+.cc-decide label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+
 .me-as-item .rd-acts,
 .me-as-row .rd-acts {
   margin-top: 10px;
