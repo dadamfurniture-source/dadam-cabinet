@@ -311,16 +311,18 @@ test('공개 화면 — 모양 · 가린 이름 · 단계 띠 · 실측 / 설치
   assert.deepEqual(Object.keys(d).sort(), ['company', 'confirmations', 'link_until', 'project', 'reports', 'schedules', 'steps']);
   assert.deepEqual(d.company, { name: '가나 팩토리' });
   assert.deepEqual(d.project, { title: '예시 주방', stage: 'order', stage_label: '수주', customer_name_masked: '홍*동' });
-  assert.deepEqual(d.steps, stepsOf('order'));
+  // 고객 단계 띠 — 업체 띠를 고객 말로 (2026-12-07 D3). 수주가 생산 중이면 「제작」
   assert.deepEqual(
     d.steps.map((s) => [s.key, s.label, s.done, s.current]),
     [
       ['consult', '상담', true, false],
-      ['render', '연출컷', true, false],
+      ['measure', '실측', true, false],
       ['design', '설계', true, false],
-      ['quote', '견적', true, false],
-      ['order', '수주', true, true],
-      ['installed', '시공 완료', false, false],
+      ['quote', '확인서', true, false],
+      ['contract', '계약', true, false],
+      ['make', '제작', true, true],
+      ['install', '설치', false, false],
+      ['done', '완료', false, false],
     ]
   );
   assert.deepEqual(d.schedules.measure, { scheduled_at: '2026-12-10T05:00:00.000Z' });
@@ -383,7 +385,8 @@ test('확인서 — 링크의 프로젝트 것만, 공개 확인서와 같은 �
   assert.equal(other.json.message, '확인서를 찾을 수 없습니다');
   const r = await call(fake, 'POST', `/public/project/confirmations/${DOC1}`, null, { token });
   assert.equal(r.status, 200, r.json && r.json.message);
-  assert.deepEqual(Object.keys(r.json.data).sort(), ['decision', 'doc_no', 'expires_at', 'exterior_glb_url', 'html', 'title']);
+  assert.deepEqual(Object.keys(r.json.data).sort(), ['company_name', 'decision', 'doc_no', 'expires_at', 'exterior_glb_url', 'html', 'title']);
+  assert.equal(r.json.data.company_name, '가나 팩토리'); // 보낸 업체 이름 (리허설 F42)
   assert.match(r.json.data.html, /설계 확인서/);
   const doc = fake.db.design_documents.find((x) => x.id === DOC1);
   assert.equal(doc.view_count, 1);
@@ -468,7 +471,7 @@ test('설치 날 — 이 날 좋아요, 「바꿔 주세요」는 없앴다(422)
 // ── 7) 실측 알림 ──────────────────────────────────────────────
 
 test('measure_visit 글 — 잡힘 · 바뀜 · 내일, 한국 시간, 이름 · 주소 없음 · 종류 목록 맨 끝', () => {
-  assert.equal(NOTIFICATION_KINDS[NOTIFICATION_KINDS.length - 1], 'measure_visit');
+  assert.equal(NOTIFICATION_KINDS[NOTIFICATION_KINDS.length - 2], 'measure_visit'); // 맨 끝은 0101 customer_update
   const at = '2026-12-10T05:00:00.000Z';
   assert.deepEqual(buildMessage('measure_visit', { change: 'set', at }), {
     title: '실측 일정',
@@ -574,4 +577,55 @@ test('A/S 기간이 끝난 링크 — 수주가 모두 완료되고 1년이 지�
   const open = await call(fake, 'POST', '/public/project', null, { token });
   assert.equal(open.status, 200);
   assert.equal(open.json.data.link_until, '3000-01-01T00:00:00.000Z');
+});
+
+// ── 고객 앱 「내 프로젝트」 확인서 (로그인, 2026-12-05 리허설 F17) ───────────────
+
+test('내 확인서 — 고객 줄의 user_id 가 나일 때만 본문 · 답하기 (남이면 404), 링크와 같은 본문 · 일지', async () => {
+  const fake = await fakeOf();
+  const ME = uid(91);
+  const OTHER = uid(92);
+  fake.db.customers.find((c) => c.id === CUS).user_id = ME;
+  const path = `/me/confirmations/${DOC1}`;
+  assert.equal((await call(fake, 'POST', path, OTHER, {})).status, 404);
+  assert.equal((await call(fake, 'POST', '/me/confirmations/not-a-uuid', ME, {})).status, 404);
+  const r = await call(fake, 'POST', path, ME, {});
+  assert.equal(r.status, 200, r.json && r.json.message);
+  assert.match(r.json.data.html, /설계 확인서/);
+  assert.equal(r.json.data.company_name, '가나 팩토리');
+  assert.equal(events(fake, 'quote_viewed').length, 1);
+  // PIN 확인서 — 번호부터 (링크와 같다)
+  assert.equal((await call(fake, 'POST', `/me/confirmations/${DOC_PIN}`, ME, {})).status, 401);
+  assert.equal((await call(fake, 'POST', `/me/confirmations/${DOC_PIN}`, ME, { pin: '4321' })).status, 200);
+  // 답하기 — 승인만, 수정 요청은 업체에 직접
+  assert.equal((await call(fake, 'POST', `${path}/decide`, OTHER, { decision: 'approved', signer_name: '고객' })).status, 404);
+  const no = await call(fake, 'POST', `${path}/decide`, ME, { decision: 'rejected', signer_name: '고객' });
+  assert.deepEqual([no.status, no.json.code], [422, 'change_by_contact']);
+  const ok = await call(fake, 'POST', `${path}/decide`, ME, { decision: 'approved', signer_name: '고객' });
+  assert.equal(ok.status, 200, ok.json && ok.json.message);
+  assert.equal(fake.db.design_documents.find((x) => x.id === DOC1).decision, 'approved');
+  assert.equal(events(fake, 'quote_approved').length, 1);
+});
+
+// ── 고객 앱 알림 customer_update (DB 0101, 2026-12-07 D5) ─────────────────────
+
+test('고객 앱 알림 — 앱 계정이 있는 고객에게만, 업체 없이 · 보낸 업체 이름만 · 같은 일은 한 번', async () => {
+  const { notifyCustomer } = await import('../src/push/customer-hooks.js');
+  const fake = await fakeOf();
+  // 앱 계정이 없는 고객 — 넣지 않는다
+  assert.equal(await withFetch(fake, () => notifyCustomer(ENV, { designId: D1, change: 'confirmation', refId: DOC1 })), false);
+  assert.equal(outbox(fake, 'customer_update').length, 0);
+  const ME = uid(91);
+  fake.db.customers.find((c) => c.id === CUS).user_id = ME;
+  assert.equal(await withFetch(fake, () => notifyCustomer(ENV, { designId: D1, change: 'confirmation', refId: DOC1 })), true);
+  assert.equal(await withFetch(fake, () => notifyCustomer(ENV, { designId: D1, change: 'confirmation', refId: DOC1 })), true); // 같은 키 — 한 줄
+  const rows = outbox(fake, 'customer_update');
+  assert.equal(rows.length, 1);
+  assert.deepEqual([rows[0].user_id, rows[0].company_id, rows[0].title, rows[0].url], [ME, null, '확인서가 왔습니다', '/segan/me.html#projects-mine']);
+  assert.match(rows[0].body, /^가나 팩토리 — 설계 확인서가 왔습니다/);
+  assert.ok(!JSON.stringify(rows[0]).includes(PII.name) && !JSON.stringify(rows[0]).includes(PII.address));
+  // 수주 · 프로젝트로도 찾는다 · 모르는 일은 넣지 않는다
+  assert.equal(await withFetch(fake, () => notifyCustomer(ENV, { projectId: P1, change: 'nope', refId: DOC1 })), false);
+  assert.equal(await withFetch(fake, () => notifyCustomer(ENV, { projectId: P1, change: 'install', at: '2026-12-10T01:00:00Z', refId: S1, dedupeSuffix: 'set' })), true);
+  assert.match(outbox(fake, 'customer_update').at(-1).body, /설치 날은 12\.10\(목\) 10:00입니다/);
 });

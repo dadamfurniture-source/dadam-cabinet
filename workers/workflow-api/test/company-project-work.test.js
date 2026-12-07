@@ -615,3 +615,17 @@ test('모집 — 프로젝트 줄: 누가 · 무엇을 못 하나. 내리기는 
   assert.deepEqual([jobOf(fake, 'edge').mode, fake.db.work_applications[0].status], ['invite', 'rejected']);
   assert.equal((await rec('t_staff', { kind: 'edge', stop: true })).json.code, 'not_manager');
 });
+
+test('일 지역 — 현장 주소가 없으면 그 프로젝트 상담의 시 · 구 (2026-12-07 리허설 F23), 상담도 없으면 null', async () => {
+  const { regionOf } = await import('../src/work/schedule-link.js');
+  const t = tables();
+  t.consultations = [
+    { id: 'c0000000-0000-4000-8000-000000000001', project_id: P(1), sido: '대구', gugun: '북구', created_at: iso('2026-11-01T09:00:00') },
+  ];
+  const fake = createFake({ tables: t, nowMs: Date.parse('2026-11-18T00:00:00Z') });
+  await withFake(fake, async () => {
+    assert.equal(await regionOf(ENV, D(1)), '시험시 시험구'); // 확인된 현장 주소가 먼저
+    assert.equal(await regionOf(ENV, D(2)), '대구 북구'); // 현장 주소 없음 → 상담
+    assert.equal(await regionOf(ENV, D(9)), null); // 상담 없음
+  });
+});

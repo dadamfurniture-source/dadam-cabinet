@@ -197,6 +197,60 @@ export function projectStage({ orders = [], hasQuote = false, hasDesign = false,
   return 'consult';
 }
 
+/**
+ * 고객 단계 띠 (2026-12-07 대표님 — 5차 리허설 D3 「업체 띠를 따라가되 고객 말로」):
+ *   상담 · 실측 · 설계 · 확인서 · 계약 · 제작 · 설치 · 완료. 업체 띠(company-project-stage.js)의 생산 = 고객에게는 「제작」.
+ * 예전 stage(상담 · 연출컷 · 설계 · 견적 · 수주 · 시공 완료)는 예전 화면을 위해 그대로 싣는다.
+ */
+export const CUSTOMER_STEPS = Object.freeze(['consult', 'measure', 'design', 'quote', 'contract', 'make', 'install', 'done']);
+export const CUSTOMER_STEP_LABELS = Object.freeze({
+  consult: '상담',
+  measure: '실측',
+  design: '설계',
+  quote: '확인서',
+  contract: '계약',
+  make: '제작',
+  install: '설치',
+  done: '완료',
+});
+
+/** 지금 고객 단계 (순수) — 취소 뺀 수주 [{ status }] · 확인서 · 설계 · 실측(잡았거나 끝낸 것)이 있나 */
+export function customerStepOf({ orders = [], hasQuote = false, hasDesign = false, hasMeasure = false }) {
+  const live = (orders || []).filter((o) => o && o.status !== 'cancelled');
+  if (live.length && live.every((o) => o.status === 'completed')) return 'done';
+  if (live.some((o) => o.status === 'delivered' || o.status === 'completed')) return 'install';
+  if (live.some((o) => o.status === 'in_production')) return 'make';
+  if (live.length) return 'contract';
+  if (hasQuote) return 'quote';
+  if (hasDesign) return 'design';
+  if (hasMeasure) return 'measure';
+  return 'consult';
+}
+
+/** 띠 칸 — 지금 단계까지 채운다 [{ key, label, done, current }] */
+export function customerStepsOf(step) {
+  const at = CUSTOMER_STEPS.indexOf(step);
+  return CUSTOMER_STEPS.map((key, i) => ({ key, label: CUSTOMER_STEP_LABELS[key], done: i <= at, current: i === at }));
+}
+
+/** 실측을 잡았거나 끝낸 프로젝트 id — 표가 없으면(0079 전) 빈 Set */
+export async function measuredProjects(env, inProjects) {
+  try {
+    const rows = (await selectMany(env, 'project_visits', {
+      project_id: inProjects,
+      kind: 'eq.measure',
+      status: 'in.(scheduled,done)',
+      select: 'project_id',
+      limit: LINKED_ROW_LIMIT,
+    })) || [];
+    return new Set(rows.map((r) => r.project_id));
+  } catch (e) {
+    // 표가 없거나(0079 전) 못 읽으면 실측 칸만 빠진다 — 고객 화면은 그대로
+    if (!isMissingRelation(e)) console.warn('[projects] 실측 읽기 실패:', e && (e.code || e.statusCode) ? e.code || e.statusCode : 'error');
+    return new Set();
+  }
+}
+
 function groupBy(rows, keyOf) {
   const out = new Map();
   for (const row of rows || []) {
@@ -274,6 +328,7 @@ export async function listMyProjects(env, { user }) {
     installsOf(env, inProjects),
     selectMany(env, 'generations', { project_id: inProjects, select: 'project_id', limit: LINKED_ROW_LIMIT }),
   ]);
+  const measured = await measuredProjects(env, inProjects);
 
   const companyName = new Map((companies || []).map((c) => [c.id, c.name]));
   const ordersBy = groupBy(orders, (o) => o.project_id); // 최신 수주가 앞
@@ -328,6 +383,13 @@ export async function listMyProjects(env, { user }) {
         hasDesign: designSet.has(p.id),
         hasRender: renderSet.has(p.id),
       }),
+      // 고객 단계 띠 (D3) — 상담 · 실측 · 설계 · 확인서 · 계약 · 제작 · 설치 · 완료
+      steps: customerStepsOf(customerStepOf({
+        orders: projectOrders,
+        hasQuote: quoteSet.has(p.id),
+        hasDesign: designSet.has(p.id),
+        hasMeasure: measured.has(p.id),
+      })),
       order: latest
         ? {
             // id — 고객 A/S 접수가 이 수주에 건다 (POST /me/orders/:orderId/as-requests, src/as-requests.js)

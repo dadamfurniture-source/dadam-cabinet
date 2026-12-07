@@ -94,6 +94,7 @@ describe('0053 — 제작 의뢰 거둠 앱 알림 종류', () => {
       'production_stage', // 0097
       'production_install',
       'measure_visit', // 0099
+      'customer_update', // 0101
     ]);
     // 거둠 알림은 제작 의뢰를 거두는 곳에서 넣는다
     expect(read('workers', 'workflow-api', 'src', 'production-requests', 'manager.js')).toContain(

@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import worker from '../src/worker.js';
 import { clearHqCompanyCache } from '../src/supabase.js';
 import { clearAdminCache } from '../src/reports/admin.js';
-import { projectStage, PROJECT_STAGES } from '../src/projects.js';
+import { projectStage, PROJECT_STAGES, customerStepOf, customerStepsOf } from '../src/projects.js';
 import { HQ, PARTNER } from './fixtures/company.js';
 
 const ENV = { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 's' };
@@ -564,7 +564,7 @@ test('me/projects — 원가 · 마진 · 수금 합계 · 내부 메모 · 담�
   const fake = myDb();
   const r = await call(fake, '/me/projects', MEMBER);
   for (const p of r.json.data) {
-    assert.deepEqual(Object.keys(p).sort(), ['company_name', 'confirmations', 'created_at', 'id', 'install', 'install_at', 'order', 'payments', 'reports', 'stage', 'status', 'title']);
+    assert.deepEqual(Object.keys(p).sort(), ['company_name', 'confirmations', 'created_at', 'id', 'install', 'install_at', 'order', 'payments', 'reports', 'stage', 'status', 'steps', 'title']);
     if (p.order) assert.deepEqual(Object.keys(p.order).sort(), ['completed_at', 'contract_amount', 'id', 'order_no', 'ordered_at', 'status']);
     for (const x of p.payments) assert.deepEqual(Object.keys(x).sort(), ['amount', 'due_on', 'id', 'online', 'paid_on', 'payable', 'stage']);
   }
@@ -666,4 +666,18 @@ test('me/projects — 로그인하지 않으면 401', async () => {
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test('고객 단계 띠 — 상담 · 실측 · 설계 · 확인서 · 계약 · 제작 · 설치 · 완료 (2026-12-07 리허설 D3)', () => {
+  const step = (x) => customerStepOf(x);
+  assert.equal(step({}), 'consult');
+  assert.equal(step({ hasMeasure: true }), 'measure');
+  assert.equal(step({ hasMeasure: true, hasDesign: true }), 'design');
+  assert.equal(step({ hasDesign: true, hasQuote: true }), 'quote');
+  assert.equal(step({ orders: [{ status: 'confirmed' }] }), 'contract');
+  assert.equal(step({ orders: [{ status: 'in_production' }, { status: 'cancelled' }] }), 'make');
+  assert.equal(step({ orders: [{ status: 'delivered' }, { status: 'confirmed' }] }), 'install');
+  assert.equal(step({ orders: [{ status: 'completed' }, { status: 'cancelled' }] }), 'done');
+  assert.equal(step({ orders: [{ status: 'cancelled' }], hasQuote: true }), 'quote', '취소 수주는 세지 않는다');
+  assert.deepEqual(customerStepsOf('make').map((s) => [s.label, s.done, s.current]).slice(4, 7), [['계약', true, false], ['제작', true, true], ['설치', false, false]]);
 });

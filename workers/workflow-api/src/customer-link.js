@@ -48,6 +48,9 @@ import {
   PROJECT_STAGES,
   PROJECT_STAGE_LABELS,
   confirmationsOf,
+  customerStepOf,
+  customerStepsOf,
+  measuredProjects,
   projectStage,
   reportsOf,
 } from './projects.js';
@@ -398,6 +401,7 @@ export async function publicProjectView(env, { body, nowMs = Date.now() }) {
     selectMany(env, 'generations', { project_id: inProject, select: 'project_id', limit: '1' }),
     measureOf(env, project),
   ]);
+  const measured = await measuredProjects(env, inProject);
   const designIds = (designs || []).map((d) => d.id).filter(isUuid);
   const [docs, install] = await Promise.all([
     designIds.length
@@ -438,7 +442,13 @@ export async function publicProjectView(env, { body, nowMs = Date.now() }) {
       stage_label: PROJECT_STAGE_LABELS[stage],
       customer_name_masked: maskName(customer && customer.name) || null,
     },
-    steps: stepsOf(stage),
+    // 고객 단계 띠 (2026-12-07 D3) — 상담 · 실측 · 설계 · 확인서 · 계약 · 제작 · 설치 · 완료
+    steps: customerStepsOf(customerStepOf({
+      orders: orders || [],
+      hasQuote: (docs || []).length > 0,
+      hasDesign: designIds.length > 0,
+      hasMeasure: measured.has(project.id),
+    })),
     schedules: { measure, install },
     confirmations,
     reports,

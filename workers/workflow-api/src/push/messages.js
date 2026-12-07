@@ -62,6 +62,8 @@ export const NOTIFICATION_KINDS = Object.freeze([
   'production_install',
   // 0099 (2026-12-04 전체 워크플로우 4차) — 실측 일정이 잡힘 · 바뀜 · 내일 실측 → 그 실측을 갈 구성원(없으면 프로젝트 담당자)
   'measure_visit',
+  // 0101 (2026-12-07 대표님 5차 리허설 D5 「고객에게도 앱 알림」) — 확인서 옴 · 설치 날 · 완료 보고 · A/S 받음 · 끝 → 고객 (업체 없이)
+  'customer_update',
 ]);
 
 /** 작업자 알림 — 업체 없이(company_id 비움) 넣고 업체 없는 기기로 간다 (DB notification_outbox_company_check, 0023) */
@@ -71,7 +73,12 @@ export const WORK_NOTIFICATION_KINDS = Object.freeze(['work_invited', 'work_regi
  * 올린 사람에게 가는 알림 (0077) — 업체 없이(company_id 비움) 넣는다 (올린 사람에게 업체가 아직 없다, DB notification_outbox_company_check).
  *   biz_cert_decided  사업자등록증 본사 검토 결과 (승인 · 반려). 그 사람의 기기 모두로 간다 (sender.js)
  */
-export const PERSON_NOTIFICATION_KINDS = Object.freeze(['biz_cert_decided', 'topup_charged', 'topup_auto_stopped', 'topup_expiring']);
+export const PERSON_NOTIFICATION_KINDS = Object.freeze(['biz_cert_decided', 'topup_charged', 'topup_auto_stopped', 'topup_expiring', 'customer_update']);
+
+/** 고객 — 앱 「내 프로젝트」 (customer_update, 0101) */
+export const CUSTOMER_PROJECTS_URL = '/segan/me.html#projects-mine';
+/** 고객 — 앱 「A/S 접수」 */
+export const CUSTOMER_AS_URL = '/segan/me.html#as-mine';
 
 /** 구독 › 크레딧 충전 (자동충전 · 충전 내역) */
 export const TOPUP_URL = '/segan/plans.html#topup';
@@ -607,6 +614,28 @@ function measureVisit({ change, at } = {}) {
   return text ? { title: text[0], body: text[1], url: COMPANY_PROJECT_URL } : null;
 }
 
+/**
+ * 고객에게 — { change, at?, company? } (2026-12-07 대표님 5차 리허설 D5). 고객 이름 · 금액 · 주소는 싣지 않는다.
+ *   confirmation  확인서가 왔다             install  설치 날이 잡혔다 · 바뀌었다 (at = 그 시각)
+ *   report        설치 완료 보고가 올라왔다  as_received · as_done  A/S 를 받았다 · 끝냈다 (완료 보고와 함께)
+ * company = 보낸 업체 이름 (있으면 앞에). 모르는 change 는 null.
+ */
+function customerUpdate({ change, at, company } = {}) {
+  const who = typeof company === 'string' && company.trim() ? company.trim().slice(0, 30) + ' — ' : '';
+  if (change === 'install') {
+    const when = measureWhen(at);
+    if (!when) return null;
+    return { title: '설치 날', body: `${who}설치 날은 ${when}입니다. 내 프로젝트에서 확인해 주세요.`, url: CUSTOMER_PROJECTS_URL };
+  }
+  const text = {
+    confirmation: ['확인서가 왔습니다', '설계 확인서가 왔습니다. 내 프로젝트에서 열어 확인해 주세요.', CUSTOMER_PROJECTS_URL],
+    report: ['설치 완료 보고', '설치 완료 보고가 올라왔습니다. 내 프로젝트에서 사진을 볼 수 있습니다.', CUSTOMER_PROJECTS_URL],
+    as_received: ['A/S 받음', 'A/S 접수를 받았습니다. 곧 연락드립니다.', CUSTOMER_AS_URL],
+    as_done: ['A/S 끝', 'A/S 를 끝냈습니다. A/S 접수에서 처리 내용을 볼 수 있습니다.', CUSTOMER_AS_URL],
+  }[change];
+  return text ? { title: text[0], body: who + text[1], url: text[2] } : null;
+}
+
 /** 설계 저장 · 학습 길 점검이 막힌 날 — 다담 본사 대표 · 실장에게 (막힌 걸음 수만, 무엇이 막혔는지는 화면에서) */
 function systemCheckFailed({ failed } = {}) {
   if (!Number.isInteger(failed) || failed < 1) return null;
@@ -731,6 +760,7 @@ const BUILDERS = Object.freeze({
   production_stage: productionStage,
   production_install: productionInstall,
   measure_visit: measureVisit,
+  customer_update: customerUpdate,
 });
 
 /**

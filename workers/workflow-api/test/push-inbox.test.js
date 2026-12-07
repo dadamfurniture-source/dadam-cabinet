@@ -281,19 +281,29 @@ test('알림 켬 상태 — 그 묶음(업체 / 업체 없음)에 등록한 기�
   assert.deepEqual((await call(fake, 't_f', '/push/status')).json.data, {
     eligible: true,
     devices: 0,
+    who: 'member',
   });
   assert.deepEqual((await call(fake, 't_s', '/push/status')).json.data, {
     eligible: true,
     devices: 1,
+    who: 'member',
   });
   // 영업 사원 대표 — 기기는 있지만 업체 없는 묶음이라 업체 알림을 못 받는다
   assert.deepEqual((await call(fake, 't_m', '/push/status')).json.data, {
     eligible: true,
     devices: 0,
+    who: 'member',
   });
   assert.deepEqual((await call(fake, 't_x', '/push/status')).json.data, {
     eligible: false,
     devices: 0,
+  });
+  // 고객 — 어느 업체의 고객 줄이 이 사람이면 업체 없는 묶음으로 받는다 (customer_update, 2026-12-07 D5)
+  const withCustomer = createFake({ tables: { ...tables(), customers: [{ id: 'c0000000-0000-4000-8000-000000000999', company_id: HQ, user_id: USERS.t_x.id }] }, users: USERS, nowMs: AT });
+  assert.deepEqual((await call(withCustomer, 't_x', '/push/status')).json.data, {
+    eligible: true,
+    devices: 0,
+    who: 'customer',
   });
 });
 

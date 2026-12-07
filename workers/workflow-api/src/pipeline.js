@@ -229,7 +229,8 @@ const REQUEST_KEYS = ['request', 'hq', 'choose', 'factory', 'start'];
  *           주소는 화면이 만든다 (서버는 앱 주소를 모른다).
  *   act     그 자리에서 하는 일 — { kind: 'order', document_id } (계약 만들기 = POST /documents/:id/order) ·
  *           { kind: 'visit_done' } (실측 완료 처리 = PATCH /company/projects/:id/visit) ·
- *           { kind: 'work' } (작업 배정 — 그 프로젝트의 「작업 배정」 칸. go 는 수주 창이다)
+ *           { kind: 'work' } (작업 배정 — 그 프로젝트의 「작업 배정」 칸. go 는 수주 창이다) ·
+ *           { kind: 'start', request_id } (제작 시작 = POST /production-requests/:id/start — 2026-12-05 리허설 F34)
  *   at      그 일의 날짜 · 시각 (실측 예정 · 실측 완료 처리 — 화면이 「실측 11.25 14:00 예정」을 적는다)
  *   wait    남(고객 · 대표 · 본사 · 팩토리)을 기다리는 중 — 단추가 아니라 글로 적는다
  *   since   이 상태가 시작된 때 (모르면 null) — 화면이 「N일째」를 적는다
@@ -332,7 +333,12 @@ function coreStep(facts, viewer, nowMs) {
       return make('factory', 'p-make', { wait: true, since: str(request.status_at), allowed: false });
     // 제작 대기 — 팩토리가 미리 받았고 계약금도 들어왔다 (계약금 전이면 위에서 「계약금 입금 적기」가 먼저 나온다)
     if (request.status === 'held')
-      return make('start', 'p-make', { since: str(request.status_at), allowed: manage });
+      return make('start', 'p-make', {
+        since: str(request.status_at),
+        allowed: manage,
+        // 할 일 줄에서 바로 묻고 보낸다 — POST /production-requests/:id/start (2026-12-05 리허설 F34)
+        ...(str(request.id) ? { act: { kind: 'start', request_id: request.id } } : {}),
+      });
     if (request.status === 'accepted') return make('produce', go, { since: str(request.status_at) });
     if (REQUEST_HQ_TURN.includes(request.status))
       return make('hq', 'p-make', { wait: true, since: str(request.status_at), allowed: false });

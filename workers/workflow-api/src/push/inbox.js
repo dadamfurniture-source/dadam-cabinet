@@ -133,11 +133,12 @@ export async function readMyNotifications(env, { user, body, nowMs = Date.now() 
   }
 }
 
-/** GET /push/status — 알림을 받는 사람인가 · 그 묶음(업체 / 업체 없음)에 등록한 기기 수 */
+/** GET /push/status — 알림을 받는 사람인가 · 누구로(who) · 그 묶음(업체 / 업체 없음)에 등록한 기기 수 */
 export async function myPushStatus(env, { user }) {
   let companyId;
+  let who;
   try {
-    ({ companyId } = await pushCompanyFor(env, user.id));
+    ({ companyId, who } = await pushCompanyFor(env, user.id));
   } catch (e) {
     if (e instanceof ForbiddenError) return { eligible: false, devices: 0 };
     throw e;
@@ -148,7 +149,7 @@ export async function myPushStatus(env, { user }) {
       company_id: companyId ? `eq.${companyId}` : 'is.null',
       select: 'id',
     })) || [];
-  return { eligible: true, devices: subs.length };
+  return { eligible: true, devices: subs.length, who: who || null };
 }
 
 /** 알림이 일을 넘기는 업체 — 활동 중인 다담 공장 · Manager · Expert · Agent 업체 (본사 platform 은 Slack · 관리자 화면) */

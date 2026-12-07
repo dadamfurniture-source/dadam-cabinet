@@ -44,6 +44,7 @@ import { sniffImage, PHOTO_MAX_BYTES, PHOTO_MAX_EDGE, PHOTO_MAX_PIXELS } from '.
 import { REPORT_BUCKET, storeReportPhoto } from './order-reports.js';
 import { assertUuid } from './work/validate.js';
 import { enqueueNotification, notifyRoles } from './push/outbox.js';
+import { notifyCustomer } from './push/customer-hooks.js';
 import { buildMessage, safeOrderNo } from './push/messages.js';
 import { postToWebhook } from './slack.js';
 
@@ -448,6 +449,8 @@ export async function receiveAsRequest(env, { user, params, ctx }) {
   const got = Array.isArray(out) ? out[0] : out;
   if (!got) throw conflict('그 사이 바뀌었습니다 — 새로 불러온 뒤 다시 해 주세요', 'stale');
   await logBoth(env, ctx, row, { actor: { id: user.id }, type: 'as_received', subject: { type: 'as', id: row.id } });
+  // 고객 앱 알림 — A/S 를 받았다 (2026-12-07 D5)
+  await notifyCustomer(env, { orderId: row.order_id, change: 'as_received', refId: row.id });
   return { id: row.id, state: 'received', received_at: got.received_at || null };
 }
 
@@ -556,6 +559,8 @@ export async function finishAsRequest(env, { user, params, body, ctx }) {
   const got = Array.isArray(out) ? out[0] : out;
   if (!got) throw conflict('그 사이 바뀌었습니다 — 새로 불러온 뒤 다시 해 주세요', 'stale');
   await logBoth(env, ctx, row, { actor: { id: user.id }, type: 'as_done', subject: { type: 'as', id: row.id } });
+  // 고객 앱 알림 — A/S 를 끝냈다 · 완료 보고 (2026-12-07 D9 · D5)
+  await notifyCustomer(env, { orderId: row.order_id, change: 'as_done', refId: row.id });
   return { id: row.id, state: 'done', done_at: got.done_at || null, report_id: reportId };
 }
 
