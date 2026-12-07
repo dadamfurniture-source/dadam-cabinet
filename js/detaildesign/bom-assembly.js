@@ -182,13 +182,14 @@
    * 서랍장 레이아웃 — BOM 과 같은 답 (MaterialExtractor.drawerLayoutOf, 규칙은 bom-drawer-rules.js).
    * 플래너 iframe 은 추출기가 부모 창에 있으므로 opts.MaterialExtractor 로 받는다. 없으면 null (서랍장 전면은 놓지 않는다).
    */
-  function drawerOf(mod, H, T, opts) {
+  function drawerOf(mod, H, T, opts, specs) {
     const ME = (opts && opts.MaterialExtractor) || root.MaterialExtractor
       || (typeof require === 'function' ? require('./extractors.js').MaterialExtractor : null);
     if (!ME) return { layout: null, rules: null };
     const me = new ME();
     return {
-      layout: me.drawerLayoutOf(mod, H, T),
+      // 2026-12-07 띄움 서랍 — 맨 아래 전면이 옆 띄움 도어처럼 몸통 밑으로 내려온다 (extractors floatDrawerDropOf)
+      layout: me.drawerLayoutOf(mod, H, T, typeof me.floatDrawerDropOf === 'function' ? me.floatDrawerDropOf(mod, specs) : 0),
       rules: typeof me.drawerRulesOf === 'function' ? me.drawerRulesOf(mod, T) : null,
     };
   }
@@ -403,7 +404,7 @@
     const shelfZ0 = sakuri ? zBack + C.SAKURI_PANEL_D_MINUS : zBack;   // 선반은 뒤로 붙인다
     const parts = [], unplaced = [], pending = [];
     const mirrorRows = [];   // 키큰장 도어 전신거울 — 도어를 다 놓은 뒤 (placeMirror)
-    const drawer = mod.isDrawer ? drawerOf(mod, H, T, opts) : { layout: null, rules: null };
+    const drawer = mod.isDrawer ? drawerOf(mod, H, T, opts, item && item.specs) : { layout: null, rules: null };
     const layout = drawer.layout;
     // 두 몸통이면 레이아웃이 같은 자리에서 나눴어야 한다 — 다르면 놓지 않는다 (지어내지 않는다)
     if (grp && !(layout && layout.split && layout.split.doorH === grp.door.h && layout.split.drawerH === grp.drawer.h)) return null;
