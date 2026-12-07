@@ -440,7 +440,7 @@ describe('창', () => {
     const { runNext, orderOpen, sheets } = load();
     await window.SeganProjectSheet.open(P1);
     node().querySelector('[data-act="next-order"]').click();
-    expect(runNext).toHaveBeenCalledWith('next-order', 'doc-1');
+    expect(runNext).toHaveBeenCalledWith('next-order', 'doc-1', expect.any(String), expect.any(String), expect.any(String), expect.any(String));
     sec('orders').querySelector('[data-act="order"]').click();
     await flush();
     expect(orderOpen).toHaveBeenCalledWith(O2, { onClose: expect.any(Function) }); // 닫으면 이 창을 새로 읽어 다시 연다 (F19)
@@ -807,7 +807,7 @@ describe('단계 띠 · 단계 칸', () => {
     work.click();
     expect(pp.runNext).toHaveBeenLastCalledWith('next-sheet', 'ord-1');
     install.click();
-    expect(pp.runNext).toHaveBeenLastCalledWith('next-sheet', 'ord-1', 'install');
+    expect(pp.runNext).toHaveBeenLastCalledWith('next-sheet', 'ord-1', 'install', expect.any(String), expect.any(String), expect.any(String));
   });
 
   test('띠 — 끝난 단계 ✓ · 지금 ● · 아직 ○, 날짜와 걸린 날. 마지막 칸은 「A/S」. 지금 단계가 펼쳐진다', async () => {
@@ -1350,7 +1350,7 @@ describe('품목 칸 · 단계 칸의 품목 이름', () => {
     // 품목의 다음 할 일 — 프로젝트 줄과 같은 길(runNext)
     rows[0].querySelector('[data-act="next-sheet"]').click();
     await flush();
-    expect(got.runNext).toHaveBeenCalledWith('next-sheet', 'order-s');
+    expect(got.runNext).toHaveBeenCalledWith('next-sheet', 'order-s', expect.any(String), expect.any(String), expect.any(String), expect.any(String));
     // 플래너에서 열기 — 그 품목의 초안으로, 새 탭
     const open = rows[1].querySelector('[data-ps="item-open"]');
     expect([open.getAttribute('href'), open.hasAttribute('data-desktop-tab'), text(open)]).toEqual(['https://app.example/planner/?draft=d-w', true, '플래너에서 열기']);

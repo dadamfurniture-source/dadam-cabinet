@@ -143,16 +143,16 @@
   var OFF_SEEN_KEY = 'sg-notify-off-seen';
   function offSeen() {
     try {
-      return sessionStorage.getItem(OFF_SEEN_KEY) === '1';
-    } catch (e) {
+      return window.sessionStorage.getItem(OFF_SEEN_KEY) === '1';
+    } catch {
       return S.offSeen === true;
     }
   }
   function markOffSeen() {
     S.offSeen = true;
     try {
-      sessionStorage.setItem(OFF_SEEN_KEY, '1');
-    } catch (e) {
+      window.sessionStorage.setItem(OFF_SEEN_KEY, '1');
+    } catch {
       /* 저장 못 하면 이 페이지 동안만 */
     }
   }
@@ -361,7 +361,7 @@
     if (document.visibilityState === 'visible') refresh(false);
   });
   // 보이는 동안 1분마다 — 종 수 · 열린 목록이 새 알림을 따라온다 (F02)
-  setInterval(function () {
+  window.setInterval(function () {
     if (document.visibilityState === 'visible') refresh(false);
   }, REFRESH_MS);
 

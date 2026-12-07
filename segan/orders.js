@@ -1785,7 +1785,7 @@
         if (O.after && why !== 'replaced') {
           try {
             O.after(why);
-          } catch (e) {
+          } catch {
             /* 연 화면 일 — 수주 창은 닫혔다 */
           }
         }

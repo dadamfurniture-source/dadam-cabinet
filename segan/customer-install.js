@@ -13,8 +13,10 @@
    설치 날 (내 프로젝트 줄 — segan/me.js 가 줄마다 slotHtml(p) 를 붙인다)
      줄의 install { id, scheduled_at, status, confirmed_at, change_requested_at } (GET /me/projects) 이 있고
      진행 중인 프로젝트 · 열린 설치 일정이면:
-       확인 전   「이 날 좋아요」 · 「바꿔 주세요」
-       확인함    「확인했습니다」 + 「바꿔 주세요」
+       확인 전   「이 날 좋아요」
+       확인함    「확인했습니다」
+       「바꿔 주세요」는 없앴다 — 날짜를 바꾸려면 업체에 직접 말한다 (2026-12-07 대표님 — 5차 리허설 F32 · F41,
+       서버도 422 change_by_contact). 예전에 바꿔 달라고 한 줄은 그 글을 그대로 보인다
        요청함    「바꿔 달라고 했습니다 — 업체가 날짜를 고치면 알려 드립니다」 + 「이 날 좋아요」
        POST /me/schedules/:id/confirm
        POST /me/schedules/:id/change  { note? }  — 「바꿔 주세요」는 같은 단추로 바라는 것 칸(200자)을 펼치고 접는다
@@ -52,6 +54,7 @@
     change: '바꿔 주세요',
     confirmed: '확인했습니다',
     asked: '바꿔 달라고 했습니다 — 업체가 날짜를 고치면 알려 드립니다',
+    byContact: '날짜를 바꾸려면 업체에 직접 말씀해 주세요.',
     noteLabel: '바라는 날 · 시간 (선택)',
     noteLong: '바라는 것은 ' + NOTE_MAX + '자까지 적을 수 있습니다.',
     send: '보내기',
@@ -321,10 +324,11 @@
       '</b>' +
       (ok ? ' <small data-ci="confirmed">' + esc(TEXT.confirmed) + '</small>' : '') +
       (asked ? ' <small data-ci="asked">' + esc(TEXT.asked) + '</small>' : '') +
-      '</p><div class="rd-acts">' +
-      (ok ? '' : btn('ok', TEXT.ok, false)) +
-      btn('change', TEXT.change, open) +
-      '</div>' +
+      '</p>' +
+      (ok ? '' : '<div class="rd-acts">' + btn('ok', TEXT.ok, false) + '</div>') +
+      '<p class="mk-note" data-ci="by-contact">' +
+      esc(TEXT.byContact) +
+      '</p>' +
       (open
         ? '<form class="ci-change" data-ci-form="change" data-for="' +
           esc(p.id) +

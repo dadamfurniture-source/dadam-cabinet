@@ -35,15 +35,6 @@
   var NOTE_MAX = 200; // 워커 my-schedules.js CHANGE_NOTE_MAX
   var OPEN = ['scheduled', 'confirmed', 'in_progress']; // 고객이 답할 수 있는 설치 일정
   var WEEK = ['일', '월', '화', '수', '목', '금', '토'];
-  // 수정 요청 사유 — 공개 확인서(/confirm.html)와 같은 값 · 같은 말
-  var REASONS = [
-    ['dimension', '치수'],
-    ['layout', '배치·구성'],
-    ['color', '색상·마감'],
-    ['price', '금액'],
-    ['schedule', '일정·납기'],
-    ['other', '기타'],
-  ];
   var CONFIRM_STATUS = {
     sent: '답을 기다립니다',
     approved: '확인함',
@@ -94,8 +85,10 @@
     docGone: '기한이 지났거나 업체가 거둔 확인서입니다. 업체에 문의해 주세요.',
     docMissing: '확인서를 찾을 수 없습니다.',
     decideTitle: '확인',
+    // 「수정 요청」 · 「바꿔 주세요」는 없앴다 — 고칠 것은 업체에 직접 (2026-12-07 대표님 — 5차 리허설 F13 · F32, 서버 422 change_by_contact)
     decideLead:
-      '내용을 확인하셨으면 성함을 적고 「확인합니다」를 눌러 주세요. 고칠 곳이 있으면 「수정 요청」을 눌러 적어 주세요.',
+      '내용을 확인하셨으면 성함을 적고 「확인합니다」를 눌러 주세요. 고칠 곳이 있으면 업체에 직접 말씀해 주세요 — 고친 확인서를 다시 보내 드립니다.',
+    byContact: '날짜를 바꾸려면 업체에 직접 말씀해 주세요.',
     signer: '성함',
     reasonLabel: '고칠 부분 (선택, 여럿 고를 수 있습니다)',
     memo: '요청 사항 (선택)',
@@ -326,7 +319,6 @@
   function installHtml(i) {
     var asked = !!i.change_requested_at;
     var ok = !asked && !!i.confirmed_at;
-    var open = S.changeOpen;
     var btn = function (act, label, solid) {
       return (
         '<button type="button" class="mk-btn' +
@@ -334,7 +326,6 @@
         '" data-cu-act="' +
         act +
         '"' +
-        (act === 'change' ? ' aria-expanded="' + open + '"' : '') +
         (S.busy ? ' disabled' : '') +
         '>' +
         esc(label) +
@@ -349,21 +340,11 @@
       '</b>' +
       (ok ? ' <small data-cu="confirmed">' + esc(TEXT.confirmed) + '</small>' : '') +
       (asked ? ' <small data-cu="asked">' + esc(TEXT.asked) + '</small>' : '') +
-      '</p><div class="cu-acts">' +
-      (ok ? '' : btn('ok', TEXT.ok, false)) +
-      btn('change', TEXT.change, open) +
-      '</div>' +
-      (open
-        ? '<form class="cu-form" data-cu-form="change" novalidate><label class="mk-input"><span>' +
-          esc(TEXT.noteLabel) +
-          '</span><textarea name="note" rows="2" maxlength="' +
-          NOTE_MAX +
-          '"></textarea></label><div class="cu-acts"><button type="submit" class="mk-btn mk-btn--solid"' +
-          (S.busy ? ' disabled' : '') +
-          '>' +
-          esc(TEXT.send) +
-          '</button></div></form>'
-        : '') +
+      '</p>' +
+      (ok ? '' : '<div class="cu-acts">' + btn('ok', TEXT.ok, false) + '</div>') +
+      '<p class="cu-note" data-cu="by-contact">' +
+      esc(TEXT.byContact) +
+      '</p>' +
       (S.msg
         ? '<p class="' +
           (S.msg.err ? 'mk-error' : 'cu-note') +
@@ -632,27 +613,12 @@
       '</p><label class="mk-input"><span>' +
       esc(TEXT.signer) +
       '</span><input name="signer_name" type="text" autocomplete="name" maxlength="50" /></label>' +
-      '<fieldset class="cu-reasons" data-cu="reasons"' +
-      (doc.reasonsOpen ? '' : ' hidden') +
-      '><legend>' +
-      esc(TEXT.reasonLabel) +
-      '</legend>' +
-      REASONS.map(function (r) {
-        return (
-          '<label><input type="checkbox" name="reason" value="' + esc(r[0]) + '" /> ' + esc(r[1]) + '</label>'
-        );
-      }).join('') +
-      '</fieldset><label class="mk-input"><span>' +
-      esc(TEXT.memo) +
-      '</span><textarea name="memo" rows="3" maxlength="2000"></textarea></label>' +
       '<p class="mk-error" role="alert" data-cu="decide-err"' +
       (doc.decErr ? '' : ' hidden') +
       '>' +
       esc(doc.decErr || '') +
       '</p><div class="cu-acts"><button type="button" class="mk-btn mk-btn--solid" data-cu-act="approve">' +
       esc(TEXT.approve) +
-      '</button><button type="button" class="mk-btn" data-cu-act="reject">' +
-      esc(doc.reasonsOpen ? TEXT.rejectSend : TEXT.reject) +
       '</button><button type="button" class="mk-btn" data-cu-act="print">' +
       esc(TEXT.print) +
       '</button></div></form>'

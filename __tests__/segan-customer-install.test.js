@@ -337,7 +337,7 @@ describe('고객 초대 링크', () => {
 });
 
 describe('설치 날', () => {
-  test('확인 전 — 「이 날 좋아요」 · 「바꿔 주세요」, 좋아요는 confirm 을 보내고 「확인했습니다」', async () => {
+  test('확인 전 — 「이 날 좋아요」만, 좋아요는 confirm 을 보내고 「확인했습니다」 · 바꾸려면 업체에 직접 (2026-12-07 리허설 F32)', async () => {
     let sent = [];
     await load({
       projects: () => ok([withInstall(inst())]),
@@ -353,63 +353,23 @@ describe('설치 날', () => {
       },
     });
     expect(slotOf().querySelector('.ci-line').textContent).toBe('설치 날 11.28 (토) 09:00');
-    expect([...slotOf().querySelectorAll('[data-ci-act]')].map((b) => b.textContent)).toEqual([
-      '이 날 좋아요',
-      '바꿔 주세요',
-    ]);
+    expect([...slotOf().querySelectorAll('[data-ci-act]')].map((b) => b.textContent)).toEqual(['이 날 좋아요']);
+    expect(slotOf().querySelector('[data-ci="by-contact"]').textContent).toBe('날짜를 바꾸려면 업체에 직접 말씀해 주세요.');
     slotOf().querySelector('[data-ci-act="ok"]').click();
     await flush();
     expect(sent).toEqual([WORK + '/me/schedules/' + S1 + '/confirm']);
     expect(slotOf().querySelector('[data-ci="confirmed"]').textContent).toBe('확인했습니다');
-    expect([...slotOf().querySelectorAll('[data-ci-act]')].map((b) => b.textContent)).toEqual([
-      '바꿔 주세요',
-    ]);
+    expect(slotOf().querySelectorAll('[data-ci-act]').length).toBe(0);
   });
 
-  test('바꿔 주세요 — 같은 단추로 칸을 펼치고 접는다, 바라는 것(200자)을 보내면 「바꿔 달라고 했습니다」', async () => {
-    let body = null;
+  test('「바꿔 주세요」는 없다 — 예전에 바꿔 달라고 한 줄은 그 글을 그대로 (2026-12-07 리허설 F32)', async () => {
     await load({
-      projects: () => ok([withInstall(inst({ confirmed_at: '2026-11-20T00:00:00Z' }))]),
-      sched: (url, b) => {
-        body = [url, b];
-        return ok({
-          id: S1,
-          customer_confirmed_at: null,
-          customer_change_requested_at: '2026-11-23T01:00:00Z',
-          customer_change_note: '오후로',
-        });
-      },
+      projects: () => ok([withInstall(inst({ change_requested_at: '2026-11-23T01:00:00Z' }))]),
+      sched: () => ok({}),
     });
-    const ch = () => slotOf().querySelector('[data-ci-act="change"]');
-    ch().click();
-    await flush();
-    expect(ch().getAttribute('aria-expanded')).toBe('true');
-    ch().click();
-    await flush();
+    expect(slotOf().querySelector('[data-ci-act="change"]')).toBeNull();
     expect(slotOf().querySelector('form')).toBeNull();
-    ch().click();
-    await flush();
-    const f = slotOf().querySelector('form[data-ci-form="change"]');
-    f.querySelector('textarea').value = '가'.repeat(201);
-    f.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    await flush();
-    expect(body).toBeNull();
-    expect(slotOf().querySelector('.mk-error').textContent).toBe(
-      '바라는 것은 200자까지 적을 수 있습니다.'
-    );
-    slotOf().querySelector('textarea').value = ' 오후로 ';
-    slotOf()
-      .querySelector('form')
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    await flush();
-    expect(body).toEqual([WORK + '/me/schedules/' + S1 + '/change', { note: '오후로' }]);
-    expect(slotOf().querySelector('[data-ci="asked"]').textContent).toContain(
-      '바꿔 달라고 했습니다'
-    );
-    expect([...slotOf().querySelectorAll('[data-ci-act]')].map((b) => b.textContent)).toEqual([
-      '이 날 좋아요',
-      '바꿔 주세요',
-    ]);
+    expect(slotOf().querySelector('[data-ci="asked"]').textContent).toContain('바꿔 달라고 했습니다');
   });
 
   test('칸이 없는 줄 — 설치 일정 없음 · 끝난 · 취소한 일정 · 보류 프로젝트 · 옛 서버(install 없음)', async () => {

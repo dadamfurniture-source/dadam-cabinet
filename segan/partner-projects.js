@@ -201,6 +201,14 @@
     days: '일째',
     views: '번 열어 봄',
     ordered: '계약을 만들었습니다.',
+    askTitle: '확인',
+    askKeep: '그대로 두기',
+    askRequested: '대표 승인 요청을 보냈습니다.',
+    askOrder: '승인된 확인서로 계약(수주)을 만들까요?',
+    askOrderYes: '계약 만들기',
+    askStart: '계약금이 들어왔습니다. 팩토리에 제작을 시작하라고 보낼까요? 보내면 팩토리가 생산을 시작합니다.',
+    askStartYes: '제작 시작',
+    started: '제작을 시작했습니다 — 팩토리가 생산 단계를 옮깁니다.',
     orderDead: '이 견적의 계약은 취소됐습니다 — 계약 화면에서 확인해 주세요.',
     titleEmpty: '프로젝트 이름을 적어 주세요.',
     titleLong: '프로젝트 이름은 ' + TITLE_MAX + '자까지 적을 수 있습니다.',
@@ -703,6 +711,15 @@
   var REQUEST_NOTE_KEYS = { hq: 1, factory: 1, held: 1 };
   // 수주 창을 열 때 그 칸으로 옮기는 다음 할 일 (segan/orders.js open 의 focus — 2026-12-04 4차)
   var NEXT_FOCUS = { install_date: 'install', report: 'report' };
+  /**
+   * 한 번 묻고 바로 바꾸는 다음 할 일 — 수주 창을 열어 상태를 다시 고르지 않는다
+   * (2026-12-07 대표님 — 5차 리허설 D6 「생산을 시작할까요? → 예」). 못 바꾸면(계약금 · 사유 · 승인) 수주 창을 연다
+   */
+  var NEXT_DIRECT = {
+    produce: { to: 'in_production', ask: '생산을 시작할까요?', yes: '생산 시작', done: '생산을 시작했습니다.' },
+    deliver: { to: 'delivered', ask: '설치로 넘길까요? 수주가 「설치 중」이 됩니다.', yes: '설치로 넘기기', done: '설치로 넘겼습니다.' },
+    complete: { to: 'completed', ask: '설치를 마친 것으로 할까요? 수주가 「완료」가 됩니다.', yes: '설치 완료', done: '완료로 바꿨습니다.' },
+  };
 
   function requestNoteHtml(n) {
     var rn = n && n.request_note && typeof n.request_note === 'object' ? n.request_note : null;
@@ -787,7 +804,13 @@
         '<button type="button" class="' + cls + '" data-act="status" data-for="' + esc(p.id) + '" data-next="' + esc(n.key) + '">' + esc(label) + '</button>';
     } else if (doc && UUID_RE.test(doc)) {
       act =
-        '<button type="button" class="' + cls + '" data-act="next-order" data-id="' + esc(doc) + '">' + esc(label) + '</button>';
+        '<button type="button" class="' + cls + '" data-act="next-order" data-id="' + esc(doc) + '" data-project="' + esc(p.id) + '"' +
+        (typeof n.act.total === 'number' && isFinite(n.act.total) ? ' data-total="' + Math.round(n.act.total) + '"' : '') +
+        '>' + esc(label) + '</button>';
+    } else if (n.act && typeof n.act === 'object' && n.act.kind === 'start' && UUID_RE.test(String(n.act.request_id || ''))) {
+      // 제작 시작(계약금 완료) — 할 일 줄에서 바로 묻는 창 (2026-12-05 리허설 F34 「목록 → 카드 → 단추 → 확인」)
+      act =
+        '<button type="button" class="' + cls + '" data-act="next-start" data-id="' + esc(n.act.request_id) + '" data-project="' + esc(p.id) + '" data-next="' + esc(n.key) + '">' + esc(label) + '</button>';
     } else if (n.act && typeof n.act === 'object' && n.act.kind === 'work' && p.id && canWorkOn(p)) {
       // 작업 배정 (2026-12-04 4차) — 수주 창 대신 그 프로젝트의 「작업 배정」 칸을 바로 연다 (못 열면 수주 창 — data-id)
       act =
@@ -800,7 +823,7 @@
       act =
         '<button type="button" class="' + cls + '" data-act="next-sheet" data-id="' + esc(go.slice(6)) + '"' +
         (focus ? ' data-focus="' + focus + '"' : '') +
-        '>' + esc(label) + '</button>';
+        ' data-next="' + esc(n.key) + '" data-project="' + esc(p.id) + '">' + esc(label) + '</button>';
     } else if (go.indexOf('planner') === 0) {
       var href = plannerUrl(go);
       act = href
@@ -818,10 +841,12 @@
   }
 
   /** 다른 칸에서 다음 할 일 단추를 눌렀다 — 프로젝트 줄에서 누른 것과 같다 */
-  function runNext(act, id, focus) {
+  function runNext(act, id, focus, key, projectId, total) {
     if (J.busy || !J.data) return;
+    if (act === 'next-sheet' && own(NEXT_DIRECT, key || '')) return askDirect(id, key, projectId);
     if (act === 'next-sheet') return nextSheet(id, focus);
-    if (act === 'next-order') return nextOrder(id);
+    if (act === 'next-order') return askOrder(id, projectId, total);
+    if (act === 'next-start') return askStart(id, projectId);
     if (act === 'next-visit-done') return doVisit(id, 'PATCH', { status: 'done' }, TEXT.doneVisitDone);
   }
 
@@ -833,6 +858,107 @@
     var O = window.SeganOrders;
     var ok = O && typeof O.open === 'function' ? await (focus ? O.open(id, { focus: focus }) : O.open(id)) : false;
     if (!ok) window.location.hash = '#p-contract';
+  }
+
+  // ── 묻는 창 (D6 · D7 · F34) ──────────────────────────
+  function projectOf(id) {
+    var items = J.data && Array.isArray(J.data.items) ? J.data.items : [];
+    return items.filter(function (x) {
+      return x && x.id === id;
+    })[0] || null;
+  }
+  /** 가운데 작은 창 — 「예」를 누르면 onYes(): 글을 돌려주면 그 글을 창에 (실패), 없으면 닫는다 */
+  function askDialog(title, text, yesLabel, onYes) {
+    var sheet = window.SeganShell && window.SeganShell.sheet;
+    if (!sheet || typeof sheet.open !== 'function') return null;
+    var body = document.createElement('div');
+    body.className = 'mk-confirm';
+    body.innerHTML =
+      '<p class="mk-note"></p><p class="mk-error" role="alert" data-err hidden></p>' +
+      '<div class="mk-acts"><button type="button" class="mk-btn mk-btn--solid" data-confirm="yes"></button>' +
+      '<button type="button" class="mk-btn" data-confirm="no"></button></div>';
+    body.querySelector('.mk-note').textContent = text;
+    var yes = body.querySelector('[data-confirm="yes"]');
+    var no = body.querySelector('[data-confirm="no"]');
+    var err = body.querySelector('[data-err]');
+    yes.textContent = yesLabel;
+    no.textContent = TEXT.askKeep;
+    var h = sheet.open({ title: title, body: body, kind: 'dialog', initialFocus: no });
+    no.addEventListener('click', function () {
+      h.close();
+    });
+    yes.addEventListener('click', async function () {
+      yes.disabled = true;
+      no.disabled = true;
+      var msg = await onYes(h);
+      if (!msg) return;
+      err.textContent = msg;
+      err.hidden = false;
+      yes.disabled = false;
+      no.disabled = false;
+    });
+    return h;
+  }
+  /** 고친 뒤 — 목록 · 왼쪽 수를 맞춘다 */
+  async function afterChange(text) {
+    var list = await fetchList();
+    if (list) J.data = list;
+    J.msg = text || '';
+    render();
+    if (list) changed();
+  }
+
+  /** 생산 시작 · 설치로 넘기기 · 설치 완료 — 한 번 묻고 바로 (D6). 계약금 · 사유 · 승인이 필요하면 수주 창으로 */
+  function askDirect(orderId, key, projectId) {
+    var d = NEXT_DIRECT[key];
+    var p = projectOf(projectId);
+    var h = askDialog((p && p.title) || TEXT.askTitle, d.ask, d.yes, async function (dialog) {
+      var r = await call('PATCH', '/orders/' + encodeURIComponent(orderId), { status: d.to });
+      if (r.ok && !(r.body.data && r.body.data.state === 'pending')) {
+        dialog.close();
+        await afterChange(d.done);
+        return '';
+      }
+      // 바로 못 바꾸는 것(사유 · 대표 승인 · 계약금)은 수주 창에서 — 잔금 · 팩토리 진행처럼 까닭이 있으면 그 글
+      var code = r.body && r.body.code;
+      if (r.ok || code === 'reason_required') {
+        dialog.close();
+        if (r.ok) await afterChange(TEXT.askRequested);
+        else nextSheet(orderId);
+        return '';
+      }
+      return errText(r);
+    });
+    if (!h) nextSheet(orderId);
+  }
+
+  /** 계약 만들기 — 금액 · 고객을 보여 주고 한 번 묻는다 (D7 「잘못 누르면 취소해야 했다」) */
+  function askOrder(documentId, projectId, totalText) {
+    var p = projectOf(projectId);
+    var who = p && p.customer && p.customer.name ? p.customer.name : '';
+    var total = /^[0-9]+$/.test(String(totalText || '')) ? Number(totalText) : null;
+    var text =
+      TEXT.askOrder +
+      (who ? ' 고객 ' + who + '.' : '') +
+      (total !== null ? ' 금액 ' + Math.round(total).toLocaleString('ko-KR') + '원.' : '');
+    var h = askDialog((p && p.title) || TEXT.askTitle, text, TEXT.askOrderYes, async function (dialog) {
+      dialog.close();
+      await nextOrder(documentId);
+      return '';
+    });
+    if (!h) nextOrder(documentId);
+  }
+
+  /** 제작 시작(계약금 완료) — 할 일 줄에서 바로 묻고 보낸다 (F34) */
+  function askStart(requestId, projectId) {
+    var p = projectOf(projectId);
+    askDialog((p && p.title) || TEXT.askTitle, TEXT.askStart, TEXT.askStartYes, async function (dialog) {
+      var r = await call('POST', '/production-requests/' + encodeURIComponent(requestId) + '/start');
+      if (!r.ok) return errText(r);
+      dialog.close();
+      await afterChange(TEXT.started);
+      return '';
+    });
   }
 
   /** 다음 할 일 — 승인된 견적으로 계약(수주) 만들기. 만든 뒤 목록 · 왼쪽 수를 맞추고 그 수주 창을 연다 */
@@ -2422,8 +2548,15 @@
         nextSheet(el.getAttribute('data-id'));
       return;
     }
-    if (nextAct === 'next-sheet') return nextSheet(el.getAttribute('data-id') || '', el.getAttribute('data-focus') || '');
-    if (nextAct === 'next-order') return nextOrder(el.getAttribute('data-id') || '');
+    if (nextAct === 'next-sheet' || nextAct === 'next-order' || nextAct === 'next-start')
+      return runNext(
+        nextAct,
+        el.getAttribute('data-id') || '',
+        el.getAttribute('data-focus') || '',
+        el.getAttribute('data-next') || '',
+        el.getAttribute('data-project') || '',
+        el.getAttribute('data-total') || ''
+      );
     if (nextAct === 'next-visit-done')
       return doVisit(el.getAttribute('data-for') || '', 'PATCH', { status: 'done' }, TEXT.doneVisitDone);
     var act = el.getAttribute('data-act');

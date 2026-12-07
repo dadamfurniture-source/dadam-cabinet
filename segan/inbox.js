@@ -672,10 +672,16 @@
     }
     if (!PP || typeof PP.runNext !== 'function') return;
     // 설치일 정하기 · 완료 보고 — 수주 창의 그 칸으로 (data-focus, 2026-12-04 4차)
-    if (act === 'next-sheet' && el.getAttribute('data-focus'))
-      PP.runNext(act, el.getAttribute('data-id') || '', el.getAttribute('data-focus'));
-    else if (act === 'next-sheet' || act === 'next-order')
-      PP.runNext(act, el.getAttribute('data-id') || '');
+    // 생산 시작 · 설치로 넘기기 · 계약 만들기 · 제작 시작은 묻는 창 (data-next · data-project · data-total — 2026-12-07 D6 · D7 · F34)
+    if (act === 'next-sheet' || act === 'next-order' || act === 'next-start')
+      PP.runNext(
+        act,
+        el.getAttribute('data-id') || '',
+        el.getAttribute('data-focus') || '',
+        el.getAttribute('data-next') || '',
+        el.getAttribute('data-project') || '',
+        el.getAttribute('data-total') || ''
+      );
     // 보류를 다시 볼 날 — 프로젝트 목록의 그 줄에서 「다시 진행 · 그만둠」 칸을 연다
     if (act === 'status' && typeof PP.openStatus === 'function')
       PP.openStatus(el.getAttribute('data-for') || '');
