@@ -1249,6 +1249,32 @@ describe('상세 — 상태 바꾸기', () => {
     expect(box().querySelector('button[type="submit"]').disabled).toBe(false);
   });
 
+  test('잔금이 남아 막히면(balance_due) 상세를 다시 읽어 서버가 넣은 잔금 줄을 바로 보인다 (2026-12-07 6차 리허설 F19)', async () => {
+    const P3 = '44444444-4444-4444-8444-444444444443';
+    let added = false;
+    const detail = jest.fn(() =>
+      ok(
+        detail1(
+          added
+            ? { payments: [...detail1().payments, { id: P3, stage: 'balance', amount: 777000, due_on: '2026-11-20', paid_on: null }] }
+            : {}
+        )
+      )
+    );
+    const move = jest.fn(() => {
+      added = true;
+      return fail(409, 'balance_due', '잔금 777,000원이 남아 완료로 바꾸지 않았습니다');
+    });
+    await load({ move, detail });
+    await open(O1);
+    const before = detail.mock.calls.length;
+    await pick('in_production');
+    await submit(part('status').querySelector('form'));
+    expect(detail.mock.calls.length).toBeGreaterThan(before);
+    expect(err()).toBe('잔금 777,000원이 남아 완료로 바꾸지 않았습니다');
+    expect(part('pay').querySelector(`[data-id="${P3}"]`)).not.toBeNull();
+  });
+
   test('서버가 막으면 그 글을 그 자리에', async () => {
     await load({ move: () => fail(409, 'conflict', '수금이 남아 완료할 수 없습니다.') });
     await open(O1);
@@ -2085,6 +2111,16 @@ describe('상태 칸 — 뒤로 감춤 · 받은 팩토리가 이끄는 수주 (
     expect(part('status').querySelector('select')).toBeNull();
     expect(part('status').querySelector('button[type="submit"]')).toBeNull();
     expect(part('status').querySelector('[data-od="factory-led"]').textContent).toContain('다담 공장 — 받은 팩토리가 제작 · 설치 단계를 옮깁니다');
+  });
+
+  test('완료한 뒤 — 「설치가 끝나면 …」 대신 끝났다는 글 (2026-12-07 6차 리허설 F30)', async () => {
+    await load({
+      events: () => ok(events1({ status: 'completed', moves: [], factory_led: { name: '다담 공장', work_stage: 'done' } })),
+    });
+    await open(O1);
+    const t = part('status').querySelector('[data-od="factory-led"]').textContent;
+    expect(t).toBe('다담 공장 — 받은 팩토리가 설치를 마쳤고, 이 수주는 완료했습니다.');
+    expect(t).not.toContain('설치가 끝나면');
   });
 
   test('설치를 마친 뒤 — 「완료」만 고를 수 있고 안내가 붙는다', async () => {

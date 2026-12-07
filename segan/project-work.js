@@ -39,7 +39,7 @@
    못 읽으면  칸 안에 서버 글과 「닫기」만 (DB 0065 적용 전이면 「DB 0065 적용 전입니다…」).
    정보      작업자 이름 · 보고 글 · 초대 링크는 화면에만 그린다 — 기기 저장 · 알림 · 주소에 싣지 않는다.
    ============================================================ */
-/* global window, fetch, navigator */
+/* global window, document, fetch, navigator */
 (function () {
   'use strict';
 
@@ -1433,6 +1433,24 @@
     if (W.id !== id) return;
     W.loading = false;
     render();
+  }
+  /**
+   * 고르는 중이 아니면(펼친 줄 · 묻는 칸 · 보내는 중 없음) 다시 읽고 그린다 — 이 창 · 탭으로 돌아올 때.
+   * 작업자가 다른 기기에서 수락해도 칸이 「수락 대기」로 남지 않게 (2026-12-07 6차 리허설 F19). 못 읽으면 지금 것을 둔다
+   */
+  async function refreshQuiet() {
+    var id = W.id;
+    if (!id || !W.host || !W.data || W.loading || W.busy || W.open || W.ask) return;
+    if (!(await read())) return;
+    if (W.id !== id || !W.host || W.busy || W.open || W.ask) return;
+    render();
+  }
+  function onBack() {
+    if (document.visibilityState !== 'hidden' && W.host && W.host.isConnected) refreshQuiet();
+  }
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('visibilitychange', onBack);
+    window.addEventListener('focus', onBack);
   }
   /** 칸을 닫는다 — 읽어 둔 것 · 초대 링크를 버린다 */
   function unmount() {

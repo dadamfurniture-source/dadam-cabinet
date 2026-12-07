@@ -177,6 +177,7 @@
     factoryLedNone: '제작 의뢰',
     factoryLed: ' — 받은 팩토리가 제작 · 설치 단계를 옮깁니다. 진행은 프로젝트 줄에서 볼 수 있고, 설치가 끝나면 여기서 「완료」로 바꿉니다.',
     factoryLedDone: ' — 받은 팩토리가 설치를 마쳤습니다. 잔금을 받았으면 「완료」로 바꿔 주세요.',
+    factoryLedClosed: ' — 받은 팩토리가 설치를 마쳤고, 이 수주는 완료했습니다.',
     movesFail: '바꿀 수 있는 상태를 불러오지 못했습니다. 닫았다가 다시 열어 주세요.',
     moveRequest: '대표가 승인하면 바뀝니다. 그 전까지 수주는 그대로입니다.',
     moveReason: '사유를 적어야 바꿀 수 있습니다.',
@@ -858,7 +859,8 @@
         '</h3><p class="od-now">지금 <b>' +
         esc(STATUS[now] || now || '-') +
         '</b></p><p class="mk-note" data-od="factory-led">' +
-        esc((str(led.name) || TEXT.factoryLedNone) + TEXT.factoryLed) +
+        // 완료한 뒤에는 「설치가 끝나면 …」 대신 끝났다는 글 (2026-12-07 6차 리허설 F30)
+        esc((str(led.name) || TEXT.factoryLedNone) + (now === 'completed' ? TEXT.factoryLedClosed : TEXT.factoryLed)) +
         '</p>'
       );
     return (
@@ -1815,7 +1817,7 @@
         // (2026-12-05 리허설 F19 「수주 창을 닫은 뒤 한 건 창이 불러오는 중에 멈추고 옛 할 일」)
         if (O.after && why !== 'replaced') {
           try {
-            O.after(why);
+            O.after(why, !!O.changed); // changed — 이 창에서 무엇이든 고쳤다 (연 화면이 다시 읽을지 정한다)
           } catch {
             /* 연 화면 일 — 수주 창은 닫혔다 */
           }
@@ -1828,6 +1830,7 @@
   }
   /** 고친 뒤 — 목록과 상세를 다시 읽고 알린다. 목록 숫자와 상관없는 것은 상세만 (detailOnly) */
   async function reload(O, text, detailOnly) {
+    if (O) O.changed = true;
     if (!detailOnly && (await refresh())) render();
     if (J.open !== O) return;
     await loadDetail(O);
@@ -2109,6 +2112,11 @@
         if (m.reason_required) body.reason = reason;
         var r = await call('PATCH', sub(O), body);
         if (J.open !== O) return;
+        // 잔금이 남아 막혔으면 서버가 잔금 줄을 넣었다 — 수금 칸을 다시 읽어 바로 보이게 (2026-12-07 6차 리허설 F19)
+        if (!r.ok && r.body && r.body.code === 'balance_due') {
+          await reload(O, '', true);
+          if (J.open !== O) return;
+        }
         if (!r.ok) return fail(errText(r));
         var label = str(m.label) || STATUS[m.to];
         var asked = !!(r.body.data && r.body.data.state === 'pending');
