@@ -171,6 +171,13 @@ test('견적 — 답을 기다림(며칠째 · 본 횟수) · 기한 지남 · �
     allowed: true,
     act: { kind: 'order', document_id: Q },
   });
+  // 고객 금액이 있으면 확인 창이 적도록 싣는다 (2026-12-07 6차 리허설 D7) — 없거나 숫자가 아니면 싣지 않는다
+  assert.deepEqual(next({ ...approved, quote: { ...approved.quote, total: 1381380 } }, staff).act, {
+    kind: 'order',
+    document_id: Q,
+    total: 1381380,
+  });
+  assert.deepEqual(next({ ...approved, quote: { ...approved.quote, total: null } }, staff).act, { kind: 'order', document_id: Q });
   // 그 확인서의 수주가 취소됐다 — 문서 하나에 수주 하나라 다시 못 만든다
   assert.deepEqual(brief({ ...approved, dead_order: true }), ['order_dead', 'p-contract', true, false]);
   // 반려 — 설계를 고쳐 다시

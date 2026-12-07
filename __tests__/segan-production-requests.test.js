@@ -1809,6 +1809,26 @@ describe('팩토리 — 받은 의뢰의 진행 단계 · 고객 · 완료 보�
     expect(fbox().textContent).not.toContain('deposit_required');
   });
 
+  test('잔금이 남아 옮기지 않았으면(order_reason balance_due) 그 뜻을 적는다 — 「알려 주세요」가 아니다 (2026-12-07 6차 리허설)', async () => {
+    await loadF({
+      factory: () => items([acceptedOffer()]),
+      stage: (body, id) =>
+        ok({
+          request_id: id,
+          work_stage: body.stage,
+          order_synced: false,
+          order_reason: 'balance_due',
+        }),
+    });
+    await click(button(row(), '생산 시작'));
+    await click(button(row().querySelector('[data-form="stage"]'), '생산 시작'));
+    await until(() => fbox().textContent.includes('생산을 시작했습니다.'));
+    const msg = row().querySelector('.me-pt-msg[role="status"]').textContent;
+    expect(msg).toContain('잔금이 남아 영업 사원 수주는 「설치 중」에 둡니다. 영업 사원이 잔금을 받으면 완료로 바꿉니다.');
+    expect(msg).not.toContain('옮기지 못했습니다');
+    expect(fbox().textContent).not.toContain('balance_due');
+  });
+
   test('409 — 서버 글을 그 줄에, 목록을 다시 읽는다', async () => {
     const calls = await loadF({
       factory: () => items([acceptedOffer()]),

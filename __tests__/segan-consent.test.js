@@ -154,7 +154,8 @@ describe('칸', () => {
     const notes = [...document.querySelectorAll('.sgc-note')].map((n) => n.textContent);
     expect(notes[0]).toContain('본사 담당자가 사진과 결과를 직접 확인합니다');
     expect(notes[0]).toContain('동의하지 않아도 SEGAN 은 똑같이 씁니다');
-    expect(notes[0]).toContain('언제든 끕니다');
+    expect(notes[0]).toContain('마이페이지 설정에서 언제든 끕니다');
+    expect(notes[0]).not.toContain('연출컷마다'); // 2026-12-07 — 끄는 곳은 마이페이지 설정 한 곳
     const links = [...document.querySelectorAll('.sgc-link')].map((a) => [
       a.textContent,
       a.getAttribute('href'),

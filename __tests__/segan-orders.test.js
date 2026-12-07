@@ -1283,6 +1283,28 @@ describe('상세 — 수금 일정', () => {
     expect(err()).toBe('');
   });
 
+  test('넣는 동안 단추는 「적는 중」으로 막는다 — 다시 눌러도 한 번만 (2026-12-07 6차 리허설)', async () => {
+    let done;
+    const pay = jest.fn(() => new Promise((res) => (done = () => res(ok({ id: P2 })))));
+    await load({ pay });
+    await open(O1);
+    const form = () => part('pay').querySelector('form');
+    const btn = () => form().querySelector('button[type="submit"]');
+    form().elements.amount.value = '2000000';
+    form().elements.due_on.value = '2026-11-20';
+    await submit(form());
+    expect(btn().textContent).toBe('적는 중');
+    expect(btn().disabled).toBe(true);
+    expect(btn().getAttribute('aria-busy')).toBe('true');
+    await submit(form());
+    expect(pay).toHaveBeenCalledTimes(1);
+    done();
+    await flush();
+    expect(note()).toBe('수금 일정을 넣었습니다.');
+    expect(btn().textContent).toBe('일정 넣기');
+    expect(btn().disabled).toBe(false);
+  });
+
   test('받음 = 오늘 날짜로 PATCH · 되돌리기 = null', async () => {
     const pay = jest.fn(() => ok({ id: P2 }));
     await load({ pay });
