@@ -37,7 +37,7 @@ export const STAGE_UPLOADS_MAX = 30;
 export const UPLOAD_LABEL = '올린 사진';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const dbPending = () => {
+export const dbPending = () => {
   const err = new ConflictError('DB 0083 적용 전입니다 — 사진 올리기는 적용 뒤에 됩니다');
   err.code = 'db_pending';
   return err;
@@ -114,6 +114,40 @@ export async function stageUploads(env, { company, role, user, projectId, stage 
   };
 }
 
+/**
+ * 단계 사진 한 장을 넣는다 — 버킷에 올리고 project_files 줄을 넣는다 (올리기 길 · 연출컷 잇기 길이 같이 쓴다).
+ * 받는 쪽이 미리 본다: mime 은 'image/jpeg' | 'image/png' 뿐(버킷 · 경로 제약), 크기는 PHOTO_MAX_BYTES 까지, 단계 한도.
+ * note 는 줄에 적는 출처 표시 (없으면 넣지 않는다 — DB 는 200자까지). 줄을 못 넣으면 올린 파일을 치운다.
+ * 표 · 버킷이 아직 없으면 409 db_pending.
+ * @returns {Promise<{ row: object, path: string }>}
+ */
+export async function putStagePhoto(env, { companyId, projectId, stage, bytes, mime, userId, note = null }) {
+  const path = `${companyId}/${projectId}/${crypto.randomUUID()}.${mime === 'image/png' ? 'png' : 'jpg'}`;
+  try {
+    await uploadObject(env, FILES_BUCKET, path, bytes, mime);
+  } catch (e) {
+    if (isMissingBucket(e)) throw dbPending();
+    throw e;
+  }
+  let row;
+  try {
+    row = await insertOne(env, 'project_files', {
+      company_id: companyId,
+      project_id: projectId,
+      stage,
+      path,
+      created_by: userId,
+      ...(note ? { note } : {}),
+    });
+  } catch (e) {
+    // 줄을 못 넣었으면 올린 파일을 치운다 (주인 없는 파일을 남기지 않는다)
+    await removeObjects(env, FILES_BUCKET, [path]).catch(() => {});
+    if (isMissingRelation(e)) throw dbPending();
+    throw e;
+  }
+  return { row, path };
+}
+
 /** POST /company/projects/:id/stages/:key/photos — 본문 = 사진 */
 export async function addProjectPhoto(env, { user, params, request }) {
   const stage = params && params.key;
@@ -137,28 +171,14 @@ export async function addProjectPhoto(env, { user, params, request }) {
     throw err;
   }
 
-  const path = `${company.id}/${project.id}/${crypto.randomUUID()}.${img.mime === 'image/png' ? 'png' : 'jpg'}`;
-  try {
-    await uploadObject(env, FILES_BUCKET, path, bytes, img.mime);
-  } catch (e) {
-    if (isMissingBucket(e)) throw dbPending();
-    throw e;
-  }
-  let row;
-  try {
-    row = await insertOne(env, 'project_files', {
-      company_id: company.id,
-      project_id: project.id,
-      stage,
-      path,
-      created_by: user.id,
-    });
-  } catch (e) {
-    // 줄을 못 넣었으면 올린 파일을 치운다 (주인 없는 파일을 남기지 않는다)
-    await removeObjects(env, FILES_BUCKET, [path]).catch(() => {});
-    if (isMissingRelation(e)) throw dbPending();
-    throw e;
-  }
+  const { row, path } = await putStagePhoto(env, {
+    companyId: company.id,
+    projectId: project.id,
+    stage,
+    bytes,
+    mime: img.mime,
+    userId: user.id,
+  });
   let url = null;
   try {
     url = (await createSignedUrls(env, FILES_BUCKET, [path])).get(path) || null;
