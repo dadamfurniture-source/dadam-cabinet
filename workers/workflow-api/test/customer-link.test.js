@@ -10,10 +10,15 @@
  *   5) 확인서 — 공개 확인서와 같은 본문 · PIN · 잠금 · 답 (알림 · 일지 그대로)
  *   6) 설치 날 — 「이 날 좋아요」 · 「바꿔 주세요」 (업체 알림 그대로)
  *   7) 실측 알림 — 잡힘 · 바뀜 · 갈 사람 · 내일 실측(하루 한 번, :d-1)
+ *   8) 주소 다시 보기 (2026-12-07) — 시크릿이 있으면 같은 링크는 늘 같은 주소(관리 권한자에게만), 없으면 지금과 같다,
+ *      시크릿 전에 만든 링크는 열리되 다시 보기 없음, 권한 없는 사람 · 다른 업체에 주소가 나가지 않는다
+ *   9) 확인서 발행 응답 customer_link — created → live(같은 주소) · legacy · pending, 발행은 언제나 된다
+ *   10) 확인서 기한 — 고객 링크로 보기는 기한이 지나도, 승인은 기한 안에만 · 회수 · 밀린 판 · PIN 은 그대로
  * 가짜 Supabase 는 test/helpers/distribution-fake.js. 시험 데이터는 모두 가짜다.
  */
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import worker from '../src/worker.js';
 import { clearHqCompanyCache } from '../src/supabase.js';
 import { clearAdminCache } from '../src/reports/admin.js';
@@ -27,7 +32,13 @@ import {
 } from '../src/customer-link.js';
 import { runMeasureReminder, isMeasureRemindTime, MEASURE_REMIND_UTC } from '../src/company-project-visits.js';
 import { buildMessage, isValidMessage, NOTIFICATION_KINDS } from '../src/push/messages.js';
-import { hashAccessPin, hashCustomerLinkToken } from '../src/share.js';
+import {
+  CUSTOMER_LINK_SECRET_MIN,
+  deriveCustomerLinkToken,
+  hashAccessPin,
+  hashCustomerLinkToken,
+  hashShareToken,
+} from '../src/share.js';
 import { sha256Hex } from '../src/util/hash.js';
 import { ENV, createFake, callWorker, withFetch } from './helpers/distribution-fake.js';
 
@@ -227,7 +238,8 @@ test('만들기 — 주소는 fragment 로 한 번, DB 에는 64자 해시만 ·
   const fake = await fakeOf();
   const r = await call(fake, 'POST', `/company/projects/${P1}/customer-link`, OWNER, {});
   assert.equal(r.status, 201);
-  assert.deepEqual(Object.keys(r.json.data).sort(), ['created_at', 'url']);
+  assert.deepEqual(Object.keys(r.json.data).sort(), ['created_at', 'reshow', 'url']);
+  assert.equal(r.json.data.reshow, false, '시크릿이 없으면 주소는 이 한 번만 보인다');
   assert.match(r.json.data.url, /^https:\/\/dadam\.test\/segan\/customer\.html#t=[A-Za-z0-9_-]{43}$/);
   const token = tokenOf(r.json.data.url);
   const [row] = fake.db.project_customer_links;
@@ -267,7 +279,7 @@ test('누가 — 담당자 아닌 직원 403, 남의 업체 · 휴지통 프로�
   assert.equal(got.status, 200);
   assert.equal(got.json.data.ready, true);
   assert.equal(got.json.data.can_manage, false);
-  assert.deepEqual(Object.keys(got.json.data.live).sort(), ['created_at', 'created_by_name', 'last_opened_at']);
+  assert.deepEqual(Object.keys(got.json.data.live).sort(), ['created_at', 'created_by_name', 'last_opened_at', 'reshow']);
   assert.equal(got.json.data.live.created_by_name, '가대표');
   assert.equal(got.json.data.live.last_opened_at, null);
   assert.ok(!JSON.stringify(got.json).includes(token));
@@ -628,4 +640,352 @@ test('고객 앱 알림 — 앱 계정이 있는 고객에게만, 업체 없이 
   assert.equal(await withFetch(fake, () => notifyCustomer(ENV, { projectId: P1, change: 'nope', refId: DOC1 })), false);
   assert.equal(await withFetch(fake, () => notifyCustomer(ENV, { projectId: P1, change: 'install', at: '2026-12-10T01:00:00Z', refId: S1, dedupeSuffix: 'set' })), true);
   assert.match(outbox(fake, 'customer_update').at(-1).body, /설치 날은 12\.10\(목\) 10:00입니다/);
+});
+
+// ── 8) 주소 다시 보기 (2026-12-07 대표님 「같은 주소를 언제든 다시 복사」 — DB 변경 없음, 워커 시크릿 CUSTOMER_LINK_SECRET) ──
+//   시험의 시크릿은 가짜 값이다 (실제 값과 무관).
+
+const SECRET = 'fake-test-only-customer-link-secret-0123456789';
+const SECRET2 = 'fake-test-only-another-link-secret-9876543210';
+
+/** 시크릿을 넣고 fn 을 돌린 뒤 꼭 뺀다 (다른 시험은 시크릿 없는 env 다) */
+async function withSecret(fn, secret = SECRET) {
+  ENV.CUSTOMER_LINK_SECRET = secret;
+  try {
+    return await fn();
+  } finally {
+    delete ENV.CUSTOMER_LINK_SECRET;
+  }
+}
+const getLink = (fake, user, project = P1) => call(fake, 'GET', `/company/projects/${project}/customer-link`, user);
+const linkRows = (fake, project) => fake.db.project_customer_links.filter((l) => !project || l.project_id === project);
+const linkInserts = (fake) => fake.calls.filter((c) => c.method === 'POST' && c.table === 'project_customer_links');
+
+test('deriveCustomerLinkToken — HMAC-SHA256(시크릿, 링크 id): 같은 id 는 같은 토큰, id · 시크릿이 다르면 다른 토큰, 시크릿 없음 · 짧음 · UUID 아님은 null', async () => {
+  const id = rid(901);
+  const env = { CUSTOMER_LINK_SECRET: SECRET };
+  const t = await deriveCustomerLinkToken(env, id);
+  assert.match(t, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(t, createHmac('sha256', SECRET).update(`customer-link/v1:${id}`).digest('base64url'));
+  assert.equal(await deriveCustomerLinkToken(env, id), t);
+  assert.equal(await deriveCustomerLinkToken(env, id.toUpperCase()), t);
+  assert.notEqual(await deriveCustomerLinkToken(env, rid(902)), t);
+  assert.notEqual(await deriveCustomerLinkToken({ CUSTOMER_LINK_SECRET: SECRET2 }, id), t);
+  assert.equal(await deriveCustomerLinkToken({}, id), null);
+  assert.equal(await deriveCustomerLinkToken({ CUSTOMER_LINK_SECRET: '' }, id), null);
+  assert.equal(await deriveCustomerLinkToken({ CUSTOMER_LINK_SECRET: 'x'.repeat(CUSTOMER_LINK_SECRET_MIN - 1) }, id), null);
+  assert.equal(await deriveCustomerLinkToken(env, 'not-a-uuid'), null);
+  assert.equal(await deriveCustomerLinkToken(env, null), null);
+});
+
+test('다시 보기 — 같은 링크를 몇 번 읽어도 만들 때와 같은 주소, DB 에는 해시만 · 새 링크를 만들면 주소가 바뀐다', async () => {
+  await withSecret(async () => {
+    const fake = await fakeOf();
+    const made = await call(fake, 'POST', `/company/projects/${P1}/customer-link`, OWNER, {});
+    assert.equal(made.status, 201);
+    assert.deepEqual(Object.keys(made.json.data).sort(), ['created_at', 'reshow', 'url']);
+    assert.equal(made.json.data.reshow, true);
+    const url = made.json.data.url;
+    assert.match(url, /^https:\/\/dadam\.test\/segan\/customer\.html#t=[A-Za-z0-9_-]{43}$/);
+    const [row] = linkRows(fake);
+    // 토큰은 그 줄의 id 에서 셈한 것 — DB 에는 해시만
+    assert.equal(tokenOf(url), await deriveCustomerLinkToken(ENV, row.id));
+    assert.equal(row.token_hash, await hashCustomerLinkToken(ENV, tokenOf(url)));
+    assert.ok(!JSON.stringify(fake.db).includes(tokenOf(url)), '평문 토큰은 DB 어디에도 없다');
+
+    const a = await getLink(fake, OWNER);
+    const b = await getLink(fake, OWNER);
+    const c = await getLink(fake, STAFF); // 담당자
+    for (const r of [a, b, c]) {
+      assert.equal(r.status, 200);
+      assert.equal(r.headers.get('Cache-Control'), 'no-store, private');
+      assert.equal(r.json.data.can_manage, true);
+      assert.deepEqual(Object.keys(r.json.data.live).sort(), ['created_at', 'created_by_name', 'last_opened_at', 'reshow', 'url']);
+      assert.equal(r.json.data.live.reshow, true);
+      assert.equal(r.json.data.live.url, url);
+    }
+    assert.equal((await call(fake, 'POST', '/public/project', null, { token: tokenOf(url) })).status, 200);
+    // 읽기만으로는 아무것도 쓰지 않는다 (연 때 적기는 고객이 열 때만)
+    assert.equal(linkInserts(fake).length, 1);
+    assert.ok(fake.calls.every((x) => !String(x.query || '').includes(tokenOf(url))), '토큰은 DB 요청 주소에 실리지 않는다');
+
+    // 새 링크 — 앞 링크는 닫히고 주소가 바뀐다, 다시 보기는 새 주소
+    const next = await call(fake, 'POST', `/company/projects/${P1}/customer-link`, OWNER, {});
+    assert.notEqual(next.json.data.url, url);
+    assert.equal((await getLink(fake, OWNER)).json.data.live.url, next.json.data.url);
+    assert.equal((await call(fake, 'POST', '/public/project', null, { token: tokenOf(url) })).status, 404);
+    // 닫으면 다시 볼 것이 없다
+    await call(fake, 'POST', `/company/projects/${P1}/customer-link/close`, OWNER, {});
+    assert.deepEqual((await getLink(fake, OWNER)).json.data, { ready: true, live: null, can_manage: true });
+  });
+});
+
+test('다시 보기 — 관리 권한이 없는 직원 · 다른 업체 · 로그인 없는 요청에는 주소가 나가지 않는다', async () => {
+  await withSecret(async () => {
+    const fake = await fakeOf();
+    const token = await newLink(fake, OWNER, P1);
+    const token2 = await newLink(fake, OWNER, P2);
+    const leaks = (r) => [token, token2].some((t) => JSON.stringify(r.json).includes(t));
+
+    // 담당자 아닌 직원 — 링크가 있는 것 · 다시 보여 줄 수 있는 링크인 것만 안다
+    const staff = await getLink(fake, STAFF2);
+    assert.equal(staff.status, 200);
+    assert.equal(staff.json.data.can_manage, false);
+    assert.deepEqual(Object.keys(staff.json.data.live).sort(), ['created_at', 'created_by_name', 'last_opened_at', 'reshow']);
+    assert.equal(staff.json.data.live.reshow, true);
+    assert.equal(leaks(staff), false);
+    assert.ok(!JSON.stringify(staff.json).includes(linkRows(fake, P1)[0].token_hash));
+    // P1 의 담당자는 P2 의 담당자가 아니다
+    const other = await getLink(fake, STAFF, P2);
+    assert.equal(other.json.data.can_manage, false);
+    assert.equal('url' in other.json.data.live, false);
+    assert.equal(leaks(other), false);
+    // 다른 업체 — 프로젝트가 있는지도 모른다
+    const b = await getLink(fake, OWNER_B);
+    assert.equal(b.status, 404);
+    assert.equal(leaks(b), false);
+    // 로그인 없음
+    const anon = await getLink(fake, null);
+    assert.equal(anon.status, 401);
+    assert.equal(leaks(anon), false);
+    // 휴지통에 넣은 프로젝트 — 대표에게도 404
+    fake.db.projects.find((p) => p.id === P1).trashed_at = '2026-12-04T00:00:00Z';
+    const trashed = await getLink(fake, OWNER);
+    assert.equal(trashed.status, 404);
+    assert.equal(leaks(trashed), false);
+  });
+});
+
+test('시크릿이 없으면(짧아도) 지금과 같다 — 무작위 토큰, 주소는 만들 때 한 번만, id 는 DB 가 정한다', async () => {
+  for (const secret of [undefined, 'short-secret']) {
+    const run = async () => {
+      const fake = await fakeOf();
+      const made = await call(fake, 'POST', `/company/projects/${P1}/customer-link`, OWNER, {});
+      assert.equal(made.status, 201);
+      assert.equal(made.json.data.reshow, false);
+      const token = tokenOf(made.json.data.url);
+      assert.match(token, /^[A-Za-z0-9_-]{43}$/);
+      // 넣는 줄에 id 를 싣지 않는다 (예전 그대로)
+      assert.equal('id' in linkInserts(fake)[0].body, false);
+      const got = await getLink(fake, OWNER);
+      assert.deepEqual(Object.keys(got.json.data.live).sort(), ['created_at', 'created_by_name', 'last_opened_at', 'reshow']);
+      assert.equal(got.json.data.live.reshow, false);
+      assert.ok(!JSON.stringify(got.json).includes(token));
+      assert.equal((await call(fake, 'POST', '/public/project', null, { token })).status, 200);
+      // 다시 만들면 다른 무작위 토큰
+      assert.notEqual(await newLink(fake), token);
+    };
+    if (secret === undefined) await run();
+    else await withSecret(run, secret);
+  }
+});
+
+test('옛 링크 — 시크릿을 넣기 전에 만든 링크(시크릿이 바뀐 링크)는 계속 열리지만 다시 보여 주지 않는다, 새 링크 한 번 뒤부터 보인다', async () => {
+  const fake = await fakeOf();
+  const old = await newLink(fake); // 시크릿 없이 만든 무작위 토큰
+  await withSecret(async () => {
+    const got = await getLink(fake, OWNER);
+    assert.equal(got.json.data.live.reshow, false);
+    assert.equal('url' in got.json.data.live, false);
+    assert.ok(!JSON.stringify(got.json).includes(old));
+    assert.equal((await call(fake, 'POST', '/public/project', null, { token: old })).status, 200, '옛 링크는 그대로 열린다');
+    // 읽는 것만으로 옛 링크를 닫거나 바꾸지 않는다
+    assert.equal(linkRows(fake).length, 1);
+    assert.equal(linkRows(fake)[0].closed_at || null, null);
+    const made = await call(fake, 'POST', `/company/projects/${P1}/customer-link`, OWNER, {});
+    assert.equal(made.json.data.reshow, true);
+    assert.equal((await getLink(fake, OWNER)).json.data.live.url, made.json.data.url);
+  });
+  // 시크릿이 바뀌면 그 전에 만든 링크는 옛 링크와 같다 (열리지만 다시 보여 주지 않는다)
+  const url = (await getLink(fake, OWNER)).json.data.live.url;
+  assert.equal(url, undefined, '시크릿이 없으면 주소 없음');
+  await withSecret(async () => {
+    const got = await getLink(fake, OWNER);
+    assert.equal(got.json.data.live.reshow, false);
+    assert.equal('url' in got.json.data.live, false);
+    assert.equal(linkRows(fake).filter((l) => !l.closed_at).length, 1);
+  }, SECRET2);
+});
+
+// ── 9) 확인서 발행 응답의 customer_link ───────────────────────
+
+const HQ = cid(9);
+const D4 = rid(24); // P2 의 설계 — 확인서를 내 본다
+const D_FREE = rid(25); // 프로젝트에 묶이지 않은 설계
+const SNAP4 = rid(34);
+const SNAP_FREE = rid(35);
+
+async function issueFake(opts = {}, fakeOpts = {}) {
+  const t = await tables(opts);
+  t.companies.push({ id: HQ, kind: 'hq', name: '다담 공장', plan: null, status: 'active' });
+  t.designs.push(
+    { id: D4, company_id: A, project_id: P2, user_id: OWNER, name: '새 주방' },
+    { id: D_FREE, company_id: A, project_id: null, user_id: OWNER, name: '묶이지 않은 설계' }
+  );
+  t.design_snapshots.push(
+    { ...snapshot, id: SNAP4, design_id: D4, design_title: '새 주방' },
+    { ...snapshot, id: SNAP_FREE, design_id: D_FREE, design_title: '묶이지 않은 설계' }
+  );
+  for (const k of ['design_renders', 'project_measures', 'materials', 'company_settings', 'work_reports']) t[k] = [];
+  return createFake({ tables: t, nowMs: Date.parse('2026-12-04T03:00:00Z'), ...fakeOpts });
+}
+const issue = (fake, user = OWNER, snap = SNAP4) =>
+  call(fake, 'POST', `/snapshots/${snap}/documents`, user, { doc_type: 'customer_confirmation' });
+
+test('확인서 발행 — 고객 링크가 없으면 만들고(created) 두 번 내도 같은 주소(live), share_url 은 판마다 그대로 나간다', async () => {
+  await withSecret(async () => {
+    const fake = await issueFake();
+    // 담당자가 아닌 직원이 내도 주소를 받는다 (2026-12-07 「발행한 직원에게도 주소를 보여 준다」)
+    const first = await issue(fake, STAFF2);
+    assert.equal(first.status, 201, first.json && first.json.message);
+    assert.deepEqual(Object.keys(first.json.data.customer_link).sort(), ['status', 'url']);
+    assert.equal(first.json.data.customer_link.status, 'created');
+    const url = first.json.data.customer_link.url;
+    assert.match(url, /^https:\/\/dadam\.test\/segan\/customer\.html#t=[A-Za-z0-9_-]{43}$/);
+    assert.match(first.json.data.share_url, /^https:\/\/dadam\.test\/confirm\.html#t=[A-Za-z0-9_-]{43}$/);
+    const [row] = linkRows(fake, P2);
+    assert.equal(row.created_by, STAFF2);
+    assert.equal(row.company_id, A);
+    assert.deepEqual(events(fake, 'customer_link_created').map((e) => [e.actor_user_id, e.payload]), [[STAFF2, { replaced: false, via: 'issue' }]]);
+    assert.ok(!JSON.stringify(fake.db).includes(tokenOf(url)), '평문 토큰은 DB 어디에도 없다');
+
+    const second = await issue(fake, OWNER);
+    assert.equal(second.status, 201, second.json && second.json.message);
+    assert.equal(second.json.data.rev, first.json.data.rev + 1);
+    assert.deepEqual(second.json.data.customer_link, { status: 'live', url });
+    assert.notEqual(second.json.data.share_url, first.json.data.share_url);
+    assert.equal(linkRows(fake, P2).length, 1, '링크는 하나 그대로');
+    assert.equal(events(fake, 'customer_link_created').length, 1);
+    // 프로젝트 「고객 링크」 칸에서 다시 보는 주소와 같고, 그 주소로 고객 화면이 열린다 (새 판 확인서가 보인다)
+    assert.equal((await getLink(fake, OWNER, P2)).json.data.live.url, url);
+    const pub = await call(fake, 'POST', '/public/project', null, { token: tokenOf(url) });
+    assert.equal(pub.status, 200);
+    assert.ok(pub.json.data.confirmations.some((c) => c.id === second.json.data.document_id));
+    assert.ok(!pub.json.data.confirmations.some((c) => c.id === first.json.data.document_id), '밀린 판은 목록에 없다');
+  });
+});
+
+test('확인서 발행 — 옛 링크는 legacy(주소 없음 · 닫지 않는다), 알려 줄 것이 없으면 pending, 어느 쪽이든 발행은 된다', async () => {
+  // 시크릿을 넣기 전에 만든 링크가 살아 있다 → legacy. 그 링크는 그대로 열린다
+  {
+    const fake = await issueFake();
+    const old = await newLink(fake, OWNER, P2);
+    await withSecret(async () => {
+      const r = await issue(fake);
+      assert.equal(r.status, 201, r.json && r.json.message);
+      assert.deepEqual(r.json.data.customer_link, { status: 'legacy', url: null });
+      assert.ok(r.json.data.share_url);
+      assert.equal(linkRows(fake, P2).length, 1);
+      assert.equal(linkRows(fake, P2)[0].closed_at || null, null);
+      assert.equal((await call(fake, 'POST', '/public/project', null, { token: old })).status, 200);
+    });
+    // 시크릿이 없을 때도 살아 있는 링크는 legacy
+    assert.deepEqual((await issue(fake)).json.data.customer_link, { status: 'legacy', url: null });
+  }
+  // 시크릿이 없고 링크도 없다 → 만들지 않는다 (예전 그대로 확인서 주소만)
+  {
+    const fake = await issueFake();
+    const r = await issue(fake);
+    assert.equal(r.status, 201);
+    assert.deepEqual(r.json.data.customer_link, { status: 'pending', url: null, reason: 'no_secret' });
+    assert.ok(r.json.data.share_url);
+    assert.equal(linkRows(fake).length, 0);
+    assert.equal(events(fake, 'customer_link_created').length, 0);
+  }
+  await withSecret(async () => {
+    // 프로젝트에 묶이지 않은 설계
+    const free = await issueFake();
+    const r1 = await issue(free, OWNER, SNAP_FREE);
+    assert.equal(r1.status, 201, r1.json && r1.json.message);
+    assert.deepEqual(r1.json.data.customer_link, { status: 'pending', url: null, reason: 'no_project' });
+    // 휴지통에 넣은 프로젝트
+    const trashed = await issueFake();
+    trashed.db.projects.find((p) => p.id === P2).trashed_at = '2026-12-04T00:00:00Z';
+    assert.deepEqual((await issue(trashed)).json.data.customer_link, { status: 'pending', url: null, reason: 'no_project' });
+    assert.equal(linkRows(trashed).length, 0);
+    // DB 0099 전
+    const before0099 = await issueFake({ links: false });
+    const r2 = await issue(before0099);
+    assert.equal(r2.status, 201, r2.json && r2.json.message);
+    assert.deepEqual(r2.json.data.customer_link, { status: 'pending', url: null, reason: 'db_pending' });
+    // 링크 표 읽기 · 넣기가 실패해도 확인서는 나간다
+    for (const failOn of ['GET', 'POST']) {
+      const broken = await issueFake({}, {
+        before: (method, table) =>
+          table === 'project_customer_links' && method === failOn
+            ? new Response(JSON.stringify({ code: 'XX000', message: 'boom' }), { status: 500, headers: { 'Content-Type': 'application/json' } })
+            : null,
+      });
+      const r3 = await issue(broken);
+      assert.equal(r3.status, 201, r3.json && r3.json.message);
+      assert.deepEqual(r3.json.data.customer_link, { status: 'pending', url: null, reason: 'failed' });
+      assert.ok(r3.json.data.share_url);
+      assert.equal(broken.db.design_documents.filter((d) => d.design_id === D4).length, 1);
+      assert.equal(linkRows(broken).length, 0);
+    }
+  });
+});
+
+// ── 10) 확인서 기한 (2026-12-07 대표님 결정 12 「고객 링크가 살아 있는 동안 보기 · 인쇄는 계속, 승인은 지금처럼 14일 안에만」) ──
+//   기한은 실제 시계로 본다 — 시험은 아주 옛 날(PAST) · 아주 먼 날(FAR)만 써서 날짜가 바뀌어도 같다.
+
+const PAST = '2020-01-01T00:00:00.000Z';
+
+test('기한 지난 확인서 — 고객 링크로 열면 보이고(인쇄), 승인은 막힌다 · 회수 · 밀린 판 · PIN 은 그대로 · 확인서 주소로는 예전처럼 410', async () => {
+  const fake = await fakeOf();
+  const SHARE = 'S'.repeat(43);
+  const doc = (id) => fake.db.design_documents.find((x) => x.id === id);
+  Object.assign(doc(DOC1), { expires_at: PAST, share_token_hash: await hashShareToken(ENV, SHARE) });
+  doc(DOC_PIN).expires_at = PAST;
+  doc(DOC_OLD).expires_at = PAST;
+  const token = await newLink(fake);
+  const view = `/public/project/confirmations/${DOC1}`;
+
+  // 목록에는 「기한 지남」으로 보인다 — 열면 본문이 온다
+  const list = await call(fake, 'POST', '/public/project', null, { token });
+  assert.equal(list.json.data.confirmations.find((c) => c.id === DOC1).status, 'expired');
+  const open = await call(fake, 'POST', view, null, { token });
+  assert.equal(open.status, 200, open.json && open.json.message);
+  assert.match(open.json.data.html, /설계 확인서/);
+  assert.equal(open.json.data.expires_at, PAST);
+  assert.equal(open.json.data.decision, null);
+  assert.equal(doc(DOC1).view_count, 1);
+
+  // 승인은 기한 안에만 — 410, 아무것도 적지 않는다
+  const dec = await call(fake, 'POST', `${view}/decide`, null, { token, decision: 'approved', signer_name: '고객' });
+  assert.equal(dec.status, 410);
+  assert.match(dec.json.message, /유효기간이 지났습니다/);
+  assert.equal(doc(DOC1).decision || null, null);
+  assert.equal(events(fake, 'quote_approved').length, 0);
+  assert.equal(outbox(fake, 'confirmation_decided').length, 0);
+
+  // 확인서 주소(confirm.html — 판마다 다른 링크)로는 예전처럼 기한이 지나면 410
+  const shared = await callWorker(worker, fake, '/public/confirm', null, { headers: { 'X-Share-Token': SHARE } });
+  assert.equal(shared.status, 410);
+  // 고객 앱 「내 프로젝트」 길도 예전 그대로 (이번 결정은 고객 링크만)
+  const ME = uid(91);
+  fake.db.customers.find((c) => c.id === CUS).user_id = ME;
+  assert.equal((await call(fake, 'POST', `/me/confirmations/${DOC1}`, ME, {})).status, 410);
+
+  // PIN 은 그대로 — 기한이 지나도 번호 없이는 못 본다
+  assert.equal((await call(fake, 'POST', `/public/project/confirmations/${DOC_PIN}`, null, { token })).status, 401);
+  assert.equal((await call(fake, 'POST', `/public/project/confirmations/${DOC_PIN}`, null, { token, pin: '0000' })).status, 401);
+  assert.equal((await call(fake, 'POST', `/public/project/confirmations/${DOC_PIN}`, null, { token, pin: '4321' })).status, 200);
+  // 새 판에 밀린 것 · 거둔 것은 기한과 상관없이 410
+  assert.equal((await call(fake, 'POST', `/public/project/confirmations/${DOC_OLD}`, null, { token })).status, 410);
+  doc(DOC1).status = 'revoked';
+  assert.equal((await call(fake, 'POST', view, null, { token })).status, 410);
+  doc(DOC1).status = 'viewed';
+  // 링크를 닫으면 보기도 끝난다
+  await call(fake, 'POST', `/company/projects/${P1}/customer-link/close`, OWNER, {});
+  assert.equal((await call(fake, 'POST', view, null, { token })).status, 404);
+});
+
+test('기한 안 확인서 — 고객 링크로 보기 · 승인 모두 예전 그대로', async () => {
+  const fake = await fakeOf();
+  const token = await newLink(fake);
+  assert.equal((await call(fake, 'POST', `/public/project/confirmations/${DOC1}`, null, { token })).status, 200);
+  const dec = await call(fake, 'POST', `/public/project/confirmations/${DOC1}/decide`, null, { token, decision: 'approved', signer_name: '고객' });
+  assert.equal(dec.status, 200, dec.json && dec.json.message);
+  assert.equal(fake.db.design_documents.find((x) => x.id === DOC1).decision, 'approved');
 });
