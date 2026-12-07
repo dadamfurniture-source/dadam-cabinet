@@ -206,8 +206,38 @@
     return best;
   }
 
+  /**
+   * 고객 단계 띠 — 서버 steps[{ key, label, done, current }] (상담 · 실측 · 설계 · 확인서 · 계약 · 제작 · 설치 · 완료,
+   * 2026-12-07 대표님 5차 리허설 D3). 서버가 아직 안 주면 예전 6칸(stage)
+   */
+  function customerStepsHtml(steps) {
+    var ok = steps.filter(function (x) {
+      return x && typeof x.key === 'string' && typeof x.label === 'string' && x.label;
+    });
+    if (!ok.length) return '';
+    return (
+      '<ol class="me-steps me-steps--8" aria-label="진행 단계">' +
+      ok
+        .map(function (x) {
+          return (
+            '<li class="me-step' +
+            (x.done === true ? ' me-step--done' : '') +
+            '"' +
+            (x.current === true ? ' aria-current="step"' : '') +
+            '>' +
+            esc(x.label) +
+            '</li>'
+          );
+        })
+        .join('') +
+      '</ol>'
+    );
+  }
+
   /** 단계 6칸 — 지금 단계까지 막대를 채운다 (만들기 탭 단계 막대와 같은 모양) */
-  function stepsHtml(stage) {
+  function stepsHtml(stage, steps) {
+    var fresh = Array.isArray(steps) ? customerStepsHtml(steps) : '';
+    if (fresh) return fresh;
     var at = -1;
     PROJECT_STAGES.forEach(function (s, i) {
       if (s[0] === stage) at = i;
@@ -258,7 +288,7 @@
       '</span>' +
       (status ? '<span class="me-badge">' + esc(status) + '</span>' : '') +
       '</span>' +
-      stepsHtml(p.stage) +
+      stepsHtml(p.stage, p.steps) +
       (facts.length ? '<dl class="me-facts">' + facts.join('') + '</dl>' : '') +
       payBox +
       (window.SeganInstall ? window.SeganInstall.slotHtml(p) : '') +

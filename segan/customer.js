@@ -286,7 +286,12 @@
   function stepsHtml(d) {
     var steps = list(d.steps);
     var p = obj(d.project) || {};
-    if (!steps.length && !p.stage_label) return '';
+    // 「지금」 글 — 띠의 지금 칸과 같게 (서버 steps 가 정본, 2026-12-07 D3). 띠가 없으면 예전 stage_label
+    var cur = steps.filter(function (s) {
+      return s && s.current === true && typeof s.label === 'string' && s.label;
+    })[0];
+    var nowLabel = cur ? cur.label : p.stage_label || '';
+    if (!steps.length && !nowLabel) return '';
     return (
       '<section class="cu-sec" data-cu="steps"><h2 class="cu-h2">' +
       esc(TEXT.steps) +
@@ -311,7 +316,7 @@
             .join('') +
           '</ol>'
         : '') +
-      (p.stage_label ? '<p class="cu-stage">' + esc(TEXT.now) + '<b>' + esc(p.stage_label) + '</b></p>' : '') +
+      (nowLabel ? '<p class="cu-stage">' + esc(TEXT.now) + '<b>' + esc(nowLabel) + '</b></p>' : '') +
       '</section>'
     );
   }

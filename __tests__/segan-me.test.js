@@ -463,6 +463,17 @@ describe('내 프로젝트 — GET /me/projects', () => {
     expect(s.filter((x) => x.done)).toHaveLength(at + 1);
   });
 
+  test('서버 steps 가 있으면 그 여덟 칸 — 상담 · 실측 · 설계 · 확인서 · 계약 · 제작 · 설치 · 완료 (2026-12-07 리허설 D3)', async () => {
+    const K = [['consult', '상담'], ['measure', '실측'], ['design', '설계'], ['confirm', '확인서'], ['contract', '계약'], ['make', '제작'], ['install', '설치'], ['done', '완료']];
+    const stepsIn = K.map(([key, label], i) => ({ key, label, done: i <= 3, current: i === 3 }));
+    await load(ok([project({ stage: 'quote', steps: stepsIn })]));
+    const s = steps(rows()[0]);
+    expect(s.map((x) => x.label)).toEqual(K.map((k) => k[1]));
+    expect(s.findIndex((x) => x.now)).toBe(3);
+    expect(s.filter((x) => x.done)).toHaveLength(4);
+    expect(rows()[0].querySelector('.me-steps').classList.contains('me-steps--8')).toBe(true);
+  });
+
   test('모르는 stage — 채우지 않는다 (짐작하지 않는다)', async () => {
     await load(ok([project({ stage: 'something' })]));
     const s = steps(rows()[0]);
