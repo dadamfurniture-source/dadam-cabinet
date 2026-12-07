@@ -175,6 +175,12 @@ function png(w = 4, h = 3) {
   return u8;
 }
 /** 사진 올리기 — 본문이 바이트라 callWorker 를 쓰지 않는다 */
+/** 완료 보고 본문 — 사진 한 장 (설치 완료 보고는 사진이 있어야 한다, 2026-12-07 리허설 D4) */
+async function withPhoto(fake, extra = {}) {
+  const up = await upload(fake, E_OWNER);
+  return { ...extra, photos: [up.json.data.photo_path] };
+}
+
 async function upload(fake, token, id = REQ) {
   const original = globalThis.fetch;
   globalThis.fetch = fake.fetch;
@@ -401,6 +407,29 @@ test('단계 — DB 0097 전이면 409 db_pending (아무것도 바꾸지 않는
 
 // ── 완료 보고 ──────────────────────────────────────────────────
 
+test('잔금이 남은 영업 사원 수주 — 팩토리 설치 완료 · 완료 보고에도 「설치 중」까지만, 남은 돈만큼 잔금 일정 한 줄 (2026-12-07 리허설 F29 · D1 · D2)', async () => {
+  const fake = fresh();
+  orderRow(fake).contract_amount = 1000000; // 계약금 300,000 받음 → 남은 700,000
+  const r = await stage(fake, E_OWNER, 'installed');
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual([r.json.data.work_stage, r.json.data.order_synced, r.json.data.order_reason, r.json.data.order_status], ['installed', false, 'balance_due', 'delivered']);
+  assert.equal(orderRow(fake).status, 'delivered', '완료로 가지 않는다');
+  const bal = fake.db.order_payments.filter((x) => x.stage === 'balance');
+  assert.equal(bal.length, 1);
+  assert.deepEqual([bal[0].order_id, bal[0].amount, bal[0].paid_on || null], [O1, 700000, null]);
+  // 완료 보고도 — 보고는 남고 수주는 그대로, 잔금 일정은 더 만들지 않는다
+  const rep = await post(fake, `/factory/production-requests/${REQ}/report`, E_OWNER, await withPhoto(fake, { note: '끝' }));
+  assert.equal(rep.status, 201, JSON.stringify(rep.json));
+  assert.deepEqual([rep.json.data.work_stage, rep.json.data.order_synced, rep.json.data.order_reason], ['done', false, 'balance_due']);
+  assert.equal(orderRow(fake).status, 'delivered');
+  assert.equal(fake.db.order_payments.filter((x) => x.stage === 'balance').length, 1);
+  // 잔금을 받으면 영업 사원이 완료로 바꾼다
+  bal[0].paid_on = '2026-12-07';
+  const done = await call(fake, `/orders/${O1}`, M_OWNER, { method: 'PATCH', body: { status: 'completed' } });
+  assert.equal(done.status, 200, JSON.stringify(done.json));
+  assert.equal(orderRow(fake).status, 'completed');
+});
+
 test('완료 보고 — 사진은 영업 사원 수주 경로에, 보고 줄은 영업 사원 수주에 (쓴 팩토리 표시), 수주 완료 · 단계 done', async () => {
   const fake = fresh();
   await stage(fake, E_OWNER, 'shipped');
@@ -452,6 +481,8 @@ test('완료 보고 — 담당자가 아닌 직원 403 · 남의 사진 경로 4
   assert.equal((await upload(fake, E_STAFF2)).status, 403);
   r = await post(fake, `/factory/production-requests/${REQ}/report`, E_OWNER, { photos: [`${E}/${O1}/${xid(1)}.jpg`] });
   assert.equal(r.status, 422);
+  r = await post(fake, `/factory/production-requests/${REQ}/report`, E_OWNER, { note: '끝' });
+  assert.deepEqual([r.status, r.json.code], [422, 'photo_required']);
   assert.equal(fake.db.order_reports.length, 0);
   fake.db.orders = [];
   r = await post(fake, `/factory/production-requests/${REQ}/report`, E_OWNER, {});
@@ -462,7 +493,7 @@ test('완료 보고 — 담당자가 아닌 직원 403 · 남의 사진 경로 4
 test('완료 보고 — 받음(단계 없음)에서 바로 올려도 수주 완료 · 설치 완료 때도 찍힌다, 수주 맞추기가 안 돼도 보고는 남는다', async () => {
   const fake = fresh();
   fake.db.order_events.push({ id: xid(60), company_id: M, order_id: O1, kind: 'revive', state: 'pending' });
-  const r = await post(fake, `/factory/production-requests/${REQ}/report`, E_OWNER, {});
+  const r = await post(fake, `/factory/production-requests/${REQ}/report`, E_OWNER, await withPhoto(fake));
   assert.equal(r.status, 201, JSON.stringify(r.json));
   assert.deepEqual([r.json.data.work_stage, r.json.data.order_synced, r.json.data.order_reason], ['done', false, 'pending_exists']);
   assert.ok(reqRow(fake).installed_at);
@@ -494,7 +525,7 @@ test('팩토리 목록 — 받은 의뢰에 단계 · 갈 단계 · 설치 날(�
   it = (await call(fake, '/factory/production-requests', E_STAFF)).json.data.items[0];
   assert.deepEqual([it.can_stage, it.can_report], [false, true]);
   // 완료 보고 뒤
-  await post(fake, `/factory/production-requests/${REQ}/report`, E_OWNER, {});
+  await post(fake, `/factory/production-requests/${REQ}/report`, E_OWNER, await withPhoto(fake));
   it = (await call(fake, '/factory/production-requests', E_OWNER)).json.data.items[0];
   assert.deepEqual([it.work_stage, it.next_stages, it.can_stage, it.can_report], ['done', [], false, false]);
   assert.equal(it.report.id, fake.db.order_reports[0].id);
@@ -564,7 +595,7 @@ test('프로젝트 줄 — 영업 사원은 팩토리 단계를 글로 (설치 �
   await stage(fake, E_OWNER, 'installed');
   assert.deepEqual(await flow(M_OWNER, P1), ['done', 'factory_report', `order:${O1}`, true]);
   assert.deepEqual(await flow(E_OWNER, PF), ['install', 'stage_report', 'p-make', false]);
-  await post(fake, `/factory/production-requests/${REQ}/report`, E_OWNER, {});
+  await post(fake, `/factory/production-requests/${REQ}/report`, E_OWNER, await withPhoto(fake));
   assert.deepEqual(await flow(M_OWNER, P1), ['done', null, null, null]);
   assert.deepEqual(await flow(E_OWNER, PF), ['done', null, null, null]);
 });

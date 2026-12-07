@@ -32,6 +32,13 @@ export const REPORT_KINDS = Object.freeze(['install_done', 'as_done']);
 export const REPORT_KIND_LABEL = Object.freeze({ install_done: '설치 완료', as_done: 'A/S 완료' });
 export const NOTE_MAX = 500;
 export const PHOTOS_MAX = 10;
+/** 설치 완료 보고는 사진 한 장 이상 (2026-12-07 대표님 — 5차 리허설 D4 · F31) */
+export const INSTALL_PHOTOS_MIN = 1;
+export function photosMinError(field) {
+  const e = new ValidationError('설치 완료 보고에는 사진을 한 장 이상 붙여 주세요', { field });
+  e.code = 'photo_required';
+  return e;
+}
 /** 본사 모아 보기 — 기본 · 최대 날 수, 한 번에 줄 수 */
 export const FEED_DAYS = 30;
 export const FEED_DAYS_MAX = 90;
@@ -89,6 +96,7 @@ export function reportOf(body, order) {
   const re = photoPathRe(order);
   const photos = [...new Set(paths.map(String))];
   if (photos.some((p) => !re.test(p))) throw new ValidationError('이 수주에 올린 사진만 붙일 수 있습니다', { field: 'photo_paths' });
+  if (b.kind === 'install_done' && photos.length < INSTALL_PHOTOS_MIN) throw photosMinError('photo_paths');
   return { kind: b.kind, note, photos };
 }
 
