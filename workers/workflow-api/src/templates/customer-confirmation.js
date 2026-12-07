@@ -4,7 +4,9 @@
  * 작업지시서와 달리 금액을 표시하고, 고객이 [확인] 을 눌러 승인할 수 있다.
  * 공유 링크로 열리므로 고객명은 마스킹본만 싣는다 (연락처·상세주소는 미포함).
  *
- * 외관 도면 (2026-12-07 대표님 「설계도면도 고객확인서에」): 배치 평면(플래너) → 품목마다 정면도(치수 · 번호) + 플래너 입체도.
+ * 외관 도면 (2026-12-07 대표님 「설계도면도 고객확인서에」): 품목마다 정면도(치수 · 번호) + 플래너 입체도(작업지시서와 같은 ISO 그림).
+ *   배치 평면(탑뷰)은 싣지 않는다 (같은 날 「탑뷰는 필요 없음」).
+ * 설비 · 철물 (2026-12-07 대표님 「싱크볼 경첩 등 부자재 품목도 같이」): 설계에서 고른 설비 상품 + 철물 수량 — 금액 없이.
  *   (예전 — 사장님 결정 D6, 2026-10-19): 작업지시서와 같은 정면도(elevation.js)·코너 아이소(isometric.js)를
  * 싣는다. 두 그림은 모듈 겉모양(몸통·다리·상판·몰딩·도어 나눔)만 그린다 — 뒷판·처짐방지목·따내기·밴드·보링 같은
  * 내부 구조는 원래 그리지 않는다. 빨간 검증 경고는 공장용이라 뺀다. 3D 는 나중.
@@ -14,6 +16,9 @@ import { esc, krw, num, ymd, ymdhm, tr, thead, documentShell } from './html.js';
 import { PRINT_CSS, PRINT_TOOLBAR } from './print-css.js';
 import { elevationSvg } from './elevation.js';
 import { isCornerItem, isoSvg } from './isometric.js';
+import { hardwareOf } from '../work-order-data.js';
+import { unitNameOf } from '../hardware-units.js';
+import { fixturePartsOfItem, fixturePartText } from '../fixture-parts.js';
 
 export const CATEGORY_NAMES = {
   sink: '싱크대',
@@ -69,6 +74,48 @@ function specSheet(doc, snapshot) {
 }
 
 /**
+ * 설비 · 철물 (2026-12-07 대표님 「싱크볼 경첩 등 부자재 품목도 같이 들어가도록」) — 설계 동결본에서 모은다, 금액 없이.
+ *   설비 = 설계에서 고른 싱크볼 · 수전 · 쿡탑 · 후드 (fixture-parts.js — 설치 지시서 「챙길 것」과 같은 글),
+ *   철물 = 철물 목록(hardware_payload)을 분류 · 이름 · 규격 · 단위가 같으면 한 줄로 더한다 (설치 지시서 packRowsOf 와 같은 묶기, 빼는 분류 없음).
+ *   둘 다 없으면 칸째 없다.
+ */
+export function partsRowsOf(snapshot) {
+  const design = (snapshot && snapshot.design_payload) || {};
+  const items = Array.isArray(design.items) ? design.items : [];
+  const many = items.length > 1;
+  const fixtures = [];
+  items.forEach((item, i) => fixturePartsOfItem(item).forEach((p) => fixtures.push({
+    kind: `${many ? `${item.labelName || CATEGORY_NAMES[item.categoryId] || `품목 ${i + 1}`} ` : ''}${p.label}`,
+    text: fixturePartText(p),
+    qty: '1',
+  })));
+  const hw = new Map();
+  for (const h of hardwareOf(snapshot)) {
+    const cat = String(h.category || '').trim();
+    const key = [cat, h.item || '', h.spec || '', h.unit || ''].join('|');
+    const q = Number(h.qty) || 0;
+    if (hw.has(key)) hw.get(key).q += q;
+    else hw.set(key, { cat, item: h.item || '', spec: h.spec || '', unit: h.unit, q });
+  }
+  const hardware = [...hw.values()].map((h) => ({ kind: h.cat || '-', text: [h.item, h.spec].filter(Boolean).join(' ') || '-', qty: `${num(h.q)} ${unitNameOf(h.unit)}`.trim() }));
+  return { fixtures, hardware };
+}
+
+function partsSheet(snapshot) {
+  const { fixtures, hardware } = partsRowsOf(snapshot);
+  if (!fixtures.length && !hardware.length) return '';
+  const group = (name, rows) => (rows.length
+    ? `<tr><td colspan="3" style="background:#f2f2f2;font-weight:700">${esc(name)}</td></tr>${rows.map((r) => tr([esc(r.kind), esc(r.text), esc(r.qty)], ['', '', 'num'])).join('')}`
+    : '');
+  return `
+  <div class="section-title">설비 · 철물</div>
+  <table>
+    ${thead(['구분', '내용', '수량'], ['', '', 'num'])}
+    <tbody>${group('설비', fixtures)}${group('철물', hardware)}</tbody>
+  </table>`;
+}
+
+/**
  * 품목마다 외관 그림 — 플래너가 보낸 입체도(ISO 도면, 발행 때 고정한 iso_renders)가 있으면 그것 (2026-12-02 대표님 「확인서 입체도로」),
  * 없으면 예전대로 정면도 · 코너 품목은 아이소메트릭. 그릴 것이 없는 품목은 건너뛴다.
  * renderUrls = 고정한 그림의 서명 주소 (documents.js resolvePrintAssets — 고객 확인서는 입체도만)
@@ -83,18 +130,13 @@ export function exteriorSheet(snapshot, doc, renderUrls, { note = true, both = f
     const r = isoList.find((x) => x && x.item_index === i);
     return r && r.path ? urls.get(r.path) || null : null;
   };
-  // 배치 평면 (2026-12-07 대표님 「설계도면도 고객확인서에」) — both 일 때, 발행 때 고정한 그림이 읽힐 때만. 설계에 한 장, 품목 그림 앞
-  const layoutEntry = both && Array.isArray(rp.layout_renders) ? rp.layout_renders.find((r) => r && r.path && urls.get(r.path)) : null;
-  const layout = layoutEntry
-    ? `<div class="elev-box"><img src="${esc(urls.get(layoutEntry.path))}" alt="배치 평면" style="width:100%;height:auto"><div class="elev-cap">배치 평면 (mm)</div></div>`
-    : '';
   const boxes = items
     .map((item, i) => {
       const label = esc(item.labelName || CATEGORY_NAMES[item.categoryId] || `품목 ${i + 1}`);
       const iso = isoUrlOf(i);
       const corner = isCornerItem(item);
       const isoBox = iso
-        ? `<div class="elev-box"><img src="${esc(iso)}" alt="${label} 입체도" style="width:100%;height:auto"><div class="elev-cap">${label} · 입체도 (mm)</div></div>`
+        ? `<div class="elev-box"><img src="${esc(iso)}" alt="${label} 입체도" style="width:100%;height:auto"><div class="elev-cap">${label} · 입체도 (작업지시서와 같은 그림 · mm)</div></div>`
         : '';
       // 플래너 입체도가 있으면 예전엔 그것만 — both(고객 확인서, 2026-12-07)면 치수 정면도를 앞에 같이 (코너 품목은 정면도가 없어 입체도만)
       if (iso && !(both && !corner)) return isoBox;
@@ -104,10 +146,10 @@ export function exteriorSheet(snapshot, doc, renderUrls, { note = true, both = f
     })
     .filter(Boolean)
     .join('');
-  if (!boxes && !layout) return '';
+  if (!boxes) return '';
   return `
   <div class="section-title">외관 도면</div>
-  ${layout}${boxes}
+  ${boxes}
   ${note ? '<p class="note">동그라미 번호는 모듈 순서입니다. 수정을 요청하실 때 번호로 알려 주세요.</p>' : ''}`;
 }
 
@@ -228,7 +270,7 @@ ${toolbar ? PRINT_TOOLBAR : ''}
   </dl>
 
   ${specSheet(doc, snapshot)}
-  ${exteriorSheet(snapshot, doc, renderUrls, { both: true })}${photoSheet(doc, renderUrls)}
+  ${exteriorSheet(snapshot, doc, renderUrls, { both: true })}${partsSheet(snapshot)}${photoSheet(doc, renderUrls)}
   ${quoteSheet(quote)}
 
   <div class="note">
