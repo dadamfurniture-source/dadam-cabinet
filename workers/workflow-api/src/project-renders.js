@@ -72,7 +72,7 @@ export function imageMimeOf(bytes) {
 export const renderNote = (generationId, key) => `render:${generationId}:${key}`;
 
 /**
- * 넣을 것 — 완성 컷 차례대로, 끝에 방 사진. [{ key, ref: { bucket, path } | null }]
+ * 넣을 것 — 완성 컷 차례대로, 끝에 방 사진. { items: [{ key, ref: { bucket, path } | null }], cuts: 완성 컷 수 }
  * 칸 이름은 images[].slot, 없거나 겹치면 차례 번호.
  */
 export function renderItems(generation, bucket) {
