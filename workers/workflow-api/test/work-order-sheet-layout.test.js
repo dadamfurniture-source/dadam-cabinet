@@ -108,7 +108,7 @@ test('재단선 — 톱이 끝까지 지나가는 자리만 (조각을 가르지
 
 // ── 조립 새 틀 (src/templates/assembly-layout2.js) ─────────────────
 import { notchLinesOf, moduleInfoRows } from '../src/templates/assembly-layout2.js';
-import { moduleCadSvg, solidsOfPart, unionEdges, CAD, cadModelOf, railHeightsOf } from '../src/templates/cad-views.js';
+import { moduleCadSvg, solidsOfPart, unionEdges, CAD, cadModelOf, railHeightsOf, railNumbersOf } from '../src/templates/cad-views.js';
 
 const SPEC_MOD = {
   moduleKey: 'w/floor/m1|0-lower-0',
@@ -165,6 +165,58 @@ test('제작도 — 서랍장 우측면도에 레일 설치 높이 (측판 밑�
   assert.deepEqual(railHeightsOf(cadModelOf(low)).map((r) => r.h), [65, 298, 531]);
   const noRail = moduleCadSvg(SPEC_MOD);
   assert.doesNotMatch(noRail, /class="rail-h"|레일 N =/);
+  // 서랍 박스 차례(tags.box)가 없는 옛 명세 — 번호 없이 예전 글 그대로
+  assert.equal(railNumbersOf(cadModelOf(DRAWER_MOD)), null);
+  assert.doesNotMatch(svg, /서랍 \d+ · 레일|서랍 1 = 맨 위/);
+});
+
+// 2026-12-07 대표님 「서랍 1 레일 높이 374 · 서랍 2 레일 높이 15」 — 플래너 화면은 서랍 1 = 맨 위. 지시서도 같은 번호를 적는다
+//   엔진 명세: 서랍 박스 차례(drawerBoxes) = 위 → 아래, 레일마다 tags { box, side } (js/detaildesign/bom-assembly.js hardwareOf)
+const railsOf = (ys) => ys.flatMap((y, box) => [['left', -285], ['right', 285]].map(([side, x]) => ({ kind: 'rail', at: [x, y, 275 - 500], len: 500, tags: { box, side } })));
+const numberedMod = (ys) => Object.assign(JSON.parse(JSON.stringify(DRAWER_MOD)), { hardware: railsOf(ys), drawerBoxes: ys.map((y) => ({ x0: -285, y0: y + 30, zf: 275, z0: -225, outerW: 570, railLength: 500, rail: 'under' })) });
+const railTexts = (svg) => [...svg.matchAll(/<text class="rail-h"[^>]*>([^<]+)<\/text>/g)].map((m) => m[1]);
+
+test('제작도 — 레일마다 「서랍 k · 레일 N」 (서랍 1 = 맨 위, 플래너 번호와 같다) + 범례', () => {
+  const two = numberedMod([374, 15]);
+  assert.deepEqual(railHeightsOf(cadModelOf(two)).map((r) => [r.k, r.h]), [[2, 15], [1, 374]]);
+  const svg = moduleCadSvg(two);
+  // 그리는 차례는 아래부터(글자 비킴) — 번호는 위부터
+  assert.deepEqual(railTexts(svg), ['서랍 2 · 레일 15', '서랍 1 · 레일 374']);
+  assert.match(svg, /서랍 1 = 맨 위 · 레일 N = 측판 밑에서 레일 밑까지 mm/);
+  assert.doesNotMatch(svg, /레일 N = 측판 밑단에서 레일 밑단까지 \(mm\)/);
+  const three = moduleCadSvg(numberedMod([511, 278, 45]));
+  assert.deepEqual(railTexts(three), ['서랍 3 · 레일 45', '서랍 2 · 레일 278', '서랍 1 · 레일 511']);
+  // 글자가 길어진 만큼 측면도를 더 민다 — 그림은 여전히 종이 폭 안
+  const S = Number(three.match(/축척 1:(\d+)/)[1]);
+  const vw = Number(three.match(/viewBox="[-\d.]+ [-\d.]+ ([\d.]+)/)[1]);
+  assert.ok(vw / S <= CAD.PAGE_W_MM);
+});
+
+test('제작도 — 서랍 번호를 믿을 수 없으면 번호 없이 예전 그대로 (추측하지 않는다)', () => {
+  const ok = numberedMod([511, 278, 45]);
+  const cases = {
+    '자리를 못 정한 레일 행': (m) => { m.hardware.push({ kind: 'rail', at: null, pending: 'hardware-count-mismatch' }); },
+    '서랍 수 ≠ 레일 붙은 박스 수': (m) => { m.drawerBoxes.pop(); },
+    '서랍 박스 목록 없음 (옛 명세)': (m) => { delete m.drawerBoxes; },
+    '레일에 박스 차례 없음': (m) => { delete m.hardware[2].tags; },
+    '박스 차례가 이어지지 않음': (m) => { m.hardware.filter((h) => h.tags.box === 2).forEach((h) => { h.tags.box = 3; }); },
+    '한쪽 레일 빠짐': (m) => { m.hardware.splice(1, 1); },
+    '좌우 레일 높이 다름': (m) => { m.hardware[1].at[1] += 5; },
+    '차례가 위 → 아래가 아님': (m) => { m.hardware.forEach((h) => { h.tags.box = 2 - h.tags.box; }); },
+    '같은 높이에 나란한 박스': (m) => { m.hardware.filter((h) => h.tags.box === 1).forEach((h) => { h.at[1] = 511; }); },
+  };
+  for (const [name, breakIt] of Object.entries(cases)) {
+    const m = JSON.parse(JSON.stringify(ok));
+    breakIt(m);
+    const model = cadModelOf(m);
+    assert.equal(railNumbersOf(model), null, name);
+    assert.ok(railHeightsOf(model).every((r) => r.k == null), name);
+    const svg = moduleCadSvg(m);
+    assert.ok(railTexts(svg).length > 0, name);
+    assert.ok(railTexts(svg).every((t) => /^레일 [\d,]+$/.test(t)), name);
+    assert.match(svg, /레일 N = 측판 밑단에서 레일 밑단까지 \(mm\)/, name);
+    assert.doesNotMatch(svg, /서랍 1 = 맨 위/, name);
+  }
 });
 
 test('제작도 — 따내기는 판에서 뺀 상자 (엔진 solidsOf 와 같은 셈) · 합집합 외곽만 선', () => {
