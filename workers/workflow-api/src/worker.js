@@ -234,6 +234,7 @@ import {
   closeCustomerLink,
   publicProjectView,
   linkConfirmation,
+  customerLinkForIssue,
   linkInstall,
 } from './customer-link.js';
 import { myConfirmation } from './my-confirmations.js';
@@ -517,6 +518,17 @@ async function handleIssueDocument(request, env, { params, user, ctx }) {
       payload: { doc_type: result.document.doc_type, rev: result.document.rev },
     }
   );
+  // 확인서 — 고객에게 안내할 주소는 프로젝트의 고객 전용 링크 (판마다 바뀌지 않는다, 2026-12-07 대표님).
+  //   살아 있는 링크가 있으면 그것, 없으면 만든다. 던지지 않는다 — 못 알려 주면 status pending (화면은 예전 share_url 을 안내)
+  const customerLink =
+    result.document.doc_type === 'customer_confirmation'
+      ? await customerLinkForIssue(env, {
+          user,
+          companyId: result.design_ref && result.design_ref.company_id,
+          projectId: result.design_ref && result.design_ref.project_id,
+          ctx,
+        })
+      : null;
 
   return jsonResponse(
     request,
@@ -535,8 +547,11 @@ async function handleIssueDocument(request, env, { params, user, ctx }) {
         superseded_count: result.superseded_count,
         superseded_closed_count: result.superseded_closed_count,
         // ★ 평문 토큰은 이 응답에서만 볼 수 있다. DB 에는 해시만 남는다.
+        //   share_url 은 그 판의 확인서 주소 (판마다 새로) — 옛 플래너가 읽으니 그대로 둔다
         share_token: result.share_token,
         share_url: result.share_url,
+        // 확인서만 — 프로젝트의 고객 전용 링크 { status: live | created | legacy | pending, url, reason? } (src/customer-link.js customerLinkForIssue)
+        ...(customerLink ? { customer_link: customerLink } : {}),
         // 확인서 — 단가 없는 줄 (합계에 들지 않았다, 2026-12-03). 예전 동결본 · 다른 문서는 칸 없음
         ...(result.missing_prices ? { missing_prices: result.missing_prices } : {}),
       },
@@ -1393,7 +1408,8 @@ async function handlePublicProject(request, env) {
 async function handlePublicProjectConfirmation(request, env, { params, ctx } = {}) {
   const body = (await readJson(request)) || {};
   const found = await linkConfirmation(env, { body, params });
-  const { doc, snapshot } = await openDocument(env, request, found, { pin: typeof body.pin === 'string' ? body.pin : '' });
+  // 살아 있는 고객 링크로 보는 것은 14일 기한이 지나도 된다 (보기 · 인쇄) — 답하기는 아래 길에서 예전처럼 기한 안에만 (2026-12-07 대표님)
+  const { doc, snapshot } = await openDocument(env, request, found, { pin: typeof body.pin === 'string' ? body.pin : '', viaLink: true });
   return jsonResponse(request, env, { success: true, data: await publicConfirmView(env, ctx, doc, snapshot) }, 200, NO_STORE);
 }
 

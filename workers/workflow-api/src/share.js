@@ -71,6 +71,33 @@ export function hashCustomerLinkToken(env, token) {
   return pepperedHash(env.SHARE_TOKEN_PEPPER, 'customer-link', token);
 }
 
+/** 고객 전용 링크 시크릿(env.CUSTOMER_LINK_SECRET)의 가장 짧은 길이 — 이보다 짧으면 없는 것으로 본다 (짧은 값은 맞혀 볼 수 있다) */
+export const CUSTOMER_LINK_SECRET_MIN = 32;
+const LINK_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** 고객 전용 링크 주소를 다시 보여 줄 수 있나 — 시크릿이 있고 충분히 길다 */
+export function customerLinkReshowOn(env) {
+  const secret = env && typeof env.CUSTOMER_LINK_SECRET === 'string' ? env.CUSTOMER_LINK_SECRET : '';
+  return secret.length >= CUSTOMER_LINK_SECRET_MIN;
+}
+
+/**
+ * 고객 전용 링크 토큰을 링크 id 에서 다시 셈한다 (2026-12-07 대표님 「같은 주소를 언제든 다시 복사」 — DB 변경 없이).
+ *   토큰 = HMAC-SHA256(key = env.CUSTOMER_LINK_SECRET, 메시지 = 'customer-link/v1:' + 링크 id) → 43자 base64url (무작위 토큰과 같은 모양).
+ *   DB 에는 지금처럼 해시(hashCustomerLinkToken)만 남는다 — 주소는 시크릿을 가진 서버만 다시 만들 수 있다.
+ *   새 링크를 만들면 id 가 달라져 토큰도 달라진다 (앞 링크는 닫힌다).
+ * 시크릿이 없거나 짧으면 · id 가 UUID 가 아니면 null — 그때는 예전처럼 무작위 토큰(한 번만 보임)을 쓴다.
+ * 시크릿 값 · 토큰은 로그에 남기지 않는다.
+ */
+export async function deriveCustomerLinkToken(env, linkId) {
+  const id = String(linkId || '').toLowerCase();
+  if (!customerLinkReshowOn(env) || !LINK_ID_RE.test(id)) return null;
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode(env.CUSTOMER_LINK_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = await crypto.subtle.sign('HMAC', key, enc.encode(`customer-link/v1:${id}`));
+  return toBase64Url(new Uint8Array(mac));
+}
+
 /**
  * 고객 전용 링크 URL — 앱의 고객 화면 segan/customer.html. buildShareUrl 과 같은 까닭으로 토큰은 fragment(#t=) 에 싣는다.
  * 화면은 location.hash 를 읽어 POST 본문 { token } 으로 보낸다 (주소 · 로그에 남지 않게).

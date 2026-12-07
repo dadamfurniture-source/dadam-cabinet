@@ -479,6 +479,8 @@ export async function issueDocument(env, { user, body }) {
   const drawingMissing = docType === 'customer_confirmation' ? drawingMissingOf(snapshot.design_payload, renderPayload.iso_renders) : null;
   return {
     document: finalDoc,
+    // 설계의 업체 · 프로젝트 — 발행 응답에 고객 전용 링크를 같이 알려 줄 때 쓴다 (worker.js handleIssueDocument, 응답에는 싣지 않는다)
+    design_ref: { company_id: design.company_id || null, project_id: design.project_id || null },
     ...(missingPrices ? { missing_prices: missingPrices } : {}),
     ...(drawingMissing && drawingMissing.length ? { drawing_missing: drawingMissing } : {}),
     superseded_count: superseded.total,
@@ -714,11 +716,14 @@ export async function openSharedDocument(env, request, { token, pin }) {
 /**
  * 이미 찾은 문서 줄을 연다 — 기한 · 회수 · PIN(잠금 포함) 확인, 동결본 읽기, 열람 흔적.
  * 확인서 공유 링크(openSharedDocument)와 고객 전용 링크(src/customer-link.js — 그 프로젝트의 확인서인지는 부르는 쪽이 본다)가 같이 쓴다.
+ * viaLink (2026-12-07 대표님 결정 12 「고객 링크가 살아 있는 동안 보기 · 인쇄는 계속, 승인은 지금처럼 14일 안에만」):
+ *   살아 있는 고객 전용 링크로 **보기만** 할 때 true — 「기한 지남」만 건너뛴다. 회수 · 새 판에 밀림 · PIN · 잠금은 그대로 막는다.
+ *   답하기(recordDecisionForDocument)는 viaLink 없이 열어 기한이 지나면 예전처럼 410 이다.
  * @param {object} doc  design_documents 줄 전체 (select *)
  */
-export async function openDocument(env, request, doc, { pin } = {}) {
+export async function openDocument(env, request, doc, { pin, viaLink = false } = {}) {
   const access = checkAccessible(doc);
-  if (!access.ok) {
+  if (!access.ok && !(viaLink === true && access.reason === 'expired')) {
     await logAccess(env, doc.id, access.reason === 'expired' ? 'expired' : 'view', request);
     throw new GoneError(
       access.reason === 'expired'
