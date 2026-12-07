@@ -476,11 +476,12 @@ test('시스템 글 — 가격은 정한 넷만, 주소는 정한 화면만, 지
     /Standard — 무료: 누구나\. AI 연출컷\(월 횟수 제한\) · 예상 견적 · 상담 신청 · 업체 추천/
   );
   // 그 밖의 숫자는 6단계 · 최대 5장 · 20 크레딧 · 목록 번호 1~6 · 첫 달 무료 30일 · 이모지 · 하루 한도 숫자 없음 ·
-  // 제작 의뢰 답 기한 24시간 · 다시 알림 12시간 (workflow-api production-requests OFFER_TTL_HOURS · REMIND_LEFT_HOURS)
+  // 제작 의뢰 답 기한 24시간 · 다시 알림 12시간 (workflow-api production-requests OFFER_TTL_HOURS · REMIND_LEFT_HOURS) ·
+  // 확인서 답 기한 14일 (workflow-api wrangler.toml SHARE_LINK_TTL_DAYS — 아래에서 그 값과 견준다)
   const nums = [...sys.replace(/[\d,]+\s*원/g, '').matchAll(/\d[\d,]*/g)].map((m) => m[0]);
   assert.deepEqual(
     [...new Set(nums)].sort((a, b) => a - b),
-    ['1', '2', '3', '4', '5', '6', '12', '20', '24', '30']
+    ['1', '2', '3', '4', '5', '6', '12', '14', '20', '24', '30']
   );
   // 정책 글은 구독 화면(segan/plans.html)에 적힌 줄만 — 그 화면 글과 한 글자씩 견준다
   const PLANS_PAGE = [
@@ -549,6 +550,75 @@ test('시스템 글 — 가격은 정한 넷만, 주소는 정한 화면만, 지
   ])
     assert.ok(sys.includes(step), step);
   assert.match(sys, /신청 내용을 확인해 가까운 팩토리로 연결한다/);
+  // 2026-12-07 묶음 — 화면 이름 · 단추 글은 그 화면 파일의 글자 그대로 (화면 글이 바뀌면 여기서 걸린다)
+  const src = (p) => fs.readFileSync(new URL('../../../' + p, import.meta.url), 'utf8');
+  const SCREEN_WORDS = [
+    // 고객 링크 — 같은 주소를 언제든 다시 복사 · 새 링크는 한 번 더 묻기
+    ['segan/partner-projects.js', '고객 링크'],
+    ['segan/partner-projects.js', '새 링크 만들기 — 앞 링크는 닫힙니다'],
+    ['segan/partner-projects.js', '그대로 두기'],
+    ['segan/customer.js', '확인했습니다'],
+    ['segan/customer.js', '답할 수 있는 기한이 지났습니다'],
+    // 연출컷 결과 화면 — 공유는 중단만, 삭제는 내 연출컷 목록
+    ['segan/make.html', '공유 중단'],
+    ['segan/renders.js', '삭제'],
+    // 업체 계정 — 프로젝트로 잇기
+    ['segan/make.html', '프로젝트로 잇기'],
+    ['segan/render-attach.js', '내 프로젝트에 넣기'],
+    ['segan/render-attach.js', '새 프로젝트 만들기'],
+    ['segan/render-attach.js', '연출컷을 지워도 프로젝트에 넣은 사진은 남'],
+    // 상담 설정 — 하는 품목 함 · 외주
+    ['segan/partner-consults.js', '상담 설정'],
+    ['segan/partner-consults.js', '하는 품목'],
+    ['segan/inbox.js', '새로 생긴 일'],
+  ];
+  for (const [p, word] of SCREEN_WORDS) {
+    assert.ok(sys.includes(word), '시스템 글: ' + word);
+    assert.ok(src(p).includes(word), p + ': ' + word);
+  }
+  // 고객 링크 — 주소는 언제든 다시 복사한다 (「만들 때 한 번만 보인다」는 옛 글)
+  assert.ok(!/한 번만 보이/.test(sys));
+  assert.match(sys, /주소는 그 칸에 계속 보여 언제든 「복사」 · 「공유」로 다시 보낼 수 있다/);
+  assert.match(sys, /확인서를 새로 내도 · 단계가 바뀌어도 고객 링크 주소는 그대로/);
+  assert.match(sys, /고객 링크가 아직 없으면 그때 저절로 만들어진다/);
+  assert.match(sys, /주소를 다시 보여 줄 수 없는 것이 있다/);
+  // 확인서 — 보기는 링크가 열려 있는 동안, 답하기는 14일 (서버 값과 같다)
+  assert.match(sys, /확인서 보기 · 인쇄는 링크가 열려 있는 동안 계속 된다/);
+  assert.match(sys, /확인서를 보낸 날부터 14일까지다/);
+  assert.match(src('workers/workflow-api/wrangler.toml'), /SHARE_LINK_TTL_DAYS = "14"/);
+  assert.match(sys, /수주가 모두 완료된 날부터 1년\(A\/S 기간\)까지 열린다/);
+  // 연출컷 결과 화면 · 프로젝트로 잇기
+  assert.match(
+    sys,
+    /결과 화면에서는 공유 링크를 새로 만들지 않는다 — 「공유」 · 「다시 생성」 · 「삭제」 단추가 없다/
+  );
+  assert.match(sys, /내 연출컷\(renders\.html\) 목록의 그 줄에서 「삭제」를 누른다/);
+  assert.match(
+    sys,
+    /업체 계정\(다담 공장 · Manager · Expert · Agent 팩토리 구성원\)은 6단계가 「프로젝트」다/
+  );
+  assert.match(sys, /프로젝트의 상담 단계 사진으로 넣는다/);
+  // 출처 태그 — 값은 서버 project-source.js 의 둘
+  assert.match(sys, /「연출컷 상담」\(황갈색 띠\)/);
+  assert.match(sys, /「영업 의뢰」\(파란색 띠\)/);
+  assert.match(
+    src('workers/workflow-api/src/project-source.js'),
+    /PROJECT_SOURCES = Object\.freeze\(\['render', 'sales'\]\)/
+  );
+  // 연출컷 뒤 상담 신청서 · 상담 품목
+  assert.match(
+    sys,
+    /연출컷 뒤에 여는 상담 신청서에는 이름 · 연락처 · 시공 지역 · 철거가 필요한지 · 시공 완료 희망 날짜/
+  );
+  assert.match(sys, /연락 방법 · 도어 마감 · 가격대 · 연락 받기 좋은 시간은 묻지 않는다/);
+  for (const item of ['책상장', '책장', '헤드보드장']) {
+    assert.ok(sys.includes(item), item);
+    assert.ok(
+      src('workers/workflow-api/src/consult-notify.js').includes("'" + item + "'"),
+      'FURNITURE_LABELS: ' + item
+    );
+  }
+  assert.match(sys, /「함」이나 「외주」로 해 두어야 그 품목 상담을 배정받는다/);
   // 등급마다 더해지는 서비스 (누적)
   assert.match(sys, /위 등급은 아래 등급의 서비스를 모두 포함/);
   assert.match(
@@ -753,6 +823,18 @@ test('플래너 시스템 글 — 적힌 것만 · 낱말 · 꾸밈, 치수 규�
     '레일 기본은 「문주 댐핑 언더레일」',
     '레일 1 세트는 좌우 한 쌍',
     '「레일 종류」(언더레일 · 볼레일)가 적힌 것',
+    // 서랍 누르기 ↔ 레일 높이 (2026-12-07 — 플래너 js/model.js RAIL_HEAD_TEXT · railYSlotOk · RAIL_FIXED_TEXT)
+    '「측판 밑에서 레일 밑까지 mm · 서랍 1 = 맨 위」',
+    '「서랍 k · 레일 N」과 같은 번호 · 같은 값',
+    '정면도에서 서랍 앞판을 누르면 그 모듈이 골라지고 오른쪽 칸의 그 서랍 레일 높이 줄이 테두리로 표시된다',
+    '몸통 높이를 넘는 값은 받지 않고',
+    '서랍 수가 달라지면 적어 둔 레일 높이는 지워져 기본으로 돌아가고',
+    '하부 서랍장 · 「속」 일반서랍을 넣은 하부 도어장 · 하부 밥솥장의 밑 서랍 · 키큰장의 맨 아래 서랍 단',
+    '「이 서랍은 높이가 정해져 있습니다」',
+    // 확인서 발행 창 — 고객 링크 (2026-12-07 — 플래너 js/send-notes.js CUSTOMER_LINK_TEXT)
+    '발행 창에 「고객 링크」 주소와 「복사」 단추가 나온다',
+    '확인서를 다시 내도 · 단계가 바뀌어도 주소는 그대로다',
+    'SEGAN 앱 프로젝트의 「고객 링크」 칸에서 언제든 다시 복사한다',
     '엣지 붙일 변은 조각 외곽선에서 안쪽으로 띄운 굵은 선(변 가운데 70% 길이',
     '도어 앞면이 줄 기준면(상판 있는 줄 = 배치 앞선 − 물끊기 10, 상판 없는 줄 = 배치 앞선)에 오게 맞추고',
     '상자 깊이 = 몸통 깊이 + 20 (하부 · 키큰장 측판 570',
@@ -784,6 +866,16 @@ test('플래너 시스템 글 — 적힌 것만 · 낱말 · 꾸밈, 치수 규�
     '앱 마이페이지 프로젝트의 「작업 배정」',
   ].forEach((k) => assert.ok(sys.includes(k), k));
   // 지어내지 않기 · 고치지 않기 · 규칙 · 가격은 답하지 않기
+  assert.ok(!sys.includes('가스대 · 키큰장 · 밥솥장에는 이 칸이 없다'));
+  // 조립 지시서의 레일 번호 글 — 앱 그림(workflow-api cad-views.js)과 같은 말
+  assert.ok(
+    fs
+      .readFileSync(
+        new URL('../../workflow-api/src/templates/cad-views.js', import.meta.url),
+        'utf8'
+      )
+      .includes('서랍 1 = 맨 위 · 레일 N = 측판 밑에서 레일 밑까지 mm')
+  );
   assert.match(sys, /<플래너 안내>에 적힌 것만 사실로 말한다/);
   assert.match(sys, /지어내거나 짐작해 말하지 않는다/);
   assert.match(sys, /너는 설계를 바꿀 수 없다/);
