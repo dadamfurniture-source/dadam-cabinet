@@ -26,7 +26,7 @@
  *   draft       이 프로젝트에 이어진 가장 새 플래너 초안 { id, created_by, updated_at } | null
  *   designs     이 프로젝트에 이어진 앱 설계 수 (앱으로 보낸 설계)
  *   quote       가장 새 살아 있는 고객 확인서(거두지 않았고 새 판에 밀리지 않은 것)
- *               { id, created_at, expires_at, first_viewed_at, view_count, decision, decided_at } | null
+ *               { id, created_at, expires_at, first_viewed_at, view_count, decision, decided_at, total } | null   total = 고객 금액(totals.total) | null
  *   order       가장 새 취소 아닌 수주 { id, status, ordered_at, delivered_at, completed_at } | null
  *   dead_order  승인된 그 확인서의 수주가 취소됐다 (다시 만들 수 없다 — 문서 하나에 수주 하나)
  *   deposit     'paid'(계약금 줄이 입금됨) | 'unpaid'(계약금 줄이 있는데 아직) | null(계약금 줄이 없다)
@@ -227,7 +227,7 @@ const REQUEST_KEYS = ['request', 'hq', 'choose', 'factory', 'start'];
  *   go      어디로 — 화면 이름(p-quote · p-make · p-contract · p-as · p-design) · planner?project=<id> · planner?draft=<id> · order:<수주 id> ·
  *           sheet(그 프로젝트의 창 — 보류를 다시 볼 날) · visit(그 프로젝트 줄의 실측 칸).
  *           주소는 화면이 만든다 (서버는 앱 주소를 모른다).
- *   act     그 자리에서 하는 일 — { kind: 'order', document_id } (계약 만들기 = POST /documents/:id/order) ·
+ *   act     그 자리에서 하는 일 — { kind: 'order', document_id, total? } (계약 만들기 = POST /documents/:id/order, total = 고객 금액 — 확인 창이 적는다) ·
  *           { kind: 'visit_done' } (실측 완료 처리 = PATCH /company/projects/:id/visit) ·
  *           { kind: 'work' } (작업 배정 — 그 프로젝트의 「작업 배정」 칸. go 는 수주 창이다) ·
  *           { kind: 'start', request_id } (제작 시작 = POST /production-requests/:id/start — 2026-12-05 리허설 F34)
@@ -377,7 +377,9 @@ function coreStep(facts, viewer, nowMs) {
       if (f.dead_order)
         return make('order_dead', 'p-contract', { wait: true, since: str(quote.decided_at), allowed: false });
       return make('order', 'p-quote', {
-        act: { kind: 'order', document_id: quote.id },
+        act: Number.isFinite(quote.total)
+          ? { kind: 'order', document_id: quote.id, total: quote.total }
+          : { kind: 'order', document_id: quote.id },
         since: str(quote.decided_at),
       });
     }

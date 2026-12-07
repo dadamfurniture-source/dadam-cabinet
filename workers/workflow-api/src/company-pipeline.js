@@ -37,6 +37,7 @@ import { STEP_LABEL, nextStep, stepOf } from './pipeline.js';
 import { itemsOf, numberLabels, trackLabelOf } from './pipeline-items.js';
 import { visitsOf } from './company-project-visits.js';
 import { canHoldPeople } from './work-shifts.js';
+import { quoteTotals } from './company-quotes.js';
 
 /** 「완료 보고」를 다음 할 일로 묻는 수주 — 이때 뒤에 완료된 것만 (2026-12-04 대표님: 예전 완료 수주는 잔금 안내 그대로) */
 export const REPORT_FROM_MS = Date.parse('2026-12-04T00:00:00+09:00');
@@ -101,6 +102,12 @@ export function isFactory(company) {
   return !!company && (company.kind === 'hq' || FACTORY_PLANS.includes(company.plan));
 }
 
+/** 고객 확인서 줄의 고객 금액(totals.total) | null — 「계약 만들기」 확인 창이 적는다 (2026-12-07 6차 리허설 D7, 견적 목록과 같은 값) */
+function quoteTotalOf(quote) {
+  const t = quoteTotals(quote && quote.totals);
+  return t && t.total !== null ? t.total : null;
+}
+
 /** 팩토리가 받은 제작 의뢰 → [프로젝트, 베껴 온 초안] 짝 */
 function bornDraftPairs(rows) {
   return (rows || []).filter((r) => r.factory_project_id).map((r) => [r.factory_project_id, r.factory_draft_id || null]);
@@ -145,7 +152,7 @@ export async function pipelineOf(env, { company, viewer, projects, designs, stag
           design_id: `in.(${designIds.join(',')})`,
           doc_type: 'eq.customer_confirmation',
           status: 'neq.revoked',
-          select: 'id,design_id,status,decision,decided_at,first_viewed_at,view_count,expires_at,superseded_by,created_at',
+          select: 'id,design_id,status,decision,decided_at,first_viewed_at,view_count,expires_at,superseded_by,created_at,totals',
           order: 'created_at.desc',
           limit: ROW_LIMIT,
         })
@@ -523,6 +530,7 @@ export async function pipelineOf(env, { company, viewer, projects, designs, stag
     view_count: quote.view_count || 0,
     decision: quote.decision || null,
     decided_at: quote.decided_at || null,
+    total: quoteTotalOf(quote),
   });
   const orderFact = (order) => ({
     id: order.id,
@@ -592,6 +600,7 @@ export async function pipelineOf(env, { company, viewer, projects, designs, stag
             view_count: quote.view_count || 0,
             decision: quote.decision || null,
             decided_at: quote.decided_at || null,
+            total: quoteTotalOf(quote),
           }
         : null,
       order: order

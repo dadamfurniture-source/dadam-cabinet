@@ -824,6 +824,11 @@ test('목록 — 견적: 가장 새 살아 있는 확인서로 (밀린 판 · �
   f = await flowOf(fake, OWNER_B, PRJ_B1);
   assert.deepEqual(f.brief, ['quote', 'order', 'p-quote']);
   assert.deepEqual(f.next.act, { kind: 'order', document_id: rid(52) });
+  // 확인서에 고객 금액(totals.total)이 있으면 「계약 만들기」에 같이 싣는다 — 확인 창이 금액을 적는다 (2026-12-07 6차 리허설 D7)
+  fake.db.design_documents.find((d) => d.id === rid(52)).totals = { subtotal: 1255800, vat: 125580, total: 1381380 };
+  f = await flowOf(fake, OWNER_B, PRJ_B1);
+  assert.deepEqual(f.next.act, { kind: 'order', document_id: rid(52), total: 1381380 });
+  delete fake.db.design_documents.find((d) => d.id === rid(52)).totals;
   // 승인 뒤 새 판을 냈으면(밀림) 새 판이 기준이다
   fake.db.design_documents.find((d) => d.id === rid(52)).superseded_by = rid(54);
   fake.db.design_documents.push(doc(rid(54), { created_at: at(15) }));
