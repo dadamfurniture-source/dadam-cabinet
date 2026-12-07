@@ -18,6 +18,13 @@
  * 2 · 3안(색 바꿈)은 아직 그리지 않는다 — 시범 20장은 1안만 본다.
  *
  * 고객용 길에는 아직 없다 — 관문(fusion-gate.js startPairs)이 ○ 받은 계획이 있는 사진에만 options.plan 을 싣는다.
+ *
+ * 판 4 (2026-12-07 대표님, 2-나 시범 ○ 8 / 20 뒤 고칠 방향 답):
+ *   ① 「사진 짤림」(s07 · s09 · s18 · s19) — 되붙이기가 자리 선을 넘은 가구를 선에서 잘랐다.
+ *      → 자리 안 가구에서 이어져 바뀐 곳(천장 · 벽 끝까지)은 결과를 살린다. 창 · 문 · 그대로 둘 것은 계속 원본.
+ *      사진 가장자리에 닿은 자리 선은 안내 그림에 그리지 않는다 (s09 왼쪽 끝 — 그림 모델이 따라 그린 선을 지우며 번졌다).
+ *   ③ 「유리도어는 요청 사항에 있지 않으면 하지마」(s14 · s19, 참고 r07) — 고객 요청 글에 유리 · 거울이 없으면 막힌 도어만.
+ *   ④ 「모자이크 표시는 하지마」(s02) — 원본의 가림 흐림 · 모자이크 자리를 읽어, 그 자리는 원본으로 되붙이지 않고 새로 그린다.
  */
 
 import decodeJpeg from 'jpeg-js/lib/decoder.js';
@@ -30,11 +37,12 @@ import { callClaudeJson, claudeModel } from './claude.js';
 import { b64ToBytes, bytesToB64, downscale, drawSegment, encodeJpeg, encodePng, prepareGuideCanvas } from './guide.js';
 import { boxOf, describeOpening } from './fusion-structure.js';
 import { FUSION_CLOSING_LINE, FUSION_HANDLES_LINE, REF_CATEGORY_HINTS, buildRefStylePrompt, parseRefStyle, refStyleSchema } from './fusion-prompts.js';
-import { PLAN_COMPOSITIONS, PLAN_EXTRA_ITEMS, compositionGroup } from './fusion-plan.js';
+import { PLAN_COMPOSITIONS, PLAN_EXTRA_ITEMS, compositionGroup, pointInPoly, polyArea } from './fusion-plan.js';
+import { convexHull } from './furniture-mask.js';
 import { FusionRejected, canvasOf, checkStructure, structureModel } from './fusion.js';
 
 /** 지시문 판 — 1회차 지시문(fusion-prompts.js 판 2)과 다른 갈래라 따로 센다 */
-export const PLACE_PROMPT_VERSION = 3;
+export const PLACE_PROMPT_VERSION = 4;
 /** 그림 횟수 상한 — 처음 한 번 + 다시 한 번 (그림이 안 나왔거나 되붙이기를 못 했을 때만) */
 export const PLACE_MAX_DRAWS = 2;
 /** 다시 그리려면 잡 마감까지 남아 있어야 하는 시간 */
@@ -46,6 +54,23 @@ export const PLACE_ZONE_GROW = 0.02;
 export const PLACE_ZONE_FEATHER = 0.01;
 const PLACE_KEEP_GROW = 0.004;
 const PLACE_KEEP_FEATHER = 0.004;
+/**
+ * ① 이어 받기 (판 4) — 자리 안에서 시작해 바뀐 곳을 따라 이어진 부분은 결과를 살린다.
+ *   REACH  자리 상자에서 사방으로 이만큼(그림 비)까지만 — 천장 · 벽 끝까지 닿은 몰딩 · 장 윗면 · 끝판
+ *   CHANGE 원본과 결과의 색 차(0~255, 작은 칸 평균)가 이만큼 넘으면 「바뀐 곳」
+ *   MAX    이어 받은 넓이가 자리 넓이의 이 배를 넘으면 그림 모델이 사진 전체를 다시 그린 것으로 보고 이어 받지 않는다
+ * 세 값은 시범 사진을 보고 둔 잠정값이다 (2-나 다시 시범에서 확인).
+ */
+export const PLACE_EXTEND_REACH = 0.2;
+export const PLACE_EXTEND_CHANGE = 40;
+export const PLACE_EXTEND_MAX = 1;
+const EXTEND_GRID = 256;
+/** ④ 가림 흐림 자리 — 되붙이기에서 결과를 쓰는 폭 */
+const PLACE_BLUR_GROW = 0.006;
+const PLACE_BLUR_FEATHER = 0.006;
+const MAX_BLUR = 6;
+/** ③ 고객 요청 글에 이 말이 있으면 유리 · 거울 도어를 막지 않는다 */
+const GLASS_WORDS = /유리|거울|글라스|미러|glass|mirror/i;
 
 const MAGENTA = [255, 0, 255];
 /** 맞추기 — 옮긴 뒤 차이가 처음의 이만큼 아래로 떨어져야 옮긴다 (기록용 판단이 아니라 되붙이기를 망치지 않기 위한 문턱) */
@@ -169,7 +194,16 @@ export function buildPlacePrompt(c, plan) {
   const finish =
     `FINISH (taken from the customer's style reference and applied to the new furniture only): ${style.fronts} flat-panel fronts, consistent on every panel.` +
     (style.worktop ? ` Countertop and worktop surfaces: ${style.worktop}.` : '') +
-    (style.accent ? ` Open shelves and niches, only where the furniture has any: ${style.accent}.` : '');
+    (style.accent ? ` Open shelves and niches, only where the furniture has any: ${style.accent}.` : '') +
+    // ③ 2026-12-07 대표님 「유리도어는 요청 사항에 있지 않으면 하지마」
+    (GLASS_WORDS.test(c.request || '')
+      ? ''
+      : `\nDOORS: every door and front is a solid, opaque panel in that finish — no glass, mirror, see-through or reflective doors, even if the style reference shows them.`);
+  // ④ 2026-12-07 대표님 「모자이크 표시는 하지마」 — 원본의 가림 흐림 자리는 새로 그린다 (되붙이기도 그 자리는 결과를 쓴다)
+  const blurs = Array.isArray(c.blur) ? c.blur.filter(okPoly) : [];
+  const blurLine = blurs.length
+    ? `\nBLURRED PATCHES: these parts of the photo were blurred or pixelated to hide something. Redraw each of them sharp and natural — the wall, furniture or ordinary object that would be there — with no blur, mosaic or smudge left:\n- ${blurs.map(whereInFrame).join('\n- ')}`
+    : '';
   return `Edit the first photo: build a built-in ${it.hint} (${it.label}) exactly inside the area outlined in magenta in the second image.
 The second image is the same photo with that area outlined. It is only a guide: the magenta outline must not appear in the result — draw no lines, outlines or markings of any colour.
 Keep these as photographed: camera position and lens, perspective, walls, ceiling, floor, windows, doors, lighting and everything outside the outlined area.
@@ -180,11 +214,59 @@ WALL: about ${c.wallW} x ${c.wallH} mm.
 FURNITURE: ${furniture}${depth}
 ${finish}
 Add only this built-in furniture. Add no sofa, table, chair, lamp, rug, plant or decoration that is not already in the photo.
-${FUSION_HANDLES_LINE}${site}
+${FUSION_HANDLES_LINE}${site}${blurLine}
 ${FUSION_CLOSING_LINE}`;
 }
 
+// ─── 2-1. 가림 흐림 읽기 (④) ───
+
+const XY = { type: 'array', items: { type: 'number' } };
+export const BLUR_SCHEMA = {
+  type: 'object',
+  properties: {
+    patches: {
+      type: 'array',
+      items: { type: 'object', properties: { outline: { type: 'array', items: XY } }, required: ['outline'], additionalProperties: false },
+    },
+  },
+  required: ['patches'],
+  additionalProperties: false,
+};
+
+export function buildBlurPrompt(size) {
+  return `This photo of a room may contain patches that were blurred or pixelated on purpose to hide something (a privacy blur or mosaic): smooth smeared blobs or coarse square blocks in a photo that is otherwise sharp.
+Mark each such patch, at most ${MAX_BLUR}. Do not mark normal out-of-focus areas, glare, reflections, frosted glass, plain walls, or text and watermarks printed over the photo. If there are none, return an empty list.
+The image is ${size.width} x ${size.height} pixels. Every point is [x, y] in those pixels, with [0, 0] at the top-left corner.
+patches: each with an outline of 4 to 8 points around the blurred patch.
+Return JSON only.`;
+}
+
+/**
+ * 흐림 답 → 볼록 다각형(0~1) 목록. 다 합쳐 사진의 40 % 를 넘으면 사진이 원래 흐린 것으로 보고 비운다.
+ * @returns {{x:number,y:number}[][]}
+ */
+export function parseBlur(json, size) {
+  const j = json && typeof json === 'object' ? json : null;
+  if (!j || !Array.isArray(j.patches) || !size || !(size.width > 0) || !(size.height > 0)) return [];
+  const out = [];
+  for (const p of j.patches) {
+    if (out.length >= MAX_BLUR) break;
+    const pts = (p && Array.isArray(p.outline) ? p.outline : [])
+      .filter((q) => Array.isArray(q) && q.length === 2 && Number.isFinite(Number(q[0])) && Number.isFinite(Number(q[1])))
+      .map((q) => ({ x: r4(Math.min(1, Math.max(0, Number(q[0]) / size.width))), y: r4(Math.min(1, Math.max(0, Number(q[1]) / size.height))) }));
+    if (pts.length < 3) continue;
+    const hull = convexHull(pts);
+    if (hull.length >= 3 && polyArea(hull) >= 0.0005) out.push(hull);
+  }
+  return out.reduce((s, P) => s + polyArea(P), 0) > 0.4 ? [] : out;
+}
+
 // ─── 3. 안내 그림 · 맞추기 · 되붙이기 ───
+
+const EDGE = 0.005;
+/** 두 점(0~1)이 같은 사진 가장자리 위에 있는가 */
+export const onFrameEdge = (a, c) =>
+  (a.x <= EDGE && c.x <= EDGE) || (a.x >= 1 - EDGE && c.x >= 1 - EDGE) || (a.y <= EDGE && c.y <= EDGE) || (a.y >= 1 - EDGE && c.y >= 1 - EDGE);
 
 /**
  * 안내 그림 — prepareGuideCanvas 바탕 사본에 자리 다각형을 자홍 선으로. 바탕은 건드리지 않는다.
@@ -195,8 +277,13 @@ export async function drawZoneGuide(canvas, zone) {
   const img = { width: canvas.width, height: canvas.height, rgb: canvas.img.rgb.slice() };
   const thick = Math.max(3, Math.round(Math.max(img.width, img.height) / 220));
   for (const b of zone) {
-    const P = b.poly.map((p) => ({ x: p.x * img.width, y: p.y * img.height }));
-    for (let i = 0; i < P.length; i++) drawSegment(img, P[i], P[(i + 1) % P.length], thick, MAGENTA);
+    for (let i = 0; i < b.poly.length; i++) {
+      const a = b.poly[i];
+      const c = b.poly[(i + 1) % b.poly.length];
+      // 사진 가장자리를 따라가는 변은 그리지 않는다 — 사진 끝이 곧 경계다 (12-07 s09 왼쪽 끝)
+      if (onFrameEdge(a, c)) continue;
+      drawSegment(img, { x: a.x * img.width, y: a.y * img.height }, { x: c.x * img.width, y: c.y * img.height }, thick, MAGENTA);
+    }
   }
   return { base64: bytesToB64(await encodePng(img)), mimeType: 'image/png' };
 }
@@ -455,20 +542,137 @@ export function eraseGuideLines(img, boxes) {
 /** 원본 좌표 다각형 → 결과 틀 좌표 (mapPt 의 거꾸로) */
 const toOutPoly = (T, P) => P.map((p) => ({ x: (p.x - 0.5 - T.tx) / T.sx + 0.5, y: (p.y - 0.5 - T.ty) / T.sy + 0.5 }));
 
+/** 작은 칸 RGB 를 3×3 평균으로 (잡티를 줄여 「바뀐 곳」을 고르게) */
+function boxBlur3(rgb, W, H) {
+  const out = new Float32Array(W * H * 3);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      let r = 0, g = 0, b = 0, n = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        const yy = y + dy;
+        if (yy < 0 || yy >= H) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx;
+          if (xx < 0 || xx >= W) continue;
+          const j = (yy * W + xx) * 3;
+          r += rgb[j]; g += rgb[j + 1]; b += rgb[j + 2]; n++;
+        }
+      }
+      const o = (y * W + x) * 3;
+      out[o] = r / n; out[o + 1] = g / n; out[o + 2] = b / n;
+    }
+  }
+  return out;
+}
+
+/**
+ * ① 이어 받을 곳 — 결과 틀의 작은 칸(EXTEND_GRID)에서, 자리 안(zoneA = 1)에서 시작해 「바뀐 칸」을 따라 이어진 칸.
+ * 창 · 문(고객이 가려 달라고 한 창 빼고) · 그대로 둘 것 안으로는 가지 않고, 자리 상자를 REACH 만큼 넓힌 곳 밖으로도 가지 않는다.
+ * @param {{width,height,data}} O 결과(RGBA) · @param {{width,height,rgb}} R 원본(RGB, 결과 크기 안)
+ * @param {Float32Array} zoneA 결과 틀 섞음 값 · @param {object} T 어긋남
+ * @param {{zone:{x,y}[][], stop:{x,y}[][]}} polys 결과 틀 좌표(0~1)
+ * @returns {{mask:Float32Array|null, gw:number, gh:number, share:number, skipped?:string}}
+ */
+export function extendMask(O, R, zoneA, T, polys) {
+  const W = O.width;
+  const H = O.height;
+  const small = downscale({ width: W, height: H, data: O.data }, EXTEND_GRID);
+  const gw = small.width;
+  const gh = small.height;
+  // 원본을 결과 틀에 맞춰 같은 칸으로 — 원본도 같은 크기의 칸 평균으로 줄인 뒤 옮긴 자리를 읽는다
+  // (한 점만 읽으면 무늬 있는 벽 · 타일에서 칸 평균과 달라 「바뀐 곳」으로 잘못 잡힌다)
+  const Rs = downscale({ width: R.width, height: R.height, data: rgbaOf(R) }, EXTEND_GRID);
+  const orig = new Uint8Array(gw * gh * 3);
+  for (let y = 0; y < gh; y++) {
+    for (let x = 0; x < gw; x++) {
+      const p = mapPt(T, (x + 0.5) / gw, (y + 0.5) / gh);
+      const ox = Math.max(0, Math.min(Rs.width - 1, Math.floor(p.x * Rs.width)));
+      const oy = Math.max(0, Math.min(Rs.height - 1, Math.floor(p.y * Rs.height)));
+      for (let ch = 0; ch < 3; ch++) orig[(y * gw + x) * 3 + ch] = Rs.rgb[(oy * Rs.width + ox) * 3 + ch];
+    }
+  }
+  const A = boxBlur3(small.rgb, gw, gh);
+  const B = boxBlur3(orig, gw, gh);
+  const boxes = polys.zone.map((P) => {
+    const b = boxOf(P);
+    return { x0: b.x0 - PLACE_EXTEND_REACH, x1: b.x1 + PLACE_EXTEND_REACH, y0: b.y0 - PLACE_EXTEND_REACH, y1: b.y1 + PLACE_EXTEND_REACH };
+  });
+  const stops = polys.stop.map((P) => ({ P, b: boxOf(P) }));
+  const n = gw * gh;
+  const state = new Uint8Array(n); // 0 아직 · 1 자리 안(씨앗) · 2 이어 받음 · 3 못 감
+  const queue = [];
+  let zoneCells = 0;
+  for (let y = 0; y < gh; y++) {
+    for (let x = 0; x < gw; x++) {
+      const k = y * gw + x;
+      const u = (x + 0.5) / gw;
+      const v = (y + 0.5) / gh;
+      const fx = Math.min(W - 1, Math.floor(u * W));
+      const fy = Math.min(H - 1, Math.floor(v * H));
+      if (zoneA[fy * W + fx] >= 1) {
+        state[k] = 1;
+        zoneCells += 1;
+        queue.push(k);
+        continue;
+      }
+      const inBox = boxes.some((b) => u >= b.x0 && u <= b.x1 && v >= b.y0 && v <= b.y1);
+      const stopped = stops.some((s) => u >= s.b.x0 && u <= s.b.x1 && v >= s.b.y0 && v <= s.b.y1 && pointInPoly({ x: u, y: v }, s.P));
+      let d = 0;
+      for (let ch = 0; ch < 3; ch++) d = Math.max(d, Math.abs(A[k * 3 + ch] - B[k * 3 + ch]));
+      if (!inBox || stopped || d <= PLACE_EXTEND_CHANGE) state[k] = 3;
+    }
+  }
+  let added = 0;
+  for (let qi = 0; qi < queue.length; qi++) {
+    const k = queue[qi];
+    const x = k % gw;
+    const y = (k - x) / gw;
+    const nb = [x > 0 ? k - 1 : -1, x < gw - 1 ? k + 1 : -1, y > 0 ? k - gw : -1, y < gh - 1 ? k + gw : -1];
+    for (const j of nb) {
+      if (j < 0 || state[j] !== 0) continue;
+      state[j] = 2;
+      added += 1;
+      queue.push(j);
+    }
+  }
+  const share = zoneCells ? added / zoneCells : 0;
+  if (!added) return { mask: null, gw, gh, share: 0 };
+  if (share > PLACE_EXTEND_MAX) return { mask: null, gw, gh, share: r4(share), skipped: 'too_much' };
+  const mask = new Float32Array(n);
+  for (let k = 0; k < n; k++) if (state[k] === 2) mask[k] = 1;
+  return { mask, gw, gh, share: r4(share) };
+}
+
+/** 작은 칸 값을 결과 틀 한 점에서 이중선형으로 */
+function sampleGrid(mask, gw, gh, u, v) {
+  const fx = u * gw - 0.5;
+  const fy = v * gh - 0.5;
+  const x0 = Math.max(0, Math.min(gw - 1, Math.floor(fx)));
+  const y0 = Math.max(0, Math.min(gh - 1, Math.floor(fy)));
+  const x1 = Math.min(gw - 1, x0 + 1);
+  const y1 = Math.min(gh - 1, y0 + 1);
+  const wx = Math.max(0, Math.min(1, fx - x0));
+  const wy = Math.max(0, Math.min(1, fy - y0));
+  return mask[y0 * gw + x0] * (1 - wx) * (1 - wy) + mask[y0 * gw + x1] * wx * (1 - wy) + mask[y1 * gw + x0] * (1 - wx) * wy + mask[y1 * gw + x1] * wx * wy;
+}
+
 /**
  * 맞추고 되붙이기 — 결과 틀(크기 그대로) 위에 원본을 어긋남만큼 옮겨 깔고, 자리 안만 결과, 그대로 둘 것은 다시 원본.
  * 둘 다 JPEG 여야 한다 (아니면 null).
  * @returns {Promise<{image:{base64:string,mimeType:'image/jpeg'}, align:object}|null>}
  */
-export async function placeResult(room, out, plan) {
+export async function placeResult(room, out, plan, extra = {}) {
   if (!room || !out || room.mimeType !== 'image/jpeg' || out.mimeType !== 'image/jpeg' || !plan || !plan.zone.length) return null;
+  const blur = (Array.isArray(extra.blur) ? extra.blur : []).filter(okPoly);
+  // 이어 받기가 넘지 않을 곳 — 창 · 문(고객이 가려 달라고 한 창 빼고)
+  const openings = ((plan.fingerprint && plan.fingerprint.openings) || []).filter((o) => !o.cover && okPoly(o.quad)).map((o) => convexHull(o.quad));
   const O = decodeJpeg(b64ToBytes(out.base64), { useTArray: true, formatAsRGBA: true });
   const W = O.width;
   const H = O.height;
   // 원본은 결과 크기 안으로 줄여 둔다 (휴대폰 원본을 RGBA 로 둘 메모리를 아낀다)
   const Rfull = decodeJpeg(b64ToBytes(room.base64), { useTArray: true, formatAsRGBA: true });
   const R = downscale(Rfull, Math.max(W, H));
-  const skip = [...plan.zone.map((b) => b.poly), ...plan.keep.map((k) => k.poly)].map((P) => {
+  const skip = [...plan.zone.map((b) => b.poly), ...plan.keep.map((k) => k.poly), ...blur].map((P) => {
     const b = boxOf(P);
     return { x0: b.x0 - 0.04, x1: b.x1 + 0.04, y0: b.y0 - 0.04, y1: b.y1 + 0.04 };
   });
@@ -480,13 +684,23 @@ export async function placeResult(room, out, plan) {
   }));
   // 섞음 값 — 자리(넓혀서) = 결과, 그대로 둘 것 = 원본
   const zoneA = polyAlpha(W, H, plan.zone.map((b) => toOutPoly(T, b.poly)), PLACE_ZONE_GROW, PLACE_ZONE_FEATHER);
-  const keepA = plan.keep.length ? polyAlpha(W, H, plan.keep.map((k) => toOutPoly(T, k.poly)), PLACE_KEEP_GROW, PLACE_KEEP_FEATHER) : null;
+  const keepOut = plan.keep.map((k) => toOutPoly(T, k.poly));
+  const keepA = keepOut.length ? polyAlpha(W, H, keepOut, PLACE_KEEP_GROW, PLACE_KEEP_FEATHER) : null;
+  // ① 자리 안 가구에서 이어져 바뀐 곳 — 결과를 살린다 (창 · 문 · 그대로 둘 것 안으로는 가지 않는다)
+  const ext = extendMask(O, R, zoneA, T, {
+    zone: plan.zone.map((b) => toOutPoly(T, b.poly)),
+    stop: [...openings.map((P) => toOutPoly(T, P)), ...keepOut],
+  });
+  // ④ 가림 흐림 자리 — 그대로 둘 것 위라도 결과 (원본의 흐림을 되살리지 않는다)
+  const blurA = blur.length ? polyAlpha(W, H, blur.map((P) => toOutPoly(T, P)), PLACE_BLUR_GROW, PLACE_BLUR_FEATHER) : null;
   let outside = 0;
   for (let y = 0; y < H; y++) {
     const v = (y + 0.5) / H;
     for (let x = 0; x < W; x++) {
       const k = y * W + x;
-      const a = keepA ? zoneA[k] * (1 - keepA[k]) : zoneA[k];
+      const z = ext.mask ? Math.max(zoneA[k], sampleGrid(ext.mask, ext.gw, ext.gh, (x + 0.5) / W, v)) : zoneA[k];
+      let a = keepA ? z * (1 - keepA[k]) : z;
+      if (blurA && blurA[k] > a) a = blurA[k];
       if (a >= 1) continue;
       const p = mapPt(T, (x + 0.5) / W, v);
       // 원본 틀 밖(옮겨서 비는 가장자리)은 결과를 그대로 둔다
@@ -516,7 +730,13 @@ export async function placeResult(room, out, plan) {
   }
   return {
     image: { base64: bytesToB64(encodeJpeg(O)), mimeType: 'image/jpeg' },
-    align: { ...T, edge_px: r4(outside / (W * H)), magenta_px: magentaPx },
+    align: {
+      ...T,
+      edge_px: r4(outside / (W * H)),
+      magenta_px: magentaPx,
+      extend: ext.skipped ? { skipped: ext.skipped, share: ext.share } : { share: ext.share },
+      blur: blur.length,
+    },
   };
 }
 
@@ -578,9 +798,17 @@ export async function runPlacedPipeline(env, job, ck, save) {
       const { json } = await callClaudeJson(env, { prompt: buildRefStylePrompt({ categories: all }), image: rc.image, schema: refStyleSchema(all), model: claudeModel(env), maxTokens: 4000 });
       return parseRefStyle(json, all);
     };
-    const [roomR, refR] = await Promise.all([
+    // ④ 가림 흐림 자리 — 못 읽으면 없는 것으로 (그리기를 막지 않는다)
+    const readBlur = async () => {
+      if (!origCanvas) return { patches: [], error: 'no_canvas' };
+      const guideModel = env.GUIDE_MODEL || 'claude-haiku-5-5';
+      const { json } = await callClaudeJson(env, { prompt: buildBlurPrompt(origCanvas.size), image: origCanvas.image, schema: BLUR_SCHEMA, model: guideModel, fallbacks: false, maxTokens: 1500 });
+      return { patches: parseBlur(json, origCanvas.size) };
+    };
+    const [roomR, refR, blurR] = await Promise.all([
       callGemini(env, { prompt: buildAnalysisPrompt(), images: [room], want: 'text' }).then((v) => ({ ok: true, v }), (e) => ({ ok: false, e })),
       cached ? Promise.resolve({ ok: true, v: cached }) : readRef().then((v) => ({ ok: true, v }), (e) => ({ ok: false, e })),
+      readBlur().catch((e) => ({ patches: [], error: short(e) })),
     ]);
     let wall;
     if (roomR.ok) wall = parseAnalysis(roomR.v.text);
@@ -612,6 +840,8 @@ export async function runPlacedPipeline(env, job, ck, save) {
       fingerprint,
       cover: fingerprint ? fingerprint.openings.filter((o) => o.cover).map((o) => o.id) : [],
       structure_model: model,
+      blur: blurR.patches,
+      ...(blurR.error ? { blur_error: blurR.error } : {}),
       ...(request ? { request: true } : {}),
     };
     ck.wall = wall;
@@ -620,7 +850,8 @@ export async function runPlacedPipeline(env, job, ck, save) {
   }
   const wall = ck.wall;
   const F = wall.fusion;
-  const ctx = { ...wall, category: it.key, style: F.style, fingerprint: F.fingerprint };
+  const blur = Array.isArray(F.blur) ? F.blur : [];
+  const ctx = { ...wall, category: it.key, style: F.style, fingerprint: F.fingerprint, request: cleanCustomerRequest(opts.customer_request), blur };
 
   // ═══ 2 · 3 · 4. 그리기 → 맞추고 되붙이기 → 구조 검수(기록만) ═══
   if (!ck.images.base) {
@@ -647,7 +878,7 @@ export async function runPlacedPipeline(env, job, ck, save) {
         const upRaw = await uploadObject(env, `${prefix}/a${n}-raw.${extOf(raw.mimeType)}`, raw.base64, raw.mimeType);
         a.raw_path = upRaw.path;
         await setStep('placing');
-        const placed = await placeResult(room, raw, plan);
+        const placed = await placeResult(room, raw, plan, { blur });
         if (!placed) throw new Error(`paste-back failed (${raw.mimeType})`);
         const up = await uploadObject(env, `${prefix}/a${n}.jpg`, placed.image.base64, 'image/jpeg');
         Object.assign(a, { path: up.path, url: up.url, mime: 'image/jpeg', align: placed.align });

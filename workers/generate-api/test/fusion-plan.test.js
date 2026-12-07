@@ -165,7 +165,8 @@ test('질의 — 세탁실 수납장은 세탁기 · 건조기 구성 보기, �
     space: 'laundry',
     order: ['tall', 'above', 'above_tall'],
   });
-  assert.match(l, /1\. "tall": only a floor-to-ceiling cabinet/);
+  assert.match(l, /1\. "tall": floor-to-ceiling cabinets filling all the free space/);
+  assert.match(l, /Use the whole usable length of the chosen wall/);
   assert.doesNotMatch(l, /around the window/);
   const w = buildSitePlanPrompt({
     item: 'wardrobe',

@@ -7,6 +7,8 @@
  *   3) 안내 그림은 자홍 선, 맞추기는 옮긴 만큼을 찾고, 되붙이기는 자리 안만 결과 · 밖과 그대로 둘 것은 원본
  *   4) 잡: 구조 지문 · 참고 사진을 다시 읽지 않고(계획 · 회차 캐시), 그림 모델에는 두 장, 자동 검수는 기록만,
  *      그림이 안 나오면 한 번만 다시
+ *   5) 판 4 (12-07 시범 ○ 8 / 20 뒤): 자리 선을 넘어 이어진 가구는 살림(창 · 문 · 그대로 둘 것은 원본) · 사진 가장자리 선은 안 그림 ·
+ *      유리 · 거울 도어는 요청 글에 있을 때만 · 가림 흐림 자리는 새로 그림
  */
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,7 +16,7 @@ import jpeg from 'jpeg-js';
 import { GenerateJob } from '../src/job.js';
 import { FUSION_CLOSING_LINE, FUSION_HANDLES_LINE } from '../src/fusion-prompts.js';
 import { PLAN_COMPOSITIONS } from '../src/fusion-plan.js';
-import { PLACE_MAX_DRAWS, buildPlacePrompt, drawZoneGuide, eraseGuideLines, findAlignment, isGuideMagenta, placeResult, planForJob } from '../src/fusion-place.js';
+import { PLACE_EXTEND_MAX, PLACE_MAX_DRAWS, PLACE_PROMPT_VERSION, buildBlurPrompt, buildPlacePrompt, drawZoneGuide, eraseGuideLines, findAlignment, isGuideMagenta, onFrameEdge, parseBlur, placeResult, planForJob } from '../src/fusion-place.js';
 import { prepareGuideCanvas } from '../src/guide.js';
 
 const box = (x0, y0, x1, y1) => [
@@ -229,9 +231,9 @@ function install(o = {}) {
     if (u.startsWith('https://api.anthropic.com/')) {
       const body = JSON.parse(init.body);
       const text = body.messages[0].content.at(-1).text;
-      const kind = text.startsWith('This is a style reference photo') ? 'ref' : text.startsWith('The FIRST image is the original photo') ? 'check' : 'other';
-      calls.claude.push({ kind });
-      const ans = kind === 'ref' ? STYLE : SAME;
+      const kind = text.startsWith('This is a style reference photo') ? 'ref' : text.startsWith('The FIRST image is the original photo') ? 'check' : text.startsWith('This photo of a room may contain patches') ? 'blur' : 'other';
+      calls.claude.push({ kind, model: body.model });
+      const ans = kind === 'ref' ? STYLE : kind === 'blur' ? (o.blur || { patches: [] }) : SAME;
       return jsonRes({ id: 'm', type: 'message', role: 'assistant', model: body.model, content: [{ type: 'text', text: JSON.stringify(ans) }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } });
     }
     if (u.includes('/storage/v1/object/')) {
@@ -290,7 +292,7 @@ test('잡 — 지문 · 참고 사진을 다시 읽지 않고(캐시), 그림 �
   const last = await run(GATE_OPTS(planForJob(ENTRY, 'kitchen'), { ref_style: STYLE }));
   assert.equal(last.status, 'done');
   assert.equal(calls.text.length, 1, '방 크기는 지금 연출컷 질의 그대로');
-  assert.deepEqual(calls.claude.map((c) => c.kind), ['check'], '구조 지문 · 참고 사진은 읽지 않는다');
+  assert.deepEqual(calls.claude.map((c) => c.kind).sort(), ['blur', 'check'], '구조 지문 · 참고 사진은 읽지 않는다 (가림 흐림만 읽는다)');
   assert.equal(calls.image.length, 1);
   assert.deepEqual(calls.image[0].images, ['image/jpeg', 'image/png'], '현장 사진 + 자리 안내 그림');
   assert.ok(calls.image[0].prompt.startsWith('Edit the first photo: build a built-in'));
@@ -306,7 +308,7 @@ test('잡 — 지문 · 참고 사진을 다시 읽지 않고(캐시), 그림 �
   assert.deepEqual(last.images.map((i) => i.slot), ['base'], '2 · 3안은 아직');
   assert.ok(last.quote && last.quote.total > 0);
   const wall = [...calls.patched].reverse().find((p) => p.wall_analysis).wall_analysis;
-  assert.deepEqual([wall.fusion.placed, wall.fusion.item, wall.fusion.category_from, wall.fusion.style_from, wall.fusion.v], [true, 'sink', 'plan', 'run_cache', 3]);
+  assert.deepEqual([wall.fusion.placed, wall.fusion.item, wall.fusion.category_from, wall.fusion.style_from, wall.fusion.v], [true, 'sink', 'plan', 'run_cache', PLACE_PROMPT_VERSION]);
   // 상태는 DB 가 받는 값만 (generations_status_check) — 12-07 시범이 「placing」 으로 모두 막혔다
   const statuses = [...new Set(calls.patched.map((p) => p.status).filter(Boolean))];
   assert.ok(statuses.every((st) => DB_STATUSES.includes(st)), statuses.join(','));
@@ -330,7 +332,7 @@ test('잡 — 회차 캐시가 없으면 참고 사진을 한 번 읽는다 · T
   const tv = planForJob({ ...ENTRY, item: 'tv', plan: { ...ENTRY.plan, mode: 'new', replace_id: null, existing: [], keep: [], composition: 'low' } }, 'living');
   const last = await run(GATE_OPTS(tv, { space: 'living', categories: ['storage'] }));
   assert.equal(last.status, 'done');
-  assert.deepEqual(calls.claude.map((c) => c.kind), ['ref', 'check']);
+  assert.deepEqual(calls.claude.map((c) => c.kind).sort(), ['blur', 'check', 'ref']);
   assert.equal(last.quote, null);
   assert.equal(last.images[0].label, 'TV장 · 1안');
   assert.ok(calls.image[0].prompt.includes(PLAN_COMPOSITIONS.tv.low));
@@ -372,4 +374,135 @@ test('자홍 선 지우기 — 그림 모델이 따라 그린 안내 선을 둘�
   // 12-07 시범 s24 에서 잰 색들
   for (const c of [[224, 0, 224], [160, 32, 160], [96, 32, 96], [192, 64, 128], [235, 180, 232]]) assert.equal(isGuideMagenta(...c), true, String(c));
   for (const c of [[220, 30, 30], [240, 225, 230], [120, 100, 80], [40, 40, 40], [180, 140, 170]]) assert.equal(isGuideMagenta(...c), false, String(c));
+});
+
+// ─── 5) 판 4 — 2-나 시범 ○ 8 / 20 뒤 (2026-12-07 대표님 답) ───
+
+test('③ 지시문 — 요청 글에 유리 · 거울이 없으면 막힌 도어만, 있으면 그 줄을 빼고 · ④ 흐림 자리는 새로 그리라고', () => {
+  const p = planForJob(ENTRY, 'kitchen');
+  const plain = buildPlacePrompt({ ...WALL, style: STYLE, fingerprint: FP }, p);
+  assert.ok(plain.includes('DOORS: every door and front is a solid, opaque panel'));
+  assert.ok(!plain.includes('BLURRED PATCHES'));
+  const asked = buildPlacePrompt({ ...WALL, style: STYLE, fingerprint: FP, request: '붙박이장은 유리 도어로 해 주세요' }, p);
+  assert.ok(!asked.includes('DOORS:'));
+  assert.ok(!buildPlacePrompt({ ...WALL, style: STYLE, fingerprint: FP, request: 'mirror doors please' }, p).includes('DOORS:'));
+  const blurred = buildPlacePrompt({ ...WALL, style: STYLE, fingerprint: FP, blur: [box(0, 0.4, 0.15, 0.6)] }, p);
+  assert.ok(blurred.includes('BLURRED PATCHES'));
+  assert.ok(blurred.includes('- about 0–15 % across and 40–60 % down the frame'));
+  assert.ok(blurred.trimEnd().endsWith(FUSION_CLOSING_LINE));
+  assert.ok(!/undefined|null/.test(blurred), blurred);
+});
+
+test('④ 흐림 읽기 — 질의 · 픽셀 → 비율 볼록 다각형, 너무 작은 것 · 사진 대부분이면 버린다', () => {
+  const size = { width: 1000, height: 800 };
+  assert.ok(buildBlurPrompt(size).includes('1000 x 800 pixels'));
+  const ps = parseBlur({ patches: [{ outline: [[0, 320], [150, 320], [150, 480], [0, 480]] }, { outline: [[10, 10], [12, 10], [12, 12]] }, { outline: [[1, 2]] }] }, size);
+  assert.equal(ps.length, 1);
+  assert.deepEqual(ps[0].map((q) => [q.x, q.y]).sort(), [[0, 0.4], [0, 0.6], [0.15, 0.4], [0.15, 0.6]]);
+  assert.deepEqual(parseBlur({ patches: [{ outline: [[0, 0], [1000, 0], [1000, 800], [0, 800]] }] }, size), [], '사진 전체가 흐린 것은 가림이 아니다');
+  assert.deepEqual(parseBlur(null, size), []);
+  assert.deepEqual(parseBlur({ patches: 'x' }, size), []);
+});
+
+test('① 안내 그림 — 사진 가장자리를 따라가는 변은 그리지 않는다', async () => {
+  assert.equal(onFrameEdge({ x: 0, y: 0.2 }, { x: 0, y: 0.8 }), true);
+  assert.equal(onFrameEdge({ x: 1, y: 0.2 }, { x: 0.999, y: 0.8 }), true);
+  assert.equal(onFrameEdge({ x: 0, y: 0.2 }, { x: 0.5, y: 0.2 }), false);
+  const room = toJpeg(pattern(400, 300, 0, () => [128, 128, 128]));
+  const canvas = await prepareGuideCanvas(room);
+  const g = await drawZoneGuide(canvas, [{ name: 'a', poly: box(0, 0.25, 0.5, 0.75) }]);
+  const png = await decodePng(g.base64);
+  const at = (x, y) => png.data.slice((y * png.width + x) * 4, (y * png.width + x) * 4 + 3);
+  const left = at(1, Math.round(png.height / 2));
+  const right = at(Math.round(png.width / 2), Math.round(png.height / 2));
+  assert.ok(!isGuideMagenta(left[0], left[1], left[2]), `왼쪽 끝은 선 없음 ${left}`);
+  assert.ok(isGuideMagenta(right[0], right[1], right[2]), `안쪽 변은 자홍 ${right}`);
+});
+/** encodePng(필터 없음 · RGB 8bit)가 만든 PNG 만 푼다 → { width, height, data(RGBA) } */
+async function decodePng(b64) {
+  const { inflateSync } = await import('node:zlib');
+  const buf = Buffer.from(b64, 'base64');
+  const width = buf.readUInt32BE(16);
+  const height = buf.readUInt32BE(20);
+  const idat = [];
+  for (let o = 8; o < buf.length; ) {
+    const len = buf.readUInt32BE(o);
+    if (buf.toString('latin1', o + 4, o + 8) === 'IDAT') idat.push(buf.subarray(o + 8, o + 8 + len));
+    o += 12 + len;
+  }
+  const raw = inflateSync(Buffer.concat(idat));
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * (width * 3 + 1) + 1 + x * 3;
+      data.set([raw[i], raw[i + 1], raw[i + 2], 255], (y * width + x) * 4);
+    }
+  }
+  return { width, height, data };
+}
+
+test('① 되붙이기 — 자리 안 가구에서 이어져 바뀐 곳(위로 천장까지)은 결과를 살리고, 창 · 따로 떨어진 바뀐 곳은 원본', async () => {
+  const W = 400;
+  const H = 300;
+  const room = toJpeg(pattern(W, H));
+  // 결과: 자리(가로 30–70 %, 세로 40–80 %) 안의 가구가 위로 천장(세로 5 %)까지 이어짐 · 창(가로 75–90 %, 세로 10–40 %) 안도 바뀜 · 왼쪽 위 따로 떨어진 얼룩
+  const FUR = [200, 40, 40];
+  const out = toJpeg(
+    pattern(W, H, 0, (x, y) =>
+      x >= 120 && x < 280 && y >= 15 && y < 240 ? FUR : x >= 300 && x < 360 && y >= 30 && y < 120 ? [40, 200, 40] : x >= 10 && x < 40 && y >= 10 && y < 40 ? [40, 40, 200] : null,
+    ),
+  );
+  const plan = {
+    zone: [{ name: 'a', poly: box(0.3, 0.4, 0.7, 0.8) }],
+    keep: [],
+    fingerprint: { openings: [{ id: 'w1', kind: 'window', quad: box(0.74, 0.08, 0.92, 0.42) }] },
+  };
+  const r = await placeResult(room, out, plan);
+  const up = px(r.image, 200, 75); // 자리 위 (세로 25 %) — 이어진 가구
+  assert.ok(up[0] > 170 && up[1] < 90, `이어진 가구는 결과 ${up}`);
+  const win = px(r.image, 330, 70);
+  const origWin = px(room, 330, 70);
+  assert.ok(Math.abs(win[1] - origWin[1]) < 30, `창 안은 원본 ${win} / ${origWin}`);
+  const spot = px(r.image, 25, 25);
+  const origSpot = px(room, 25, 25);
+  assert.ok(Math.abs(spot[2] - origSpot[2]) < 30, `떨어진 얼룩은 원본 ${spot} / ${origSpot}`);
+  assert.ok(r.align.extend.share > 0 && !r.align.extend.skipped, JSON.stringify(r.align.extend));
+});
+
+test('① 되붙이기 — 자리 둘레를 다 다시 그렸으면(이어 받기가 자리보다 크면) 이어 받지 않는다', async () => {
+  const W = 400;
+  const H = 300;
+  const room = toJpeg(pattern(W, H));
+  const out = toJpeg(pattern(W, H, 0, () => [200, 40, 40]));
+  const plan = { zone: [{ name: 'a', poly: box(0.45, 0.45, 0.55, 0.55) }], keep: [] };
+  const r = await placeResult(room, out, plan);
+  assert.equal(r.align.extend.skipped, 'too_much');
+  assert.ok(r.align.extend.share > PLACE_EXTEND_MAX);
+  const o = px(r.image, 20, 20);
+  const orig = px(room, 20, 20);
+  assert.ok(Math.abs(o[0] - orig[0]) < 25, `자리 밖 = 원본 ${o} / ${orig}`);
+});
+
+test('④ 되붙이기 — 가림 흐림 자리는 그대로 둘 것 위라도 결과', async () => {
+  const W = 400;
+  const H = 300;
+  const room = toJpeg(pattern(W, H));
+  const out = toJpeg(pattern(W, H, 0, (x, y) => (x >= 20 && x < 80 && y >= 200 && y < 260 ? [30, 30, 220] : x >= 120 && x < 280 && y >= 90 && y < 210 ? [200, 40, 40] : null)));
+  const plan = { zone: [{ name: 'a', poly: box(0.3, 0.3, 0.7, 0.7) }], keep: [{ kind: 'refrigerator', poly: box(0.02, 0.6, 0.25, 0.95) }] };
+  const r = await placeResult(room, out, plan, { blur: [box(0.05, 0.67, 0.2, 0.87)] });
+  const b = px(r.image, 50, 230);
+  assert.ok(b[2] > 170 && b[0] < 90, `흐림 자리 = 결과 ${b}`);
+  assert.equal(r.align.blur, 1);
+});
+
+test('④ 잡 — 가림 흐림을 Haiku 로 한 번 읽어 기록하고 지시문에 싣는다', async () => {
+  install({ blur: { patches: [{ outline: [[0, 120], [60, 120], [60, 180], [0, 180]] }] } });
+  const last = await run(GATE_OPTS(planForJob(ENTRY, 'kitchen'), { ref_style: STYLE }));
+  assert.equal(last.status, 'done');
+  const blurCall = calls.claude.find((c) => c.kind === 'blur');
+  assert.ok(/haiku/i.test(blurCall.model), blurCall.model);
+  const wall = [...calls.patched].reverse().find((p) => p.wall_analysis).wall_analysis;
+  assert.equal(wall.fusion.blur.length, 1);
+  assert.ok(calls.image[0].prompt.includes('BLURRED PATCHES'));
+  assert.ok(calls.image[0].prompt.includes('DOORS: every door and front is a solid, opaque panel'));
 });
