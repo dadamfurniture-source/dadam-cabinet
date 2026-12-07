@@ -297,7 +297,12 @@ export function moduleNameOf(label) {
   return s.trim();
 }
 
-/** 경첩 행이 가리키는 도어 자재 행들 (품목 라벨 + 모듈 이름으로 맞춘다). */
+/**
+ * 경첩 행이 가리키는 도어 자재 행들 (품목 라벨 + 모듈 이름으로 맞춘다).
+ *   나눈 도어 (2026-12-07 붙박이장 「도어 나누기」 — 엔진 extractors.js extractHinges): 한 모듈에 도어 행이 둘(아래 → 위)이고 경첩 행도 둘이다.
+ *   경첩 행의 doorSeq (0 = 아래 · 1 = 위) = 그 모듈의 n번째 도어 행 — 엔진 조립 명세(bom-assembly.js)가 잇는 방식과 같다.
+ *   doorSeq 가 없는 행(예전 행 · 옛 스냅샷)은 예전 그대로 그 모듈의 도어 행 전부.
+ */
 export function doorRowsForHinge(materials, hingeRow) {
   const parsed = parseBoringNote(hingeRow);
   if (!parsed) return [];
@@ -306,7 +311,10 @@ export function doorRowsForHinge(materials, hingeRow) {
   const isDoor = (row) => row.slot === 'door' || row.part === '도어';
   // B4: 경첩 행과 자재 행 모두 moduleKey 가 있으면 키로 맞춘다 — 이름("하부장")이 겹치는 모듈끼리 섞이지 않는다
   if (hingeRow.moduleKey && rows.some(({ row }) => row.moduleKey)) {
-    return rows.filter(({ row }) => isDoor(row) && row.moduleKey === hingeRow.moduleKey);
+    const doors = rows.filter(({ row }) => isDoor(row) && row.moduleKey === hingeRow.moduleKey);
+    const seq = hingeRow.doorSeq;
+    if (Number.isInteger(seq) && seq >= 0 && seq < doors.length) return [doors[seq]];
+    return doors;
   }
   return rows
     .filter(({ row }) => {

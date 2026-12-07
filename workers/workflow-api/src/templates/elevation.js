@@ -243,11 +243,13 @@ function chainSegs(entries, W, positioned) {
   return segs;
 }
 
-function moduleCaption(e) {
+function moduleCaption(e, doors) {
   const m = e.m;
   const bits = [];
+  // 도어 장수 — 합친 · 나눈 도어 모듈은 부르는 쪽이 동결 BOM 에서 센 값 (module-doors.js), 그 밖은 doorCount 그대로
+  const doorCount = typeof doors === 'function' ? doors(m) : m.doorCount;
   if (m.isOpen) bits.push('오픈');
-  else if (Number(m.doorCount) > 0) bits.push(`도어 ${num(m.doorCount)}`);
+  else if (Number(doorCount) > 0) bits.push(`도어 ${num(doorCount)}`);
   if (m.isDrawer) bits.push(`서랍 ${num(Number(m.drawerCount) || 1)}단`);
   if (m.blindZoneW) bits.push(`멍 ${num(m.blindZoneW)}`);
   return bits.join(' · ');
@@ -257,8 +259,9 @@ function moduleCaption(e) {
  * 품목 하나의 정면도 SVG. 단위는 mm (viewBox), 인쇄 폭에 맞춰 줄어든다.
  * 모듈 번호 = item.modules 의 순번(1부터) — ⑥ 조립 체크·⑪ 모듈 치수도와 같은 번호.
  * warnings=false 면 빨간 검증 경고를 빼고 그린다 — 고객 확인서용 (검증은 작업지시서가 맡는다).
+ * doors(m) = 모듈 글 「도어 n」의 장수 (없으면 m.doorCount — 예전 그대로). 양문 가운데 선은 늘 m.doorCount (폭에 몇 짝인가).
  */
-export function elevationSvg(item, { warnings = true, textScale = 1 } = {}) {
+export function elevationSvg(item, { warnings = true, textScale = 1, doors = null } = {}) {
   const model = elevationModel(item);
   const { W, H, placed, positioned } = model;
   if (!placed.length || W <= 0) return '';
@@ -305,7 +308,7 @@ export function elevationSvg(item, { warnings = true, textScale = 1 } = {}) {
         const cy = top + b.h / 2;
         const r = fs * 0.75;
         const name = String(e.m.name || e.m.type || '');
-        const cap = moduleCaption(e);
+        const cap = moduleCaption(e, doors);
         parts.push(`<circle cx="${cx}" cy="${cy - fs * 0.9}" r="${r}" fill="#fff" stroke="#000" stroke-width="${sw}"/>`);
         parts.push(`<text x="${cx}" y="${cy - fs * 0.9 + fs * 0.36}" font-size="${fs}" font-weight="700" text-anchor="middle">${num(e.no)}</text>`);
         if (e.w >= fs * name.length * 0.95) parts.push(`<text x="${cx}" y="${cy + fs * 0.75}" font-size="${fs * 0.9}" text-anchor="middle">${esc(name)}</text>`);

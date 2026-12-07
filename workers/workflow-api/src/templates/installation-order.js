@@ -23,6 +23,7 @@ import { materialsOf, hardwareOf, isOutsourcedTopRow } from '../work-order-data.
 import { unitNameOf } from '../hardware-units.js';
 import { checkListOfDoc, itemsFor, itemApplies } from '../work/check-items.js';
 import { SITE_NOTE } from '../work/reveal.js';
+import { moduleDoorCount } from '../module-doors.js';
 import { fixturePartsOfItem, fixturePartText, designAppliancesOf } from '../fixture-parts.js';
 
 const CATEGORY_NAMES = {
@@ -219,13 +220,15 @@ export function packRowsOf(snapshot, consumables) {
   const groups = [];
 
   // 모듈 — 품목 · 자리(하부 · 상부 …)마다 한 줄, 번호 = 설치 모듈 명세 번호
+  //   도어 장수 — 합친 · 나눈 도어 모듈은 동결 BOM 의 도어 행으로 (module-doors.js), 그 밖은 doorCount 그대로
+  const bomRows = materialsOf(snapshot);
   const mods = [];
   items.forEach((item, i) => {
     const byPos = new Map();
     (Array.isArray(item.modules) ? item.modules : []).forEach((m, mi) => {
       const pos = modulePosLabel(m);
       if (!byPos.has(pos)) byPos.set(pos, []);
-      byPos.get(pos).push({ no: mi + 1, name: m.name || '-', doors: Number(m.doorCount) || 0 });
+      byPos.get(pos).push({ no: mi + 1, name: m.name || '-', doors: Number(moduleDoorCount(m, i, bomRows)) || 0 });
     });
     for (const [pos, list] of byPos) {
       const doors = list.reduce((a, x) => a + x.doors, 0);
@@ -305,6 +308,7 @@ function installChecks(doc, snapshot) {
 export function moduleSheet(snapshot) {
   const design = snapshot.design_payload || {};
   const items = Array.isArray(design.items) ? design.items : [];
+  const bomRows = materialsOf(snapshot);
   const rows = [];
 
   items.forEach((item, i) => {
@@ -323,7 +327,7 @@ export function moduleSheet(snapshot) {
           esc(modulePosLabel(m)),
           esc(m.name || '-'),
           `${num(m.w)} × ${num(m.h)} × ${num(m.d)}`,
-          `${num(m.doorCount) || 0}`,
+          `${num(moduleDoorCount(m, i, bomRows)) || 0}`,
           esc(notes.join(', ') || '-'),
         ])
       );
@@ -416,7 +420,7 @@ function drawingSheet(doc, snapshot, renderUrls, top) {
   const rp = doc.render_payload || {};
   const renders = Array.isArray(rp.renders) && rp.renders.length ? rp.renders : null;
   const isoRenders = Array.isArray(rp.iso_renders) ? rp.iso_renders : null;
-  const ctx = { items, renders, isoRenders, renderUrls: renderUrls instanceof Map ? renderUrls : new Map(Object.entries(renderUrls || {})), elevScale: layout2(doc) ? LAYOUT2_ELEV_SCALE : 0 };
+  const ctx = { items, materials: materialsOf(snapshot), renders, isoRenders, renderUrls: renderUrls instanceof Map ? renderUrls : new Map(Object.entries(renderUrls || {})), elevScale: layout2(doc) ? LAYOUT2_ELEV_SCALE : 0 };
   const lines = materialsOf(snapshot).filter(isLineRow);
   const lineRows = lines
     .map((m) => tr([esc(m.part || ''), `${esc(m.material || '')} ${num(m.thickness)}T`, `${num(m.w)} × ${num(m.h)}`, num(m.qty), isOutsourcedTopRow(m) ? '상판 업체 시공' : esc(m.note || '')], ['', '', 'num', 'num', '']))

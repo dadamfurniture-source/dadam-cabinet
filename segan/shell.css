@@ -6770,6 +6770,11 @@ a.ch-row:focus-visible .ch-label {
   margin: 10px 0 0;
 }
 
+/* 고객 링크 칸 — 안내 글 바로 아래의 주소 칸 (안내 글과 붙지 않게) */
+.pj-clink > .mk-input {
+  margin-top: 14px;
+}
+
 .pj-held {
   margin-top: 18px;
 }
