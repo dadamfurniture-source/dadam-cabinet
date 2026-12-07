@@ -385,7 +385,8 @@ test('확인서 — 링크의 프로젝트 것만, 공개 확인서와 같은 �
   assert.equal(other.json.message, '확인서를 찾을 수 없습니다');
   const r = await call(fake, 'POST', `/public/project/confirmations/${DOC1}`, null, { token });
   assert.equal(r.status, 200, r.json && r.json.message);
-  assert.deepEqual(Object.keys(r.json.data).sort(), ['decision', 'doc_no', 'expires_at', 'exterior_glb_url', 'html', 'title']);
+  assert.deepEqual(Object.keys(r.json.data).sort(), ['company_name', 'decision', 'doc_no', 'expires_at', 'exterior_glb_url', 'html', 'title']);
+  assert.equal(r.json.data.company_name, '가나 팩토리'); // 보낸 업체 이름 (리허설 F42)
   assert.match(r.json.data.html, /설계 확인서/);
   const doc = fake.db.design_documents.find((x) => x.id === DOC1);
   assert.equal(doc.view_count, 1);

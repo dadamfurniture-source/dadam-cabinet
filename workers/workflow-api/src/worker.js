@@ -630,6 +630,7 @@ async function handlePublicConfirm(request, env, { ctx } = {}) {
  * 고객 전용 링크(POST /public/project/confirmations/:id)가 같이 쓴다.
  */
 async function publicConfirmView(env, ctx, doc, snapshot) {
+  const companyName = await senderNameOf(env, doc);
   // 프로젝트 일지 — 고객이 견적을 처음 열어 봤다 (돌려받은 doc 은 이번 열람을 적기 전 값이다)
   if (doc.doc_type === 'customer_confirmation' && !doc.first_viewed_at) {
     await logAt(
@@ -659,7 +660,23 @@ async function publicConfirmView(env, ctx, doc, snapshot) {
     title: doc.title,
     decision: doc.decision,
     expires_at: doc.expires_at,
+    // 보낸 업체 이름 — confirm.html 위 이름 (2026-12-05 리허설 F42 「우부우부가 보냈는데 다담가구」). 못 읽으면 null
+    company_name: companyName,
   };
+}
+
+/** 확인서를 보낸 업체 이름 (설계의 업체) — 못 읽으면 null, 확인서는 그대로 연다 */
+async function senderNameOf(env, doc) {
+  try {
+    if (!doc || !doc.design_id) return null;
+    const d = await selectOne(env, 'designs', { id: `eq.${doc.design_id}`, select: 'company_id' });
+    if (!d || !d.company_id) return null;
+    const c = await selectOne(env, 'companies', { id: `eq.${d.company_id}`, select: 'name' });
+    return c && typeof c.name === 'string' && c.name.trim() ? c.name.trim() : null;
+  } catch (e) {
+    console.warn('confirm sender name failed:', e && e.code);
+    return null;
+  }
 }
 
 async function handleGetSiteInfo(request, env, { params, user }) {

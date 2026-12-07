@@ -212,6 +212,8 @@ test('영업 사원(Manager 업체) — 계약금 뒤 제작 의뢰 → 본사 �
   // 제작 대기 — 팩토리가 미리 받았고 계약금이 들어왔다: 대표 · 실장이 「제작 시작(계약금 완료)」 (2026-12-02, DB 0088)
   assert.deepEqual(brief(f(req('held')), manager), ['start', 'p-make', false, true]);
   assert.deepEqual(brief(f(req('held')), staff), ['start', 'p-make', false, false]);
+  // 할 일 줄에서 바로 묻는 「제작 시작」 — 의뢰 id (2026-12-05 리허설 F34)
+  assert.deepEqual(nextStep(f(req('held')), manager, NOW).act, { kind: 'start', request_id: 'r1' });
   assert.equal(next(f(req('held'))).label, '제작 시작(계약금 완료)');
   // 제작 대기라도 계약금 전이면 계약금 입금 적기가 먼저다
   assert.deepEqual(brief(f(req('held'), { deposit: 'unpaid' })), ['deposit', `order:${O}`, false, true]);
