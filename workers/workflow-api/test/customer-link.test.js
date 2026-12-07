@@ -573,22 +573,131 @@ test('내일 실측 — 18:00 KST 한 번, 내일(KST) 것만 · 진행 중 프�
   assert.equal(outbox(before).length, 0);
 });
 
-test('A/S 기간이 끝난 링크 — 수주가 모두 완료되고 1년이 지나면 같은 404, 진행 중이면 link_until null (2026-12-07 리허설 F26)', async () => {
-  assert.equal(linkUntilOf([{ status: 'in_production', completed_at: null }]), null);
-  assert.equal(linkUntilOf([{ status: 'completed', completed_at: '2026-03-01T00:00:00Z' }, { status: 'delivered' }]), null, '하나라도 진행 중이면');
-  assert.equal(linkUntilOf([{ status: 'completed', completed_at: '2026-03-01T00:00:00Z' }, { status: 'cancelled' }, { status: 'completed', completed_at: '2026-05-02T00:00:00Z' }]), '2027-05-02T00:00:00.000Z', '마지막 완료 + 1년');
-  assert.equal(linkUntilOf([]), null);
+// ── 링크 기한 — 잔금을 모두 받은 날 + 1년 (2026-12-07 밤 대표님 「계약 잔금을 받은 날로 부터 1년」. 앞서는 「수주가 모두 완료된 날」 + 1년 — F26) ──
+// 잔금 받은 날 = 수금 일정(order_payments) 잔금 줄(stage 'balance')의 받은 날(paid_on, 한국 날짜). 그날의 끝(23:59:59.999 KST = 14:59:59.999Z)에서 1년.
+
+const O2 = rid(62);
+/** 수금 줄 (시험용) */
+const payRow = (n, order, stage, paid_on) => ({ id: rid(700 + n), order_id: order, stage, amount: 1000000, due_on: '2026-12-01', paid_on });
+const NOT_FOUND = { statusCode: 404, message: '링크가 없습니다. 업체에 새 링크를 요청해 주세요.' };
+/** 시계를 세운 채 고객 화면 열기 */
+const viewAt = (fake, token, iso) => withFetch(fake, () => publicProjectView(ENV, { body: { token }, nowMs: Date.parse(iso) }));
+
+test('링크 기한 (순수) — 잔금을 다 받았으면 그날 + 1년, 수주가 완료인지는 보지 않는다', () => {
+  const paid = [{ order_id: 'a', paid_on: '2026-12-07' }];
+  for (const status of ['confirmed', 'in_production', 'delivered', 'completed']) {
+    assert.equal(linkUntilOf([{ id: 'a', status }], paid), '2027-12-07T14:59:59.999Z', status);
+  }
+  // 그 수주의 잔금 줄이 여럿이면 가장 늦은 받은 날
+  assert.equal(linkUntilOf([{ id: 'a', status: 'completed' }], [...paid, { order_id: 'a', paid_on: '2026-12-20' }, { order_id: 'a', paid_on: '2026-11-30' }]), '2027-12-20T14:59:59.999Z');
+  // 윤년 2월 29일에 받았으면 이듬해 3월 1일 (1년 셈은 asUntilOf 그대로)
+  assert.equal(linkUntilOf([{ id: 'a', status: 'completed' }], [{ order_id: 'a', paid_on: '2028-02-29' }]), '2029-03-01T14:59:59.999Z');
+});
+
+test('링크 기한 (순수) — 잔금을 다 받지 않았으면 기한 없음 (일부만 받음 · 잔금 줄 없음 · 수주 없음)', () => {
+  const done = { id: 'a', status: 'completed', completed_at: '2001-01-01T00:00:00Z' };
+  assert.equal(linkUntilOf([], []), null);
+  assert.equal(linkUntilOf(null, null), null);
+  assert.equal(linkUntilOf([{ id: 'x', status: 'cancelled' }], [{ order_id: 'x', paid_on: '2026-12-07' }]), null, '취소한 수주뿐');
+  // 완료된 지 오래여도 잔금 줄이 없으면 기한이 없다 (앞서는 완료 + 1년에 닫혔다)
+  assert.equal(linkUntilOf([done], []), null);
+  assert.equal(linkUntilOf([done], undefined), null);
+  // 잔금 줄 둘 가운데 하나만 받음
+  assert.equal(linkUntilOf([done], [{ order_id: 'a', paid_on: '2026-12-07' }, { order_id: 'a', paid_on: null }]), null);
+  // 받은 날이 날짜가 아니면 받은 것으로 치지 않는다
+  for (const bad of ['', '받음', 20261207, undefined]) assert.equal(linkUntilOf([done], [{ order_id: 'a', paid_on: bad }]), null, String(bad));
+  // 다른 수주의 잔금 줄은 세지 않는다
+  assert.equal(linkUntilOf([done], [{ order_id: 'zz', paid_on: '2026-12-07' }]), null);
+});
+
+test('링크 기한 (순수) — 품목(수주)이 여럿이면 모두 받은 뒤, 가장 늦은 날 + 1년. 취소한 수주는 빼고 센다', () => {
+  const orders = [{ id: 'a', status: 'completed' }, { id: 'b', status: 'in_production' }, { id: 'c', status: 'cancelled' }];
+  const a = { order_id: 'a', paid_on: '2026-11-01' };
+  assert.equal(linkUntilOf(orders, [a]), null, '한 수주만 받음');
+  assert.equal(linkUntilOf(orders, [a, { order_id: 'b', paid_on: null }]), null, '둘째 수주 잔금을 아직 안 받음');
+  assert.equal(linkUntilOf(orders, [a, { order_id: 'b', paid_on: '2026-12-20' }]), '2027-12-20T14:59:59.999Z');
+  assert.equal(linkUntilOf(orders, [{ order_id: 'b', paid_on: '2026-10-05' }, a]), '2027-11-01T14:59:59.999Z', '차례와 상관없이 가장 늦은 날');
+  // 취소한 수주의 안 받은 잔금 줄은 막지 않는다
+  assert.equal(linkUntilOf(orders, [a, { order_id: 'b', paid_on: '2026-12-20' }, { order_id: 'c', paid_on: null }]), '2027-12-20T14:59:59.999Z');
+});
+
+test('링크 기한 — 잔금 받은 날 + 1년까지 열리고 지나면 같은 404 (시계를 세워 둔다). 받기 전 · 일부만 받음은 기한 없음', async () => {
   const fake = await fakeOf();
   const token = await newLink(fake);
-  assert.equal((await call(fake, 'POST', '/public/project', null, { token })).json.data.link_until, null);
-  // 시계에 기대지 않게 — 아주 먼 과거 · 미래의 완료
   const order = fake.db.orders[0];
+  // 잔금 줄이 없다 — 기한 없음. 완료된 지 오래여도 열린다 (앞서는 완료 + 1년에 닫혔다)
+  assert.equal((await viewAt(fake, token, '2026-12-08T00:00:00Z')).link_until, null);
   Object.assign(order, { status: 'completed', completed_at: '2001-01-01T00:00:00Z' });
-  assert.equal((await call(fake, 'POST', '/public/project', null, { token })).status, 404);
-  order.completed_at = '2999-01-01T00:00:00Z';
+  assert.equal((await viewAt(fake, token, '2030-01-01T00:00:00Z')).link_until, null);
+  // 계약금은 받았고 잔금은 아직 — 기한 없음. 잔금 줄만 센다 (계약금을 잔금보다 늦게 적어도 기준 날은 잔금 받은 날)
+  fake.db.order_payments.push(payRow(1, O1, 'deposit', '2026-12-25'), payRow(2, O1, 'balance', null));
+  assert.equal((await viewAt(fake, token, '2030-01-01T00:00:00Z')).link_until, null);
+  // 잔금 줄 둘 가운데 하나만 받음 — 기한 없음
+  fake.db.order_payments.push(payRow(3, O1, 'balance', '2026-12-07'));
+  assert.equal((await viewAt(fake, token, '2030-01-01T00:00:00Z')).link_until, null);
+  // 다 받음 (늦은 쪽 2026-12-09) — 2027-12-09 (한국 날짜) 끝까지. 계약금 받은 날(12-25)은 세지 않는다
+  fake.db.order_payments.find((p) => p.id === rid(702)).paid_on = '2026-12-09';
+  const UNTIL = '2027-12-09T14:59:59.999Z';
+  assert.equal((await viewAt(fake, token, '2026-12-10T00:00:00Z')).link_until, UNTIL);
+  assert.equal((await viewAt(fake, token, '2027-12-09T14:59:59.998Z')).link_until, UNTIL, '마지막 날 끝까지 열린다');
+  await assert.rejects(viewAt(fake, token, UNTIL), NOT_FOUND);
+  await assert.rejects(viewAt(fake, token, '2027-12-10T00:00:00Z'), NOT_FOUND);
+  // 수주가 아직 진행 중이어도 잔금 받은 날이 기준이다
+  Object.assign(order, { status: 'delivered', completed_at: null });
+  assert.equal((await viewAt(fake, token, '2026-12-10T00:00:00Z')).link_until, UNTIL);
+  await assert.rejects(viewAt(fake, token, '2027-12-10T00:00:00Z'), NOT_FOUND);
+});
+
+test('링크 기한 — 품목(수주)이 여럿이면 가장 늦은 잔금 받은 날 + 1년, 한 수주라도 덜 받았으면 기한 없음', async () => {
+  const fake = await fakeOf();
+  const token = await newLink(fake);
+  fake.db.orders.push({ id: O2, project_id: P1, company_id: A, status: 'confirmed', order_no: 'SO-20261205-BBBB', ordered_at: '2026-12-05T00:00:00Z', created_at: '2026-12-05T00:00:00Z' });
+  fake.db.order_payments.push(payRow(1, O1, 'balance', '2026-12-07'));
+  // 둘째 수주는 잔금 줄이 없다 → 기한 없음 (첫 수주 기한이 지난 때에도 열린다)
+  assert.equal((await viewAt(fake, token, '2028-06-01T00:00:00Z')).link_until, null);
+  fake.db.order_payments.push(payRow(2, O2, 'balance', null));
+  assert.equal((await viewAt(fake, token, '2028-06-01T00:00:00Z')).link_until, null);
+  // 둘째 수주 잔금을 2027-03-02 에 받음 → 2028-03-02 끝까지
+  fake.db.order_payments.find((p) => p.id === rid(702)).paid_on = '2027-03-02';
+  assert.equal((await viewAt(fake, token, '2027-12-31T00:00:00Z')).link_until, '2028-03-02T14:59:59.999Z', '첫 수주 기한(2027-12-07)이 지나도 열린다');
+  await assert.rejects(viewAt(fake, token, '2028-03-02T15:00:00Z'), NOT_FOUND);
+  // 둘째 수주를 취소하면 남은 수주의 잔금 받은 날로
+  fake.db.orders.find((o) => o.id === O2).status = 'cancelled';
+  assert.equal((await viewAt(fake, token, '2027-06-01T00:00:00Z')).link_until, '2027-12-07T14:59:59.999Z');
+  await assert.rejects(viewAt(fake, token, '2027-12-31T00:00:00Z'), NOT_FOUND);
+});
+
+test('링크 기한 — 기한이 지난 링크는 확인서 · 설치 길도 같은 404, 업체가 닫은 링크는 기한이 남아도 닫힌 채 (워커 길)', async () => {
+  const fake = await fakeOf();
+  const token = await newLink(fake);
+  // 시계에 기대지 않게 — 아주 먼 과거 · 미래의 받은 날
+  fake.db.order_payments.push(payRow(1, O1, 'balance', '2001-01-01'));
+  for (const path of ['/public/project', `/public/project/confirmations/${DOC1}`, `/public/project/install/${S1}/confirm`]) {
+    const r = await call(fake, 'POST', path, null, { token });
+    assert.equal(r.status, 404, path);
+    assert.equal(r.json.message, '링크가 없습니다. 업체에 새 링크를 요청해 주세요.');
+  }
+  fake.db.order_payments[0].paid_on = '2999-01-01';
   const open = await call(fake, 'POST', '/public/project', null, { token });
   assert.equal(open.status, 200);
-  assert.equal(open.json.data.link_until, '3000-01-01T00:00:00.000Z');
+  assert.equal(open.json.data.link_until, '3000-01-01T14:59:59.999Z');
+  // 업체가 닫으면 기한이 남아 있어도 닫힌다 · 잔금 줄을 지워도 다시 열리지 않는다
+  assert.equal((await call(fake, 'POST', `/company/projects/${P1}/customer-link/close`, OWNER, {})).json.data.closed, true);
+  assert.equal((await call(fake, 'POST', '/public/project', null, { token })).status, 404);
+  fake.db.order_payments.length = 0;
+  assert.equal((await call(fake, 'POST', '/public/project', null, { token })).status, 404);
+  await assert.rejects(viewAt(fake, token, '2026-12-08T00:00:00Z'), NOT_FOUND);
+});
+
+test('링크 기한 — 수금 표가 아직 없는 DB 는 잔금 받은 날을 모른다 (기한 없음, 화면은 그대로 열린다)', async () => {
+  // 수금 표를 물으면 「없는 표」로 답한다 (PostgREST 42P01)
+  const before = (method, table) => (table === 'order_payments'
+    ? new Response(JSON.stringify({ code: '42P01', message: 'relation "public.order_payments" does not exist' }), { status: 404, headers: { 'Content-Type': 'application/json' } })
+    : null);
+  const fake = createFake({ tables: await tables(), nowMs: Date.parse('2026-12-04T03:00:00Z'), before });
+  const token = await newLink(fake);
+  Object.assign(fake.db.orders[0], { status: 'completed', completed_at: '2001-01-01T00:00:00Z' });
+  assert.equal((await viewAt(fake, token, '2030-01-01T00:00:00Z')).link_until, null);
 });
 
 // ── 고객 앱 「내 프로젝트」 확인서 (로그인, 2026-12-05 리허설 F17) ───────────────

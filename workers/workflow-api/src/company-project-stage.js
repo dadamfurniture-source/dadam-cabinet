@@ -91,9 +91,9 @@ const DOC_LABEL = Object.freeze({
  *   「끝」 칸에 들어갔으면 as_until(완료 + 1년 — A/S 기간 끝) · closed(그날이 지났다). 화면은 그 칸을 A/S 기간에는 「A/S」,
  *   지나면 「계약 종료」로 적는다 (2026-12-07 대표님 — 5차 리허설 F24 「1년 A/S 띠 → 계약 종료」)
  */
-/** A/S 기간 — 완료(끝 칸에 들어간 때)부터 1년 (고객 링크도 같은 때 닫힌다 — F26) */
+/** A/S 기간 — 완료(끝 칸에 들어간 때)부터 1년. 고객 링크의 기한도 같은 1년이지만 기준은 「잔금을 모두 받은 날」이다 (customer-link.js linkUntilOf — 2026-12-07 밤) */
 export const AS_PERIOD_YEARS = 1;
-/** 완료 때 → A/S 기간 끝 (ISO) | null */
+/** 완료 때 → A/S 기간 끝 (ISO) | null — 때에 1년을 더한다 (고객 링크는 잔금 받은 날의 끝을 넣는다) */
 export function asUntilOf(doneAt) {
   const t = Date.parse(doneAt || '');
   if (!Number.isFinite(t)) return null;
