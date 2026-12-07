@@ -229,6 +229,16 @@
         const tier = bomTallTierOf(mod);
         return !!(mod && mod.isDrawer && (tier === 'bottom' || tier === 'single'));
       }
+      /**
+       * 띄움 서랍 맨 아래 전면 내림 — 2026-12-07 대표님 「옆 도어처럼 15내림」: 띄움 시공 바닥 줄의 서랍(하부장 서랍장 ·
+       *   키큰장 맨 아래 서랍 단)은 옆 띄움 도어(상부장 짜임 — 몸통 밑으로 upperDoorOverlap, 기본 15 내림)와 아랫선을 맞춘다.
+       *   맨 아래 전면만 그만큼 길어진다. 띄움이 아니거나 서랍이 아니면 0.
+       */
+      function bomFloatDrawerDropOf(mod, specs) {
+        if (!mod || mod.pos !== 'lower' || !mod.isDrawer || !(AsmRules.floatHOf(specs) > 0)) return 0;
+        if (bomTallTierOf(mod) && !bomTallDrawerTier(mod)) return 0;
+        return parseFloat(specs && specs.upperDoorOverlap) || 15;
+      }
       const BOM_TALL_DRAWER_TIER_NOTE = '[확인 필요] 키큰장 서랍은 맨 아래 단만 — 이 단의 서랍 전면·박스는 내지 않는다 (sink.md §5.1)';
 
       // 2026-10-25 사장님: 밥솥장 슬라이딩 선반 언더레일 길이 — 서랍과 같은 규칙 (모듈 깊이 − 50 이하의 최대 규격, 모자라면 가장 짧은 규격).
@@ -1291,7 +1301,7 @@
         if (!bomDrawerTopOf(mod) || !DrawerRules) return null;
         const me = new MaterialExtractor();
         const T = me.thicknessFor(specs || {});
-        const L = me.drawerLayoutOf(mod, parseFloat(mod.h) || 0, T);
+        const L = me.drawerLayoutOf(mod, parseFloat(mod.h) || 0, T, bomFloatDrawerDropOf(mod, specs));
         const f = L && L.fronts.find((x) => x.kind === 'door');
         return f ? f.h : null;
       }
@@ -1745,7 +1755,26 @@
           return out;
         }
 
-        drawerLayoutOf(mod, H, T) {
+        /**
+         * 서랍 레이아웃 — drop > 0 이면 맨 아래 전면을 그만큼 몸통 밑으로 내린다 (띄움 서랍, bomFloatDrawerDropOf).
+         *   박스 · 레일 · 목찬넬 자리는 몸통 그대로 — 전면 재단 높이와 자리(y1)만 늘어난다.
+         */
+        drawerLayoutOf(mod, H, T, drop) {
+          const L = this.drawerLayoutBaseOf(mod, H, T);
+          const d = Number(drop) || 0;
+          if (!L || !(d > 0) || !Array.isArray(L.fronts) || !L.fronts.length) return L;
+          const fronts = L.fronts.slice();
+          const i = fronts.length - 1;
+          fronts[i] = Object.assign({}, fronts[i], { h: fronts[i].h + d, y1: fronts[i].y1 + d, floatDrop: d });
+          return Object.assign({}, L, { fronts });
+        }
+
+        /** 띄움 서랍 맨 아래 전면 내림 (mm) — bomFloatDrawerDropOf (bom-assembly 도 같은 값을 쓴다) */
+        floatDrawerDropOf(mod, specs) {
+          return bomFloatDrawerDropOf(mod, specs);
+        }
+
+        drawerLayoutBaseOf(mod, H, T) {
           if (!DrawerRules) throw new Error('bom-drawer-rules.js 가 실리지 않았다 — extractors.js 앞에 넣는다');
           const R = DrawerRules.DRAWER_RULES;
           const n = Math.max(1, parseInt(mod.drawerCount, 10) || 1);
@@ -2088,7 +2117,7 @@
           const channelHere = bomTallTierHasChannel(tier, specs);
           // 2026-10-24 사장님 (키큰장 조합) "싱크 서랍장 규칙 그대로": 맨 아래 단 서랍 — 전면 · 박스 · 중간 목찬넬을
           //   싱크 하부장 서랍장과 같은 함수(drawerLayoutOf · addDrawerModuleParts)로, 단 몸통을 전면 영역으로 (bomTallDrawerTier).
-          const drawerLayout = (bomTallDrawerTier(mod) && DrawerRules) ? this.drawerLayoutOf(mod, H, T) : null;
+          const drawerLayout = (bomTallDrawerTier(mod) && DrawerRules) ? this.drawerLayoutOf(mod, H, T, floated ? bomFloatDrawerDropOf(mod, specs) : 0) : null;
           if (drawerLayout && drawerLayout.warnings.length) dlog(`[Drawer] ${modLabel}: ${drawerLayout.warnings.join(' / ')}`);
 
           // 몸통 — 하부장과 같다 (사쿠리 없음). 목찬넬 단은 하부장처럼 측판 앞 위를 70×40 따낸다 (sink.md §5.1, 비고는 하부장과 같은 글).
@@ -3409,7 +3438,7 @@
             }
             // 2026-10-22 사장님 카드 "싱크 규칙으로 통일": 서랍장은 전면·목찬넬·박스 모두 싱크 하부장 서랍 규칙 (drawerLayoutOf ·
             //   addDrawerModuleParts). 측판 비고(따내기)도 싱크처럼 레이아웃에서 나온다.
-            const drawerLayout = isDrawer ? this.drawerLayoutOf(mod, H, T) : null;
+            const drawerLayout = isDrawer ? this.drawerLayoutOf(mod, H, T, bomFloatDrawerDropOf(mod, specs)) : null;
             if (drawerLayout && drawerLayout.warnings.length) dlog(`[Drawer] ${modLabel}: ${drawerLayout.warnings.join(' / ')}`);
             // 몸통 — 위 도어 + 아래 서랍은 두 몸통 (2026-10-25, addLowerCarcassRows)
             this.addLowerCarcassRows(materials, modLabel, W, H, T, modD, drawerLayout, !!(isWoodChannel && DrawerRules), floatH > 0 ? BOM_FLOAT_DRAWER_NOTE : '',

@@ -460,4 +460,45 @@ describe('띄움 키큰장 서랍 단 (2026-12-07 대표님 「짧은 레일로 
     const parts = spec.items[0].modules.find((m) => m.moduleKey === '0-t2').parts.map((p) => p.part);
     expect(parts.filter((x) => x === '서랍도어')).toHaveLength(2);
   });
+
+  // 2026-12-07 대표님 「옆 도어처럼 15내림」 — 맨 아래 서랍 앞판만 몸통 밑으로 15 (옆 띄움 도어와 아랫선 한 줄)
+  const frontsOf = (d, mats, key) => Asm.of(d, { materials: mats }).items[0].modules.find((m) => m.moduleKey === key)
+    .parts.filter((p) => p.part === '서랍도어').map((p) => ({ y0: p.frame.o[1], h: p.dims ? p.dims.h : null }));
+
+  test('띄움 서랍 맨 아래 앞판은 몸통 밑으로 15 — 위 앞판은 그대로, 재단 높이도 15 길다', () => {
+    const rows = mine.filter((m) => m.part === '서랍도어');
+    const plain = new MaterialExtractor().drawerLayoutOf(design.items[0].modules[0], 801, 15);
+    const dropped = new MaterialExtractor().drawerLayoutOf(design.items[0].modules[0], 801, 15, 15);
+    const last = plain.fronts.length - 1;
+    expect(dropped.fronts[last].h).toBe(plain.fronts[last].h + 15);
+    expect(dropped.fronts[last].y1).toBe(plain.fronts[last].y1 + 15);
+    expect(dropped.fronts.slice(0, last)).toEqual(plain.fronts.slice(0, last));
+    expect(dropped.boxes).toEqual(plain.boxes);   // 박스 · 레일 자리는 몸통 그대로
+    expect(rows.map((r) => r.h).sort((a, b) => a - b)).toEqual(plain.fronts.filter((f) => f.kind === 'drawer').map((f) => f.h + (plain.fronts.indexOf(f) === last ? 15 : 0)).sort((a, b) => a - b));
+    const ys = frontsOf(design, materials, '0-t2').map((f) => f.y0);
+    expect(Math.min(...ys)).toBe(-15);
+  });
+
+  test('띄움 하부 서랍장도 맨 아래 앞판 15 내림 — 옆 띄움 도어 아랫선(−15)과 같다', () => {
+    const d = shoeDesign();
+    const l1 = d.items[0].modules[0];
+    d.items[0].modules = [l1, Object.assign({}, l1, { id: 'l3', name: '서랍장', isDrawer: true, doorCount: 0, drawerCount: 2, drawerLayout: 'all',
+      drawer: { rail: 'under', sakuri: true, boxT: 15, grades: ['large', 'large'], doorGrade: '', topDrawer: true } })];
+    const mats = new MaterialExtractor().extract(d).materials;
+    const spec = Asm.of(d, { materials: mats });
+    const door = spec.items[0].modules.find((m) => m.moduleKey === '0-l1').parts.find((p) => p.part === '도어');
+    expect(door.frame.o[1]).toBe(-15);
+    expect(Math.min(...frontsOf(d, mats, '0-l3').map((f) => f.y0))).toBe(-15);
+    expect((spec.unplaced || []).filter((u) => u.moduleKey === '0-l3' && /서랍/.test(u.part))).toEqual([]);
+  });
+
+  test('띄움이 아니면 서랍 앞판은 예전 그대로 (몸통 밑 0)', () => {
+    const d = shoeDesign({ floatH: 0 });
+    const l1 = d.items[0].modules[0];
+    d.items[0].modules = [Object.assign({}, l1, { id: 'l3', name: '서랍장', isDrawer: true, doorCount: 0, drawerCount: 2, drawerLayout: 'all',
+      drawer: { rail: 'under', sakuri: true, boxT: 15, grades: ['large', 'large'], doorGrade: '', topDrawer: true } })];
+    const mats = new MaterialExtractor().extract(d).materials;
+    expect(new MaterialExtractor().floatDrawerDropOf(d.items[0].modules[0], d.items[0].specs)).toBe(0);
+    expect(Math.min(...frontsOf(d, mats, '0-l3').map((f) => f.y0))).toBeGreaterThanOrEqual(0);
+  });
 });
