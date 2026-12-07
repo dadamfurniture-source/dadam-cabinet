@@ -20,10 +20,10 @@
     <title>AI 연출컷 · SEGAN</title>
 
     <link rel="manifest" href="manifest.webmanifest" />
-    <link rel="icon" href="icons/icon.svg?v=2026120707" type="image/svg+xml" />
-    <link rel="icon" href="icons/favicon-32.png?v=2026120707" sizes="32x32" type="image/png" />
-    <link rel="icon" href="icons/favicon-16.png?v=2026120707" sizes="16x16" type="image/png" />
-    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2026120707" />
+    <link rel="icon" href="icons/icon.svg?v=2026120708" type="image/svg+xml" />
+    <link rel="icon" href="icons/favicon-32.png?v=2026120708" sizes="32x32" type="image/png" />
+    <link rel="icon" href="icons/favicon-16.png?v=2026120708" sizes="16x16" type="image/png" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2026120708" />
     <meta name="apple-mobile-web-app-title" content="SEGAN" />
     <meta name="mobile-web-app-capable" content="yes" />
 
@@ -33,27 +33,29 @@
       href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500&family=Cormorant+Garamond:wght@300&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="shell.css?v=2026120707" />
-    <link rel="stylesheet" href="make.css?v=2026120707" />
+    <link rel="stylesheet" href="shell.css?v=2026120708" />
+    <link rel="stylesheet" href="make.css?v=2026120708" />
     <!-- 로그인 · 크레딧 · 생성 — 기존 사이트와 같은 설정 · 라이브러리 -->
-    <script src="../js/config.js?v=2026120707"></script>
+    <script src="../js/config.js?v=2026120708"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45"></script>
     <!-- 관리 탭 — 관리자에게만 연다 (segan/shell.js applyAdminTab) -->
-    <script src="../js/admin-access.js?v=2026120707"></script>
+    <script src="../js/admin-access.js?v=2026120708"></script>
     <!-- 작업 탭 — 작업자에게만 연다 (segan/shell.js applyRoleTabs · GET /work/me) -->
-    <script src="../js/mypage-work.js?v=2026120707"></script>
+    <script src="../js/mypage-work.js?v=2026120708"></script>
     <!-- 결과 내려받기 직전 서명 URL 다시 확인 (내 연출컷 목록 · my-designs.html 과 같다) -->
-    <script src="../js/storage-urls.js?v=2026120707"></script>
+    <script src="../js/storage-urls.js?v=2026120708"></script>
     <!-- ③ 참고 사진의 테마 이름 · 버킷 (ai-design.html · admin/reference-images.html 과 같은 공용 파일) -->
-    <script src="../js/reference-images.js?v=2026120707"></script>
+    <script src="../js/reference-images.js?v=2026120708"></script>
     <!-- 움직임 한 벌 — 화면 바꾸기 방향을 첫 그림 전에 정한다 (CLAUDE.md 「SEGAN 앱 모션 규칙」) -->
     <!-- 유입 경로 — 처음 들어온 곳을 이 브라우저에 담는다 (상담 · 가입에 같이 남긴다, 처리방침 10항) -->
-    <script src="source.js?v=2026120707" defer></script>
-    <script src="motion.js?v=2026120707"></script>
-    <script src="shell.js?v=2026120707" defer blocking="render"></script>
+    <script src="source.js?v=2026120708" defer></script>
+    <script src="motion.js?v=2026120708"></script>
+    <script src="shell.js?v=2026120708" defer blocking="render"></script>
     <!-- SEGAN 비서 — 위 막대 「비서」 · PC 아래 입력 줄 (안내 모드, 로그인 전에는 자주 묻는 것) -->
-    <script src="guide.js?v=2026120707" defer></script>
-    <script src="make.js?v=2026120707" defer></script>
+    <script src="guide.js?v=2026120708" defer></script>
+    <!-- 결과의 「프로젝트로 잇기」 시트 — 업체 계정(Manager 이상)은 상담 신청 대신 (make.js 보다 먼저 싣는다) -->
+    <script src="render-attach.js?v=2026120708" defer></script>
+    <script src="make.js?v=2026120708" defer></script>
     <!-- 방문 수 — Cloudflare 웹 분석(쿠키 없음). 공개 13쪽에만 붙인다 — 로그인 뒤 화면에는 붙이지 않는다(처리방침 10항) -->
     <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "441a47f8277b4e9e87d5eeac2b017997"}'></script>
   </head>
@@ -62,7 +64,8 @@
 
     <main class="sg-main mk" id="main">
       <!-- 진행 단계 6칸 — 지나온 단계를 누르면 되돌아간다. 화면은 넷(① 사진 · ② 품목 · ③ 참고 사진 · 결과):
-           4 생성 · 5 견적서는 결과 화면 안에서 차례로 켜지고, 6 상담 신청은 consult.html 로 간다 -->
+           4 생성 · 5 견적서는 결과 화면 안에서 차례로 켜지고, 6 상담 신청은 consult.html 로 간다.
+           업체 계정(Manager 이상)에게는 6 이 「프로젝트」 — 「프로젝트로 잇기」 시트를 연다 (make.js renderSteps) -->
       <nav class="mk-steps" aria-label="진행 단계">
         <button type="button" class="mk-stepnav" data-goto="photo" data-mark="photo">
           <span class="mk-stepbar" aria-hidden="true"></span><span>1 사진</span>
@@ -80,7 +83,7 @@
           <span class="mk-stepbar" aria-hidden="true"></span><span>5 견적서</span>
         </button>
         <button type="button" class="mk-stepnav" data-goto="consult" data-mark="consult">
-          <span class="mk-stepbar" aria-hidden="true"></span><span>6 상담 신청</span>
+          <span class="mk-stepbar" aria-hidden="true"></span><span data-mark-name>6 상담 신청</span>
         </button>
       </nav>
 
@@ -243,7 +246,8 @@
         <button type="button" class="mk-btn" id="mkRetry" hidden>참고 사진 단계로 돌아가기</button>
         <p class="mk-note">생성 이미지는 실제 시공 결과와 다를 수 있습니다. 정확한 치수·자재는 상담에서 확정합니다.</p>
 
-        <!-- 5 견적서 (예상 견적) + 6 상담 신청 (버튼은 이것 하나) -->
+        <!-- 5 견적서 (예상 견적) + 6 상담 신청 (버튼은 하나 — 업체 계정(Manager 이상)에게는 「프로젝트로 잇기」).
+             어느 것을 보일지는 지갑을 읽은 뒤 make.js 가 정한다 — 그 전에는 둘 다 감춰 둔다 -->
         <section class="mk-quote" id="mkQuote" aria-labelledby="mkQuoteTitle" hidden>
           <h2 class="mk-quote-title" id="mkQuoteTitle">예상 견적서</h2>
           <!-- 품목 줄 없이 기준 견적과 최저 예상(−10 %) · 최고 예상(+50 %)만 (2026-12-02 대표님 「기준 견적 표시 해주고 최소 최대 견적 보여줘」 · 글은 「최저 예상, 최고 예상으로」) -->
@@ -251,8 +255,10 @@
           <div class="mk-qrow"><span>최저 예상</span><span id="mkQuoteMin"></span></div>
           <div class="mk-qrow"><span>최고 예상</span><span id="mkQuoteMax"></span></div>
           <p class="mk-note">실측 후 확정됩니다.</p>
-          <a class="mk-btn mk-btn--solid mk-btn--lg" id="mkConsult" href="consult.html">상담 신청</a>
-          <p class="mk-note mk-center">전화 상담과 가까운 팩토리 연결도 여기서 할 수 있습니다.</p>
+          <a class="mk-btn mk-btn--solid mk-btn--lg" id="mkConsult" href="consult.html" hidden>상담 신청</a>
+          <p class="mk-note mk-center" id="mkConsultNote" hidden>전화 상담과 가까운 팩토리 연결도 여기서 할 수 있습니다.</p>
+          <button type="button" class="mk-btn mk-btn--solid mk-btn--lg" id="mkAttach" aria-haspopup="dialog" hidden>프로젝트로 잇기</button>
+          <p class="mk-note mk-center" id="mkAttachNote" hidden>이 연출컷과 올린 현장 사진을 내 프로젝트의 상담 단계 사진으로 넣습니다.</p>
         </section>
 
         <!-- 공유 링크 — 새로 만들지 않는다 (2026-12-07 대표님). 이미 보낸 링크가 살아 있는 연출컷에만 보이고,

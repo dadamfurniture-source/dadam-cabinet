@@ -3,6 +3,10 @@
      1 사진 → 2 품목 → 3 참고 사진 → 4 생성 → 5 견적서 → 6 상담 신청
    화면 단계는 넷이다 (주소 # — photo · kind · refs · result). 4 생성 · 5 견적서는 결과 화면 안에서 차례로 켜지고
    (진행 → 완료 + 예상 견적서), 6 상담 신청은 consult.html?g=<id> 로 간다 (결과의 「상담 신청」 버튼과 같다).
+   업체 계정(다담 공장 · Manager · Expert · Agent 협력업체 구성원)에게는 6 이 「프로젝트」다 (2026-12-07 대표님) —
+   결과의 단추도 「상담 신청」 대신 「프로젝트로 잇기」(segan/render-attach.js 시트: 연출컷 완성 컷 + 현장 사진을
+   내 프로젝트 상담 단계 사진으로). 가르는 값은 지갑(my_credit_wallet)의 scope · plan · usable — S.route.
+   지갑을 읽기 전(wait)에는 두 단추 다 감추고, 못 읽었거나 본사(platform) · Standard · 고객이면 「상담 신청」.
 
    생성 백엔드는 ai-design.html 이 쓰는 그대로다 (generate-api: POST /api/generate → 202, GET 으로 읽기).
    품목 · 냉장고 값도 ai-design.html 과 같은 목록이다 (시험이 둘을 비교한다).
@@ -312,6 +316,9 @@
   // 진행 단계 줄 6칸 — 4 생성 · 5 견적서는 결과 화면(result) 안, 6 상담 신청은 consult.html
   var MARKS = ['photo', 'kind', 'refs', 'make', 'quote', 'consult'];
   var CONSULT_PAGE = 'consult.html';
+  // 진행 단계 줄 6 번 칸 글 — 연출컷 뒤의 길(S.route)에 따라
+  var MARK_CONSULT = '6 상담 신청';
+  var MARK_PROJECT = '6 프로젝트';
 
   // ③ 참고 사진
   var MAX_REFS = 5; // generate-api worker.js MAX_REFS 와 같다 (넘는 것은 워커가 버린다)
@@ -377,6 +384,8 @@
     session: null,
     cost: null, // 생성 1회 크레딧 — credit_costs (ai-design.html 과 같은 출처)
     balance: null, // 남은 크레딧 — RPC my_credit_wallet (업체 구성원이면 업체 통장)
+    // 연출컷 뒤의 길 — wait(지갑을 읽기 전 · 두 단추 다 감춘다) | consult(상담 신청) | project(프로젝트로 잇기)
+    route: 'wait',
     notice: '',
     fridgeRows: null,
     // ③ 결과
@@ -775,6 +784,39 @@
     return CONSULT_PAGE + '?g=' + encodeURIComponent(S.genId);
   }
 
+  /**
+   * 연출컷 뒤의 길 — 지갑(my_credit_wallet 한 줄)으로 가른다 (2026-12-07 대표님 「스탠다드 밖 계정은 프로젝트로 잇기」).
+   * 판정은 segan/render-attach.js canAttach (서버 canHoldProjects 와 같은 뜻). 그 파일을 싣지 않은 화면은 늘 상담 신청
+   */
+  function routeOf(wallet) {
+    var RA = window.SeganRenderAttach;
+    return RA && typeof RA.canAttach === 'function' && RA.canAttach(wallet) ? 'project' : 'consult';
+  }
+
+  /** 품목 이름 (연출컷의 category) — 새 프로젝트 이름 기본값 */
+  function genKind(g) {
+    for (var i = 0; g && i < KINDS.length; i++) if (KINDS[i].key === g.category) return KINDS[i].label;
+    return '';
+  }
+
+  /** 「프로젝트로 잇기」 — 시트를 연다. 서버가 프로젝트를 쓸 수 없는 계정이라 하면 그 뒤로는 상담 신청 길 */
+  function openAttach() {
+    var RA = window.SeganRenderAttach;
+    if (!RA || !S.genId || S.phase !== 'done') return null;
+    return RA.open({
+      generationId: S.genId,
+      kind: genKind(S.gen),
+      sb: S.sb,
+      session: S.session,
+      consultHref: consultHref(),
+      onDenied: function () {
+        S.route = 'consult';
+        renderSteps();
+        renderQuote();
+      },
+    });
+  }
+
   function renderSteps() {
     var at = STEPS.indexOf(S.step);
     var mark = MARKS.indexOf(currentMark());
@@ -785,8 +827,11 @@
       else b.removeAttribute('aria-current');
       var to = b.getAttribute('data-goto');
       if (to === 'consult') {
-        // 6 상담 신청 — 연출컷이 끝난 뒤에만 (결과의 「상담 신청」 버튼과 같은 곳으로 간다)
-        b.disabled = !(S.phase === 'done' && S.genId);
+        // 6 상담 신청 · 프로젝트 — 연출컷이 끝난 뒤에만 (결과의 「상담 신청」 · 「프로젝트로 잇기」 버튼과 같은 일).
+        // 길을 아직 모르면(지갑을 읽는 중) 누르지 못한다
+        var name = b.querySelector('[data-mark-name]');
+        if (name) name.textContent = S.route === 'project' ? MARK_PROJECT : MARK_CONSULT;
+        b.disabled = !(S.phase === 'done' && S.genId) || S.route === 'wait';
         return;
       }
       // 지나온 단계만 누를 수 있다 (되돌아가기). 결과(4 · 5)는 생성이 시작된 뒤에는 다시 갈 수 있다
@@ -1756,6 +1801,11 @@
     $('mkQuoteMin').textContent = p.min;
     $('mkQuoteMax').textContent = p.max;
     $('mkConsult').setAttribute('href', consultHref());
+    // 버튼은 하나 — 길(S.route)에 따라 「상담 신청」 또는 「프로젝트로 잇기」. 길을 모르는 동안에는 둘 다 감춘다
+    $('mkConsult').hidden = S.route !== 'consult';
+    $('mkConsultNote').hidden = S.route !== 'consult';
+    $('mkAttach').hidden = S.route !== 'project';
+    $('mkAttachNote').hidden = S.route !== 'project';
   }
 
   // ── 단계 이동 ───────────────────────────────────────────
@@ -2279,7 +2329,11 @@
 
   async function loadAccount() {
     var sb = S.sb;
-    if (!sb) return;
+    if (!sb) {
+      S.route = 'consult';
+      renderSteps();
+      return;
+    }
     try {
       var r = await sb.auth.getSession();
       S.session = (r && r.data && r.data.session) || null;
@@ -2297,13 +2351,20 @@
     } catch {
       /* 단가를 못 읽으면 줄을 감춘다 */
     }
+    // 지갑 한 번 — 남은 크레딧과 연출컷 뒤의 길(상담 신청 | 프로젝트로 잇기). 못 읽으면 상담 신청
+    var route = 'consult';
     if (S.session) {
       try {
-        S.balance = await loadBalance(sb, S.session);
+        var w = await loadWallet(sb);
+        S.balance = w && w.balance != null ? Number(w.balance) : null;
+        route = routeOf(w);
       } catch {
         S.balance = null;
       }
     }
+    S.route = route;
+    renderSteps();
+    if ($('mkQuote')) renderQuote();
     renderBar();
     renderChat(); // 상담 단추 · 로그인 안내는 로그인 여부를 따른다
   }
@@ -2423,13 +2484,18 @@
       if (b) removeRef(b.getAttribute('data-unref'));
     };
 
-    // 진행 단계 줄 — 누를 수 있는 칸만 (renderSteps). 6 상담 신청은 consult.html 로
+    // 결과의 「프로젝트로 잇기」 (업체 계정 — 상담 신청 자리)
+    $('mkAttach').onclick = openAttach;
+
+    // 진행 단계 줄 — 누를 수 있는 칸만 (renderSteps). 6 상담 신청은 consult.html 로, 업체 계정은 「프로젝트로 잇기」 시트
     document.querySelectorAll('[data-goto]').forEach(function (b) {
       b.onclick = function () {
         if (b.disabled) return;
         var to = b.getAttribute('data-goto');
         if (to === 'consult') {
-          if (S.genId && S.phase === 'done') api.go(consultHref());
+          if (!(S.genId && S.phase === 'done')) return;
+          if (S.route === 'project') openAttach();
+          else if (S.route === 'consult') api.go(consultHref());
           return;
         }
         if (to !== S.step) setStep(to, true);
@@ -2650,6 +2716,7 @@
     paymentRequiredError: paymentRequiredError,
     quoteParts: quoteParts,
     quoteRange: quoteRange,
+    routeOf: routeOf,
     loginHref: loginHref,
     /** 페이지 이동 — 시험이 바꿔 끼운다 */
     go: function (url) {

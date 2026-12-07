@@ -62,6 +62,7 @@ import {
 } from '../work-order-data.js';
 import { laborEstimate, fmtMinutes } from '../labor-standards.js';
 import { elevationSvg, elevationModel, moduleDrawingSvg, modulePosLabel } from './elevation.js';
+import { moduleDoorCount } from '../module-doors.js';
 import { partDrawingsSheet } from './part-drawing.js';
 import { moduleSectionsSheet } from './module-section.js';
 import { isCornerItem, isoSvg, runLengths } from './isometric.js';
@@ -543,7 +544,7 @@ function moduleSheets(ctx) {
             esc(modulePosLabel(m)),
             esc(m.name || m.type || '-'),
             dims3(m.w, m.h, m.d),
-            num(m.doorCount || 0),
+            num(moduleDoorCount(m, i, ctx.materials) || 0),
             esc(
               [
                 m.isDrawer ? '서랍' : '',
@@ -603,7 +604,9 @@ export function elevationBlock(ctx) {
           .join(' · ');
         return `<div class="elev-box">${isoSvg(item)}<div class="elev-cap">${label} · 아이소메트릭 (코너 · mm) · 번호 = 모듈 명세 번호${runs ? ` · <b>${esc(runs)}</b>` : ''}</div></div>`;
       }
-      const svg = elevationSvg(item, ctx.elevScale ? { textScale: ctx.elevScale } : {});
+      // 「도어 n」 글 — 합친 · 나눈 도어 모듈은 동결 BOM 의 도어 행으로 (자재 행이 없는 문맥은 예전 그대로)
+      const doors = (m) => moduleDoorCount(m, i, ctx.materials);
+      const svg = elevationSvg(item, ctx.elevScale ? { textScale: ctx.elevScale, doors } : { doors });
       if (!svg) return `<div class="elev-box"><div class="ph">모듈 없음</div><div>${label}</div></div>`;
       const infos = elevationModel(item).notes.filter((x) => x.level !== 'error');
       return `<div class="elev-box">${svg}<div class="elev-cap">${label} · 정면도 (mm)${infos.map((x) => ` · <span class="muted">${esc(x.text)}</span>`).join('')}</div></div>`;
@@ -693,8 +696,9 @@ function moduleDrawingsSheet(ctx) {
     };
     return modules.map((m, mi) => {
       const svg = moduleDrawingSvg(m, frame);
+      const doorCount = moduleDoorCount(m, i, ctx.materials);
       const bits = [
-        m.isOpen ? '오픈' : Number(m.doorCount) > 0 ? `도어 ${num(m.doorCount)}` : '',
+        m.isOpen ? '오픈' : Number(doorCount) > 0 ? `도어 ${num(doorCount)}` : '',
         m.isDrawer ? `서랍 ${num(Number(m.drawerCount) || 1)}단` : '',
         Number(m.shelfCount) > 0 ? `선반 ${num(m.shelfCount)}` : '',
       ].filter(Boolean);
@@ -1415,7 +1419,7 @@ function assemblySheet(ctx) {
     const label = itemLabel(item, i);
     const modules = Array.isArray(item.modules) ? item.modules : [];
     return modules.map((m, mi) => {
-      const on = steps.map((x) => itemApplies(x, m));
+      const on = steps.map((x) => itemApplies(x, m, ctx.snapshot, undefined, i));
       return tr(
         [
           esc(label),
