@@ -354,6 +354,33 @@ test('① 일자 2400 + 생산 설정 손잡이 3,500 — 손잡이 줄이 setti
   assert.equal(zero.missing_prices[0].name, '손잡이 목찬넬');
 });
 
+test('① 일자 2400 + 생산 설정 1T 엣지 1롤 30,000 — 엣지 1T 줄이 셈해지고 단가 없음에서 빠진다 (2026-12-07 대표님 「1T 단가 칸 생산설정에 만들어」)', () => {
+  // 기본값 — 1T 1롤 0 = 아직 안 적음, 길이 100m · 저장 검증이 새 칸을 받는다
+  assert.deepEqual([DEFAULT_QUOTE.edgeRoll1T, DEFAULT_QUOTE.edgeRoll1TMeters], [0, 100]);
+  assert.deepEqual([mergeSettings({ quote: { hinge: 500 } }).quote.edgeRoll1T, mergeSettings(null).quote.edgeRoll1TMeters], [0, 100]);
+  assert.deepEqual(sanitizeSettings({ quote: { edgeRoll1T: 30000, edgeRoll1TMeters: 200 } }).quote, { edgeRoll1T: 30000, edgeRoll1TMeters: 200 });
+  const quote = { ...Q, edgeRoll1T: 30000 };
+  const { prices, q } = quoteOf(SINK_I, { ...CTX_I, quote });
+  assert.deepEqual(prices.edge, [
+    { t: 1, unit_price: 300, unit: 'm', source: 'settings' }, // 30,000 ÷ 100m
+    { t: 0.6, unit_price: 165, unit: 'm', source: 'settings' },
+  ]);
+  assert.deepEqual(q.missing_prices, [{ kind: 'hardware', name: '손잡이 목찬넬', qty: 3, unit: '개' }]);
+  // 몸통 원가 288,030 + 엣지 1T 4m × 300 = 289,230 → 289,230 × 1.2 ÷ 4 = 86,769 → 86,800
+  assert.deepEqual(lineOf(q)[0], ['몸통 제작 (PB 15T · 재단·엣지·조립·철물 포함)', '4장', 86800, 347200, 'price_list']);
+  assert.equal(q.cost.quantities.edgeMeters, 34, '값을 셈한 엣지 길이 — 0.6T 30m + 1T 4m');
+  // 1롤 길이는 0.6T 와 따로 — 1T 200m 롤이면 m당 150, 0.6T 는 그대로
+  const long = quotePricesOf({ ...CTX_I, quote: { ...quote, edgeRoll1TMeters: 200 } }, { bom: SINK_I.bom, cutPlan: SINK_I.cutPlan, vendorCodeOf });
+  assert.deepEqual(long.edge.map((e) => [e.t, e.unit_price]), [[1, 150], [0.6, 165]]);
+  // 0 (= 안 적음) · 길이 0 이면 예전처럼 단가 없음 — 0.6T 는 1T 칸을 따라가지 않는다
+  for (const off of [{ edgeRoll1T: 0 }, { edgeRoll1T: 30000, edgeRoll1TMeters: 0 }]) {
+    const z = quoteOf(SINK_I, { ...CTX_I, quote: { ...Q, ...off } });
+    assert.deepEqual(z.prices.edge[0], { t: 1, unit_price: null, unit: null, source: null });
+    assert.deepEqual(z.q.missing_prices[1], { kind: 'edge', name: '엣지 1T', qty: 4, unit: 'm' });
+    assert.deepEqual(lineOf(z.q)[0], ['몸통 제작 (PB 15T · 재단·엣지·조립·철물 포함)', '4장', 86400, 345600, 'price_list']);
+  }
+});
+
 test('슬라이딩 — 상·하레일 1조 · 부속 개수마다 다른 칸', () => {
   const ctx = { stock: new Map(), quote: { ...Q, slidingRail: 42000, slidingFitting: 1500 } };
   assert.equal(resolveHardwarePrice(ctx, { category: '슬라이딩', item: 'SDR-2 상·하레일' }).unit_price, 42000);
