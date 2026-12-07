@@ -12,7 +12,23 @@
  *   role 'none' 인 단  그 모듈의 자재 행은 있는데 도어 행이 없으면 0 (합쳐졌다). 도어 행이 있으면 doorCount 그대로 (안 합쳤다).
  *   doorSplit 인 통    그 모듈의 도어 행이 둘 이상이면 그 수량 합 (나눴다). 아니면 doorCount 그대로 (안 나눴다).
  * 값이 없는 모듈(예전 설계 · 옛 스냅샷) · 모듈 id 가 없거나 자재 행에서 그 모듈을 못 찾는 경우는 doorCount 그대로 — 예전 출력이 달라지지 않는다.
+ *
+ * 간편 플래너(planner-lite)가 보낸 동결본 (2026-12-08): 설계 모듈에 doorMerge 를 싣지 않는다 (server/app-send.js designItemsOf — 모듈 id 도 없고,
+ *   자재 · 철물 행의 moduleKey 는 `플래너 모듈 키|엔진 모듈 키` 라 설계 모듈과 짝을 짓지 못한다). 도어 장수는 플래너가 엔진 도어 행에서 세어 보내므로 맞다.
+ *   합친 도어인지는 **엔진이 그 모듈의 경첩 행 비고에 적은 확인 글**로 안다 (hasMergedDoorNote — docs/design-rules/sink.md §5.1
+ *   「알림과 경첩 행 비고에 「합친 도어 — 단 이음 자리 경첩 확인」 한 줄을 남긴다」). 글이 없는 행(예전 설계 · 옛 스냅샷)은 아무것도 달라지지 않는다.
  */
+
+/** 엔진이 합친 도어의 경첩 행 비고에 적는 확인 글 — js/detaildesign/extractors.js BOM_DOOR_MERGE_CHECK 와 같은 글 (엔진 글 그대로 찾는다, 여기서 짓지 않는다) */
+export const DOOR_MERGE_CHECK = '합친 도어 — 단 이음 자리 경첩 확인';
+
+/**
+ * 철물 행에 합친 도어 확인 글이 든 경첩 행이 있는가 (한 모듈의 철물 행을 넘긴다).
+ * @param {Array} hardware 동결 BOM 철물 행 (그 모듈 것)
+ */
+export function hasMergedDoorNote(hardware) {
+  return Array.isArray(hardware) && hardware.some((h) => !!h && h.category === '경첩' && typeof h.note === 'string' && h.note.includes(DOOR_MERGE_CHECK));
+}
 
 /** 도어 자재 행 (여닫이 도어 — 서랍 앞판은 아니다). work-order-data.js doorRowsForHinge 와 같은 판정 */
 export const isDoorRow = (row) => !!row && (row.slot === 'door' || row.part === '도어');

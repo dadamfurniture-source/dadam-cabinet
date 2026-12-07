@@ -13,7 +13,7 @@ import { esc, num } from './html.js';
 import { unitNameOf } from '../hardware-units.js';
 import { moduleCadSvg } from './cad-views.js';
 import { hardwareShownOf } from '../hardware-names.js';
-import { hasDoorOption, isDoorRow } from '../module-doors.js';
+import { hasDoorOption, hasMergedDoorNote, isDoorRow } from '../module-doors.js';
 
 const FRONT_RE = /^(도어|서랍도어)$/;
 
@@ -63,15 +63,18 @@ function tally(list) {
  *   (「합친 도어 (2단) · 푸쉬」 · 「합친 도어 — 단 이음 자리 경첩 확인」 · 「나눈 도어 — 아래 도어」)을 그대로 옮긴다. 치수 · 자리는 새로 셈하지 않는다.
  *   합쳐져 도어가 없는 단(doorMerge.role 'none' · 그 모듈에 도어 행이 없다)은 그 사실 한 줄.
  *   값이 없는 모듈은 null — 줄이 생기지 않는다 (예전 카드 그대로).
- * @param {object|null} designModule 동결 설계의 모듈 (doorMerge · doorSplit 을 실은 것)
+ *   간편 플래너가 보낸 동결본 (2026-12-08 — 실서비스 조립 지시서에 「합친 도어 — 단 이음 자리 경첩 확인」 줄이 없었다): 설계 모듈에 doorMerge 가
+ *   실려 오지 않아(카드와 짝지을 모듈 id 도 없다) 위 판정으로는 줄이 생기지 않는다. 그 카드의 경첩 행 비고에 엔진의 확인 글이 있으면
+ *   (module-doors.js hasMergedDoorNote) 합친 도어를 낸 단이다 — 같은 줄을 적는다. 합쳐져 도어가 없는 위 단은 행만으로는 알 수 없어 적지 않는다.
+ * @param {object|null} designModule 동결 설계의 모듈 (doorMerge · doorSplit 을 실은 것 — 간편 플래너 동결본은 null)
  * @returns {string[]|null} 줄마다 HTML
  */
 export function doorOptionLines({ rows, hardware, designModule }) {
-  if (!hasDoorOption(designModule)) return null;
+  if (!hasDoorOption(designModule) && !hasMergedDoorNote(hardware)) return null;
   const doors = rows.filter(isDoorRow);
   const lines = doors.map((m) => `도어 ${num(m.w)}×${num(m.h)} × ${num(m.qty)}${m.note ? ` — ${esc(m.note)}` : ''}`);
   for (const h of hardware) if (h && h.category === '경첩') lines.push(`경첩 ${esc(h.spec || '')} × ${num(h.qty)}${h.note ? ` — ${esc(h.note)}` : ''}`);
-  const role = designModule.doorMerge && designModule.doorMerge.role;
+  const role = designModule && designModule.doorMerge && designModule.doorMerge.role;
   if (role === 'none' && rows.length && !doors.length) lines.push('합친 도어 — 이 단에는 도어 · 경첩을 달지 않는다 (구간 맨 아래 단의 도어가 이 단 앞까지 덮는다)');
   return lines.length ? lines : null;
 }
@@ -80,7 +83,7 @@ export function doorOptionLines({ rows, hardware, designModule }) {
  * 모듈 카드 표 — 색상 · 부재 · 목찬넬 따내기 · 다리발 / 좌대 · 철물 · 전기 · 가전 (+ 합친 · 나눈 도어 모듈은 「도어 · 경첩」)
  * @param {{rows:object[], hardware:object[], mod:object|null, colorName:(code:string)=>string, suppliers?:object|null, designModule?:object|null}} o
  *   suppliers — 회사를 모르는 철물의 주문 거래처 (발행 때 고정, 2026-11-21) — 「거래처 품명」으로
- *   designModule — 동결 설계의 그 모듈 (합친 · 나눈 도어 값이 있을 때만 줄이 하나 더 생긴다 — doorOptionLines)
+ *   designModule — 동결 설계의 그 모듈 (합친 · 나눈 도어 값이 있거나, 경첩 행 비고에 엔진의 합친 도어 확인 글이 있을 때만 줄이 하나 더 생긴다 — doorOptionLines)
  */
 export function moduleInfoRows({ rows, hardware, mod, colorName, suppliers = null, designModule = null }) {
   const body = [...new Set(rows.filter((m) => m.partClass === '본체' && m.color).map((m) => m.color))];

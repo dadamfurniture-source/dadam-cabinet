@@ -13,12 +13,13 @@
  *   (다) 합친 도어 — 합쳐져 도어가 없는 위 단에는 「도어 달기」 · 「경첩 자리」 칸 · 「도어 n」 글이 없다. 엔진이 안 합친 구간은 예전 그대로
  *   (라) 설치 지시서 — 챙길 것의 도어 장수 · 설치 모듈 명세
  *   (마) 제작도 · 조립 카드 · 도어재 발주 — 합친 도어 한 장 · 나눈 도어 두 장, 그림이 깨지지 않는다 (명세는 서버 검증을 통과한다)
+ *   (바) 간편 플래너가 보낸 동결본 (설계 모듈에 doorMerge 가 없다) — 조립 카드의 「합친 도어 — 단 이음 자리 경첩 확인」 줄은 경첩 행 비고로 (2026-12-08)
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { doorRowsForHinge } from '../src/work-order-data.js';
-import { moduleDoorCount, isDoorRow, hasDoorOption } from '../src/module-doors.js';
+import { moduleDoorCount, isDoorRow, hasDoorOption, hasMergedDoorNote, DOOR_MERGE_CHECK } from '../src/module-doors.js';
 import { boringRows, renderWorkOrder } from '../src/templates/work-order.js';
 import { moduleInfoRows, doorOptionLines } from '../src/templates/assembly-layout2.js';
 import { cadModelOf, moduleCadSvg } from '../src/templates/cad-views.js';
@@ -38,7 +39,7 @@ require('../../../js/detaildesign/bom-open-cabinet-rules.js');
 require('../../../js/detaildesign/bom-rice-cabinet-rules.js');
 require('../../../js/detaildesign/bom-homecafe-rules.js');
 require('../../../js/detaildesign/bom-el-rules.js');
-const { MaterialExtractor, HardwareExtractor } = require('../../../js/detaildesign/extractors.js');
+const { MaterialExtractor, HardwareExtractor, BOM_DOOR_MERGE_CHECK } = require('../../../js/detaildesign/extractors.js');
 const Asm = require('../../../js/detaildesign/bom-assembly.js');
 const NestingEngine = require('../../../js/detaildesign/nesting-engine.js');
 const { FIXTURES, designOf } = require('../../../test-utils/bom-golden/fixtures.js');
@@ -136,8 +137,10 @@ test('(가) 값이 없는 설계 — 도어 장수는 doorCount 그대로, 경�
     design.items.forEach((item, i) => (item.modules || []).forEach((m) => {
       modules++;
       assert.equal(hasDoorOption(m), false);
+      assert.equal(hasMergedDoorNote(hardware.filter((h) => h.moduleKey === `${i}-${m.id}`)), false);
       assert.ok(Object.is(moduleDoorCount(m, i, materials), m.doorCount), `${item.categoryId} ${m.id} — doorCount 그대로`);
     }));
+    assert.equal(hasMergedDoorNote(hardware), false, '값이 없는 설계의 경첩 행에는 합친 도어 확인 글이 없다');
     for (const h of hardware.filter((x) => x.category === '경첩')) {
       hinges++;
       assert.equal('doorSeq' in h, false, '값이 없으면 엔진이 doorSeq 를 싣지 않는다');
@@ -413,4 +416,104 @@ test('(마) 꾸러미 전부 — 합친 · 나눈 도어 설계에서 어느 틀
       for (const layout2 of [false, true]) assertDrawable(render(r, pack, { layout2 }), `${pack} ${layout2 ? '새 틀' : '예전 틀'}`);
     }
   }
+});
+
+// ── (바) 간편 플래너가 보낸 동결본 ────────────────────────────────
+
+/**
+ * 간편 플래너(dadam-planner-lite server/app-send.js)가 보내는 모양으로 옮긴다 — 실서비스에서 본 것과 같다 (2026-12-08):
+ *   설계 모듈  designItemsOf — 키큰장 조합(TL-)은 **모듈 하나**, id · doorMerge 가 없다 (도어 장수는 엔진 도어 행에서 센 값)
+ *   자재 · 철물 행  materialsOf · bodyOf — moduleKey = `플래너 모듈 키|엔진 모듈 키`, 부재 ID = `플래너 모듈 키|엔진 partId`. 비고(note)는 엔진 글 그대로
+ *   조립 명세  assemblyOf — moduleKey · 부재 id · rowPartId 에 같은 머리
+ * 행 · 명세의 내용은 엔진 것 그대로다 (위 tall() — 손으로 적은 값 없음).
+ */
+const PLANNER_KEY = 'wall-a/floor/mod-1';
+function plannerSent(r) {
+  const pre = (v) => `${PLANNER_KEY}|${v}`;
+  const materials = r.materials.map((m) => ({ ...m, partId: pre(m.partId), moduleKey: m.moduleKey ? pre(m.moduleKey) : null }));
+  const hardware = r.hardware.map((h) => ({ ...h, moduleKey: h.moduleKey ? pre(h.moduleKey) : null }));
+  const spec = {
+    ...r.spec,
+    items: r.spec.items.map((it) => ({ ...it, runs: [], modules: it.modules.map((mod) => ({ ...mod, moduleKey: pre(mod.moduleKey), parts: mod.parts.map((p) => ({ ...p, id: pre(p.id), rowPartId: pre(p.rowPartId) })) })) })),
+    unplaced: r.spec.unplaced.map((u) => ({ ...u, rowPartId: pre(u.rowPartId) })),
+  };
+  const doors = materials.filter(isDoorRow).reduce((n, m) => n + m.qty, 0);
+  const item = { categoryId: 'sink', uniqueId: 1, labelName: '공간 A', name: '공간 A', w: 600, h: 2300, d: 650, specs: r.item.specs,
+    modules: [{ pos: 'lower', type: 'tall', name: '키큰장 600 3단 (좌경첩)', w: 600, h: 2300, d: 620, doorCount: doors, drawerCount: 0, isDrawer: false, isOpen: false, _x: 0, libId: 'TL-D1-600-L' }] };
+  return { item, materials, hardware, spec, notices: r.notices };
+}
+const cardLines = (html) => linesWith(html, '도어 · 경첩 |');
+
+test('(바) 확인 글은 엔진 것과 같다 — 경첩 행 비고에서 그 글만 찾는다 (다른 철물 · 다른 비고 · 글이 아닌 값은 아니다)', () => {
+  assert.equal(DOOR_MERGE_CHECK, BOM_DOOR_MERGE_CHECK);
+  assert.equal(DOOR_MERGE_CHECK, '합친 도어 — 단 이음 자리 경첩 확인');
+  const hinge = (note) => ({ category: '경첩', spec: '4구', qty: 4, note });
+  assert.equal(hasMergedDoorNote([hinge(`키큰장 (보링: 110, 726, 1452, 2068) · ${DOOR_MERGE_CHECK}`)]), true);
+  assert.equal(hasMergedDoorNote([hinge('키큰장 (보링: 110, 661)')]), false);
+  assert.equal(hasMergedDoorNote([hinge('키큰장 (보링: 110, 134) [확인 필요] 도어 H 244 — 컵 간격 24')]), false);
+  assert.equal(hasMergedDoorNote([hinge('1번 (보링: 110, 577, 1043) · 나눈 도어 — 아래 도어')]), false, '나눈 도어는 이 길이 아니다');
+  assert.equal(hasMergedDoorNote([hinge(undefined), hinge(null), hinge(7), null]), false);
+  assert.equal(hasMergedDoorNote([{ category: '레일', note: DOOR_MERGE_CHECK }]), false, '경첩 행만 본다');
+  for (const v of [undefined, null, [], {}, 'x']) assert.equal(hasMergedDoorNote(v), false);
+});
+
+for (const [name, merge, H, tiers] of [
+  ['아래 + 가운데', [0, 1], '1,778', 2],
+  ['가운데 + 위', [1, 2], '1,375', 2],
+  ['셋 다', [0, 2], '2,178', 3],
+]) {
+  test(`(바) 간편 플래너 동결본 · 합친 도어 (${name}) — 합친 도어를 낸 단 카드에 「도어 · 경첩」 줄, 「합친 도어 — 단 이음 자리 경첩 확인」 은 한 번`, () => {
+    const r = tall(merge);
+    const p = plannerSent(r);
+    // 플래너 모양 — 설계 모듈에 값이 없고 카드와 짝지을 id 도 없다. 엔진 글은 행 비고에 그대로
+    assert.ok(p.item.modules.every((m) => !hasDoorOption(m) && m.id === undefined));
+    assert.ok(validateAssembly(p.spec, { materials: p.materials }).partCount > 0);
+    const carrier = `${PLANNER_KEY}|${tierKey(merge[0])}`;
+    assert.deepEqual(p.hardware.filter((h) => hasMergedDoorNote([h])).map((h) => h.moduleKey), [carrier]);
+
+    const html = render(p, 'assembly', { layout2: true });
+    assertDrawable(html, '조립 지시서 새 틀 — 간편 플래너');
+    const lines = cardLines(html);
+    assert.equal(lines.length, 1, '합친 도어를 낸 단 카드에만');
+    assert.ok(lines[0].includes(`도어 596×${H} × 1 — 합친 도어 (${tiers}단) · 푸쉬`), lines[0]);
+    assert.match(lines[0], /경첩 \d구 × \d — 키큰장 \(보링: [\d, ]+\) · 합친 도어 — 단 이음 자리 경첩 확인/);
+    assert.equal(linesWith(html, DOOR_MERGE_CHECK).length, 1);
+    // 카드 줄 — 「부재」 다음 · 「목찬넬 따내기」 앞 (앱 설계 길과 같은 자리)
+    const rows = moduleInfoRows({ rows: p.materials.filter((m) => m.moduleKey === carrier), hardware: p.hardware.filter((h) => h.moduleKey === carrier), mod: null, colorName: (c) => c });
+    assert.deepEqual(rows.map((x) => x[0]), ['색상', '부재', '도어 · 경첩', '목찬넬 따내기', '다리발 · 좌대', '철물', '전기 · 가전']);
+    // 다른 단 카드 — 줄이 없다 (합쳐져 도어가 없는 단은 행만으로는 알 수 없어 적지 않는다)
+    for (const i of [0, 1, 2].filter((x) => x !== merge[0])) {
+      const k = `${PLANNER_KEY}|${tierKey(i)}`;
+      assert.equal(doorOptionLines({ rows: p.materials.filter((m) => m.moduleKey === k), hardware: p.hardware.filter((h) => h.moduleKey === k), designModule: null }), null);
+    }
+    // 경첩 수 · 보링 · 도어 치수는 엔진 행 그대로 — 새로 세지 않는다
+    const [hinge] = p.hardware.filter((h) => h.moduleKey === carrier && h.category === '경첩');
+    assert.ok(lines[0].includes(`경첩 ${hinge.spec} × ${hinge.qty} — ${hinge.note}`));
+    // 다른 꾸러미 · 예전 틀도 깨지지 않는다
+    for (const pack of ['all', 'cut', 'assembly', 'door', 'labels']) for (const layout2 of [false, true]) assertDrawable(render(p, pack, { layout2 }), `간편 플래너 ${pack}`);
+  });
+}
+
+test('(바) 간편 플래너 동결본 · 값이 없는 설계 · 엔진이 안 합친 구간 — 「도어 · 경첩」 줄도 「합친 도어」 글도 없다 (예전 카드 그대로)', () => {
+  for (const r of [tall(null), tall([0, 1], { span: { 1: { doors: 2, hinge: null } } })]) {
+    const p = plannerSent(r);
+    assert.equal(hasMergedDoorNote(p.hardware), false);
+    const html = render(p, 'assembly', { layout2: true });
+    assertDrawable(html, '조립 지시서 새 틀 — 간편 플래너 (합치지 않음)');
+    assert.equal(cardLines(html).length, 0);
+    assert.doesNotMatch(html, /합친 도어/);
+    for (const i of [0, 1, 2]) {
+      const k = `${PLANNER_KEY}|${tierKey(i)}`;
+      const rows = moduleInfoRows({ rows: p.materials.filter((m) => m.moduleKey === k), hardware: p.hardware.filter((h) => h.moduleKey === k), mod: null, colorName: (c) => c });
+      assert.deepEqual(rows.map((x) => x[0]), ['색상', '부재', '목찬넬 따내기', '다리발 · 좌대', '철물', '전기 · 가전']);
+    }
+  }
+});
+
+test('(바) 앱 설계 길(설계 모듈에 doorMerge) — 줄 수 · 글이 그대로다 (경첩 행 비고로 한 번 더 적지 않는다)', () => {
+  const r = tall([0, 2]);
+  const lines = cardLines(render(r, 'assembly', { layout2: true }));
+  assert.equal(lines.length, 3, '구간의 세 단');
+  assert.equal(lines.filter((s) => s.includes(DOOR_MERGE_CHECK)).length, 1);
+  assert.equal(lines.filter((s) => s.includes('합친 도어 — 이 단에는 도어 · 경첩을 달지 않는다')).length, 2);
 });
