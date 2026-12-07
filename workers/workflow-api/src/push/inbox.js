@@ -5,8 +5,11 @@
  * (12-03 제작 의뢰가 다담 공장 앞에서 멈춘 일). 이제 보내지 못한 알림도 앱 위 막대의 종에 남는다.
  *
  *   GET  /me/notifications           내 알림 (최근 RETAIN_DAYS 일 · ITEM_LIMIT 줄, 새 것부터)
- *                                     → { ready, unread, items [{ id, kind, title, body, url, at, read, delivered }] }
+ *                                     → { ready, unread, items [{ id, kind, title, body, url, at, read, delivered, source? }] }
  *                                     ready = 읽음 칸(DB 0094)이 있나. 없으면 read 는 null, unread 는 0
+ *                                     source 'render'(연출컷 상담) | 'sales'(영업 사원 제작 의뢰) — 새 일이 들어온 알림에만 (2026-12-07):
+ *                                       consult_assigned 는 그 상담이 연출컷으로 들어왔으면 render (project-source.js),
+ *                                       받는 팩토리에게 가는 제작 의뢰 알림(SALES_KINDS)은 sales. 그 밖 · 못 읽으면 칸 자체가 없다
  *   POST /me/notifications/read      { ids?: [uuid] } 없으면 모두 → { ready, read } (읽은 줄 수)
  *   GET  /push/status                이 계정이 지금 알림을 받을 기기 수 → { eligible, devices }
  *                                     eligible = 업체 구성원 · 신청 중 · 작업자라 알림을 받는 사람인가 (routes.js pushCompanyFor)
@@ -27,6 +30,7 @@ import {
 } from '../supabase.js';
 import { isAdmin } from '../reports/admin.js';
 import { pushCompanyFor } from './routes.js';
+import { assignmentSourcesOf } from '../project-source.js';
 
 /** 알림함에 보이는 날수 (sender.js RETAIN_DAYS 와 같다 — 읽지 않은 줄은 UNREAD_RETAIN_DAYS 까지 남지만 화면은 이만큼) */
 export const INBOX_DAYS = 30;
@@ -40,7 +44,9 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export const noReadColumn = (e) =>
   e instanceof DbError && /42703|PGRST204/.test(String(e.message || ''));
 
-const BASE_COLS = 'id,company_id,kind,title,body,url,state,created_at';
+const BASE_COLS = 'id,company_id,kind,title,body,url,state,created_at,ref_id';
+/** 받는 팩토리에게 가는 제작 의뢰 알림 — 영업 사원의 의뢰에서 온 일이다 (새 의뢰 · 제작 시작 · 답 기한 / 의뢰 거둠 / 설치 날) */
+export const SALES_KINDS = Object.freeze(['production_offered', 'production_cancelled', 'production_install']);
 
 /** 내가 지금 구성원인 업체 id */
 async function myCompanies(env, userId) {
@@ -84,10 +90,24 @@ export async function listMyNotifications(env, { user, nowMs = Date.now() }) {
     myRows(env, user.id, since),
     myCompanies(env, user.id),
   ]);
-  const items = rows
-    .filter((r) => !r.company_id || companies.has(r.company_id))
-    .slice(0, ITEM_LIMIT)
-    .map((r) => ({
+  const shown = rows.filter((r) => !r.company_id || companies.has(r.company_id)).slice(0, ITEM_LIMIT);
+  // 새 상담 알림 — 연출컷으로 들어온 상담인가 (ref_id = 배정 id). 덧붙이는 값 — 못 읽으면 출처 없이
+  const consults = shown.filter((r) => r.kind === 'consult_assigned' && r.company_id && r.ref_id);
+  const assignmentOf = consults.length
+    ? await assignmentSourcesOf(env, {
+        companyIds: [...new Set(consults.map((r) => r.company_id))],
+        assignmentIds: consults.map((r) => r.ref_id),
+      })
+    : new Map();
+  const sourceOf = (r) => {
+    if (!r.company_id) return null;
+    if (SALES_KINDS.includes(r.kind)) return 'sales';
+    const hit = r.kind === 'consult_assigned' ? assignmentOf.get(r.ref_id) : null;
+    return hit && hit.company_id === r.company_id ? hit.source : null;
+  };
+  const items = shown.map((r) => {
+    const source = sourceOf(r);
+    return {
       id: r.id,
       kind: r.kind,
       title: r.title,
@@ -98,7 +118,10 @@ export async function listMyNotifications(env, { user, nowMs = Date.now() }) {
       // 기기로 갔나 — 안 갔으면(켠 기기 없음 · 실패) 화면이 「기기로 못 보냄」을 작게 적는다.
       //   아직 보내는 중(queued)은 모름(null) — 보내기 전에 열면 「못 보냄」이 붙었다 (2026-12-05 리허설 F37)
       delivered: r.state === 'sent' ? true : r.state === 'skipped' || r.state === 'failed' ? false : null,
-    }));
+      // 출처 — 연출컷 상담 · 영업 사원 제작 의뢰 (그 밖은 칸 없음)
+      ...(source ? { source } : {}),
+    };
+  });
   return { ready, unread: ready ? items.filter((i) => !i.read).length : 0, items };
 }
 

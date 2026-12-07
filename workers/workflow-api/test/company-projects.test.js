@@ -1065,7 +1065,8 @@ test('목록 — 영업 사원(Manager 업체): 제작 의뢰 보내기 → 본�
       .map((c) => [c.params.get('company_id'), c.params.get('factory_company_id')]);
   fake.calls.length = 0;
   await flowOf(fake, OWNER_B, PRJ_B1);
-  assert.deepEqual(asks(), [[null, `eq.${B}`]]);
+  // 받은 것을 두 번 — 다음 할 일(company-pipeline.js) · 출처(project-source.js, 2026-12-07)
+  assert.deepEqual(asks(), [[null, `eq.${B}`], [null, `eq.${B}`]]);
   fake.calls.length = 0;
   await flowOf(fake, OWNER_M, PRJ_M);
   assert.deepEqual(asks(), [[`eq.${M}`, null]]);

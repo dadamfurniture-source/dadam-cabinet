@@ -6,6 +6,7 @@
  *      실장 = 수주 요청 빼고, 직원 = 없음. 영업 사원 업체(Manager 등급) = 팩토리 고르기 · 받을 돈
  *   2) 소식 — 지난 14일, 새 것부터 20줄. 고객 이름 · 전화 · 금액 없음, 다른 업체 것 없음
  *   3) 구성원이 아니면 403, 캐시하지 않는다
+ *   4) 소식의 출처 source (project-source.js, 2026-12-07) — 연출컷 상담 render · 영업 사원 제작 의뢰 sales, 그 밖은 칸이 없다
  * 시험 데이터는 모두 가짜다.
  */
 import { test } from 'node:test';
@@ -81,6 +82,8 @@ function tables() {
       { id: id('02', 4), company_id: F, state: 'expired', assigned_at: ago(30) }, // 14일 밖
       { id: id('02', 9), company_id: X, state: 'assigned', assigned_at: ago(0, 1) },
     ],
+    // 상담 — 출처(project-source.js)가 읽는다. 시험마다 필요한 줄을 넣는다
+    consultations: [],
     order_events: [
       { id: id('04', 1), company_id: F, order_id: O(1), kind: 'revert', state: 'pending', created_at: ago(0, 3) },
       { id: id('04', 2), company_id: F, order_id: O(2), kind: 'revert', state: 'approved', created_at: ago(6), decided_at: ago(5) },
@@ -513,4 +516,109 @@ test('할 일 — 설치 날 변경 요청: 고객이 바꿔 달라고 한 열�
   });
   assert.equal((await pick('t_manager')).count, 2);
   assert.equal(await pick('t_staff'), null);
+});
+
+// ── 출처 (project-source.js, 2026-12-07 「연출컷 상담 / 영업 제작 의뢰 구분」) ──
+
+const C = (i) => id('0c', i);
+/** 연출컷으로 들어온 상담 C(1) · 연출컷 없는 상담 C(2), F 가 받아 P(1) 에 이은 사본 C(11) */
+function sourceTables() {
+  const t = tables();
+  t.consultations = [
+    { id: C(1), company_id: null, project_id: null, origin_consultation_id: null, generation_id: id('09', 1), status: 'assigned' },
+    { id: C(2), company_id: null, project_id: null, origin_consultation_id: null, generation_id: null, status: 'assigned' },
+    { id: C(11), company_id: F, project_id: P(1), origin_consultation_id: C(1), generation_id: null, status: 'in_progress' },
+  ];
+  t.consult_assignments[0].consultation_id = C(2); // 5시간 전
+  t.consult_assignments[1].consultation_id = C(1); // 1시간 전
+  return t;
+}
+const sourcesOf = (d) => d.news.map((n) => [n.kind, n.project && n.project.title, n.source === undefined ? null : n.source]);
+
+test('소식 출처 — 프로젝트 줄은 그 프로젝트의 출처, 새 상담은 연출컷으로 들어왔으면 render, 새 제작 의뢰는 sales. 그 밖은 칸이 없다', async () => {
+  const fake = world(sourceTables());
+  const d = (await call(fake, 't_owner')).json.data;
+  assert.deepEqual(sourcesOf(d), [
+    ['consult_assigned', null, 'render'], // 연출컷으로 들어온 상담
+    ['order_delivered', '예시 주방', 'render'], // 그 상담을 이은 프로젝트
+    ['as_requested', '예시 붙박이장', 'sales'], // 받은 제작 의뢰로 생긴 프로젝트
+    ['consult_assigned', null, null], // 연출컷 없는 상담
+    ['quote_rejected', null, null], // 프로젝트에 잇지 않은 설계
+    ['request_offered', null, 'sales'],
+    ['request_offered', null, 'sales'],
+    ['order_created', '예시 주방', 'render'],
+    ['quote_approved', '예시 주방', 'render'],
+    ['consult_assigned', null, null], // 배정 줄에 상담 번호가 없다
+    ['quote_viewed', '예시 주방', 'render'],
+    ['request_received', '예시 붙박이장', 'sales'],
+    ['quote_sent', '예시 주방', 'render'],
+    ['request_offered', null, 'sales'],
+    ['order_completed', '예시 붙박이장', 'sales'],
+    ['approval_approved', '예시 붙박이장', 'sales'],
+    ['as_requested', '예시 붙박이장', 'sales'],
+  ]);
+  // 값이 없으면 null 이 아니라 칸 자체가 없다
+  assert.equal('source' in d.news[3], false);
+  assert.deepEqual(Object.keys(d.news[0]).sort(), ['at', 'go', 'kind', 'label', 'project', 'source']);
+  // 싣는 것은 낱말 하나 — 상담 · 연출컷 · 의뢰 번호는 나가지 않는다
+  const text = JSON.stringify(d.news);
+  for (const no of [C(1), C(11), id('09', 1), id('06', 2)]) assert.equal(text.includes(no), false, no);
+  // 줄 수만큼 묻지 않는다 — 상담 표는 세 번(새 상담 · 프로젝트에 이은 상담 · 그 원래 상담), 받은 의뢰는 한 번
+  const asked = fake.calls.rest.filter((c) => c.method === 'GET');
+  assert.equal(asked.filter((c) => c.path === 'consultations').length, 3);
+  assert.equal(asked.filter((c) => c.path === 'production_requests' && c.query.includes('factory_project_id=in.')).length, 1);
+  // 자기 업체 것만 읽는다
+  for (const c of asked.filter((x) => x.path === 'consultations' && x.query.includes('project_id=in.')))
+    assert.ok(c.query.includes(`company_id=eq.${F}`), c.query);
+  for (const c of asked.filter((x) => x.path === 'production_requests' && x.query.includes('factory_project_id=in.')))
+    assert.ok(c.query.includes(`factory_company_id=eq.${F}`), c.query);
+});
+
+test('소식 출처 — 남의 업체의 상담 · 제작 의뢰가 우리 프로젝트 번호를 가리켜도 출처가 붙지 않는다, 돌려보낸 상담도 아니다', async () => {
+  const t = tables();
+  t.consultations = [
+    { id: C(1), company_id: null, project_id: null, origin_consultation_id: null, generation_id: id('09', 1), status: 'assigned' },
+    // 남의 팩토리(X)의 사본이 우리 프로젝트 P(1) 번호를 달고 있다
+    { id: C(12), company_id: X, project_id: P(1), origin_consultation_id: C(1), generation_id: null, status: 'in_progress' },
+    // 우리가 돌려보낸 사본
+    { id: C(13), company_id: F, project_id: P(1), origin_consultation_id: C(1), generation_id: null, status: 'returned' },
+  ];
+  // 남의 팩토리(X)가 받은 의뢰가 우리 프로젝트 P(1) 번호를 달고 있다
+  t.production_requests.push({ id: id('06', 9), company_id: M, project_id: null, status: 'accepted', round: 1, status_at: ago(20), factory_company_id: X, factory_project_id: P(1) });
+  const d = (await call(world(t), 't_owner')).json.data;
+  const mine = d.news.filter((n) => n.project && n.project.title === '예시 주방');
+  assert.ok(mine.length > 0);
+  for (const n of mine) assert.equal('source' in n, false, n.kind);
+});
+
+test('소식 출처 — 상담 표를 못 읽어도 소식은 그대로 나간다 (출처만 빠진다)', async () => {
+  const plain = (await call(world(tables()), 't_owner')).json.data;
+  const fake = createFake({
+    tables: sourceTables(),
+    users: USERS,
+    nowMs: AT,
+    failDb: (method, path) => (method === 'GET' && path === 'consultations' ? 500 : null),
+  });
+  const r = await call(fake, 't_owner');
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const strip = (news) =>
+    news.map((row) => {
+      const rest = { ...row };
+      delete rest.source;
+      return rest;
+    });
+  assert.deepEqual(strip(r.json.data.news), strip(plain.news));
+  // 읽지 않고 아는 것(새 제작 의뢰)만 남는다
+  assert.deepEqual([...new Set(r.json.data.news.filter((n) => n.source).map((n) => n.kind))], ['request_offered']);
+  assert.deepEqual(r.json.data.todo, plain.todo);
+});
+
+test('소식 출처 — 영업 사원 업체는 받은 의뢰를 묻지 않고, 자기가 낸 의뢰의 소식에는 출처가 없다', async () => {
+  const fake = world(sourceTables());
+  const d = (await call(fake, 't_m')).json.data;
+  assert.deepEqual(sourcesOf(d), [
+    ['request_recommended', '영업 신발장', null],
+    ['request_accepted', null, null],
+  ]);
+  assert.equal(fake.calls.rest.some((c) => c.path === 'production_requests' && c.query.includes('factory_project_id')), false);
 });

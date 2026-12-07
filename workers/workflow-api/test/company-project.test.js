@@ -372,6 +372,10 @@ test('project 는 목록의 그 줄과 같다 — 단계 · 다음 할 일 · �
     [fresh.project.step, fresh.project.next.key, fresh.project.next.go],
     ['consult', 'design_start', `planner?project=${P2}`]
   );
+  // 출처 (project-source.js, 2026-12-07) — 목록 줄과 같은 칸: 받은 제작 의뢰로 생긴 프로젝트는 sales, 그 밖은 칸이 없다
+  assert.equal((await dataOf(fake, P3, OWNER_A)).project.source, 'sales');
+  assert.equal('source' in fresh.project, false);
+  assert.equal('source' in (await dataOf(fake, PM, OWNER_M)).project, false, '의뢰를 낸 영업 사원의 프로젝트');
 });
 
 test('팩토리 — 설계 · 견적 · 수주 · A/S: 이 프로젝트의 것만, 거둔 견적 · 밀린 판은 빼고, 취소 수주는 남긴다', async () => {

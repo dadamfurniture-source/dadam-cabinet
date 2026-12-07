@@ -47,6 +47,7 @@ import { timelineOf } from './company-project-stage.js';
 import { lateOf } from './project-stay.js';
 import { kstDate } from './production/service.js';
 import { liveProjects } from './project-live.js';
+import { projectSourcesOf } from './project-source.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** 한 프로젝트에서 읽는 행 수 */
@@ -353,6 +354,8 @@ export async function getCompanyProject(env, { user, projectId, nowMs = Date.now
     },
     nowMs
   );
+  // 출처 — 목록 줄과 같은 칸 (덧붙이는 값 — 못 읽으면 칸 없이)
+  const sources = await projectSourcesOf(env, { companyId: company.id, projectIds: [project.id], factory: isFactory(company) });
   return {
     role,
     can_manage: canAct,
@@ -366,6 +369,7 @@ export async function getCompanyProject(env, { user, projectId, nowMs = Date.now
       flow: flow.get(project.id),
       memberOf,
       stay: flow.size ? { today, orderOf: meta.order_at || new Map(), ...late } : null,
+      source: sources.get(project.id),
     }),
     designs: designList.map((d) => ({
       id: d.id,
