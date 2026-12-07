@@ -57,13 +57,13 @@ const SINK_I = {
   bom: {
     materials: [...sides(5), edgeRow(0.6, 30000), edgeRow(1, 4000),
       { partId: 'line|0-top', part: '상판', slot: 'top', material: '인조대리석', thickness: 12, w: 2400, h: 600, qty: 1 }],
-    hardware: [{ category: '경첩', item: '댐핑 경첩', qty: 8 }, { category: '레일', item: '언더레일', qty: 2 }, { category: '다리발', item: '조절 다리발', qty: 12 }, { category: '손잡이', item: '목찬넬', qty: 3 }],
+    hardware: [{ category: '경첩', item: '댐핑 경첩', qty: 8 }, { category: '레일', item: '언더레일', qty: 2 }, { category: '다리발', item: '조절 다리발', qty: 12 }, { category: '손잡이', item: '스마트바', qty: 3 }],
   },
   cutPlan: sheetsOf([['PB', 15, '본체', '화이트 PB', 4], ['MDF', 2.7, '뒷판', '화이트', 2], ['MDF', 18, '도어', 'YR-SM-01', 2]]),
 };
 const CTX_I = { stock: new Map([['B|MDF|2.7', { unit_price: 18000, unit: '장' }]]), quote: Q, listItems: LIST };
 
-test('① 일자 2400 — 원장 = 재단 배치, 몸통 · 도어 = 가격표 색, 우라 = 재고, 손잡이 · 엣지 1T = 단가 없음', () => {
+test('① 일자 2400 — 원장 = 재단 배치, 몸통 · 도어 = 가격표 색, 우라 = 재고, 손잡이(스마트바) · 엣지 1T = 단가 없음', () => {
   const { q } = quoteOf(SINK_I, CTX_I);
   // 몸통 원가 = PB 4 × 30,000 + 엣지 30m × 165 + 철물(경첩 8 × 460 + 레일 2 × 8,600 + 다리발 12 × 600 + 통 5 × 1,800) + 고정비 4 × 31,500
   //          = 120,000 + 4,950 + 37,080 + 126,000 = 288,030 → 장당 288,030 × 1.2 ÷ 4 = 86,409 → 86,400
@@ -80,7 +80,7 @@ test('① 일자 2400 — 원장 = 재단 배치, 몸통 · 도어 = 가격표 �
   assert.deepEqual([q.subtotal, q.vat, q.total], [1354000, 135400, 1489400]);
   assert.equal(q.sheets_source, 'cut_plan');
   assert.deepEqual(q.missing_prices, [
-    { kind: 'hardware', name: '손잡이 목찬넬', qty: 3, unit: '개' },
+    { kind: 'hardware', name: '손잡이 스마트바', qty: 3, unit: '개' },
     { kind: 'edge', name: '엣지 1T', qty: 4, unit: 'm' },
   ]);
   assert.equal(q.margin_rate, 0.2);
@@ -191,7 +191,7 @@ test('단가 없는 줄 — 발행 답 · 플래너 보내기 답의 모양 (이
   const { missingPricesOf } = await import('../src/quote-sheet.js');
   const { q } = quoteOf(SINK_I, CTX_I);
   assert.deepEqual(missingPricesOf(q), [
-    { kind: 'hardware', name: '손잡이 목찬넬', qty: 3, unit: '개' },
+    { kind: 'hardware', name: '손잡이 스마트바', qty: 3, unit: '개' },
     { kind: 'edge', name: '엣지 1T', qty: 4, unit: 'm' },
   ]);
   assert.equal(missingPricesOf({ total: 1 }), null);
@@ -208,7 +208,7 @@ const PID = (n) => `d0000000-0000-4000-8000-00000000000${n}`;
 /** 팩토리가 「견적에 사용」으로 고른 철물 — 경첩 매입가 1,300 · 손잡이 참고가만 4,500 · 걸레받이카바 값 없음 */
 const CATALOG = catalogDefaultsFromRows([
   { id: PID(1), engine_kind: '경첩', brand: '문주', name: '댐핑 경첩 110도', buy_price: 1300, ref_price: 1800 },
-  { id: PID(2), engine_kind: '손잡이', brand: '', name: '목찬넬 손잡이', buy_price: null, ref_price: 4500 },
+  { id: PID(2), engine_kind: '손잡이', brand: '', name: '스마트바 손잡이', buy_price: null, ref_price: 4500 },
   { id: PID(3), engine_kind: '걸레받이카바', brand: '', name: '걸레받이 카바', buy_price: null, ref_price: null },
 ]);
 /** 설계에서 고른 설비 상품 줄 (part_items) — 싱크볼 = 내 팩토리 매입가 · 수전 = 공용 목록(다담 공장) 참고가 + 옵션 · 쿡탑 = 값 없음 */
@@ -252,7 +252,7 @@ test('설비 상품 — id 있는 줄만 · 수량 1 ~ 20 · 옵션 금액을 �
 test('철물 차례 — 재고 → 카탈로그 「견적에 사용」 → 생산 설정, 값 없는 카탈로그 상품은 건너뛴다', () => {
   const ctx = { stock: new Map(), quote: Q, catalog: CATALOG };
   assert.deepEqual(resolveHardwarePrice(ctx, { category: '경첩', item: '댐핑 경첩' }), { unit_price: 1300, unit: '개', source: 'catalog', part_id: PID(1), part_name: '문주 댐핑 경첩 110도' });
-  assert.equal(resolveHardwarePrice(ctx, { category: '손잡이', item: '목찬넬' }).unit_price, 4500);
+  assert.equal(resolveHardwarePrice(ctx, { category: '손잡이', item: '스마트바' }).unit_price, 4500);
   assert.deepEqual(resolveHardwarePrice(ctx, { category: '걸레받이카바', item: '카바' }), { unit_price: null, unit: null, source: null });
   assert.equal(resolveHardwarePrice(ctx, { category: '다리발', item: '조절 다리발' }).source, 'settings');
   const stocked = { ...ctx, stock: new Map([['H|경첩|댐핑 경첩', { unit_price: 900, unit: '개' }]]) };
@@ -287,7 +287,7 @@ test('① 일자 2400 + 카탈로그 — 경첩 · 손잡이 = 카탈로그, 싱
   // 동결본에 박힌다 — 상품 id · 이름 · 값 (카탈로그 값을 고쳐도 다시 계산은 같은 금액)
   assert.equal(prices.v, 3);
   assert.deepEqual(prices.hardware.map((h) => [h.category, h.source, h.part_id || null]), [['경첩', 'catalog', PID(1)], ['레일', 'settings', null], ['다리발', 'settings', null], ['손잡이', 'catalog', PID(2)]]);
-  assert.deepEqual(q.cost.hardware_lines.find((h) => h.category === '손잡이'), { category: '손잡이', item: '목찬넬', qty: 3, unit_price: 4500, price_source: 'catalog', part_id: PID(2), part_name: '목찬넬 손잡이' });
+  assert.deepEqual(q.cost.hardware_lines.find((h) => h.category === '손잡이'), { category: '손잡이', item: '스마트바', qty: 3, unit_price: 4500, price_source: 'catalog', part_id: PID(2), part_name: '스마트바 손잡이' });
   const again = calculateSheetQuote({ design: fx.design, bom: fx.bom, cutPlan: fx.cutPlan, settings: SETTINGS, demolition: NO_DEMOLITION, prices: JSON.parse(JSON.stringify(prices)) });
   assert.equal(again.total, q.total);
 });
@@ -335,7 +335,7 @@ test('생산 설정 철물 — 엔진 철물 분류 모두 칸이 있다 · 새 
   assert.equal(hardwarePriceKeyOf('전기', '콘센트'), null);
   for (const k of ZERO_IS_EMPTY_HW_KEYS) assert.equal(DEFAULT_QUOTE[k], 0, k);
   const ctx = { stock: new Map(), quote: Q };
-  assert.deepEqual(resolveHardwarePrice(ctx, { category: '손잡이', item: '목찬넬' }), { unit_price: null, unit: null, source: null });
+  assert.deepEqual(resolveHardwarePrice(ctx, { category: '손잡이', item: '스마트바' }), { unit_price: null, unit: null, source: null });
   // 옛 설정(새 칸 없음)도 읽힌다 — 기본 0
   assert.equal(mergeSettings({ quote: { hinge: 500 } }).quote.handle, 0);
   // 저장 검증 — 새 칸을 받는다
@@ -345,13 +345,13 @@ test('생산 설정 철물 — 엔진 철물 분류 모두 칸이 있다 · 새 
 test('① 일자 2400 + 생산 설정 손잡이 3,500 — 손잡이 줄이 settings 로 셈해지고 단가 없음에서 빠진다', () => {
   const quote = { ...Q, handle: 3500 };
   const { prices, q } = quoteOf(SINK_I, { ...CTX_I, quote });
-  assert.deepEqual(prices.hardware.find((h) => h.category === '손잡이'), { category: '손잡이', item: '목찬넬', unit_price: 3500, unit: '개', source: 'settings' });
+  assert.deepEqual(prices.hardware.find((h) => h.category === '손잡이'), { category: '손잡이', item: '스마트바', unit_price: 3500, unit: '개', source: 'settings' });
   assert.deepEqual(q.missing_prices, [{ kind: 'edge', name: '엣지 1T', qty: 4, unit: 'm' }]);
   // 몸통 원가 288,030 + 손잡이 3 × 3,500 = 298,530 → 298,530 × 1.2 ÷ 4 = 89,559 → 89,600
   assert.deepEqual(lineOf(q)[0], ['몸통 제작 (PB 15T · 재단·엣지·조립·철물 포함)', '4장', 89600, 358400, 'price_list']);
   // 0 을 적으면(= 안 적음) 예전처럼 단가 없음
   const zero = quoteOf(SINK_I, { ...CTX_I, quote: { ...Q, handle: 0 } }).q;
-  assert.equal(zero.missing_prices[0].name, '손잡이 목찬넬');
+  assert.equal(zero.missing_prices[0].name, '손잡이 스마트바');
 });
 
 test('① 일자 2400 + 생산 설정 1T 엣지 1롤 30,000 — 엣지 1T 줄이 셈해지고 단가 없음에서 빠진다 (2026-12-07 대표님 「1T 단가 칸 생산설정에 만들어」)', () => {
@@ -365,7 +365,7 @@ test('① 일자 2400 + 생산 설정 1T 엣지 1롤 30,000 — 엣지 1T 줄이
     { t: 1, unit_price: 300, unit: 'm', source: 'settings' }, // 30,000 ÷ 100m
     { t: 0.6, unit_price: 165, unit: 'm', source: 'settings' },
   ]);
-  assert.deepEqual(q.missing_prices, [{ kind: 'hardware', name: '손잡이 목찬넬', qty: 3, unit: '개' }]);
+  assert.deepEqual(q.missing_prices, [{ kind: 'hardware', name: '손잡이 스마트바', qty: 3, unit: '개' }]);
   // 몸통 원가 288,030 + 엣지 1T 4m × 300 = 289,230 → 289,230 × 1.2 ÷ 4 = 86,769 → 86,800
   assert.deepEqual(lineOf(q)[0], ['몸통 제작 (PB 15T · 재단·엣지·조립·철물 포함)', '4장', 86800, 347200, 'price_list']);
   assert.equal(q.cost.quantities.edgeMeters, 34, '값을 셈한 엣지 길이 — 0.6T 30m + 1T 4m');
@@ -386,4 +386,22 @@ test('슬라이딩 — 상·하레일 1조 · 부속 개수마다 다른 칸', (
   assert.equal(resolveHardwarePrice(ctx, { category: '슬라이딩', item: 'SDR-2 상·하레일' }).unit_price, 42000);
   assert.equal(resolveHardwarePrice(ctx, { category: '슬라이딩', item: 'SDR-2 상부속' }).unit_price, 1500);
   assert.equal(resolveHardwarePrice(ctx, { category: '슬라이딩', item: 'SDR-2 하부속' }).source, 'settings');
+});
+
+test('손잡이 목찬넬 = 공장 자체 제작 — 값 0 · 단가 없음에 안 든다, 손잡이 카탈로그 상품 · 생산 설정 칸 · 재고 단가도 타지 않는다 (2026-12-08 대표님)', () => {
+  const self = { unit_price: 0, unit: '개', source: 'self' };
+  assert.deepEqual(resolveHardwarePrice({ stock: new Map(), quote: Q }, { category: '손잡이', item: '목찬넬' }), self);
+  // 손잡이 분류에 「견적에 사용」 상품 4,500 · 생산 설정 손잡이 3,500 · 재고 단가가 있어도 목찬넬은 0
+  const full = { stock: new Map([['H|손잡이|목찬넬', { unit_price: 900, unit: '개' }]]), quote: { ...Q, handle: 3500 }, catalog: CATALOG };
+  assert.deepEqual(resolveHardwarePrice(full, { category: ' 손잡이 ', item: '목찬넬 ' }), self);
+  assert.equal(resolveHardwarePrice(full, { category: '손잡이', item: '스마트바' }).unit_price, 4500, '다른 손잡이는 예전 차례 그대로');
+  assert.equal(resolveHardwarePrice({ stock: new Map(), quote: Q }, { category: '손잡이', item: '찬넬' }).unit_price, null);
+  // 견적 — 목찬넬 3개가 0원으로 들어가고 단가 없음은 엣지 1T 하나
+  const fx = { ...SINK_I, bom: { ...SINK_I.bom, hardware: SINK_I.bom.hardware.map((h) => (h.category === '손잡이' ? { ...h, item: '목찬넬' } : h)) } };
+  const { prices, q } = quoteOf(fx, { ...CTX_I, quote: { ...Q, handle: 3500 }, catalog: CATALOG });
+  assert.deepEqual(prices.hardware.find((h) => h.category === '손잡이'), { category: '손잡이', item: '목찬넬', ...self });
+  assert.deepEqual(q.cost.hardware_lines.find((h) => h.category === '손잡이'), { category: '손잡이', item: '목찬넬', qty: 3, unit_price: 0, price_source: 'self' });
+  assert.deepEqual(q.missing_prices, [{ kind: 'edge', name: '엣지 1T', qty: 4, unit: 'm' }]);
+  // 몸통 = 288,030 + 경첩 8 × (1,300 − 460) + 목찬넬 3 × 0 = 294,750 → × 1.2 ÷ 4 = 88,425 → 88,400 (손잡이 4,500 · 3,500 이 안 붙는다)
+  assert.deepEqual(lineOf(q)[0].slice(0, 4), ['몸통 제작 (PB 15T · 재단·엣지·조립·철물 포함)', '4장', 88400, 353600]);
 });
