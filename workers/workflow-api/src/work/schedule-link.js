@@ -121,11 +121,35 @@ export { kindsFor };
 export async function regionOf(env, designId) {
   try {
     const s = await selectOne(env, 'design_site_info', { design_id: `eq.${designId}`, select: 'address,sido,gugun,geo_address' });
-    if (!s || !s.address || s.geo_address !== s.address) return null;
-    return [s.sido, s.gugun].filter(Boolean).join(' ').slice(0, 40) || null;
+    if (s && s.address && s.geo_address === s.address) {
+      const site = [s.sido, s.gugun].filter(Boolean).join(' ').slice(0, 40);
+      if (site) return site;
+    }
   } catch (e) {
-    if (isMissingRelation(e)) return null;
-    throw e;
+    if (!isMissingRelation(e)) throw e;
+  }
+  return consultRegionOf(env, designId);
+}
+
+/**
+ * 현장 주소가 없거나 확인 전이면 그 프로젝트 상담의 시 · 구 (고객이 상담 신청 때 고른 값) — 없으면 null.
+ * 2026-12-07 5차 리허설 F23 「프로젝트는 대구 북구인데 일 지역이 정해지지 않음」
+ */
+async function consultRegionOf(env, designId) {
+  try {
+    const d = await selectOne(env, 'designs', { id: `eq.${designId}`, select: 'project_id' });
+    if (!d || !d.project_id) return null;
+    const c = await selectOne(env, 'consultations', {
+      project_id: `eq.${d.project_id}`,
+      select: 'sido,gugun',
+      order: 'created_at.desc',
+    });
+    if (!c) return null;
+    return [c.sido, c.gugun].filter((v) => typeof v === 'string' && v.trim()).join(' ').slice(0, 40) || null;
+  } catch (e) {
+    // 덧붙이는 값 — 못 읽어도 작업은 만든다
+    if (!isMissingRelation(e)) console.warn('[work] 상담 지역 읽기 실패:', e && (e.code || e.statusCode) ? e.code || e.statusCode : 'error');
+    return null;
   }
 }
 
