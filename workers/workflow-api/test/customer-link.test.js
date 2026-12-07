@@ -471,7 +471,7 @@ test('설치 날 — 이 날 좋아요, 「바꿔 주세요」는 없앴다(422)
 // ── 7) 실측 알림 ──────────────────────────────────────────────
 
 test('measure_visit 글 — 잡힘 · 바뀜 · 내일, 한국 시간, 이름 · 주소 없음 · 종류 목록 맨 끝', () => {
-  assert.equal(NOTIFICATION_KINDS[NOTIFICATION_KINDS.length - 1], 'measure_visit');
+  assert.equal(NOTIFICATION_KINDS[NOTIFICATION_KINDS.length - 2], 'measure_visit'); // 맨 끝은 0101 customer_update
   const at = '2026-12-10T05:00:00.000Z';
   assert.deepEqual(buildMessage('measure_visit', { change: 'set', at }), {
     title: '실측 일정',
@@ -605,4 +605,27 @@ test('내 확인서 — 고객 줄의 user_id 가 나일 때만 본문 · 답하
   assert.equal(ok.status, 200, ok.json && ok.json.message);
   assert.equal(fake.db.design_documents.find((x) => x.id === DOC1).decision, 'approved');
   assert.equal(events(fake, 'quote_approved').length, 1);
+});
+
+// ── 고객 앱 알림 customer_update (DB 0101, 2026-12-07 D5) ─────────────────────
+
+test('고객 앱 알림 — 앱 계정이 있는 고객에게만, 업체 없이 · 보낸 업체 이름만 · 같은 일은 한 번', async () => {
+  const { notifyCustomer } = await import('../src/push/customer-hooks.js');
+  const fake = await fakeOf();
+  // 앱 계정이 없는 고객 — 넣지 않는다
+  assert.equal(await withFetch(fake, () => notifyCustomer(ENV, { designId: D1, change: 'confirmation', refId: DOC1 })), false);
+  assert.equal(outbox(fake, 'customer_update').length, 0);
+  const ME = uid(91);
+  fake.db.customers.find((c) => c.id === CUS).user_id = ME;
+  assert.equal(await withFetch(fake, () => notifyCustomer(ENV, { designId: D1, change: 'confirmation', refId: DOC1 })), true);
+  assert.equal(await withFetch(fake, () => notifyCustomer(ENV, { designId: D1, change: 'confirmation', refId: DOC1 })), true); // 같은 키 — 한 줄
+  const rows = outbox(fake, 'customer_update');
+  assert.equal(rows.length, 1);
+  assert.deepEqual([rows[0].user_id, rows[0].company_id, rows[0].title, rows[0].url], [ME, null, '확인서가 왔습니다', '/segan/me.html#projects-mine']);
+  assert.match(rows[0].body, /^가나 팩토리 — 설계 확인서가 왔습니다/);
+  assert.ok(!JSON.stringify(rows[0]).includes(PII.name) && !JSON.stringify(rows[0]).includes(PII.address));
+  // 수주 · 프로젝트로도 찾는다 · 모르는 일은 넣지 않는다
+  assert.equal(await withFetch(fake, () => notifyCustomer(ENV, { projectId: P1, change: 'nope', refId: DOC1 })), false);
+  assert.equal(await withFetch(fake, () => notifyCustomer(ENV, { projectId: P1, change: 'install', at: '2026-12-10T01:00:00Z', refId: S1, dedupeSuffix: 'set' })), true);
+  assert.match(outbox(fake, 'customer_update').at(-1).body, /설치 날은 12\.10\(목\) 10:00입니다/);
 });

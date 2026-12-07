@@ -6,6 +6,7 @@
  * 이미 승인된 문서는 status='approved' 를 유지하고 superseded_by 만 채운다.
  */
 
+import { notifyCustomer } from './push/customer-hooks.js';
 import { missingPricesOf } from './quote-sheet.js';
 import {
   ValidationError,
@@ -468,6 +469,9 @@ export async function issueDocument(env, { user, body }) {
 
   // 보관함: 작업지시서 · 설치 지시서 색인 (실패해도 발행은 그대로). 보고의 업체는 설계의 업체
   await recordDocumentIssued(env, { user, doc: finalDoc, companyId: design.company_id });
+
+  // 고객 앱 알림 — 확인서가 왔다 (앱 계정이 있는 고객만, 던지지 않는다 — 2026-12-07 D5)
+  if (docType === 'customer_confirmation') await notifyCustomer(env, { designId, change: 'confirmation', refId: created.id });
 
   // 단가 없는 줄 (2026-12-03 견적 정확도 2단계 — 합계에 들지 않았다) — 확인서 발행 답에 「단가 없음 n줄」로 알린다. 예전 동결본이면 칸 없음
   const missingPrices = docType === 'customer_confirmation' ? missingPricesOf(baseQuote) : null;

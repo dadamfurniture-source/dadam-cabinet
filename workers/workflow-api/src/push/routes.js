@@ -9,7 +9,9 @@
  *   1. 업체의 active 구성원 (본사 포함) → company_id = 그 업체.
  *      업체가 정지(suspended)면 대표만 (결제 · 정지 알림을 받는다), 닫힌 업체는 아니다
  *   2. 열린 업체 신청(applied · meeting · 아직 안 쓴 approved — account-api 와 같은 규칙)이 있는 사람 → company_id 없음
- *   3. 그 밖 → 403 no_company
+ *   3. 작업자 → company_id 없음
+ *   4. 고객 — 어느 업체의 고객 줄(customers.user_id)이 이 사람이면 → company_id 없음 (customer_update, DB 0101 — 2026-12-07 D5)
+ *   5. 그 밖 → 403 no_company
  * 같은 기기(endpoint)는 한 줄 — 다시 등록하면 사람 · 업체 · 키를 새로 묶고 실패 횟수를 지운다.
  * 팩토리 구성원이면서 작업자인 사람의 기기는 업체에 묶인다 — 작업자 알림(work_*)은 보낼 때 그 사람의 기기 모두로 간다 (sender.js targetsFor).
  * 받는 주소는 알려진 푸시 서비스의 https 주소만 (아니면 422).
@@ -83,7 +85,8 @@ const isOpenApplication = (a) =>
   !!a && (a.status === 'applied' || a.status === 'meeting' || (a.status === 'approved' && !a.used_at));
 
 /**
- * 알림을 묶을 업체. 구성원이면 { companyId }, 업체 없이 신청 중이거나 작업자(대기 · 승인 · 정지)면 { companyId: null }.
+ * 알림을 묶을 업체와 받는 사람 — { companyId, who }.
+ *   who: member(구성원 — companyId 있음) · applicant(업체 신청 중) · worker(작업자) · customer(고객) — 앱의 꺼짐 안내 글이 다르다
  * 그 밖은 403 no_company.
  */
 export async function pushCompanyFor(env, userId) {
@@ -95,7 +98,7 @@ export async function pushCompanyFor(env, userId) {
     })) || [];
   for (const m of members) {
     const status = m.company && m.company.status;
-    if (status === 'active' || (status === 'suspended' && m.role === 'owner')) return { companyId: m.company_id };
+    if (status === 'active' || (status === 'suspended' && m.role === 'owner')) return { companyId: m.company_id, who: 'member' };
   }
   const apps =
     (await selectMany(env, 'partner_applications', {
@@ -103,11 +106,14 @@ export async function pushCompanyFor(env, userId) {
       status: 'in.(applied,meeting,approved)',
       select: 'id,status,used_at',
     })) || [];
-  if (apps.some(isOpenApplication)) return { companyId: null };
+  if (apps.some(isOpenApplication)) return { companyId: null, who: 'applicant' };
   // 작업자 — 업체 구성원이 아니라 업체 없는 기기로 작업자 알림(work_*)을 받는다 (0023)
   const workers =
     (await selectMany(env, 'workers', { user_id: `eq.${userId}`, status: 'in.(pending,approved,suspended)', select: 'id' })) || [];
-  if (workers.length) return { companyId: null };
+  if (workers.length) return { companyId: null, who: 'worker' };
+  // 고객 — 확인서 · 설치 날 · 완료 보고 · A/S 소식 (customer_update, 업체 없는 기기)
+  const customers = (await selectMany(env, 'customers', { user_id: `eq.${userId}`, select: 'id', limit: '1' }).catch(() => null)) || [];
+  if (customers.length) return { companyId: null, who: 'customer' };
   throw new ForbiddenError('팩토리 구성원만 알림을 받을 수 있습니다', 'no_company');
 }
 

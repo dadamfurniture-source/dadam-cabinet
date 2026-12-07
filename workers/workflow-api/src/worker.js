@@ -237,6 +237,7 @@ import {
   linkInstall,
 } from './customer-link.js';
 import { myConfirmation } from './my-confirmations.js';
+import { notifyCustomer } from './push/customer-hooks.js';
 import { listCompanyWorkers, createCompanyInvite, revokeCompanyInvite, patchCompanyWorker } from './work/company.js';
 import { getCompanyWorker, addCompanyWorkerNote } from './work/company-worker.js';
 import {
@@ -1484,6 +1485,11 @@ async function handleCreateSchedules(request, env, { params, user, ctx }) {
       ctx,
       notifyFactoryOfDesign(env, { designId: params.designId, kind: 'production_install', params: { change: 'set' }, refId: install.id, dedupeSuffix: 'set' })
     );
+    // 고객 앱 알림 — 설치 날이 잡혔다 (2026-12-07 D5)
+    await afterResponse(
+      ctx,
+      notifyCustomer(env, { designId: params.designId, change: 'install', at: install.scheduled_at, refId: install.id, dedupeSuffix: 'set' })
+    );
   }
   return jsonResponse(request, env, { success: true, data }, 201);
 }
@@ -1523,6 +1529,12 @@ async function handleUpdateSchedule(request, env, { params, user, ctx }) {
         dedupeSuffix: `${cancelled ? 'cancelled' : 'moved'}:${row.updated_at || new Date().toISOString()}`,
       })
     );
+    // 고객 앱 알림 — 설치 날이 바뀌었다 (취소는 업체가 직접 연락 — 2026-12-07 D5)
+    if (moved && !cancelled)
+      await afterResponse(
+        ctx,
+        notifyCustomer(env, { designId: row.design_id, change: 'install', at: row.scheduled_at, refId: row.id, dedupeSuffix: `moved:${row.updated_at || new Date().toISOString()}` })
+      );
   }
   return jsonResponse(request, env, { success: true, data: row });
 }

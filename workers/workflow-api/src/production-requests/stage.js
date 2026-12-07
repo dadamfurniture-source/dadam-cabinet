@@ -23,6 +23,7 @@
  * 고객 이름 · 전화 · 주소는 응답에만 — 로그 · 알림 · 일지에 싣지 않는다.
  */
 
+import { notifyCustomer } from '../push/customer-hooks.js';
 import { ForbiddenError, NotFoundError, ValidationError, insertOne, selectMany, selectOne, updateBy } from '../supabase.js';
 import { companyOf } from '../distribution/company.js';
 import { isMissingRelation } from '../work-order-data.js';
@@ -457,6 +458,8 @@ export async function reportFactoryRequest(env, { user, params, body, ctx }) {
       if (isMissingRelation(e)) throw stagePending();
       throw e;
     }
+    // 고객 앱 알림 — 설치 완료 보고 (2026-12-07 D5, 던지지 않는다)
+    await notifyCustomer(env, { orderId: order.id, change: 'report', refId: report.id });
     // 2) 수주를 완료로 (설치 완료 전이었거나 앞서 맞추기가 빠졌으면) — 실패해도 보고는 그대로
     const sync = await syncManagerOrder(env, ctx, { req, stage: 'done', user, order });
     // 3) 진행 단계 완료 보고 (지킴이가 때를 찍는다)

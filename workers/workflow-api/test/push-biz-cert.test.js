@@ -54,17 +54,17 @@ const CERT = 'b0000000-0000-4000-8000-000000000001';
 const PII = ['1234567891', '123-45-67891', '김가짜', '새봄가구', '99,000', '99000'];
 
 test('종류 — 0077 셋이 이 차례로 (그 뒤는 0082 의 둘 · 0095 의 셋). 검토 결과 · 충전 셋만 업체 없이 넣는 종류', () => {
-  // 0099 의 실측 알림이 맨 뒤, 그 앞이 0097 의 둘 (받은 팩토리의 진행 단계 · 설치 날)
-  assert.deepEqual(NOTIFICATION_KINDS.slice(-1), ['measure_visit']);
-  assert.deepEqual(NOTIFICATION_KINDS.slice(-3, -1), ['production_stage', 'production_install']);
-  assert.deepEqual(NOTIFICATION_KINDS.slice(-6, -3), ['topup_charged', 'topup_auto_stopped', 'topup_expiring']);
-  assert.deepEqual(NOTIFICATION_KINDS.slice(-8, -6), ['as_factory', 'install_change']);
-  assert.deepEqual(NOTIFICATION_KINDS.slice(-11, -8), [
+  // 0101 고객 앱 알림이 맨 뒤, 그 앞이 0099 의 실측 알림 · 0097 의 둘 (받은 팩토리의 진행 단계 · 설치 날)
+  assert.deepEqual(NOTIFICATION_KINDS.slice(-2), ['measure_visit', 'customer_update']);
+  assert.deepEqual(NOTIFICATION_KINDS.slice(-4, -2), ['production_stage', 'production_install']);
+  assert.deepEqual(NOTIFICATION_KINDS.slice(-7, -4), ['topup_charged', 'topup_auto_stopped', 'topup_expiring']);
+  assert.deepEqual(NOTIFICATION_KINDS.slice(-9, -7), ['as_factory', 'install_change']);
+  assert.deepEqual(NOTIFICATION_KINDS.slice(-12, -9), [
     'trial_ending',
     'biz_cert_review',
     'biz_cert_decided',
   ]);
-  assert.deepEqual(PERSON_NOTIFICATION_KINDS, ['biz_cert_decided', 'topup_charged', 'topup_auto_stopped', 'topup_expiring']);
+  assert.deepEqual(PERSON_NOTIFICATION_KINDS, ['biz_cert_decided', 'topup_charged', 'topup_auto_stopped', 'topup_expiring', 'customer_update']);
   assert.ok(PERSON_NOTIFICATION_KINDS.every((k) => !WORK_NOTIFICATION_KINDS.includes(k)));
   assert.deepEqual(OWNER_ACTIVE_KINDS, ['trial_ending']);
   assert.deepEqual(REVIEWER_KINDS, ['biz_cert_review']);

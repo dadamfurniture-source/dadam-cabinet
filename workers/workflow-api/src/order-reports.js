@@ -17,6 +17,7 @@
  *   photo_learn_agreed_at(DB 0044)이 있으면 true, 없으면 false, 상담을 못 찾거나 0044 전이면 null(모름 — 쓰지 않는다).
  * 수주 상태는 바꾸지 않는다 (보고는 기록이다). 0043 적용 전이면 409 db_pending.
  */
+import { notifyCustomer } from './push/customer-hooks.js';
 import { ConflictError, ForbiddenError, ValidationError, companyAccess, insertOne, selectMany, selectOne } from './supabase.js';
 import { orderAccess } from './orders.js';
 import { isAdmin } from './reports/admin.js';
@@ -149,6 +150,8 @@ export async function addOrderReport(env, { user, params, body, ctx }) {
   }
   // 프로젝트 일지 — 누가 완료 보고를 올렸나 (글 · 사진은 싣지 않는다)
   await logAt(env, ctx, { order: order.id }, { actor: { id: user.id }, type: 'report_added', subject: { type: 'report', id: row.id }, payload: { kind: row.kind } });
+  // 고객 앱 알림 — 설치 완료 보고 (A/S 완료 보고는 A/S 끝에서 알린다 — 2026-12-07 D5)
+  if (row.kind === 'install_done') await notifyCustomer(env, { orderId: order.id, change: 'report', refId: row.id });
   return { id: row.id, kind: row.kind, note: row.note || null, photo_count: r.photos.length, created_at: row.created_at };
 }
 
