@@ -6902,7 +6902,7 @@ a.ch-row:focus-visible .ch-label {
 
 .me-as-report small {
   font-size: 11px;
-  color: var(--v5-mute);
+  color: var(--v5-ink-55);
 }
 
 .me-as-item .rd-acts,
