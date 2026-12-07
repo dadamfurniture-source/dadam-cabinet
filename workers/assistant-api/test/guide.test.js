@@ -586,7 +586,42 @@ test('시스템 글 — 가격은 정한 넷만, 주소는 정한 화면만, 지
   assert.match(sys, /확인서 보기 · 인쇄는 링크가 열려 있는 동안 계속 된다/);
   assert.match(sys, /확인서를 보낸 날부터 14일까지다/);
   assert.match(src('workers/workflow-api/wrangler.toml'), /SHARE_LINK_TTL_DAYS = "14"/);
-  assert.match(sys, /수주가 모두 완료된 날부터 1년\(A\/S 기간\)까지 열린다/);
+  // 링크가 닫히는 때 = 잔금을 모두 받은 날 + 1년 (2026-12-07 대표님 — workflow-api customer-link.js linkUntilOf). 수주 완료 + 1년(A/S 기간)이 아니다
+  assert.match(
+    sys,
+    /링크는 업체가 닫을 때까지 열린다\. 계약 잔금을 모두 받으면 그 받은 날부터 1년까지다/
+  );
+  assert.match(sys, /잔금 줄이 없는 수주가 있거나 아직 받지 않은 잔금이 있으면 기한이 없다/);
+  assert.match(sys, /수주가 완료됐는지와는 상관없고, A\/S 기간과는 다른 것이다/);
+  assert.ok(!/완료된 날부터 1년/.test(sys), '고객 링크 기한을 수주 완료 + 1년으로 적지 않는다');
+  assert.match(sys, /A\/S 기간\(설치 뒤 1년\)/); // 수주 창 끝 칸의 A/S 기간은 그대로 (company-project-stage.js asUntilOf)
+  {
+    const link = src('workers/workflow-api/src/customer-link.js');
+    assert.match(link, /export function linkUntilOf\(orders, payments\)/);
+    assert.match(link, /stage: 'eq\.balance'/); // 잔금 줄만 읽는다
+    assert.match(link, /o\.status !== 'cancelled'/);
+    assert.match(link, /if \(!rows\.length\) return null;/); // 잔금 줄이 없는 수주 → 기한 없음
+    assert.match(link, /if \(!DAY_RE\.test\(day\)\) return null;/); // 아직 안 받은 잔금 → 기한 없음
+    assert.match(link, /return last \? asUntilOf\(kstDayEnd\(last\)\) : null;/); // 가장 늦은 받은 날 + 1년
+  }
+  // AI 학습 — 결과 화면에 단추 없음 · 설정 한 곳 (2026-12-07 대표님 — segan/make.html · settings.html · settings.js)
+  assert.match(sys, /결과 화면에는 「AI 학습」 단추가 없다/);
+  assert.match(sys, /설정\(settings\.html\)의 「사진 AI 학습 · 품질 검증」 한 곳에서 켜고 끈다/);
+  assert.match(sys, /「연출컷 N개에 학습 허용이 남아 있습니다」와 「모두 끄기」가 나온다/);
+  {
+    const make = src('segan/make.html');
+    const set = src('segan/settings.html');
+    const setJs = src('segan/settings.js');
+    assert.ok(!/id="mkConsent"/.test(make), '결과 화면에 AI 학습 단추가 없다');
+    assert.ok(set.includes('사진 AI 학습 · 품질 검증'));
+    assert.ok(set.includes('>모두 끄기<'));
+    assert.ok(setJs.includes("learnLeft: '연출컷 {n}개에 학습 허용이 남아 있습니다'"));
+    assert.ok(setJs.includes('지금까지 만든 연출컷의 학습 허용도 함께 껐습니다'));
+    assert.ok(setJs.includes('새로 만드는 연출컷부터 학습 허용이 켜진 채로 만들어집니다'));
+    // 결과 화면 상담 신청 아래 글
+    assert.ok(make.includes('>가까운 팩토리 연결도 여기서 할 수 있습니다.<'));
+    assert.ok(sys.includes('「가까운 팩토리 연결도 여기서 할 수 있습니다.」'));
+  }
   // 연출컷 결과 화면 · 프로젝트로 잇기
   assert.match(
     sys,
