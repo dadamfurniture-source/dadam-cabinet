@@ -126,6 +126,19 @@ export async function managerOrdersOf(env, reqs) {
   return out;
 }
 
+/** 받은 팩토리 이름 — 영업 사원 프로젝트 일지에 「다담 공장이」 (2026-12-05 리허설 F33). 못 읽으면 null (일지는 그대로) */
+async function factoryNameOf(env, req) {
+  const id = req && req.factory_company_id;
+  if (!isUuid(id)) return null;
+  try {
+    const c = await selectOne(env, 'companies', { id: `eq.${id}`, select: 'name' });
+    return (c && typeof c.name === 'string' && c.name.trim().slice(0, 60)) || null;
+  } catch (e) {
+    warn('팩토리 이름 읽기 실패', e);
+    return null;
+  }
+}
+
 /** 의뢰 하나의 영업 사원 수주 | null */
 export async function managerOrderOf(env, req) {
   return (await managerOrdersOf(env, [req])).get(req && req.id) || null;
@@ -183,7 +196,7 @@ export async function syncManagerOrder(env, ctx, { req, stage, user, order: know
         subject: { type: 'order', id: order.id },
         from: plan.from,
         to: plan.to,
-        payload: { kind: plan.kind, by: 'factory' },
+        payload: { kind: plan.kind, by: 'factory', factory_name: await factoryNameOf(env, req) },
       }
     );
     return held
@@ -472,7 +485,7 @@ export async function reportFactoryRequest(env, { user, params, body, ctx }) {
       actor: { kind: 'system' },
       type: 'report_added',
       subject: { type: 'report', id: report.id },
-      payload: { kind: 'install_done', by: 'factory' },
+      payload: { kind: 'install_done', by: 'factory', factory_name: await factoryNameOf(env, req) },
     });
     if (row.work_stage === 'done') {
       await logProject(env, ctx, {

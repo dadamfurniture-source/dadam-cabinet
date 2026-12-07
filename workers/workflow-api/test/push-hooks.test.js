@@ -248,11 +248,12 @@ async function confirmationFake(designId = D, opts = {}) {
   return createFake({ tables: t, users: USERS, ...opts });
 }
 
-test('고객이 확인서를 승인 · 반려 → 설계 업체 대표 · 실장 + 설계를 만든 사람 (다른 직원 · 빠진 대표 없음)', async () => {
-  for (const [decision, body] of [
-    ['approved', '고객이 확인서를 승인했습니다.'],
-    ['rejected', '고객이 확인서를 반려했습니다. 수정 요청을 확인해 주세요.'],
-  ]) {
+test('고객이 확인서를 승인 → 설계 업체 대표 · 실장 + 설계를 만든 사람 (다른 직원 · 빠진 대표 없음). 수정 요청은 없앴다(422)', async () => {
+  const no = await confirmationFake();
+  const r0 = await call(no, 'POST', '/public/confirm/decision', null, { decision: 'rejected', signer_name: PII.customer }, { 'X-Share-Token': TOKEN });
+  assert.deepEqual([r0.status, r0.json.code], [422, 'change_by_contact']);
+  assert.equal(outbox(no).length, 0);
+  for (const [decision, body] of [['approved', '고객이 확인서를 승인했습니다.']]) {
     const fake = await confirmationFake();
     const r = await call(fake, 'POST', '/public/confirm/decision', null, { decision, signer_name: PII.customer }, { 'X-Share-Token': TOKEN });
     assert.equal(r.status, 200, r.json && r.json.message);

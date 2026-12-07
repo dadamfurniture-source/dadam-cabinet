@@ -17,6 +17,7 @@ import {
   notifyFactoryOfDesign,
   parseStage,
 } from '../src/production-requests/stage.js';
+import { factoryLeadOf } from '../src/order-factory.js';
 import { WORK_STAGES, nextStagesOf, stageRank } from '../src/production-requests/common.js';
 import { buildMessage, isValidMessage, NOTIFICATION_KINDS } from '../src/push/messages.js';
 import { EVENT_LABEL, eventKind } from '../src/project-history.js';
@@ -314,6 +315,8 @@ test('단계 — 생산 중 → 수주 생산 중 · 출고 → 설치 중 · �
     ['order_status', 'system', 'in_production', 'delivered'],
     ['order_status', 'system', 'delivered', 'completed'],
   ]);
+  // 누가 — 받은 팩토리 이름 (2026-12-05 리허설 F33)
+  assert.ok(fake.db.project_events.filter((e) => e.project_id === P1).every((e) => e.payload && e.payload.by === 'factory' && e.payload.factory_name === '마바 가구'));
   assert.deepEqual(logOf(fake, PF), [
     ['request_stage', 'member', null, 'in_production'],
     ['request_stage', 'member', 'in_production', 'shipped'],
@@ -406,6 +409,24 @@ test('단계 — DB 0097 전이면 409 db_pending (아무것도 바꾸지 않는
 });
 
 // ── 완료 보고 ──────────────────────────────────────────────────
+
+test('받은 팩토리가 이끄는 영업 사원 수주 — 수주 창에 factory_led, 영업 사원 상태 바꾸기는 409 factory_led (설치를 마친 뒤 「완료」만) (2026-12-05 리허설 F30)', async () => {
+  const fake = fresh();
+  const leadOf = () => withFetch(fake, () => factoryLeadOf(ENV, orderRow(fake)));
+  assert.deepEqual(await leadOf(), { request_id: REQ, name: '마바 가구', work_stage: null });
+  for (const status of ['in_production', 'delivered', 'completed', 'cancelled']) {
+    const no = await call(fake, `/orders/${O1}`, M_OWNER, { method: 'PATCH', body: { status, reason: '시험' } });
+    assert.deepEqual([no.status, no.json.code], [409, 'factory_led'], status);
+  }
+  assert.equal(orderRow(fake).status, 'confirmed');
+  // 팩토리 단계는 그대로 옮긴다
+  await stage(fake, E_OWNER, 'shipped');
+  assert.equal(orderRow(fake).status, 'delivered');
+  assert.equal((await call(fake, `/orders/${O1}`, M_OWNER, { method: 'PATCH', body: { status: 'completed' } })).json.code, 'factory_led', '설치 전에는 완료도 못 한다');
+  // 의뢰가 받은 의뢰가 아니면 예전 그대로
+  reqRow(fake).status = 'held';
+  assert.equal(await leadOf(), null);
+});
 
 test('잔금이 남은 영업 사원 수주 — 팩토리 설치 완료 · 완료 보고에도 「설치 중」까지만, 남은 돈만큼 잔금 일정 한 줄 (2026-12-07 리허설 F29 · D1 · D2)', async () => {
   const fake = fresh();
@@ -614,7 +635,7 @@ test('설치 날 — 영업 사원이 정하면 받은 팩토리 대표 · 실�
   assert.ok(sent.every((n) => !n.body.includes('12') && !n.body.includes('김가짜')), '날짜 · 이름 없음');
 });
 
-test('설치 날 — 바꿈 · 취소 · 고객 「바꿔 주세요」도 받은 팩토리에, 받은 의뢰가 없는 설계는 보내지 않는다', async () => {
+test('설치 날 — 바꿈 · 취소는 받은 팩토리에, 받은 의뢰가 없는 설계는 보내지 않는다 (고객 「바꿔 주세요」는 없앴다)', async () => {
   const fake = fresh();
   fake.db.design_schedules.push({ id: S1, design_id: D1, type: 'installation', status: 'scheduled', scheduled_at: at(-48) });
   await withFetch(fake, async () => {
@@ -630,19 +651,15 @@ test('설치 날 — 바꿈 · 취소 · 고객 「바꿔 주세요」도 받은
   });
   assert.deepEqual(kindsOf(fake, 'production_install').map((n) => n.title).sort(), ['설치 날 바뀜', '설치 날 바뀜', '설치 날 취소', '설치 날 취소']);
 
-  // 고객이 「바꿔 주세요」 — 영업 사원(설계 업체)과 받은 팩토리 모두
+  // 고객 「바꿔 주세요」 — 없앴다 (2026-12-07 리허설 F32). 누구에게도 알리지 않는다
   const r = await post(fake, `/me/schedules/${S1}/change`, CUSTOMER, { note: '주말로' });
-  assert.equal(r.status, 200, JSON.stringify(r.json));
-  const change = kindsOf(fake, 'install_change');
-  assert.deepEqual([...new Set(change.map((n) => n.company_id))].sort(), [M, E].sort());
-  const toFactory = change.filter((n) => n.company_id === E);
-  assert.deepEqual(toFactory.map((n) => n.user_id).sort(), [E_OWNER, E_CHIEF].sort());
-  assert.ok(toFactory.every((n) => n.url === '/segan/me.html#factory-requests' && !n.body.includes('주말로')));
+  assert.deepEqual([r.status, r.json.code], [422, 'change_by_contact']);
+  assert.equal(kindsOf(fake, 'install_change').length, 0);
 });
 
 // ── 고객 ──────────────────────────────────────────────────────
 
-test('고객 내 프로젝트 — 설치 완료 보고(최신 3개) · 메모 · 사진 서명 주소 · 쓴 팩토리 이름', async () => {
+test('고객 내 프로젝트 — 설치 완료 보고(최신 3개) · 메모 · 사진 서명 주소 · 계약 업체 이름 (팩토리 이름 아님 — 2026-12-07 D10)', async () => {
   const fake = fresh();
   await stage(fake, E_OWNER, 'installed');
   const up = await upload(fake, E_OWNER);
@@ -655,7 +672,8 @@ test('고객 내 프로젝트 — 설치 완료 보고(최신 3개) · 메모 ·
   assert.equal(r.status, 200, JSON.stringify(r.json));
   const p = r.json.data.find((x) => x.id === P1);
   assert.equal(p.reports.length, 3);
-  assert.deepEqual([p.reports[0].note, p.reports[0].by], ['마감 깔끔', '마바 가구']);
+  assert.deepEqual([p.reports[0].note, p.reports[0].by], ['마감 깔끔', '가나 인테리어']);
+  assert.ok(!JSON.stringify(p.reports).includes('마바 가구'), '팩토리 이름은 고객에게 안 보인다');
   assert.equal(p.reports[0].photos.length, 1);
   assert.match(p.reports[0].photos[0], /order-report-photos/);
   assert.deepEqual(p.reports.slice(1).map((x) => [x.note, x.by]), [['옛 0', '가나 인테리어'], ['옛 1', '가나 인테리어']]);

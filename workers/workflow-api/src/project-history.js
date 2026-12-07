@@ -9,7 +9,8 @@
  *     같은 일이 여러 번 일어난 것의 앞 차례들)
  * 순수 함수뿐이다 — DB 를 읽지 않는다.
  *
- * who { kind: 'member' | 'customer' | 'worker' | 'admin' | 'system', name: string | null }
+ * who { kind: 'member' | 'customer' | 'worker' | 'admin' | 'factory', name: string | null } — system 은 null.
+ *     factory = 받은 팩토리가 옮긴 영업 사원 수주 · 완료 보고 (일지 payload.by 'factory' · factory_name — 2026-12-05 리허설 F33 「다담 공장이」)
  *   구성원이면 이름(나간 사람이면 null). 고객 이름은 싣지 않는다 — 화면이 「고객」이라고만 적는다.
  */
 
@@ -218,7 +219,11 @@ export function eventKind(ev) {
 export function whoOf(ev, memberOf) {
   const e = obj(ev);
   const kind = str(e.actor_kind);
-  if (!kind || kind === 'system') return null;
+  if (kind === 'system') {
+    const p = obj(e.payload);
+    return p.by === 'factory' ? { kind: 'factory', name: str(p.factory_name) || null } : null;
+  }
+  if (!kind) return null;
   if (kind !== 'member') return { kind, name: null };
   const m =
     e.actor_user_id && memberOf && typeof memberOf.get === 'function'

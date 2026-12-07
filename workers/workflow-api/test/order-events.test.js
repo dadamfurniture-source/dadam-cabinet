@@ -587,12 +587,12 @@ test('되살리기가 적용되면 취소 때처럼 다시 계획한다 — 본�
   db = fakeDb({ orders: [partnerOrder('cancelled')] });
   const partnerDirect = await patchOrder(db, P_OWNER, { status: 'confirmed', reason: '다시' });
   assert.equal(partnerDirect.status, 200);
-  assert.ok(!partnerDirect.calls.some((c) => c.url.includes('/production_')));
+  assert.ok(!partnerDirect.calls.some((c) => /\/production_(?!requests)/.test(c.url)));
   db = fakeDb({ orders: [partnerOrder('cancelled')] });
   const partnerReq = await patchOrder(db, P_STAFF, { status: 'confirmed', reason: '다시' });
   const partnerOk = await call(db, `/order-events/${partnerReq.body.data.id}/decide`, P_OWNER, { method: 'POST', body: { decision: 'approved' } });
   assert.equal(partnerOk.status, 200);
-  assert.ok(!partnerOk.calls.some((c) => c.url.includes('/production_')));
+  assert.ok(!partnerOk.calls.some((c) => /\/production_(?!requests)/.test(c.url)));
 });
 
 test('취소하면 다시 계획한다 — 본사 수주 (예전 그대로)', async () => {
@@ -897,7 +897,7 @@ test('취소하면 예전처럼 다시 계획한다 — 협력업체 수주는 �
   const r = await patchOrder(db, P_STAFF, { status: 'cancelled', reason: '고객 변심' });
   assert.equal(r.status, 200);
   assert.equal(db.events[0].reason, '고객 변심');
-  assert.ok(!r.calls.some((c) => c.url.includes('/production_')), '본사 일이 아니면 계획을 돌리지 않는다');
+  assert.ok(!r.calls.some((c) => /\/production_(?!requests)/.test(c.url)), '본사 일이 아니면 계획을 돌리지 않는다');
 });
 
 // ── 승인 전 작업지시서 ───────────────────────────────────────────

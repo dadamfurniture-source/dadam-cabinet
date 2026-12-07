@@ -227,7 +227,7 @@ test('잇기 — 만료 410, 그 업체에 이 계정의 고객 줄이 따로 �
   assert.equal((await accept(old, t2)).status, 410);
 });
 
-test('고객의 설치 날 — 「이 날 좋아요」는 확인 표시를 고객이, 「바꿔 주세요」는 요청 · 확인 지움 · 대표 · 실장 · 담당자 알림', async () => {
+test('고객의 설치 날 — 「이 날 좋아요」는 확인 표시를 고객이, 「바꿔 주세요」는 없앴다 (422 change_by_contact — 2026-12-07 리허설 F32)', async () => {
   const fake = createFake({ tables: tables() });
   fake.db.customers.find((c) => c.id === CUS).user_id = ME;
   const ok = await call(fake, `/me/schedules/${S1}/confirm`, ME, { method: 'POST' });
@@ -237,29 +237,15 @@ test('고객의 설치 날 — 「이 날 좋아요」는 확인 표시를 고�
   const ev = fake.db.project_events.find((e) => e.type === 'schedule_confirmed');
   assert.deepEqual([ev.actor_kind, ev.payload && ev.payload.type], ['customer', 'installation']);
 
-  const note = '오후 2시 뒤로 바꿔 주세요';
-  const ch = await call(fake, `/me/schedules/${S1}/change`, ME, { method: 'POST', body: { note } });
-  assert.equal(ch.status, 200, JSON.stringify(ch.json));
-  assert.deepEqual(
-    [!!s().customer_change_requested_at, s().customer_change_by, s().customer_change_note, s().customer_confirmed_at],
-    [true, ME, note, null]
-  );
-  assert.equal(ch.json.data.customer_change_note, note);
-  const sent = fake.db.notification_outbox.filter((n) => n.kind === 'install_change');
-  assert.deepEqual(sent.map((n) => n.user_id).sort(), [OWNER, MANAGER, STAFF].sort());
-  for (const n of sent) assert.ok(!JSON.stringify(n).includes(note) && !JSON.stringify(n).includes('2099'));
-  assert.ok(events(fake).includes('install_change_requested'));
-  for (const e of fake.db.project_events) assert.ok(!JSON.stringify(e).includes(note), '일지에 글이 없다');
-  // 다시 요청하면 다시 알린다
-  await call(fake, `/me/schedules/${S1}/change`, ME, { method: 'POST', body: {} });
-  assert.equal(fake.db.notification_outbox.filter((n) => n.kind === 'install_change').length, 6);
-  assert.equal(s().customer_change_note, null);
-  // 다시 「좋아요」를 누르면 요청이 지워진다
-  await call(fake, `/me/schedules/${S1}/confirm`, ME, { method: 'POST' });
-  assert.deepEqual([s().customer_change_requested_at, !!s().customer_confirmed_at], [null, true]);
+  // 예전 화면이 보내도 — 아무것도 쓰지 않고 알리지 않는다
+  const ch = await call(fake, `/me/schedules/${S1}/change`, ME, { method: 'POST', body: { note: '오후 2시 뒤로 바꿔 주세요' } });
+  assert.deepEqual([ch.status, ch.json.code], [422, 'change_by_contact']);
+  assert.deepEqual([s().customer_change_requested_at || null, !!s().customer_confirmed_at], [null, true]);
+  assert.equal(fake.db.notification_outbox.filter((n) => n.kind === 'install_change').length, 0);
+  assert.ok(!events(fake).includes('install_change_requested'));
 });
 
-test('고객의 설치 날 — 남의 일정 · 납품 일정 404, 취소 일정 409, 글 200자, 0082 전이면 요청만 409', async () => {
+test('고객의 설치 날 — 남의 일정 · 납품 일정 404, 취소 일정 409, 「바꿔 주세요」는 내 일정이어도 422', async () => {
   const fake = createFake({ tables: tables() });
   fake.db.customers.find((c) => c.id === CUS).user_id = ME;
   const post = (id, what, who = ME, body) => call(fake, `/me/schedules/${id}/${what}`, who, { method: 'POST', body });
@@ -268,25 +254,7 @@ test('고객의 설치 날 — 남의 일정 · 납품 일정 404, 취소 일정
   assert.equal((await post(S2, 'confirm')).status, 404);
   assert.deepEqual([(await post(S3, 'change')).status], [409]);
   assert.equal((await post(S1, 'change', ME, { note: '가'.repeat(CHANGE_NOTE_MAX + 1) })).status, 422);
-  assert.equal((await post(S1, 'change', ME, { note: 3 })).status, 422);
   assert.equal((await post('bad', 'confirm')).status, 422);
-  // 0082 전 — 요청 칸이 없다 (PGRST204)
-  const before = createFake({
-    tables: tables(),
-    before: (method, table, params, body) =>
-      table === 'design_schedules' && method === 'PATCH' && body && 'customer_change_requested_at' in body
-        ? new Response(JSON.stringify({ code: 'PGRST204', message: "Could not find the 'customer_change_requested_at' column" }), {
-            status: 400,
-            headers: { 'Content-Type': 'application/json' },
-          })
-        : null,
-  });
-  before.db.customers.find((c) => c.id === CUS).user_id = ME;
-  const ch = await call(before, `/me/schedules/${S1}/change`, ME, { method: 'POST', body: {} });
-  assert.deepEqual([ch.status, ch.json.code], [409, 'db_pending']);
-  const ok = await call(before, `/me/schedules/${S1}/confirm`, ME, { method: 'POST' });
-  assert.equal(ok.status, 200, '확인은 된다');
-  assert.ok(before.db.design_schedules.find((x) => x.id === S1).customer_confirmed_at);
 });
 
 test('업체가 설치 날을 바꾸거나 고객 확인을 표시하면 고객의 변경 요청이 지워진다', async () => {

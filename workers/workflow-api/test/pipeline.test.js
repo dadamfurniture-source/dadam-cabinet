@@ -101,15 +101,15 @@ test('stepOf — 끝난 · 취소 · 넘긴 프로젝트는 끝, 팩토리가 �
     assert.equal(stepOf(base({ status, order: order('in_production') })), 'done');
   assert.equal(stepOf(base({ born: true })), 'make'); // 설계 · 수주가 없어도 상담이 아니다
   assert.equal(stepOf(base({ born: true, draft: draft(), designs: 1 })), 'make');
-  // 영업 사원(Manager 업체) — 수주 접수 뒤 제작 의뢰를 냈으면 생산
+  // 영업 사원(Manager 업체) — 제작이 시작된(accepted) 뒤에 생산. 계약금만 들어온 의뢰는 아직 계약 (2026-12-05 리허설 F35)
   const sales = { factory: false, order: order('confirmed'), stage: 'order' };
   assert.equal(stepOf(base(sales)), 'contract');
-  assert.equal(stepOf(base({ ...sales, deposit: 'paid', request: { id: 'r', status: 'submitted' } })), 'make');
+  assert.equal(stepOf(base({ ...sales, deposit: 'paid', request: { id: 'r', status: 'submitted' } })), 'contract');
   // 계약금 전에 낸 의뢰(팩토리가 미리 받아 본다 — 2026-12-02)는 아직 계약 단계, 제작이 시작됐으면 생산
   for (const status of ['submitted', 'chosen', 'held'])
     for (const deposit of ['unpaid', null])
       assert.equal(stepOf(base({ ...sales, deposit, request: { id: 'r', status } })), 'contract', `${status} ${deposit}`);
-  assert.equal(stepOf(base({ ...sales, deposit: 'paid', request: { id: 'r', status: 'held' } })), 'make');
+  assert.equal(stepOf(base({ ...sales, deposit: 'paid', request: { id: 'r', status: 'held' } })), 'contract');
   assert.equal(stepOf(base({ ...sales, request: { id: 'r', status: 'accepted' } })), 'make');
   // 팩토리는 의뢰 값이 있어도 수주 상태를 따른다
   assert.equal(stepOf(base({ order: order('confirmed'), request: { id: 'r', status: 'chosen' } })), 'contract');

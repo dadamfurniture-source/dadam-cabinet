@@ -1026,12 +1026,13 @@ test('목록 — 영업 사원(Manager 업체): 제작 의뢰 보내기 → 본�
     created_at: at(12),
   });
   let f = await flowOf(fake, OWNER_M, PRJ_M);
-  assert.deepEqual([...f.brief, f.next.wait], ['make', 'hq', 'p-make', true]);
+  // 제작이 시작되기(accepted) 전에는 계약 단계 (2026-12-05 리허설 F35)
+  assert.deepEqual([...f.brief, f.next.wait], ['contract', 'hq', 'p-make', true]);
   req.status = 'recommended';
-  assert.deepEqual((await flowOf(fake, OWNER_M, PRJ_M)).brief, ['make', 'choose', 'p-make']);
+  assert.deepEqual((await flowOf(fake, OWNER_M, PRJ_M)).brief, ['contract', 'choose', 'p-make']);
   req.status = 'chosen';
   f = await flowOf(fake, OWNER_M, PRJ_M);
-  assert.deepEqual([...f.brief, f.next.wait], ['make', 'factory', 'p-make', true]);
+  assert.deepEqual([...f.brief, f.next.wait], ['contract', 'factory', 'p-make', true]);
   req.status = 'accepted';
   // 받은 팩토리가 이끈다 (DB 0097) — 생산 단추 대신 설치 날부터 (수주 창), 설치 일정이 있으면 팩토리 단계를 글로
   assert.deepEqual((await flowOf(fake, OWNER_M, PRJ_M)).brief, ['make', 'install_date', `order:${O_M}`]);

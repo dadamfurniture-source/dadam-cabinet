@@ -416,23 +416,26 @@ test('확인서 답 — 승인 · 일지 · 업체 알림 그대로, 두 번째�
   assert.equal((await call(fake, 'POST', path, null, { token, decision: 'approved' })).status, 422);
   assert.equal((await call(fake, 'POST', path, null, { token, decision: 'maybe', signer_name: '고객' })).status, 422);
   assert.equal((await call(fake, 'POST', `/public/project/confirmations/${DOC2}/decide`, null, { token, decision: 'approved', signer_name: '고객' })).status, 404);
-  const r = await call(fake, 'POST', path, null, { token, decision: 'rejected', signer_name: '고객', note: '문 색 바꿔 주세요', reasons: ['color'] });
+  // 「수정 요청」은 없앴다 — 고칠 것은 업체에 직접 (2026-12-07 리허설 F13). 아무것도 쓰지 않는다
+  const no = await call(fake, 'POST', path, null, { token, decision: 'rejected', signer_name: '고객', note: '문 색 바꿔 주세요', reasons: ['color'] });
+  assert.deepEqual([no.status, no.json.code], [422, 'change_by_contact']);
+  assert.equal(fake.db.design_documents.find((x) => x.id === DOC1).decision || null, null);
+  assert.equal(events(fake, 'quote_rejected').length, 0);
+  const r = await call(fake, 'POST', path, null, { token, decision: 'approved', signer_name: '고객', note: '좋아요' });
   assert.equal(r.status, 200, r.json && r.json.message);
-  assert.equal(r.json.data.decision, 'rejected');
+  assert.equal(r.json.data.decision, 'approved');
   const doc = fake.db.design_documents.find((x) => x.id === DOC1);
-  assert.equal(doc.decision, 'rejected');
-  assert.equal(doc.render_payload.decision_memo, '문 색 바꿔 주세요');
-  assert.deepEqual(doc.render_payload.decision_reasons, ['color']);
-  assert.equal(events(fake, 'quote_rejected').length, 1);
+  assert.equal(doc.decision, 'approved');
+  assert.equal(events(fake, 'quote_approved').length, 1);
   const sent = outbox(fake, 'confirmation_decided');
   assert.deepEqual(sent.map((x) => x.user_id).sort(), [OWNER].sort()); // 대표 + 설계를 만든 사람(같은 사람)
-  assert.ok(!JSON.stringify(sent).includes('문 색'));
+  assert.ok(!JSON.stringify(sent).includes('좋아요'));
   assert.equal((await call(fake, 'POST', path, null, { token, decision: 'approved', signer_name: '고객' })).status, 409);
 });
 
 // ── 6) 설치 날 ────────────────────────────────────────────────
 
-test('설치 날 — 이 날 좋아요 · 바꿔 주세요 (업체 알림 그대로), 다른 프로젝트 일정 404, 닫힌 링크 404', async () => {
+test('설치 날 — 이 날 좋아요, 「바꿔 주세요」는 없앴다(422), 다른 프로젝트 일정 404, 닫힌 링크 404', async () => {
   const fake = await fakeOf();
   const token = await newLink(fake);
   assert.equal((await call(fake, 'POST', `/public/project/install/${S2}/confirm`, null, { token })).status, 404);
@@ -444,15 +447,12 @@ test('설치 날 — 이 날 좋아요 · 바꿔 주세요 (업체 알림 그대
   assert.equal(events(fake, 'schedule_confirmed').length, 1);
   assert.equal(events(fake, 'schedule_confirmed')[0].actor_kind, 'customer');
 
+  // 「바꿔 주세요」 — 없앴다 (2026-12-07 리허설 F32 · F41). 확인 표시 · 알림 · 일지 그대로
   const ch = await call(fake, 'POST', `/public/project/install/${S1}/change`, null, { token, note: '다음 주로' });
-  assert.equal(ch.status, 200);
-  assert.equal(ch.json.data.customer_change_note, '다음 주로');
-  assert.equal(s1().customer_confirmed_at, null);
-  assert.equal(s1().customer_change_by, null);
-  const sent = outbox(fake, 'install_change');
-  assert.deepEqual(sent.map((x) => x.user_id).sort(), [OWNER, STAFF].sort()); // 대표 + 프로젝트 담당자
-  assert.ok(!JSON.stringify(sent).includes('다음 주로'));
-  assert.equal(events(fake, 'install_change_requested').length, 1);
+  assert.deepEqual([ch.status, ch.json.code], [422, 'change_by_contact']);
+  assert.ok(s1().customer_confirmed_at);
+  assert.equal(outbox(fake, 'install_change').length, 0);
+  assert.equal(events(fake, 'install_change_requested').length, 0);
 
   // 끝난 일정은 409 not_open
   s1().status = 'done';
