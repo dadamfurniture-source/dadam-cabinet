@@ -195,6 +195,20 @@
   }
 
   /**
+   * 키큰장 단 「합친 도어」 (2026-12-07 대표님 — sink.md §5.1) — BOM 과 같은 답 (MaterialExtractor.tallDoorMergeOf → extractors bomTallDoorMergeOf).
+   *   합친 도어는 구간 맨 아래 단 모듈의 행 하나다 — 그 단 몸통보다 길어 위 단들 앞까지 덮는다. 밑단 = 합치기 전 그 단 도어 밑단 (y0).
+   *   값(mod.doorMerge)이 없거나 추출기를 못 찾으면 null.
+   */
+  function tallDoorMergeOf(mod, opts, specs) {
+    if (!mod || !mod.doorMerge) return null;
+    const ME = (opts && opts.MaterialExtractor) || root.MaterialExtractor
+      || (typeof require === 'function' ? require('./extractors.js').MaterialExtractor : null);
+    if (!ME) return null;
+    const me = new ME();
+    return typeof me.tallDoorMergeOf === 'function' ? me.tallDoorMergeOf(mod, specs || {}) : null;
+  }
+
+  /**
    * 서랍 박스 판 — 박스 외경은 플래너 addDrawerBoxes 와 같은 자리 (가로 가운데, 앞면 = 몸통 앞선, 바닥 = 존 바닥 + 레일 아래 여유).
    * 판 짜임 (2026-10-20 사장님 "박스 아래 덮음"): 측판이 외경 양 끝에 박스 길이 전체, 앞뒷판은 측판 사이 앞·뒤 끝,
    * 밑판(우라)은 측판·앞뒷판 밑면에 덮어 붙이고 (외경 −1 × 측판 −1, 가운데), 하단보강은 밑판 아래 폭 가운데에 앞뒤로 눕힌다.
@@ -539,6 +553,9 @@
           }
           const xs = doorXsOf(W, row);
           let y0 = doorYOf(doorPos, H, row.h);
+          // 2026-12-07 합친 도어 (키큰장 단) — 몸통보다 긴 도어 한 장이 위 단들 앞까지 덮는다. 밑단은 합치기 전 그 단 도어 자리 (BOM 과 같은 답)
+          const merged = tallDoorMergeOf(mod, opts, item && item.specs);
+          if (merged && merged.merged && merged.role === 'door') y0 = row.h === merged.doorH ? merged.y0 : null;
           if (mod.isDrawer) {
             // 서랍장 도어 — 레이아웃 전면 (플래너 frontSpanOf: 몸통 상단에서 아래로 잰 y0..y1 을 뒤집는다)
             const f = frontsOf('door');
@@ -1035,9 +1052,23 @@
     //   좌대 높이는 좌대 행 높이. 외부 서랍 몸통이 있으면 도어는 그 몸통 상단부터 (카드 "도어 1580" — 좌대 덮기는 서랍 전면 몫).
     //   높이가 그 식과 다르면 자리를 모른다.
     //   2026-10-31 인몰딩 — 도어가 몰딩을 덮어 몸통 윗선 위로 늘어난다 (윗변 = 몸통 상단 + doorTopExtraOf, 도어 위 끝 = 천장 − 20)
+    //   2026-12-07 대표님 「도어 나누기」 (mod.doorSplit — extractors bomWardrobeDoorSplitOf): 몸통 둘 위 통 도어를 몸통마다 한 장씩 —
+    //   도어 행이 둘 (아래 → 위). 두 몸통 이음 선에서 위아래 DOOR_SPLIT_GAP / 2 씩 띄우고, 아래 · 위 끝은 통 도어 자리 그대로.
+    //   doorSeq 0 아래 · 1 위 (경첩 행이 같은 번호로 제 도어를 찾는다), doorIdx 는 통 도어와 같이 좌 0 · 우 1.
     const doorRows = new Set();
     const doorTop = y + (WR.doorTopExtraOf ? WR.doorTopExtraOf(specs) : 0);
-    keyed.filter((x) => x.key && x.key.family === 'door' && groupOf(x.row) === '').forEach(({ row }) => {
+    const doorKeyed = keyed.filter((x) => x.key && x.key.family === 'door' && groupOf(x.row) === '');
+    if (mod.doorSplit === true && doorKeyed.length === 2 && ourCabs.length === 2 && !drawerCar && pedH) {
+      const seam = ourCabs[0].y0 + ourCabs[0].H, half = R.DOOR_SPLIT_GAP / 2;
+      const spans = [[DR.SUPPORT_PEDESTAL_GAP - pedH, seam - half], [seam + half, doorTop]];
+      doorKeyed.forEach(({ row }, seq) => {
+        const xs = doorXsOf(W, row);
+        const [y0, y1] = spans[seq];
+        if (!xs || row.h !== y1 - y0) return;
+        xs.forEach((x0, k) => parts.push(makePart(row, k, { o: [x0, y0, D / 2 + C.DOOR_FRONT_GAP], u: '+x', v: '+y', n: '+z' }, [], 'exterior', { doorIdx: k, doorSeq: seq })));
+        doorRows.add(row);
+      });
+    } else doorKeyed.forEach(({ row }) => {
       const xs = doorXsOf(W, row);
       const y0 = drawerCar ? drawerCar.y0 + drawerCar.H : DR.SUPPORT_PEDESTAL_GAP - pedH;   // 서랍 규칙: 좌대가 있으면 바닥에서 20
       if (!xs || (!pedH && !drawerCar) || row.h !== doorTop - y0) return;
@@ -1793,7 +1824,8 @@
       const m = row.moduleKey ? byKey.get(String(row.moduleKey)) : null;
       if (!m) return;
       if (row.category === '경첩') {
-        const doors = m.parts.filter((p) => p.tags && p.tags.doorIdx !== undefined && /도어$/.test(p.part));
+        //   2026-12-07 붙박이장 나눈 도어 — 경첩 행이 도어 높이마다 (row.doorSeq 0 아래 · 1 위), 그 번호의 도어만
+        const doors = m.parts.filter((p) => p.tags && p.tags.doorIdx !== undefined && /도어$/.test(p.part) && (row.doorSeq == null || p.tags.doorSeq === row.doorSeq));
         const cups = Array.isArray(row.boring) ? row.boring.slice() : [];
         if (!doors.length || !cups.length || doors.length * cups.length !== row.qty) { push(m, { kind: 'hinge', qty: row.qty, at: null, pending: 'hardware-count-mismatch' }); return; }
         const mod = rawOf(m.moduleKey);
