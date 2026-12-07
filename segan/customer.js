@@ -638,6 +638,26 @@
     return el && el.querySelector('[data-cu="' + name + '"]');
   }
 
+  /**
+   * 확인서 틀 — 문서 높이만큼 늘이고, 문서가 화면보다 넓으면(A4 가로 869px 등) 폭에 맞춰 줄인다
+   * (2026-12-05 리허설 F15 「확인서 오른쪽이 잘림」). 인쇄는 틀 안 문서 그대로
+   */
+  function fitFrame(frame, box) {
+    var root = frame.contentDocument.documentElement;
+    var h = root.scrollHeight;
+    var docW = root.scrollWidth;
+    var boxW = box.clientWidth;
+    if (h) frame.style.height = h + 24 + 'px';
+    if (!(docW > boxW && boxW > 0)) return;
+    var k = boxW / docW;
+    frame.style.width = docW + 'px';
+    frame.style.transform = 'scale(' + k + ')';
+    frame.style.transformOrigin = '0 0';
+    frame.setAttribute('data-fit', String(Math.round(k * 100) / 100));
+    box.style.height = Math.ceil((h + 24) * k) + 'px';
+    box.style.overflow = 'hidden';
+  }
+
   /** 문서 칸 — 접근 번호 · 오류 · 불러오는 중 · 본문(iframe 은 한 번만 넣는다) */
   function paintDocBody() {
     var doc = S.doc;
@@ -654,8 +674,7 @@
       frame.setAttribute('referrerpolicy', 'no-referrer');
       frame.addEventListener('load', function () {
         try {
-          var h = frame.contentDocument.documentElement.scrollHeight;
-          if (h) frame.style.height = h + 24 + 'px';
+          fitFrame(frame, body);
         } catch {
           frame.style.height = '120vh';
         }
@@ -937,6 +956,7 @@
     installOf: installOf,
     canDecide: canDecide,
     pageHtml: pageHtml,
+    fitFrame: fitFrame,
     takeToken: takeToken,
     start: start,
   };

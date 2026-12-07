@@ -200,6 +200,25 @@ describe('토큰', () => {
     expect($('[data-cu="link-until"]')).toBeNull();
   });
 
+  test('확인서 틀 — 문서가 칸보다 넓으면 폭에 맞춰 줄이고, 좁으면 높이만 (2026-12-05 리허설 F15)', async () => {
+    await load();
+    const fit = window.SeganCustomer.fitFrame;
+    const make = (docW, docH, boxW) => {
+      const frame = { style: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, contentDocument: { documentElement: { scrollWidth: docW, scrollHeight: docH } } };
+      const box = { clientWidth: boxW, style: {} };
+      fit(frame, box);
+      return { frame, box };
+    };
+    const wide = make(869, 1176, 598);
+    expect(wide.frame.style.width).toBe('869px');
+    expect(wide.frame.style.transform).toBe('scale(' + 598 / 869 + ')');
+    expect(wide.frame.style.height).toBe('1200px');
+    expect(wide.box.style.height).toBe(Math.ceil(1200 * (598 / 869)) + 'px');
+    const narrow = make(500, 800, 598);
+    expect(narrow.frame.style.transform).toBeUndefined();
+    expect(narrow.frame.style.height).toBe('824px');
+  });
+
   test('새로 고침 — 주소에 없으면 저장소의 토큰으로 다시 연다', async () => {
     await load();
     const calls = await load({ hash: '', keepStorage: true });
