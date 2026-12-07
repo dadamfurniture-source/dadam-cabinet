@@ -187,7 +187,7 @@
   <body>
     <div class="wrap">
       <header class="brand">
-        <h1>다담가구</h1>
+        <h1 id="brandName">다담가구</h1>
         <span>설계 확인서</span>
       </header>
 
@@ -370,6 +370,12 @@
 
           hide(el('loadingCard'));
           hide(el('pinCard'));
+          // 위 이름 = 확인서를 보낸 업체 (2026-12-05 리허설 F42 — 서버 company_name, 없으면 다담가구 그대로)
+          var sender = typeof body.data.company_name === 'string' ? body.data.company_name.trim() : '';
+          if (sender) {
+            el('brandName').textContent = sender;
+            document.title = '설계 확인서 · ' + sender;
+          }
           renderDoc(body.data.html);
           // 외관 3D — 아래 모듈 스크립트(three.js)가 그린다. 순서가 바뀌어도 되게 값과 이벤트를 둘 다 남긴다
           if (body.data.exterior_glb_url) {

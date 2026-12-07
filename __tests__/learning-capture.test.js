@@ -157,5 +157,10 @@ describe('수정 요청 — 없앴다 (2026-12-07 대표님, 5차 리허설 F13 
     expect(CONFIRM).not.toMatch(/id="decisionMemo"/);
     expect(CONFIRM).toMatch(/업체에 직접 말씀해 주세요/);
   });
+
+  test('위 이름 = 보낸 업체 (서버 company_name, 2026-12-05 리허설 F42)', () => {
+    expect(CONFIRM).toMatch(/id="brandName"/);
+    expect(CONFIRM).toMatch(/body.data.company_name/);
+  });
 });
 
