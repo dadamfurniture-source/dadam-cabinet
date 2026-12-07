@@ -872,7 +872,14 @@
    */
   async function nextSheet(id, focus) {
     var O = window.SeganOrders;
-    var ok = O && typeof O.open === 'function' ? await (focus ? O.open(id, { focus: focus }) : O.open(id)) : false;
+    // 수주 창에서 고쳤으면 닫을 때 목록을 다시 읽는다 — 줄의 할 일이 옛것으로 남지 않게 (2026-12-07 6차 리허설 F19)
+    var opts = {
+      onClose: function (why, changed) {
+        if (changed) afterChange(J.msg);
+      },
+    };
+    if (focus) opts.focus = focus;
+    var ok = O && typeof O.open === 'function' ? await O.open(id, opts) : false;
     if (!ok) window.location.hash = '#p-contract';
   }
 
@@ -1255,7 +1262,8 @@
   /** 그 프로젝트에 「작업 배정」 단추가 있나 — 인사를 쓰는 팩토리의 진행 중 프로젝트 */
   function canWorkOn(p) {
     var PW = window.SeganProjectWork;
-    return !!PW && PW.canSee(J.me) && (p.status === 'active' || !p.status);
+    // 받은 팩토리가 제작 · 설치를 하는 프로젝트(서버 factory_led)는 팩토리가 작업 배정을 한다 — 영업 사원 화면에는 없다 (2026-12-07 6차 리허설 F30)
+    return !!PW && PW.canSee(J.me) && (p.status === 'active' || !p.status) && p.factory_led !== true;
   }
 
   /**

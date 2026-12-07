@@ -705,6 +705,28 @@ describe('달력에서 열기', () => {
     expect(text(workBtn(P2))).toBe('작업 배정');
   });
 
+  test('창 · 탭으로 돌아오면 조용히 다시 읽는다 — 작업자가 다른 기기에서 수락했으면 「연결됨」, 고르는 중이면 그대로 (2026-12-07 6차 리허설 F19)', async () => {
+    let accepted = false;
+    const view = () => {
+      const v = WORKVIEW();
+      if (accepted) v.rows[1].workers = [worker('a-1', '시험기사 다', 'confirmed')];
+      return v;
+    };
+    const calls = await load({ work: () => ok(view()) });
+    await press(workBtn(P1));
+    expect(tableRows()[1]).toContain('수락 대기');
+    accepted = true;
+    window.dispatchEvent(new Event('focus'));
+    await flush();
+    expect(workCalls(calls)).toHaveLength(2);
+    expect(tableRows()[1]).toContain('연결됨');
+    // 줄을 펼쳐 고르는 중 — 다시 읽지 않는다 (고르던 것이 사라지지 않게)
+    await openRow('kind:demolition');
+    window.dispatchEvent(new Event('focus'));
+    await flush();
+    expect(workCalls(calls)).toHaveLength(2);
+  });
+
   test('TODAY WORK 화면(목록이 없는 화면)에서 불러도 화면을 옮기지 않는다 — 그 자리에서 한 건 화면을 연다', async () => {
     await load({ hash: '#dash-today' });
     expect($('partnerProjects').classList.contains('me-off')).toBe(true);

@@ -781,7 +781,7 @@ describe('프로젝트 관리 — 단계로 거른 보기 (segan/me.js 가 setVi
     await openScreen('partner-projects');
     rowOf(P1).querySelector('[data-act="next-sheet"]').click();
     await flush();
-    expect(open).toHaveBeenCalledWith(ORD);
+    expect(open).toHaveBeenCalledWith(ORD, expect.objectContaining({ onClose: expect.any(Function) }));
     const before = projectCalls(calls).length;
     const btn = rowOf(P3).querySelector('[data-act="next-order"]');
     expect(btn.textContent).toBe('계약 만들기');
@@ -896,21 +896,54 @@ describe('프로젝트 관리 — 단계로 거른 보기 (segan/me.js 가 setVi
     window.SeganProjectWork.canSee = () => false;
     rowOf(P1).querySelector('[data-act="work"]').click();
     await flush();
-    expect(open).toHaveBeenCalledWith(ORD);
+    expect(open).toHaveBeenCalledWith(ORD, expect.objectContaining({ onClose: expect.any(Function) }));
     // 설치일 정하기 · 완료 보고 — 수주 창을 열고 그 칸으로
     open.mockClear();
     rowOf(P3).querySelector('[data-act="next-sheet"]').click();
     await flush();
-    expect(open).toHaveBeenLastCalledWith(ORD, { focus: 'install' });
+    expect(open).toHaveBeenLastCalledWith(ORD, expect.objectContaining({ focus: 'install' }));
     const report = rowOf(P4).querySelector('[data-act="next-sheet"]');
     expect([report.textContent, report.getAttribute('data-focus')]).toEqual(['완료 보고', 'report']);
     report.click();
     await flush();
-    expect(open).toHaveBeenLastCalledWith(ORD, { focus: 'report' });
+    expect(open).toHaveBeenLastCalledWith(ORD, expect.objectContaining({ focus: 'report' }));
     // 다른 칸(새로 생긴 일 · 한 건 화면)이 부르는 runNext 도 같은 칸으로
     open.mockClear();
     await window.SeganPartnerProjects.runNext('next-sheet', ORD, 'report');
-    expect(open).toHaveBeenLastCalledWith(ORD, { focus: 'report' });
+    expect(open).toHaveBeenLastCalledWith(ORD, expect.objectContaining({ focus: 'report' }));
+    delete window.SeganOrders;
+    delete window.SeganProjectWork;
+  });
+
+  test('수주 창에서 고치고 닫으면 목록을 다시 읽는다 · 받은 팩토리가 이끄는 프로젝트는 「작업 배정」 없음 (2026-12-07 6차 리허설 F19 · F30)', async () => {
+    const open = jest.fn(async () => true);
+    const list = jest.fn(
+      flowed([
+        item(P3, '설치일', { step: 'make', next: next('install_date', '설치일 정하기', `order:${ORD}`) }),
+        item(P1, '작업', { step: 'make', next: next('assign_work', '작업 배정', `order:${ORD}`, { act: { kind: 'work' } }) }),
+        item(P4, '팩토리', { step: 'make', factory_led: true, next: next('assign_work', '작업 배정', `order:${ORD}`, { act: { kind: 'work' } }) }),
+      ])
+    );
+    await load({ list });
+    await flush();
+    window.SeganOrders = { open };
+    window.SeganProjectWork = { canSee: () => true, mount: jest.fn(), unmount: jest.fn() };
+    await openScreen('partner-projects');
+    await window.SeganPartnerProjects.reload();
+    expect(rowOf(P1).querySelector('[data-act="work"]')).not.toBeNull();
+    // 받은 팩토리가 이끈다 — 작업 배정 칸 단추 대신 수주 창 단추
+    expect(rowOf(P4).querySelector('[data-act="work"]')).toBeNull();
+    expect(window.SeganPartnerProjects.openWork(P4)).toBe(false);
+    rowOf(P3).querySelector('[data-act="next-sheet"]').click();
+    await flush();
+    const opts = open.mock.calls[open.mock.calls.length - 1][1];
+    const n = list.mock.calls.length;
+    opts.onClose('close', false); // 아무것도 안 고쳤다 — 다시 읽지 않는다
+    await flush();
+    expect(list.mock.calls.length).toBe(n);
+    opts.onClose('close', true);
+    await flush();
+    expect(list.mock.calls.length).toBe(n + 1);
     delete window.SeganOrders;
     delete window.SeganProjectWork;
   });
