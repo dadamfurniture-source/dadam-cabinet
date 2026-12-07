@@ -193,7 +193,7 @@ describe('토큰', () => {
     expect(JSON.stringify(f.headers)).not.toContain(TOKEN);
   });
 
-  test('완료 뒤 — 링크가 열리는 마지막 날 · A/S 는 앱에서 (link_until, 2026-12-07 리허설 F26). 없으면 그 줄도 없다', async () => {
+  test('잔금을 모두 받은 뒤 — 링크가 열리는 마지막 날(받은 날 + 1년) · A/S 는 앱에서 (link_until, 2026-12-07 리허설 F26 · 대표님 「잔금을 받은 날로부터 1년」). 없으면 그 줄도 없다', async () => {
     await load({ project: () => ok(view({ link_until: '2027-12-10T00:00:00Z' })) });
     expect($('[data-cu="link-until"]').textContent).toBe('이 링크는 2027.12.10까지 열 수 있습니다. A/S 접수는 SEGAN 앱 「내 프로젝트」에서 해 주세요.');
     await load();
