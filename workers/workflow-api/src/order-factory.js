@@ -16,7 +16,8 @@ import { REQUEST_COLUMNS, STAGE_COLUMNS } from './production-requests/common.js'
 import { managerOrdersOf } from './production-requests/stage.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DONE_STAGES = ['installed', 'done'];
+/** 팩토리가 설치를 마친 단계 — 이 뒤로는 영업 사원이 「완료」를 할 수 있다 */
+export const FACTORY_DONE_STAGES = ['installed', 'done'];
 
 export async function factoryLeadOf(env, order) {
   if (!order || !UUID_RE.test(String(order.company_id || ''))) return null;
@@ -58,6 +59,6 @@ export function factoryLedError(lead) {
 export async function assertNotFactoryLed(env, order, to) {
   const lead = await factoryLeadOf(env, order);
   if (!lead) return null;
-  if (to === 'completed' && DONE_STAGES.includes(lead.work_stage)) return lead;
+  if (to === 'completed' && FACTORY_DONE_STAGES.includes(lead.work_stage)) return lead;
   throw factoryLedError(lead);
 }

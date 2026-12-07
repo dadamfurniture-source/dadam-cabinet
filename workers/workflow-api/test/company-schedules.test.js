@@ -258,7 +258,7 @@ test('대표 — 일정 · 상담 희망일 · 받을 날 · 설계 마감 · A/
   assert.equal(due1.kind, 'design');
   assert.equal(due1.label, '설계 마감');
   assert.equal(due1.day, '2026-11-03', '계약금 받은 날');
-  assert.equal(due1.status, 'deposit_paid');
+  assert.equal(due1.status, 'design_done', '생산 중인 수주 — 설계 끝 (2026-12-05 리허설 F36)');
   assert.equal(due1.amount, null);
   assert.equal(due1.order_no, 'SO-20261101-AAAA');
   assert.deepEqual(due1.design, { id: D(1), name: '예시 설계 1' });
@@ -312,6 +312,24 @@ test('설계 마감은 입금된 뒤에만 — 받은 날에 생기고, 나눠 �
   assert.deepEqual(due3.design, { id: D(2), name: '예시 설계 2' });
   assert.deepEqual(due3.project, { id: P(2), title: '예시 프로젝트 2' });
   assert.ok(!by[`design_due:${O(4)}`], '처음 받은 날(10월 20일)이 마감 — 11월에 또 받아도 줄이 늘지 않는다');
+});
+
+test('설계 마감 — 생산이 시작됐거나 제작 의뢰를 팩토리가 받았으면 status design_done (2026-12-05 리허설 F36)', async () => {
+  const t = tables();
+  t.order_payments.find((x) => x.id === PAY(5)).paid_on = '2026-11-12';
+  const due3 = async () => {
+    const r = await call(world(t), 't_staff', NOV);
+    return r.json.data.items.find((i) => i.key === `design_due:${O(3)}`).status;
+  };
+  assert.equal(await due3(), 'deposit_paid', '계약만 — 아직 설계 중');
+  t.production_requests = [{ id: 'r1', company_id: CO, design_id: D(2), status: 'held' }];
+  assert.equal(await due3(), 'deposit_paid', '제작 대기는 아직');
+  t.production_requests[0].status = 'accepted';
+  assert.equal(await due3(), 'design_done', '팩토리가 받았다');
+  t.production_requests = [{ id: 'r1', company_id: CO2, design_id: D(2), status: 'accepted' }];
+  assert.equal(await due3(), 'deposit_paid', '남의 업체 의뢰는 보지 않는다');
+  t.orders.find((o) => o.id === O(3)).status = 'in_production';
+  assert.equal(await due3(), 'design_done', '생산 중');
 });
 
 test('기간을 좁히면 그 날만 — 마지막 날은 한국 시간 자정 앞까지', async () => {

@@ -21,6 +21,7 @@ import { clearLiveCache } from '../src/project-live.js';
 import {
   OPEN_STAMP_MS,
   clearCustomerLinkCache,
+  linkUntilOf,
   publicProjectView,
   stepsOf,
 } from '../src/customer-link.js';
@@ -307,7 +308,7 @@ test('공개 화면 — 모양 · 가린 이름 · 단계 띠 · 실측 / 설치
   assert.equal(r.status, 200, r.json && r.json.message);
   assert.equal(r.headers.get('Cache-Control'), 'no-store, private');
   const d = r.json.data;
-  assert.deepEqual(Object.keys(d).sort(), ['company', 'confirmations', 'project', 'reports', 'schedules', 'steps']);
+  assert.deepEqual(Object.keys(d).sort(), ['company', 'confirmations', 'link_until', 'project', 'reports', 'schedules', 'steps']);
   assert.deepEqual(d.company, { name: '가나 팩토리' });
   assert.deepEqual(d.project, { title: '예시 주방', stage: 'order', stage_label: '수주', customer_name_masked: '홍*동' });
   assert.deepEqual(d.steps, stepsOf('order'));
@@ -555,4 +556,22 @@ test('내일 실측 — 18:00 KST 한 번, 내일(KST) 것만 · 진행 중 프�
   const before = await fakeOf({ links: false });
   assert.deepEqual(await withFetch(before, () => runMeasureReminder(ENV, { nowMs: now })), { sent: 0, skipped: 'db' });
   assert.equal(outbox(before).length, 0);
+});
+
+test('A/S 기간이 끝난 링크 — 수주가 모두 완료되고 1년이 지나면 같은 404, 진행 중이면 link_until null (2026-12-07 리허설 F26)', async () => {
+  assert.equal(linkUntilOf([{ status: 'in_production', completed_at: null }]), null);
+  assert.equal(linkUntilOf([{ status: 'completed', completed_at: '2026-03-01T00:00:00Z' }, { status: 'delivered' }]), null, '하나라도 진행 중이면');
+  assert.equal(linkUntilOf([{ status: 'completed', completed_at: '2026-03-01T00:00:00Z' }, { status: 'cancelled' }, { status: 'completed', completed_at: '2026-05-02T00:00:00Z' }]), '2027-05-02T00:00:00.000Z', '마지막 완료 + 1년');
+  assert.equal(linkUntilOf([]), null);
+  const fake = await fakeOf();
+  const token = await newLink(fake);
+  assert.equal((await call(fake, 'POST', '/public/project', null, { token })).json.data.link_until, null);
+  // 시계에 기대지 않게 — 아주 먼 과거 · 미래의 완료
+  const order = fake.db.orders[0];
+  Object.assign(order, { status: 'completed', completed_at: '2001-01-01T00:00:00Z' });
+  assert.equal((await call(fake, 'POST', '/public/project', null, { token })).status, 404);
+  order.completed_at = '2999-01-01T00:00:00Z';
+  const open = await call(fake, 'POST', '/public/project', null, { token });
+  assert.equal(open.status, 200);
+  assert.equal(open.json.data.link_until, '3000-01-01T00:00:00.000Z');
 });

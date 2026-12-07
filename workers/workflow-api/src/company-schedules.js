@@ -14,7 +14,9 @@
  *   - 설계 마감 (source design_due) = 설계(design) — 계약금 입금날 당일 (2026-11-10 대표님 결정). 수주마다 한 줄:
  *     계약금을 받은 날(가장 이른 paid_on, status deposit_paid). 아직 안 받은 수주는 싣지 않는다 — 입금된 뒤에만 보인다
  *     (2026-11-10 대표님 결정. 받을 날은 영업의 「계약금 받을 날」 줄로 대표 · 실장에게만 간다).
- *     취소 수주 뺌. 날짜만 싣고 금액은 읽지도 않는다 — 구성원 모두에게
+ *     취소 수주 뺌. 날짜만 싣고 금액은 읽지도 않는다 — 구성원 모두에게.
+ *     생산이 시작됐으면(수주 생산 중 · 배송 · 완료, 또는 그 설계의 제작 의뢰를 팩토리가 받음) status design_done —
+ *     화면이 「설계 끝」으로 흐리게, TODAY WORK 할 일에서 뺀다 (2026-12-05 리허설 F36 「계약 뒤에도 설계 마감 줄이 남음」)
  *   - 프로젝트의 작업 work_jobs.starts_at (source work) — 프로젝트 「작업 배정」에서 날짜를 정한 철거 · 재단 · 엣지 · 조립
  *     (work/project-work.js). 재단 · 엣지 · 조립 = 생산(make), 철거 = 설치(install — 현장 일). 날짜를 정하지 않은 작업 · 취소한 작업은
  *     싣지 않는다. 설치 · A/S 일정에서 생긴 작업은 그 일정 줄이 이미 있어 싣지 않는다. 표 · 칸이 아직 없으면(DB 0065 전) 건너뛴다.
@@ -42,6 +44,9 @@ import { ACTIVE_STATUSES } from './work/reveal.js';
 import { assigneeNameOf } from './work/schedule-names.js';
 import { KIND_LABEL as WORK_KIND_LABEL } from './work/validate.js';
 import { liveProjects } from './project-live.js';
+
+/** 설계 마감 줄을 「설계 끝」으로 — 생산이 시작된 수주 상태 (F36) */
+const DESIGN_DONE_ORDER = ['in_production', 'delivered', 'completed'];
 
 const KST_MS = 9 * 3600 * 1000;
 const DAY_MS = 24 * 3600 * 1000;
@@ -253,6 +258,23 @@ export async function listCompanySchedules(env, { user, query }, nowMs = Date.no
     })) || []
     : [];
   const designNameOf = new Map(dueDesigns.map((d) => [d.id, d.name || null]));
+  // 설계가 끝난 수주 — 생산이 시작됐거나 제작 의뢰를 팩토리가 받았다 (F36)
+  const madeDesigns = new Set();
+  if (dueDesignIds.length) {
+    try {
+      const reqs = (await selectMany(env, 'production_requests', {
+        company_id: co,
+        design_id: `in.(${dueDesignIds.join(',')})`,
+        status: 'eq.accepted',
+        select: 'design_id',
+      })) || [];
+      for (const r of reqs) if (r.design_id) madeDesigns.add(r.design_id);
+    } catch (e) {
+      // DB 0088 전이거나 못 읽으면 「설계 끝」 표시만 빠진다 — 달력은 그대로
+      if (!isMissingRelation(e)) console.warn('[company-schedules] 제작 의뢰 읽기 실패:', e && (e.code || e.statusCode) ? e.code || e.statusCode : 'error');
+    }
+  }
+  const designDone = (o) => DESIGN_DONE_ORDER.includes(o.status) || (!!o.design_id && madeDesigns.has(o.design_id));
 
   // A/S 접수 → 수주 번호 · 프로젝트
   const asLive = (asRows || []).filter((r) => r.state !== 'cancelled' && r.created_at < toIso);
@@ -403,7 +425,7 @@ export async function listCompanySchedules(env, { user, query }, nowMs = Date.no
       at: null,
       time: null,
       title: null,
-      status: 'deposit_paid',
+      status: designDone(o) ? 'design_done' : 'deposit_paid',
       location: null,
       design: o.design_id ? { id: o.design_id, name: designNameOf.get(o.design_id) || null } : null,
       project_id: o.project_id || null,

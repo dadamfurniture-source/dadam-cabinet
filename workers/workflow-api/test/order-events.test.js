@@ -13,7 +13,7 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { clearHqCompanyCache } from '../src/supabase.js';
 import { clearAdminCache } from '../src/reports/admin.js';
-import { TRANSITIONS, ORDER_STATUS_LABELS, allowedMoves, transitionRule, cleanReason, statusPatch, statusClears } from '../src/order-events.js';
+import { TRANSITIONS, ORDER_STATUS_LABELS, allowedMoves, isBackMove, transitionRule, cleanReason, statusPatch, statusClears } from '../src/order-events.js';
 import { issueDocument } from '../src/documents.js';
 import { frozenCheckList } from '../src/work/check-items.js';
 import worker from '../src/worker.js';
@@ -1064,4 +1064,14 @@ test('GET /orders/:id/events — 접수 · 계약금 전이면 앞으로 가는 
   db.deposit = true;
   const after = await call(db, '/orders/O1/events', P_STAFF);
   assert.ok(after.body.data.moves.every((m) => m.needs_deposit === undefined));
+});
+
+test('뒤로 가는 보통 짝에만 back — 생산 중 → 접수 · 설치 중 → 생산 중, 완료 되돌리기 · 되살리기 · 취소는 아니다 (2026-12-05 리허설 F20)', async () => {
+  const backs = [];
+  for (const from of Object.keys(TRANSITIONS)) for (const to of Object.keys(TRANSITIONS[from])) if (isBackMove(from, to)) backs.push(`${from}>${to}`);
+  assert.deepEqual(backs.sort(), ['delivered>in_production', 'in_production>confirmed']);
+  const db = fakeDb({ orders: [partnerOrder('in_production')] });
+  const r = await call(db, '/orders/O1/events', P_STAFF);
+  assert.deepEqual(r.body.data.moves.filter((m) => m.back).map((m) => m.to), ['confirmed']);
+  assert.equal(r.body.data.factory_led, null);
 });

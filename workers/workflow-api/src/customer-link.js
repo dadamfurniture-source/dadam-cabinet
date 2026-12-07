@@ -19,6 +19,9 @@
  *   POST /public/project/confirmations/:id/decide          { token, decision, signer_name, memo | note, reasons, pin? }
  *   POST /public/project/install/:id/confirm | change      { token, note? } — my-schedules.js 와 같은 일 · 같은 알림
  *   닫은 링크 · 모르는 토큰 · 휴지통 프로젝트 · DB 0099 전은 모두 같은 404 「링크가 없습니다」 (있는지도 모르게).
+ *   A/S 기간이 끝난 링크도 같다 — 수주가 모두 완료되고 마지막 완료에서 1년(company-project-stage.js asUntilOf)이 지나면
+ *   (2026-12-07 대표님 — 5차 리허설 F26 「고객 링크는 1년 뒤 만료」). 진행 화면에 그 날(link_until)을 싣는다.
+ *   A/S 접수는 이 링크에서 받지 않는다 — 고객 앱 「A/S 접수」에서만 (같은 F26).
  *   확인서 · 일정은 그 링크의 프로젝트 것이어야 한다 (아니면 404).
  *
  * 일지(project-log.js): customer_link_created · customer_link_closed (구성원). 고객의 답은 예전 종류 그대로
@@ -49,6 +52,7 @@ import {
   reportsOf,
 } from './projects.js';
 import { installOf, assertOpenInstall } from './my-schedules.js';
+import { asUntilOf } from './company-project-stage.js';
 
 const TABLE = 'project_customer_links';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -238,7 +242,28 @@ export async function closeCustomerLink(env, { user, params, ctx, nowMs = Date.n
  * 본문의 토큰 → { link, project }. 닫힘 · 모름 · 휴지통 · DB 0099 전은 모두 같은 404.
  * 토큰은 로그에 싣지 않는다.
  */
-export async function openLink(env, body) {
+/**
+ * 링크가 닫히는 때 — 취소 아닌 수주가 있고 모두 완료면 마지막 완료 + 1년 (A/S 기간 끝). 아직 진행 중이면 null.
+ * 순수 — orders [{ status, completed_at }]
+ */
+export function linkUntilOf(orders) {
+  const live = (orders || []).filter((o) => o && o.status !== 'cancelled');
+  if (!live.length || live.some((o) => o.status !== 'completed')) return null;
+  const last = live.map((o) => o.completed_at).filter(Boolean).sort().pop();
+  return last ? asUntilOf(last) : null;
+}
+
+async function linkUntil(env, project) {
+  const orders = await selectMany(env, 'orders', {
+    project_id: `eq.${project.id}`,
+    company_id: `eq.${project.company_id}`,
+    select: 'status,completed_at',
+    limit: ROW_LIMIT,
+  });
+  return linkUntilOf(orders || []);
+}
+
+export async function openLink(env, body, nowMs = Date.now()) {
   const token = body && typeof body === 'object' && typeof body.token === 'string' ? body.token.trim() : '';
   if (!TOKEN_RE.test(token)) throw noLink();
   let link;
@@ -259,7 +284,10 @@ export async function openLink(env, body) {
     select: 'id,company_id,customer_id,title',
   });
   if (!project) throw noLink();
-  return { link, project };
+  // A/S 기간이 끝났으면 닫힌 링크와 같다 (F26)
+  const until = await linkUntil(env, project);
+  if (until && nowMs >= Date.parse(until)) throw noLink();
+  return { link, project, until };
 }
 
 /** 고객이 연 때 — 10분에 한 번까지, 실패해도 화면은 연다 */
@@ -349,7 +377,7 @@ async function measureOf(env, project) {
  * 단계 · 확인서 · 설치 · 보고는 앱 「내 프로젝트」(projects.js listMyProjects)와 같은 셈이다.
  */
 export async function publicProjectView(env, { body, nowMs = Date.now() }) {
-  const { link, project } = await openLink(env, body);
+  const { link, project, until } = await openLink(env, body, nowMs);
   const companyId = project.company_id;
   const inProject = `eq.${project.id}`;
 
@@ -414,6 +442,8 @@ export async function publicProjectView(env, { body, nowMs = Date.now() }) {
     schedules: { measure, install },
     confirmations,
     reports,
+    // 이 링크가 닫히는 때 (완료 + 1년) — 진행 중이면 null. A/S 접수는 고객 앱에서만
+    link_until: until || null,
   };
 }
 

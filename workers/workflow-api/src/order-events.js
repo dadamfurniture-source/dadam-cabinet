@@ -31,6 +31,7 @@ import {
   ForbiddenError,
   NotFoundError,
 } from './supabase.js';
+import { FACTORY_DONE_STAGES, factoryLeadOf } from './order-factory.js';
 
 export const ORDER_STATUS_LABELS = Object.freeze({
   confirmed: '접수',
@@ -133,6 +134,20 @@ export function cleanReason(value) {
 export function allowedMoves(from) {
   const row = TRANSITIONS[from] || {};
   return Object.keys(row).map((to) => ({ to, label: ORDER_STATUS_LABELS[to], ...row[to] }));
+}
+
+/** 앞으로 가는 차례 — 한 단계 뒤로(생산 중 → 접수 · 설치 중 → 생산 중)를 가르는 데 쓴다 */
+const FORWARD = ['confirmed', 'in_production', 'delivered', 'completed'];
+/**
+ * 보통 상태 바꾸기 가운데 뒤로 가는 짝인가 — 화면이 상태 고르기에서 감춘다 (2026-12-05 리허설 F20
+ * 「생산 중 → 접수 되돌리기가 보임」). 서버 규칙(TRANSITIONS)은 그대로 — 완료 되돌리기 · 되살리기는 뒤로가 아니다(대표 승인 길).
+ */
+export function isBackMove(from, to) {
+  const rule = TRANSITIONS[from] && TRANSITIONS[from][to];
+  if (!rule || rule.kind !== 'status') return false;
+  const a = FORWARD.indexOf(from);
+  const b = FORWARD.indexOf(to);
+  return a >= 0 && b >= 0 && b < a;
 }
 
 /** from → to 규칙. 표에 없으면 422 transition_not_allowed (바꿀 수 있는 상태를 알려 준다) */
@@ -285,17 +300,22 @@ export async function listOrderEvents(env, { orderId, user }) {
   const items = rows.map(eventView);
   // 접수인데 계약금이 아직이면 앞으로 가는 짝에 needs_deposit (화면이 단추 대신 까닭을 보인다)
   const waitDeposit = order.status === 'confirmed' && !(await depositPaidIn(env, [order.id]));
+  // 받은 팩토리가 이끄는 수주 — 영업 사원은 설치를 마친 뒤의 「완료」만 (order-factory.js — 2026-12-05 리허설 F30)
+  const lead = await factoryLeadOf(env, order).catch(() => null);
+  const leadOk = (to) => !lead || (to === 'completed' && FACTORY_DONE_STAGES.includes(lead.work_stage));
   return {
     status: order.status,
     can_decide: owner,
     pending: items.find((e) => e.state === 'pending') || null,
-    moves: allowedMoves(order.status).map((m) => ({
+    factory_led: lead,
+    moves: allowedMoves(order.status).filter((m) => leadOk(m.to)).map((m) => ({
       to: m.to,
       label: m.label,
       kind: m.kind,
       approval: m.approval,
       reason_required: m.reason,
       request: m.approval && !owner,
+      ...(isBackMove(order.status, m.to) ? { back: true } : {}),
       ...(waitDeposit && needsDeposit(order.status, m.to) ? { needs_deposit: true } : {}),
     })),
     items,

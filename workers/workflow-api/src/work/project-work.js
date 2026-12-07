@@ -187,6 +187,20 @@ async function setJobTime(env, ctx, job, at) {
   return locked;
 }
 
+/**
+ * 실측에서 「철거 없음」으로 정했나 (DB 0089 project_measures.demolition { state: 'none' }) — 그러면 철거 줄을 감춘다
+ * (2026-12-07 대표님 — 5차 리허설 D8 「숨긴다」). 이미 만든 철거 작업이 있으면 그 줄은 그대로 보인다. 못 읽으면 false (예전 그대로).
+ */
+async function demolitionNone(env, companyId, projectId) {
+  try {
+    const m = await selectOne(env, 'project_measures', { company_id: `eq.${companyId}`, project_id: `eq.${projectId}`, select: 'demolition' });
+    return !!(m && m.demolition && typeof m.demolition === 'object' && m.demolition.state === 'none');
+  } catch (e) {
+    if (!isMissingRelation(e)) console.warn('[project-work] 실측 읽기 실패:', e && (e.code || e.statusCode) ? e.code || e.statusCode : 'error');
+    return false;
+  }
+}
+
 /** 그 프로젝트의 지금 모습 (GET · 쓰기 뒤 응답) */
 async function viewOf(env, ctx, { company, canAct, holds, project }) {
   const co = `eq.${company.id}`;
@@ -257,8 +271,11 @@ async function viewOf(env, ctx, { company, canAct, holds, project }) {
   };
 
   const rows = [];
+  const noDemolition = await demolitionNone(env, company.id, project.id);
   for (const kind of PROJECT_KINDS) {
     const { rounds, live, rest } = projectCover((projectJobs || []).filter((j) => j.kind === kind), designIds);
+    // 실측 「철거 없음」 — 철거 작업이 아직 없으면 줄을 내지 않는다 (D8)
+    if (kind === 'demolition' && noDemolition && !rounds.length && !live) continue;
     // 끝난 작업만 있고 그 뒤 온 설계가 있으면 새 줄(다음 차수)
     const next = !live && (!rounds.length || rest.length) ? rounds.length + 1 : 0;
     const many = rounds.length + (next ? 1 : 0) > 1;

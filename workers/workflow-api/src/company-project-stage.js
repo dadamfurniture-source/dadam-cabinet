@@ -88,7 +88,20 @@ const DOC_LABEL = Object.freeze({
  *   order = 취소 아닌 가장 이른 수주 · make_at = 생산을 시작한 때 · since = 다음 할 일의 since (들어간 때를 모를 때 쓴다)
  * @returns {Array<{ key, label, state: 'done'|'now'|'todo', from: string|null, to: string|null, days: number|null }>}
  *   days = 끝난 단계는 걸린 날, 지금 단계는 오늘까지 머문 날. 「끝」 칸과 때를 모르는 칸은 null
+ *   「끝」 칸에 들어갔으면 as_until(완료 + 1년 — A/S 기간 끝) · closed(그날이 지났다). 화면은 그 칸을 A/S 기간에는 「A/S」,
+ *   지나면 「계약 종료」로 적는다 (2026-12-07 대표님 — 5차 리허설 F24 「1년 A/S 띠 → 계약 종료」)
  */
+/** A/S 기간 — 완료(끝 칸에 들어간 때)부터 1년 (고객 링크도 같은 때 닫힌다 — F26) */
+export const AS_PERIOD_YEARS = 1;
+/** 완료 때 → A/S 기간 끝 (ISO) | null */
+export function asUntilOf(doneAt) {
+  const t = Date.parse(doneAt || '');
+  if (!Number.isFinite(t)) return null;
+  const d = new Date(t);
+  d.setUTCFullYear(d.getUTCFullYear() + AS_PERIOD_YEARS);
+  return d.toISOString();
+}
+
 export function timelineOf(f, nowMs = Date.now()) {
   const fact = f && typeof f === 'object' ? f : {};
   const order = fact.order || null;
@@ -122,6 +135,10 @@ export function timelineOf(f, nowMs = Date.now()) {
     if (state === 'now' && !from) from = fact.since || null;
     let days = null;
     if (key !== 'done') days = state === 'done' ? span(from, to) : state === 'now' ? span(from, nowMs) : null;
+    if (key === 'done' && state !== 'todo') {
+      const until = asUntilOf(from);
+      return { key, label: STEP_LABEL[key], state, from, to, days, as_until: until, closed: !!until && nowMs >= Date.parse(until) };
+    }
     return { key, label: STEP_LABEL[key], state, from, to, days };
   });
 }

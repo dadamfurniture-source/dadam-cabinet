@@ -133,7 +133,7 @@ test('영업 사원 업체 수주 — 접수가 만든 팩토리로 (팩토리 �
   assert.deepEqual(logged.sort(), [[M, PM], [F, PF]].sort());
 });
 
-test('팩토리 A/S함 — 보이고 받기 · 끝을 한다 (완료 보고는 잇지 않는다), 영업 사원 업체는 보기만 (403 factory_handles)', async () => {
+test('팩토리 A/S함 — 보이고 받기 · 끝을 한다 (보고는 메모 · 사진으로, 영업 사원 수주에 쓴 팩토리 표시), 영업 사원 업체는 보기만 (403 factory_handles) — 2026-12-07 D9', async () => {
   const fake = createFake({ tables: tables() });
   await file(fake);
   const id = fake.db.as_requests[0].id;
@@ -152,10 +152,27 @@ test('팩토리 A/S함 — 보이고 받기 · 끝을 한다 (완료 보고는 �
   const got = await call(fake, `/company/as-requests/${id}/receive`, F_STAFF, { method: 'POST' });
   assert.equal(got.status, 200, JSON.stringify(got.json));
   const rep = await call(fake, `/company/as-requests/${id}/done`, F_STAFF, { method: 'POST', body: { report_id: rid(99) } });
-  assert.equal(rep.status, 422, '완료 보고는 잇지 않는다');
-  const done = await call(fake, `/company/as-requests/${id}/done`, F_STAFF, { method: 'POST', body: {} });
+  assert.equal(rep.status, 422, '남의 수주 보고는 고를 수 없다');
+  // 보고 없이 끝낼 수 없다 (D9)
+  const empty = await call(fake, `/company/as-requests/${id}/done`, F_STAFF, { method: 'POST', body: {} });
+  assert.deepEqual([empty.status, empty.json.code], [422, 'report_required']);
+  const badPhoto = await call(fake, `/company/as-requests/${id}/done`, F_STAFF, { method: 'POST', body: { photo_paths: [`${F}/${OM}/${rid(5)}.jpg`] } });
+  assert.equal(badPhoto.status, 422, '수주한 업체의 수주 경로만');
+  const photo = `${M}/${OM}/${rid(6)}.jpg`;
+  const done = await call(fake, `/company/as-requests/${id}/done`, F_STAFF, { method: 'POST', body: { note: '경첩 교체', photo_paths: [photo] } });
   assert.equal(done.status, 200, JSON.stringify(done.json));
   assert.equal(fake.db.as_requests[0].state, 'done');
+  const [report] = fake.db.order_reports;
+  assert.deepEqual(
+    [report.company_id, report.order_id, report.kind, report.note, report.photos, report.reported_by, report.factory_company_id],
+    [M, OM, 'as_done', '경첩 교체', [photo], F_STAFF, F]
+  );
+  assert.equal(fake.db.as_requests[0].done_report_id, report.id);
+  assert.equal(done.json.data.report_id, report.id);
+  // 고객 「A/S 접수」에 보고 (팩토리 이름 없이)
+  const mine = await call(fake, '/me/as-requests', ME);
+  assert.equal(mine.json.data.items[0].report.note, '경첩 교체');
+  assert.ok(!JSON.stringify(mine.json.data.items[0]).includes('다라 팩토리'));
   // 일지 — 팩토리 쪽은 그 사람, 영업 사원 업체 쪽은 「누가」 없이
   const recv = fake.db.project_events.filter((e) => e.type === 'as_received');
   assert.deepEqual(
