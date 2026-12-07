@@ -2,6 +2,7 @@
  * @jest-environment node
  *
  * 학습 사용 동의 — 받는 곳(업로드)과 바꾸는 곳(목록)이 둘 다 있어야 한다.
+ * (연출컷은 2026-12-07 부터 연출컷마다 묻지 않는다 — 회원 동의(설정 · 가입 동의 창) 하나로 정해진다. 아래 「연출컷」.)
  *
  * 왜 테스트하나: 동의가 없으면 수집 워커가 한 건도 넣지 않는다(설계 의도). 그래서
  * 체크박스 하나가 빠지면 파이프라인 전체가 조용히 0건이 된다 — 에러도 안 난다.
@@ -40,20 +41,35 @@ describe('시공사례 업로드 (mypage.html)', () => {
   });
 });
 
-describe('연출컷 (my-designs.html)', () => {
-  test('카드에 동의 토글이 있고 동작이 연결돼 있다', () => {
-    expect(DESIGNS).toMatch(/data-act="consent"/);
-    expect(DESIGNS).toMatch(/act === 'consent'\) toggleConsent/);
+// 2026-12-07 대표님 — 연출컷마다 켜고 끄는 「AI 학습」 단추를 뺐다 (SEGAN 결과 화면 · 옛 사이트 내 연출컷 둘 다).
+// 연출컷의 consent_training 은 만들 때 회원 동의에 따라 서버가 정하고(workers/generate-api),
+// 끄는 곳은 설정 「사진 AI 학습 · 품질 검증」 하나다 (segan/settings.js — 동의를 끄면 지난 연출컷도 같이, 「모두 끄기」).
+describe('연출컷 — 연출컷마다 묻지 않는다', () => {
+  test('옛 사이트 내 연출컷(my-designs.html)에 동의 단추 · 동작 · 스타일이 없다', () => {
+    expect(DESIGNS).not.toMatch(/data-act="consent"/);
+    expect(DESIGNS).not.toMatch(/toggleConsent|paintConsent|mg-consent/);
+    expect(DESIGNS).not.toMatch(/AI 학습|학습 동의|학습에/);
   });
 
-  test('generations.consent_training 을 읽고 쓴다', () => {
-    expect(DESIGNS).toMatch(/is_favorite,consent_training,/);
-    expect(DESIGNS).toMatch(/from\('generations'\)\.update\(\{ consent_training: next \}\)/);
+  test('my-designs.html 은 generations.consent_training 을 읽지도 고치지도 않는다', () => {
+    expect(DESIGNS).not.toMatch(/consent_training/);
   });
 
-  test('true 일 때만 켜진 것으로 본다 — NULL 을 동의로 읽으면 안 된다', () => {
-    expect(DESIGNS).toMatch(/r\.consent_training === true/);
-    expect(DESIGNS).not.toMatch(/if \(r\.consent_training\)\s*\{/);
+  test('SEGAN 결과 화면(segan/make.js) · 내 연출컷 목록(segan/renders.js)도 고치지 않는다', () => {
+    for (const f of ['segan/make.js', 'segan/renders.js']) expect([f, /consent_training\s*:/.test(read(f))]).toEqual([f, false]);
+  });
+
+  test('끄는 곳은 설정 하나 — 내 것 · 켜진 것만 false 로 (true 일 때만 켜진 것으로 본다)', () => {
+    const SETTINGS = read('segan/settings.js');
+    expect(SETTINGS.match(/\.update\(\{ consent_training: false \}\)/g)).toHaveLength(1);
+    expect(SETTINGS).toMatch(/\.eq\('user_id', S\.user\.id\)\s*\.eq\('consent_training', true\)/);
+    expect(SETTINGS).not.toMatch(/consent_training: true \}\)/);
+  });
+
+  test('만들 때 — 회원 동의가 있을 때만 켠 채로 만든다 (workers/generate-api)', () => {
+    const WORKER = read('workers/generate-api/src/worker.js');
+    expect(WORKER).toMatch(/\.\.\.\(learn \? \{ consent_training: true \} : \{\}\)/);
+    expect(WORKER).toMatch(/photoLearnAgreed\(env, user\.id\)/);
   });
 });
 
