@@ -15,9 +15,12 @@
  *
  * 간편 플래너(planner-lite)가 보낸 동결본 (2026-12-08): 설계 모듈에 doorMerge 를 싣지 않는다 (server/app-send.js designItemsOf — 모듈 id 도 없고,
  *   자재 · 철물 행의 moduleKey 는 `플래너 모듈 키|엔진 모듈 키` 라 설계 모듈과 짝을 짓지 못한다). 도어 장수는 플래너가 엔진 도어 행에서 세어 보내므로 맞다.
- *   합친 도어인지는 **엔진이 그 모듈의 경첩 행 비고에 적은 확인 글**로 안다 (hasMergedDoorNote — docs/design-rules/sink.md §5.1
- *   「알림과 경첩 행 비고에 「합친 도어 — 단 이음 자리 경첩 확인」 한 줄을 남긴다」). 글이 없는 행(예전 설계 · 옛 스냅샷)은 아무것도 달라지지 않는다.
+ *   합친 도어인지는 **엔진이 그 모듈의 행 비고에 적은 글**로 안다 (hasMergedDoor) — 도어 행 비고 「합친 도어 (N단) · 푸쉬」(mergedDoorTiersOf),
+ *   또는 경첩 행 비고의 확인 글 「합친 도어 — 단 이음 자리 경첩 확인」(hasMergedDoorNote — docs/design-rules/sink.md §5.1. 엔진이 경첩 자리를 정해
+ *   이음 자리를 다 피하면 이 글은 없다 — 2026-12-08). 글이 없는 행(예전 설계 · 옛 스냅샷)은 아무것도 달라지지 않는다.
  */
+
+import { parseBoringNote } from './work-order-data.js';
 
 /** 엔진이 합친 도어의 경첩 행 비고에 적는 확인 글 — js/detaildesign/extractors.js BOM_DOOR_MERGE_CHECK 와 같은 글 (엔진 글 그대로 찾는다, 여기서 짓지 않는다) */
 export const DOOR_MERGE_CHECK = '합친 도어 — 단 이음 자리 경첩 확인';
@@ -32,6 +35,81 @@ export function hasMergedDoorNote(hardware) {
 
 /** 도어 자재 행 (여닫이 도어 — 서랍 앞판은 아니다). work-order-data.js doorRowsForHinge 와 같은 판정 */
 export const isDoorRow = (row) => !!row && (row.slot === 'door' || row.part === '도어');
+
+/**
+ * 엔진이 합친 도어의 **도어 행 비고**에 적는 글 — js/detaildesign/extractors.js addTallTierParts 「합친 도어 (N단) · 푸쉬」.
+ *   도어 색 비고(카탈로그 라벨)가 있으면 그 뒤에 「 · 」 로 붙는다 — 비고 맨 앞이거나 「 · 」 바로 뒤의 것만 본다.
+ *   (2026-12-08 — 경첩 자리를 엔진이 정하게 되면 경첩 행의 확인 글은 이음 자리를 다 피했을 때 사라진다. 도어 행의 이 글은 남는다.)
+ */
+const MERGED_DOOR_ROW_RE = /(?:^| · )합친 도어 \((\d+)단\)/;
+
+/**
+ * 도어 행이 합친 도어인가 → 한 장으로 덮는 단 수 N. 합친 도어가 아니면(글이 없으면) null.
+ * @param {object} row 동결 BOM 자재 행
+ */
+export function mergedDoorTiersOf(row) {
+  if (!isDoorRow(row) || typeof row.note !== 'string') return null;
+  const m = MERGED_DOOR_ROW_RE.exec(row.note);
+  const n = m ? Number(m[1]) : NaN;
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+/**
+ * 한 모듈의 행에 합친 도어가 있는가 — 도어 행 비고 「합친 도어 (N단)」, 또는 (이미 낸 지시서의 동결본) 경첩 행 비고의 확인 글.
+ * @param {Array} rows     그 모듈의 자재 행
+ * @param {Array} hardware 그 모듈의 철물 행
+ */
+export function hasMergedDoor(rows, hardware) {
+  return (Array.isArray(rows) && rows.some((r) => mergedDoorTiersOf(r) !== null)) || hasMergedDoorNote(hardware);
+}
+
+/**
+ * 경첩 자리를 위 · 아래 끝에서 잰 치수로 (2026-12-08 대표님 「통일된 위아래 치수로 — 위에서 110, 700, 아래에서 110, 700」).
+ *   자리를 정하지 않는다 — 엔진 보링 값(도어 위 끝 기준 mm)을 **적는 방식만** 바꾼다: 반으로 갈라 위쪽 것은 그대로(위 끝에서),
+ *   아래쪽 것은 도어 높이 − 값(아래 끝에서 — 아래 끝에 가까운 것부터), 홀수면 가운데 것은 위 끝에서 잰 값 그대로.
+ *   값이 도어 안(0 < 값 < 높이)에 오름차순으로 있지 않으면 null — 바꿔 적지 않는다 (부르는 쪽이 엔진 글 그대로 둔다).
+ * @param {number[]} positions 보링 값 (도어 위 끝 기준)
+ * @param {number} doorH       도어 높이
+ * @returns {{top:number[], middle:number|null, bottom:number[]}|null}
+ */
+export function hingeEndsOf(positions, doorH) {
+  const H = Number(doorH);
+  const ps = Array.isArray(positions) ? positions.map(Number) : [];
+  if (!(H > 0) || !ps.length || ps.some((p, i) => !Number.isFinite(p) || p <= 0 || p >= H || (i > 0 && p <= ps[i - 1]))) return null;
+  const half = Math.floor(ps.length / 2);
+  return {
+    top: ps.slice(0, half),
+    middle: ps.length % 2 ? ps[half] : null,
+    bottom: ps.slice(ps.length - half).reverse().map((p) => H - p),
+  };
+}
+
+/** hingeEndsOf 의 글 — 「위에서 110 · 726 / 아래에서 110 · 726」 · 홀수면 「위에서 110 / 가운데 688 (위에서) / 아래에서 110」 */
+export function hingeEndsText(ends, fmt = String) {
+  if (!ends) return '';
+  return [
+    ends.top.length ? `위에서 ${ends.top.map(fmt).join(' · ')}` : '',
+    ends.middle !== null ? `가운데 ${fmt(ends.middle)} (위에서)` : '',
+    ends.bottom.length ? `아래에서 ${ends.bottom.map(fmt).join(' · ')}` : '',
+  ].filter(Boolean).join(' / ');
+}
+
+/**
+ * 합친 도어의 경첩 행 → 위 · 아래 끝 치수 + 비고의 나머지 글 (보링 괄호 뒤 — 확인 글 · [확인 필요] 등 엔진 글 그대로).
+ *   보링 값은 행의 boring[] 을 먼저, 없으면 비고 「(보링: …)」 (work-order-data.js parseBoringNote). 못 읽으면 null.
+ * @param {object} hingeRow 경첩 행
+ * @param {number} doorH    그 도어의 높이 (도어 행 h)
+ * @returns {{ends:object, rest:string}|null}
+ */
+export function mergedHingeOf(hingeRow, doorH) {
+  if (!hingeRow || hingeRow.boringSide === 'top') return null;
+  const parsed = parseBoringNote(hingeRow);
+  const ends = parsed ? hingeEndsOf(parsed.positions, doorH) : null;
+  if (!ends) return null;
+  const note = typeof hingeRow.note === 'string' ? hingeRow.note : '';
+  const m = /\(\s*보링\s*:[^)]*\)(.*)$/.exec(note);
+  return { ends, rest: (m ? m[1] : note).replace(/^[\s·]+/, '').trim() };
+}
 
 /** 합친 도어 값이 있는 단 */
 const mergeRoleOf = (m) => (m && m.doorMerge && typeof m.doorMerge === 'object' ? m.doorMerge.role : null);

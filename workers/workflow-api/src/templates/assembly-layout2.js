@@ -13,7 +13,7 @@ import { esc, num } from './html.js';
 import { unitNameOf } from '../hardware-units.js';
 import { moduleCadSvg } from './cad-views.js';
 import { hardwareShownOf } from '../hardware-names.js';
-import { hasDoorOption, hasMergedDoorNote, isDoorRow } from '../module-doors.js';
+import { hasDoorOption, hasMergedDoor, isDoorRow, mergedHingeOf, hingeEndsText } from '../module-doors.js';
 
 const FRONT_RE = /^(도어|서랍도어)$/;
 
@@ -66,14 +66,28 @@ function tally(list) {
  *   간편 플래너가 보낸 동결본 (2026-12-08 — 실서비스 조립 지시서에 「합친 도어 — 단 이음 자리 경첩 확인」 줄이 없었다): 설계 모듈에 doorMerge 가
  *   실려 오지 않아(카드와 짝지을 모듈 id 도 없다) 위 판정으로는 줄이 생기지 않는다. 그 카드의 경첩 행 비고에 엔진의 확인 글이 있으면
  *   (module-doors.js hasMergedDoorNote) 합친 도어를 낸 단이다 — 같은 줄을 적는다. 합쳐져 도어가 없는 위 단은 행만으로는 알 수 없어 적지 않는다.
+ *   2026-12-08 대표님 「자동으로 경첩 자리를 표시 … 통일된 위아래 치수로」: 합친 도어인지는 도어 행 비고 「합친 도어 (N단)」 로도 안다
+ *   (hasMergedDoor — 경첩 행의 확인 글은 엔진이 이음 자리를 다 피하면 사라진다). 합친 도어의 경첩 줄은 엔진 보링 값을
+ *   「위에서 110 · 726 / 아래에서 110 · 726」 로 적고 (mergedHingeOf — 자리는 엔진 값, 적는 방식만), 비고의 나머지 글은 뒤에 그대로 붙인다.
+ *   보링 값을 못 읽으면 예전 줄(엔진 비고 그대로). 나눈 도어 줄은 그대로다.
  * @param {object|null} designModule 동결 설계의 모듈 (doorMerge · doorSplit 을 실은 것 — 간편 플래너 동결본은 null)
  * @returns {string[]|null} 줄마다 HTML
  */
 export function doorOptionLines({ rows, hardware, designModule }) {
-  if (!hasDoorOption(designModule) && !hasMergedDoorNote(hardware)) return null;
+  const merged = hasMergedDoor(rows, hardware);
+  if (!hasDoorOption(designModule) && !merged) return null;
   const doors = rows.filter(isDoorRow);
   const lines = doors.map((m) => `도어 ${num(m.w)}×${num(m.h)} × ${num(m.qty)}${m.note ? ` — ${esc(m.note)}` : ''}`);
-  for (const h of hardware) if (h && h.category === '경첩') lines.push(`경첩 ${esc(h.spec || '')} × ${num(h.qty)}${h.note ? ` — ${esc(h.note)}` : ''}`);
+  // 합친 도어 카드 — 도어 높이가 하나일 때만 위 · 아래 끝 치수로 (그 높이로 아래 끝 치수를 센다)
+  const doorHs = [...new Set(doors.map((m) => Number(m.h)))];
+  const mergedH = merged && doorHs.length === 1 ? doorHs[0] : null;
+  for (const h of hardware) {
+    if (!h || h.category !== '경첩') continue;
+    const at = mergedH ? mergedHingeOf(h, mergedH) : null;
+    lines.push(at
+      ? `경첩 ${esc(h.spec || '')} × ${num(h.qty)} — ${esc(hingeEndsText(at.ends, num))}${at.rest ? ` · ${esc(at.rest)}` : ''}`
+      : `경첩 ${esc(h.spec || '')} × ${num(h.qty)}${h.note ? ` — ${esc(h.note)}` : ''}`);
+  }
   const role = designModule && designModule.doorMerge && designModule.doorMerge.role;
   if (role === 'none' && rows.length && !doors.length) lines.push('합친 도어 — 이 단에는 도어 · 경첩을 달지 않는다 (구간 맨 아래 단의 도어가 이 단 앞까지 덮는다)');
   return lines.length ? lines : null;
