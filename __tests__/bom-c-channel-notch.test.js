@@ -263,10 +263,10 @@ describe('C찬넬 마감캡 · 꺽쇠 — 조각마다 2개씩 (2026-12-09 대�
   test('sink15 — 서랍장 중간 조각 1 → 마감캡 2 · 꺽쇠 2 (모듈 몫), 줄 조각 2 → 마감캡 4 · 꺽쇠 4 (품목 -ep)', () => {
     const hw = fixtureBom('sink15', CCH).hardware;
     expect(fitRows(hw).map((h) => [h.item, h.spec, h.qty, h.unit, h.moduleKey, h.module || ''])).toEqual([
-      ['C찬넬 마감캡', '-', 2, 'EA', '0-l2', '하부장-서랍장-서랍모듈'],
-      ['C찬넬 꺽쇠', '-', 2, 'EA', '0-l2', '하부장-서랍장-서랍모듈'],
-      ['C찬넬 마감캡', '-', 4, 'EA', '0-ep', ''],
-      ['C찬넬 꺽쇠', '-', 4, 'EA', '0-ep', ''],
+      ['C찬넬 마감캡', '실버', 2, 'EA', '0-l2', '하부장-서랍장-서랍모듈'],
+      ['C찬넬 꺽쇠', '실버', 2, 'EA', '0-l2', '하부장-서랍장-서랍모듈'],
+      ['C찬넬 마감캡', '실버', 4, 'EA', '0-ep', ''],
+      ['C찬넬 꺽쇠', '실버', 4, 'EA', '0-ep', ''],
     ]);
     // 조각 비고의 중간 따내기도 C찬넬 크기
     const mid = hw.find((h) => h.item === CC.MID);
@@ -289,5 +289,50 @@ describe('C찬넬 마감캡 · 꺽쇠 — 조각마다 2개씩 (2026-12-09 대�
     const hw = fixtureBom('sink15', CCH).hardware;
     const r = SB.cChannelBarsOf(hw);
     expect(fitRows(r.rows.filter((h) => !h.siteBar))).toEqual(fitRows(hw));
+  });
+});
+
+describe('C찬넬 색 specs.handleColor — 줄 규격 끝에 색 (2026-12-09 대표님)', () => {
+  const CC = X.BOM_C_CHANNEL;
+  const cRows = (hw) => hw.filter((h) => h.category === CC.CATEGORY);
+  const withColor = (name, color) => {
+    const fx = fixtureItem(name, CCH);
+    if (color !== undefined) fx.specs.handleColor = color;
+    const { HardwareExtractor } = loadExtractors();
+    return new HardwareExtractor().extract({ items: [fx] }).hardware;
+  };
+
+  test('상수 — 실버 · 흑니켈 · 골드 · 화이트, 없거나 모르는 값은 실버', () => {
+    expect(X.BOM_C_CHANNEL_COLOR.VALUES).toEqual(['실버', '흑니켈', '골드', '화이트']);
+    expect(X.bomCChannelColorOf({})).toBe('실버');
+    expect(X.bomCChannelColorOf({ handleColor: '로즈골드' })).toBe('실버');
+    expect(X.bomCChannelColorOf({ handleColor: '흑니켈' })).toBe('흑니켈');
+  });
+
+  test('행 계약 — 조각 · 막대 「<길이>mm · <색>」, 마감캡 · 꺽쇠 「<색>」', () => {
+    const hw = withColor('sink15', '골드');
+    cRows(hw).forEach((h) => {
+      if (h.cChannel) { expect(h.spec).toBe(`${h.cChannel.len}mm · 골드`); expect(h.cChannel.color).toBe('골드'); }
+      else expect(h.spec).toBe('골드');
+    });
+    const bars = SB.cChannelBarsOf(hw).bars;
+    expect(bars.map((b) => [b.item, b.spec, b.qty, b.siteBar.color])).toEqual([['C찬넬(중간) 막대', '3000mm · 골드', 1, '골드'], ['C찬넬 막대', '3000mm · 골드', 2, '골드']]);
+    // 색이 없으면 실버
+    expect(SB.cChannelBarsOf(withColor('sink15')).bars.map((b) => b.spec)).toEqual(['3000mm · 실버', '3000mm · 실버']);
+  });
+
+  test('색은 C찬넬 줄에만 — 손잡이 줄 「C찬넬」 · 다른 철물 · 판재는 색과 무관, 목찬넬 품목은 handleColor 를 읽지 않는다', () => {
+    const silver = withColor('sink15', '실버');
+    const black = withColor('sink15', '흑니켈');
+    const strip = (hw) => hw.filter((h) => h.category !== CC.CATEGORY);
+    expect(strip(black)).toEqual(strip(silver));
+    const handle = black.filter((h) => h.category === '손잡이');
+    expect(handle.map((h) => h.item)).toEqual(['C찬넬']);
+    const wood = fixtureItem('sink15', WOOD);
+    const { MaterialExtractor, HardwareExtractor } = loadExtractors();
+    const before = { m: new MaterialExtractor().extract({ items: [wood] }).materials, h: new HardwareExtractor().extract({ items: [wood] }).hardware };
+    wood.specs.handleColor = '골드';
+    expect(new MaterialExtractor().extract({ items: [wood] }).materials).toEqual(before.m);
+    expect(new HardwareExtractor().extract({ items: [wood] }).hardware).toEqual(before.h);
   });
 });

@@ -91,6 +91,7 @@
       "handle_tall_push": {"item": "푸쉬", "when": "찬넬 품목(목찬넬 · C찬넬) 키큰장의 찬넬 없는 도어 — 가운데 · 위 단, 합친 도어", "qty_per_door": 1},
       "c_channel_pieces": {"category": "C찬넬", "items": ["C찬넬", "C찬넬(중간)"], "same_as": "목찬넬 전면 조각 (자리 · 길이 · 수량)", "nesting": false, "bar": "목찬넬 막대와 같은 셈", "_status": "C찬넬 막대 길이 2026-12-08 목찬넬과 같게 (2420)", "bar_len_2026_12_09": 3000, "bar_len_note": "2026-12-09 대표님 — 사 오는 알루미늄 길이 3000 (목찬넬 막대와 따로, 톱날 4 그대로)"},
       "c_channel_fittings": {"category": "C찬넬", "items": ["C찬넬 마감캡", "C찬넬 꺽쇠"], "per_piece": {"C찬넬 마감캡": 2, "C찬넬 꺽쇠": 2}, "read_as": "마감캡 2개 = 조각 하나 양 끝 · 꺽쇠 = 목찬넬 조각 셈의 조각마다 +2", "decided": "2026-12-09 대표님"},
+      "c_channel_color": {"spec_key": "handleColor", "values": ["실버", "흑니켈", "골드", "화이트"], "default": "실버", "spec_form": {"piece": "<길이>mm · <색>", "bar": "3000mm · <색>", "fitting": "<색>"}, "decided": "2026-12-09 대표님"},
       "c_channel_notch": {"h": 65, "d": 28, "read_as": "목찬넬 70×40 과 같은 차례 (높이 × 깊이)", "decided": "2026-12-08 대표님 Q7 ②", "mid_h": 65, "mid_d": 28, "same_structure": "2026-12-09 대표님 「1. 추천」 — 목찬넬과 같은 짜임 (앞 밴드 · 처짐방지목 H − 2T − 65 · 서랍 박스 칸), 중간 따내기 65 (깊이 28 = 위와 같게)", "_status": "엔진 적용 대기 — 앞 밴드 · 처짐방지목 셈 여쭘", "_status_2026_12_09": "엔진 적용 — 목찬넬과 같은 짜임"},
       "smartbar_width": null,
       "channel_ep_size": null,

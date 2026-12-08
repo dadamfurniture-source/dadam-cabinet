@@ -189,9 +189,11 @@
     (hardware || []).forEach((h) => {
       if (!h || h.category !== C_CHANNEL_BAR.CATEGORY || !h.cChannel || !(num(h.cChannel.len) > 0)) { out.push(h); return; }
       pieces.push(h);
-      const key = String(h.item || '');
+      // 2026-12-09 대표님: 색마다 막대 값이 다르다 — 종류 · 색마다 한 행 (조각 cChannel.color — extractors BOM_C_CHANNEL_COLOR)
+      const color = String(h.cChannel.color || '');
+      const key = `${String(h.item || '')}|${color}`;
       if (!groups.has(key)) {
-        const grp = { first: h, list: [] };
+        const grp = { first: h, color, list: [] };
         groups.set(key, grp);
         out.push(grp);
       }
@@ -207,12 +209,12 @@
         category: C_CHANNEL_BAR.CATEGORY,
         item: `${x.first.item} 막대`,
         manufacturer: x.first.manufacturer || '-',
-        spec: `${barLen}mm`,
+        spec: x.color ? `${barLen}mm · ${x.color}` : `${barLen}mm`,
         qty: pk.bars.length + pk.over.length,
         unit: 'EA',
         note: [`조각 ${x.list.length}개 · 길이 합 ${Math.round(total)}`, C_CHANNEL_BAR.NOTE,
           pk.over.length ? `[확인 필요] ${barLen} 보다 긴 조각 ${pk.over.join(' · ')}` : ''].filter(Boolean).join(' · '),
-        siteBar: { kind: 'c-channel', barLen, kerf, pieces: x.list, layout: pk.bars, over: pk.over },
+        siteBar: { kind: 'c-channel', barLen, kerf, color: x.color || null, pieces: x.list, layout: pk.bars, over: pk.over },
       };
       if (x.first.itemLabel) row.itemLabel = x.first.itemLabel;
       bars.push(row);

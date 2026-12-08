@@ -1478,6 +1478,18 @@
         BRACKET_NOTE: '조각 하나마다 2개 (2026-12-09 대표님 「목찬넬 수량 정하는 방법으로 재단되는 경우 +2씩」)',
       });
 
+      /**
+       * C찬넬 색 — 2026-12-09 대표님 값 「3000mm 당 실버 29,000원 · 흑니켈 · 골드 · 화이트 33,000원」: 색마다 막대 값이 다르다.
+       *   품목 사양 specs.handleColor — VALUES 가운데 하나, 없거나 모르는 값이면 DEFAULT 실버.
+       *   C찬넬 줄 규격에 붙인다: 조각 · 막대 '<길이>mm · <색>' · 마감캡 · 꺽쇠 '<색>' (앱 값 셈이 막대 규격 끝의 색으로 단가를 고른다).
+       *   목찬넬 품목에는 쓰지 않는다.
+       */
+      const BOM_C_CHANNEL_COLOR = Object.freeze({ VALUES: Object.freeze(['실버', '흑니켈', '골드', '화이트']), DEFAULT: '실버' });
+      function bomCChannelColorOf(specs) {
+        const v = String((specs && specs.handleColor) || '').trim();
+        return BOM_C_CHANNEL_COLOR.VALUES.indexOf(v) >= 0 ? v : BOM_C_CHANNEL_COLOR.DEFAULT;
+      }
+
       /** 경첩 컵 사이 최소 간격(mm) — 이보다 가까우면 비고에 [확인 필요] (끝 110 규칙이 짧은 도어에서 무너진다). */
       const BOM_HINGE_MIN_GAP = 100;
 
@@ -4099,6 +4111,7 @@
           const specs = (item && item.specs) || {};
           if (bomChannelHandleOf(specs) !== 'c') return;
           const idx = this._itemIdx | 0;
+          const color = bomCChannelColorOf(specs);   // 2026-12-09 대표님 — 줄 규격에 색 (BOM_C_CHANNEL_COLOR)
           const items = [];
           items[idx] = Object.assign({}, item, { specs: Object.assign({}, specs, { handle: BOM_C_CHANNEL.AS_WOOD }) });
           const rows = new MaterialExtractor().extract({ items }).materials || [];
@@ -4127,11 +4140,11 @@
               category: BOM_C_CHANNEL.CATEGORY,
               item: mid ? BOM_C_CHANNEL.MID : BOM_C_CHANNEL.TOP,
               manufacturer: '-',
-              spec: `${len}mm`,
+              spec: `${len}mm · ${color}`,
               qty,
               unit: 'EA',
               note: [line ? '' : r.module, pieceNote(r.note), BOM_C_CHANNEL.NOTE].filter(Boolean).join(' · '),
-              cChannel: { len, kind: mid ? 'mid' : 'top' },
+              cChannel: { len, kind: mid ? 'mid' : 'top', color },
             }, line ? (key ? { moduleKey: key } : {}) : { module: r.module || '', moduleKey: key }));
           });
           fits.forEach((f) => {
@@ -4141,7 +4154,7 @@
                 category: BOM_C_CHANNEL.CATEGORY,
                 item,
                 manufacturer: '-',
-                spec: '-',
+                spec: color,
                 qty: f.n * per,
                 unit: 'EA',
                 note: [f.tag.module || '', note].filter(Boolean).join(' · '),
@@ -5060,7 +5073,7 @@
           // 2026-12-08 손잡이 줄 — 키큰장의 찬넬 없는 도어는 「푸쉬」 줄
           bomChannelHandleOf, bomChannelNotchOf, bomTallPushDoorOf, BOM_HANDLE_PUSH,
           // 2026-12-08 경첩 자리 — 위아래 같은 치수 · 고정 판 피하기
-          BOM_C_CHANNEL, BOM_C_CHANNEL_NOTCH,
+          BOM_C_CHANNEL, BOM_C_CHANNEL_NOTCH, BOM_C_CHANNEL_COLOR, bomCChannelColorOf,
           BOM_HINGE_PLACE, bomHingeCountOf, bomHingeBoringOf, bomHingeSpotText, bomMergedHingeOf, bomMergedDoorPanelsOf, bomWardrobePanelsOf,
         };
       }

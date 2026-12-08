@@ -370,7 +370,7 @@ describe('(다) C찬넬 — 목찬넬과 같은 자리 · 조각, 철물 행 (�
     const wood = fixtureBom(name, '찬넬 (목찬넬)');
     const c = fixtureBom(name, 'C찬넬');
     const want = wood.materials.filter(isWoodFront)
-      .map((r) => [r.part === '목찬넬(중간 전면)' ? C.MID : C.TOP, `${r.h}mm`, r.qty, r.moduleKey]);
+      .map((r) => [r.part === '목찬넬(중간 전면)' ? C.MID : C.TOP, `${r.h}mm · 실버`, r.qty, r.moduleKey]);
     const got = c.hardware.filter((h) => h.category === C.CATEGORY && h.cChannel).map((h) => [h.item, h.spec, h.qty, h.moduleKey]);
     expect(want.length).toBeGreaterThan(0);
     expect(got).toEqual(want);
@@ -408,7 +408,7 @@ describe('(다) C찬넬 — 목찬넬과 같은 자리 · 조각, 철물 행 (�
   test('키큰장 아래 단 (C찬넬 품목) — 모듈 몫 한 조각 + 옆 하부장 줄 조각 · (가) 푸쉬 줄도 C찬넬에 든다', () => {
     const c = tall(null, { lower: 2, specs: { handle: 'C찬넬' } });
     const w = tall(null, { lower: 2 });
-    const want = w.materials.filter(isWoodFront).map((r) => [`${r.h}mm`, r.qty, r.moduleKey]);
+    const want = w.materials.filter(isWoodFront).map((r) => [`${r.h}mm · 실버`, r.qty, r.moduleKey]);
     expect(c.hardware.filter((h) => h.category === C.CATEGORY && h.cChannel).map((h) => [h.spec, h.qty, h.moduleKey])).toEqual(want);
     expect(want.some((x) => x[2] === tierKey(0))).toBe(true);
     expect(handlesOf(c)).toEqual([['C찬넬', 3], ['푸쉬', 2]]);
