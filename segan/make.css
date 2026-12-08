@@ -1490,11 +1490,23 @@
    본사 관리자에게만 켜진다(body.mk--map). 가운데 원 = 지금 공간, 바깥 꼭지점 = 다른 공간.
    움직임은 house-map.js 가 transform 으로만 (SeganMotion 스프링) — 여기는 멈춘 모습만 적는다 */
 .mk--map .mk-steps,
-.mk--map .mk-drop--photo,
+.mk--map [data-step='photo'] .mk-head,
+.mk--map .mk-drop,
+.mk--map .mk-file,
 .mk--map .mk-fit,
 .mk--map .mk-shot--main,
 .mk--map .mk-progress {
-  display: none; /* 결과 · 진행은 맵 가운데 원에 (판 3 ①) — 아래 큰 사진 · 진행 막대는 뺀다 */
+  display: none; /* 결과 · 진행은 맵 가운데 원에 (판 3 ①) — 아래 큰 사진 · 진행 막대는 뺀다.
+     사진도 가운데 원을 눌러(PC 는 끌어다 놓아) 올린다 — 아래 따로 올리는 칸은 없다 (12-09 대표님) */
+}
+
+/* ① 은 오류 · 참고 사진 안내가 있을 때만 자리를 차지한다 — 빈 칸 틈이 남지 않게 */
+.mk--map [data-step='photo'] {
+  gap: 10px;
+}
+
+.mk--map [data-step='photo']:not(:has(.mk-error:not([hidden]), .mk-note:not([hidden]))) {
+  display: none;
 }
 
 .sm {
@@ -1703,6 +1715,11 @@
   white-space: pre-line;
   text-align: center;
   color: var(--mk-dim);
+}
+
+.sm-node.is-over .sm-disc {
+  outline: 1px solid var(--v5-tan); /* 사진을 끌어 원 위에 올렸을 때 */
+  outline-offset: 3px;
 }
 
 .sm-node:not(.is-center) .sm-empty {
