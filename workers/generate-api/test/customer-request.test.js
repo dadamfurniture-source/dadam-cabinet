@@ -215,6 +215,13 @@ test('대화 프롬프트 — 사진 · app 이 없으면 예전 글 그대로, 
   // 11-21 대표님 「AI 가 필요한 내용을 질문으로 이끈다」 — 차례 · 보기 · 손잡이 금지
   assert.match(app, /You lead the consultation/);
   assert.match(app, /in this order: appliances or devices that will go in it \(any furniture can hold some, so always ask\); door colour or material; countertop and wall tile/);
+  // 12-08 대표님 「디자인을 확인했다고 했는데 도어 색상이나 소재를 재차 묻지 않아도 됨」 — 차례 · 「이미 답한 것은 건너뛴다」 바로 뒤
+  assert.ok(
+    app.includes(
+      'Skip anything already answered, and anything they leave to you. If the customer says the design is already confirmed, decided or chosen (for example, they say they already checked or confirmed the design), treat door colour or material, countertop and wall tile as answered and do not ask about them again.\n'
+    )
+  );
+  assert.doesNotMatch(old, /design is already confirmed/);
   // 11-23 대표님 「구성을 어떻게 해 주겠다 이런 말은 하지 마. 정보만 입력받는 역할」 · 「고객이 굳이 꺼내기 전까지는 묻지 마」
   assert.match(app, /Your only job is to take down information/);
   assert.ok(app.includes('「네, 정수기 확인했어요.」'));
