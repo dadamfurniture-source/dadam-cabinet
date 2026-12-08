@@ -27,7 +27,7 @@ import {
   selectOne,
   selectMany,
 } from './supabase.js';
-import { snapshotHash, cutDigestOf } from './util/hash.js';
+import { snapshotHash, cutDigestOf, canonicalJson, sha256Hex } from './util/hash.js';
 import { designMeasureOf, measureUsedOf, pinnedDemolitionOf } from './company-project-measure.js';
 import { getActivePricebook, getPricebookById } from './pricing.js';
 import { bomTopMaterials, calculateSheetQuote } from './quote-sheet.js';
@@ -615,6 +615,52 @@ async function findByHash(env, designId, contentHash) {
 }
 
 /**
+ * 단가를 다시 박은 판 (2026-12-08 대표님 「① 추천 진행」 — 「단가 없음」 줄이 있던 판은 다시 보내면 지금 단가로 새 판).
+ *   설계 · BOM 이 같아 내용 해시가 같아도 새 판이어야 하므로 해시 뒤에 `~p` + 단가 지문을 붙인다
+ *   (design_snapshots_hash_uniq 는 설계마다 해시 하나 — 같은 단가로 두 번 보내면 같은 판을 다시 쓴다).
+ *   「이 설계가 내용상 같은가」는 앞부분(contentHash)이 그대로 말한다.
+ */
+export const REPRICE_MARK = '~p';
+
+/** 견적의 단가 지문 — 동결 때 고른 자재 단가 + 원가 설정 + 단가 없는 줄 (금액이 이것으로만 달라진다) */
+export function pricingDigestOf(quote) {
+  const q = quote && typeof quote === 'object' ? quote : {};
+  return canonicalJson({
+    prices: q.prices_used === undefined ? null : q.prices_used,
+    settings: q.settings_used === undefined ? null : q.settings_used,
+    missing: Array.isArray(q.missing_prices) ? q.missing_prices : null,
+  });
+}
+
+/**
+ * 같은 내용의 판이 있는데 그 판에 「단가 없음」 줄이 있었으면 지금 단가로 새 판을 낼지.
+ *   단가 없는 줄이 없던 판은 그대로 (이미 나간 금액이 바뀌지 않는다) · 지금 단가로 셈해도 같으면 그대로.
+ */
+export function shouldReprice(existingQuote, freshQuote) {
+  const had = existingQuote && Array.isArray(existingQuote.missing_prices) ? existingQuote.missing_prices.length : 0;
+  if (!had || !freshQuote) return false;
+  return pricingDigestOf(freshQuote) !== pricingDigestOf(existingQuote);
+}
+
+export async function repricedHashOf(contentHash, quote) {
+  return `${contentHash}${REPRICE_MARK}${(await sha256Hex(pricingDigestOf(quote))).slice(0, 16)}`;
+}
+
+/** 같은 내용의 판 가운데 가장 새 것 — 처음 판(contentHash) 또는 단가를 다시 박은 판(contentHash~p…) */
+export function latestByContentQuery(designId, contentHash) {
+  return {
+    design_id: `eq.${designId}`,
+    or: `(content_hash.eq.${contentHash},content_hash.like.${contentHash}${REPRICE_MARK}*)`,
+    select: '*',
+    order: 'rev.desc',
+  };
+}
+
+async function findLatestByContent(env, designId, contentHash) {
+  return selectOne(env, 'design_snapshots', latestByContentQuery(designId, contentHash));
+}
+
+/**
  * 스냅샷 생성 (멱등).
  * 같은 내용이면 새 rev 를 만들지 않고 기존 스냅샷을 그대로 돌려준다.
  */
@@ -667,9 +713,11 @@ export async function createSnapshot(env, { designId, user, body }) {
   //   재단 방식이 없는 배치(상세설계 CNC 탭)는 예전처럼 설계 · BOM 만으로 판정한다
   const contentHash = await snapshotHash(designPayload, bom, cut ? cutDigestOf(cut.cutPlan) : null, measureUsed === undefined ? null : { demolition: measureUsed.demolition });
 
-  // 이미 같은 내용의 스냅샷이 있으면 재사용
-  const existing = await findByHash(env, designId, contentHash);
-  if (existing) return { snapshot: existing, reused: true, money };
+  // 이미 같은 내용의 스냅샷이 있으면 재사용 — 단, 그 판에 「단가 없음」 줄이 있었고 지금 단가로 셈한 값이 다르면 새 판
+  const existing = await findLatestByContent(env, designId, contentHash);
+  const existingQuote = existing && existing.quote_payload;
+  const hadMissing = Boolean(existingQuote && Array.isArray(existingQuote.missing_prices) && existingQuote.missing_prices.length);
+  if (existing && !hadMissing) return { snapshot: existing, reused: true, money };
 
   const title =
     (typeof body.title === 'string' && body.title.trim()) || designTitleOf(design);
@@ -686,10 +734,12 @@ export async function createSnapshot(env, { designId, user, body }) {
     grade: resolveGrade(env, body.grade),
     measureUsed,
   });
+  if (existing && !shouldReprice(existingQuote, quote)) return { snapshot: existing, reused: true, money };
+  const hash = existing ? await repricedHashOf(contentHash, quote) : contentHash;
 
   const row = {
     design_id: designId,
-    content_hash: contentHash,
+    content_hash: hash,
     created_by: user.id,
     app_version: designPayload.appVersion || null,
     design_title: title,
@@ -724,7 +774,7 @@ export async function createSnapshot(env, { designId, user, body }) {
         continue;
       }
       if (!(err instanceof ConflictError)) throw err;
-      const raced = await findByHash(env, designId, contentHash);
+      const raced = await findByHash(env, designId, hash);
       if (raced) return { snapshot: raced, reused: true, money };
       // 내용은 다른데 rev 만 겹친 경우 → 다시 시도
     }

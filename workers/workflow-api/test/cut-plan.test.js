@@ -335,16 +335,17 @@ test('createSnapshot — 같은 재단 방식 · 같은 배치를 다시 보내�
     if (companyRoute(u)) return companyRoute(u);
     if (/\/designs\?/.test(u)) return json([{ id: 'D1', user_id: 'U1', title: '테스트 설계', company_id: HQ }]);
     if (/\/design_snapshots\?/.test(u)) {
-      const want = new URL(u).searchParams.get('content_hash');
+      // 같은 내용의 가장 새 판 — 처음 판(eq) 또는 단가를 다시 박은 판(like ~p*) (snapshots.js latestByContentQuery)
+      const want = new URL(u).searchParams.get('or');
       asked.push(want);
-      return json(want === `eq.${hash}` ? [{ id: 'S-OLD', rev: 3, content_hash: hash, cut_plan_payload: plan }] : []);
+      return json(want === `(content_hash.eq.${hash},content_hash.like.${hash}~p*)` ? [{ id: 'S-OLD', rev: 3, content_hash: hash, cut_plan_payload: plan }] : []);
     }
     throw new Error('unexpected fetch ' + u);
   };
   try {
     const { snapshot, reused } = await createSnapshot(ENV, { designId: 'D1', user: USER, body });
     assert.deepEqual([snapshot.id, reused, posted], ['S-OLD', true, 0]);
-    assert.ok(asked.includes(`eq.${hash}`), '재단 방식이 든 해시로 찾는다');
+    assert.ok(asked.some((q) => q && q.includes(`content_hash.eq.${hash},`)), '재단 방식이 든 해시로 찾는다');
   } finally {
     globalThis.fetch = original;
   }

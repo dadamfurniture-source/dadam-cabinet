@@ -140,3 +140,49 @@ test('summary 가 없으면 대조를 생략한다', () => {
   delete b.bom.summary;
   assert.doesNotThrow(() => crossCheckSummary(b.bom, deriveCounts(b.design, b.bom)));
 });
+
+// 2026-12-08 대표님 「① 추천 진행」 — 「단가 없음」 줄이 있던 판은 다시 보내면 지금 단가로 새 판
+import { shouldReprice, repricedHashOf, latestByContentQuery, pricingDigestOf, REPRICE_MARK } from '../src/snapshots.js';
+
+const quoteOf = (over = {}) => ({
+  total: 646690,
+  prices_used: { boards: [], hardware: [{ name: '걸레받이카바', unit_price: null }], edge: [] },
+  settings_used: { edgeRoll1T: 0 },
+  missing_prices: [{ kind: 'hardware', name: '걸레받이카바', qty: 1, unit: '개' }],
+  ...over,
+});
+
+test('단가 없음 줄이 있던 판 — 지금 단가로 셈한 값이 다르면 새 판', () => {
+  const old = quoteOf();
+  const fresh = quoteOf({ total: 650210, prices_used: { boards: [], hardware: [{ name: '걸레받이카바', unit_price: 1100 }], edge: [] }, settings_used: { edgeRoll1T: 29000 }, missing_prices: [] });
+  assert.equal(shouldReprice(old, fresh), true);
+});
+
+test('단가 없음 줄이 있던 판 — 지금 셈도 같으면 그 판 그대로', () => {
+  assert.equal(shouldReprice(quoteOf(), quoteOf()), false);
+});
+
+test('단가 없음 줄이 없던 판은 단가가 바뀌어도 그대로 (이미 나간 금액)', () => {
+  const old = quoteOf({ missing_prices: [] });
+  const fresh = quoteOf({ missing_prices: [], settings_used: { edgeRoll1T: 29000 } });
+  assert.equal(shouldReprice(old, fresh), false);
+  assert.equal(shouldReprice(quoteOf({ missing_prices: undefined }), fresh), false);
+  assert.equal(shouldReprice(null, fresh), false);
+});
+
+test('다시 박은 판의 해시 — 앞은 내용 해시 그대로, 같은 단가면 같은 해시', async () => {
+  const fresh = quoteOf({ missing_prices: [] });
+  const a = await repricedHashOf('abc123', fresh);
+  const b = await repricedHashOf('abc123', { ...fresh, total: 1 });
+  assert.ok(a.startsWith(`abc123${REPRICE_MARK}`));
+  assert.equal(a, b, '금액 칸이 아니라 단가 · 설정 · 단가 없는 줄로만 정한다');
+  assert.notEqual(a, await repricedHashOf('abc123', quoteOf()));
+  assert.equal(pricingDigestOf(fresh), pricingDigestOf({ ...fresh, total: 9 }));
+});
+
+test('같은 내용의 가장 새 판 찾기 — 처음 판과 다시 박은 판을 함께, rev 내림', () => {
+  const q = latestByContentQuery('d1', 'abc123');
+  assert.equal(q.design_id, 'eq.d1');
+  assert.equal(q.or, `(content_hash.eq.abc123,content_hash.like.abc123${REPRICE_MARK}*)`);
+  assert.equal(q.order, 'rev.desc');
+});
