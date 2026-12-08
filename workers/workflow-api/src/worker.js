@@ -174,6 +174,7 @@ import { listReworks, addRework, deleteRework, reworksForViewer } from './rework
 import { getFeedback, createFeedbackLink, openFeedback, answerFeedback } from './feedback.js';
 import { listCounterparties, createCounterparty, updateCounterparty } from './counterparties.js';
 import { listPayments, addPayment, updatePayment, deletePayment, updateCostDates, addCashBalance } from './payments.js';
+import { produceOnDeposit } from './deposit-produce.js';
 import { listSalesHistory, saveSalesHistory } from './sales-history.js';
 import { createOkr, updateOkr, deleteOkr } from './okrs.js';
 import {
@@ -1147,17 +1148,32 @@ async function handleGetOrder(request, env, { params, user }) {
 
 async function handleAddPayment(request, env, { params, user, ctx }) {
   const body = (await readJson(request)) || {};
-  const data = await addPayment(env, { orderId: params.orderId, user, body, idempotencyKey: request.headers.get('X-Idempotency-Key') });
+  const { first_deposit: firstDeposit, ...data } = await addPayment(env, { orderId: params.orderId, user, body, idempotencyKey: request.headers.get('X-Idempotency-Key') });
   if (!data.reused) await logPaid(env, ctx, user, params.orderId, data, null);
+  if (await startOnDeposit(env, ctx, user, params.orderId, firstDeposit)) data.production_started = true;
   return jsonResponse(request, env, { success: true, data }, data.reused ? 200 : 201);
 }
 
 async function handleUpdatePayment(request, env, { params, user, ctx }) {
   const body = (await readJson(request)) || {};
-  const data = await updatePayment(env, { orderId: params.orderId, paymentId: params.paymentId, user, body });
+  const { first_deposit: firstDeposit, ...data } = await updatePayment(env, { orderId: params.orderId, paymentId: params.paymentId, user, body });
   // 이번 고치기로 받은 날을 적었을 때만 (받은 날을 보낸 요청)
   if (body && typeof body.paid_on === 'string' && body.paid_on) await logPaid(env, ctx, user, params.orderId, data, params.paymentId);
+  if (await startOnDeposit(env, ctx, user, params.orderId, firstDeposit)) data.production_started = true;
   return jsonResponse(request, env, { success: true, data });
+}
+
+/**
+ * 계약금이 처음 들어왔다 — 스스로 생산하는 업체의 승인된 확인서 수주면 「생산 시작」과 같은 길로 생산 중으로 (src/deposit-produce.js,
+ * 2026-12-08 대표님). 옮겼으면 true — 응답의 production_started. 못 옮겨도 수금 저장은 그대로 성공이다.
+ * 일지에는 payload.by 'deposit' — 「일어난 일」이 「계약금이 들어와 생산을 시작했습니다」로 적는다 (누가 = 계약금을 적은 사람)
+ */
+function startOnDeposit(env, ctx, user, orderId, firstDeposit) {
+  return produceOnDeposit(env, {
+    orderId,
+    firstDeposit,
+    move: (patch) => changeOrder(env, ctx, user, orderId, patch, { by: 'deposit' }),
+  });
 }
 
 /** 프로젝트 일지 — 돈이 들어왔다 (단계만: 계약금 · 중도금 · 잔금. 금액은 적지 않는다) */
@@ -1259,38 +1275,50 @@ async function handleDeleteRework(request, env, { params, user }) {
 
 async function handleUpdateOrder(request, env, { params, user, ctx }) {
   const patch = (await readJson(request)) || {};
-  const { order, event, pending } = await updateOrder(env, { orderId: params.orderId, user, patch });
+  const { order, event, pending } = await changeOrder(env, ctx, user, params.orderId, patch);
+  if (pending) return jsonResponse(request, env, { success: true, data: event }, 202);
+  return jsonResponse(request, env, { success: true, data: order });
+}
+
+/**
+ * 수주 고치기 · 상태 바꾸기 + 그 뒤 일(승인 요청 알림 · 프로젝트 일지 · 다시 계획) — PATCH /orders/:id(「생산 시작」 단추 등)와
+ * 계약금 자동 생산 시작(startOnDeposit)이 함께 쓴다. → updateOrder 의 { order, event, pending }.
+ * logPayload — 상태가 바뀐 일지 줄의 payload 에 더할 칸 (계약금 자동 시작: { by: 'deposit' })
+ */
+async function changeOrder(env, ctx, user, orderId, patch, logPayload = null) {
+  const result = await updateOrder(env, { orderId, user, patch });
+  const { order, event, pending } = result;
   // 대표 승인이 필요한 바꾸기를 대표가 아닌 사람이 했다 — 요청만 남았고 수주는 그대로다. 대표들에게 앱 알림
   if (pending) {
     await afterResponse(ctx, notifyOrderRequest(env, event));
     await logAt(
       env,
       ctx,
-      { order: params.orderId },
+      { order: orderId },
       {
         actor: { id: user.id },
         type: 'order_requested',
-        subject: { type: 'order', id: params.orderId },
+        subject: { type: 'order', id: orderId },
         from: event && event.from_status,
         to: event && event.to_status,
         payload: event && event.kind ? { kind: event.kind } : {},
       }
     );
-    return jsonResponse(request, env, { success: true, data: event }, 202);
+    return result;
   }
   // 프로젝트 일지 — 수주 상태가 바뀌었다 (날짜 · 메모만 고친 것은 적지 않는다)
   if (event && event.to_status) {
     await logAt(
       env,
       ctx,
-      { order: params.orderId },
+      { order: orderId },
       {
         actor: { id: user.id },
         type: 'order_status',
-        subject: { type: 'order', id: params.orderId },
+        subject: { type: 'order', id: orderId },
         from: event.from_status,
         to: event.to_status,
-        payload: event.kind ? { kind: event.kind } : {},
+        payload: { ...(event.kind ? { kind: event.kind } : {}), ...(logPayload || {}) },
       }
     );
   }
@@ -1299,7 +1327,7 @@ async function handleUpdateOrder(request, env, { params, user, ctx }) {
     replanLater(env, ctx, user, `수주 취소 ${order && order.order_no ? order.order_no : ''}`.trim(), { companyId: order && order.company_id });
   }
   if (event && event.kind === 'revive') replanAfterRevive(env, ctx, user, order);
-  return jsonResponse(request, env, { success: true, data: order });
+  return result;
 }
 
 /** 되살리기(취소 → 접수)가 적용됐다 — 취소 때처럼 다시 계획한다 (본사 수주일 때만) */
