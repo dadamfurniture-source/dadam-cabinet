@@ -156,6 +156,11 @@ test('팩토리 A/S함 — 보이고 받기 · 끝을 한다 (보고는 메모 �
   // 보고 없이 끝낼 수 없다 (D9)
   const empty = await call(fake, `/company/as-requests/${id}/done`, F_STAFF, { method: 'POST', body: {} });
   assert.deepEqual([empty.status, empty.json.code], [422, 'report_required']);
+  // 메모만으로는 끝낼 수 없다 — 사진 한 장 이상 (2026-12-08 6차 리허설)
+  const noPhoto = await call(fake, `/company/as-requests/${id}/done`, F_STAFF, { method: 'POST', body: { note: '경첩 교체' } });
+  assert.deepEqual([noPhoto.status, noPhoto.json.code], [422, 'photo_required']);
+  assert.match(noPhoto.json.message, /A\/S 완료 보고에는 사진/);
+  assert.equal(fake.db.as_requests[0].state, 'received');
   const badPhoto = await call(fake, `/company/as-requests/${id}/done`, F_STAFF, { method: 'POST', body: { photo_paths: [`${F}/${OM}/${rid(5)}.jpg`] } });
   assert.equal(badPhoto.status, 422, '수주한 업체의 수주 경로만');
   const photo = `${M}/${OM}/${rid(6)}.jpg`;

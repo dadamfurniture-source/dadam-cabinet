@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import { clearHqCompanyCache } from '../src/supabase.js';
 import { clearAdminCache } from '../src/reports/admin.js';
 import { TRANSITIONS, ORDER_STATUS_LABELS, allowedMoves, isBackMove, transitionRule, cleanReason, statusPatch, statusClears } from '../src/order-events.js';
+import { kstDayOf } from '../src/order-balance.js';
 import { issueDocument } from '../src/documents.js';
 import { frozenCheckList } from '../src/work/check-items.js';
 import worker from '../src/worker.js';
@@ -116,8 +117,9 @@ function eventViolation(e) {
  * 가짜 DB — 수주 · 기록 · 설계 · 구성원 · 관리자.
  *   failEventInsert: 기록 쓰기가 실패한다 (수주를 되돌리는지 본다)
  */
-function fakeDb({ orders = [], events = [], failEventInsert = false, deposit = true, balanceDue = false } = {}) {
+function fakeDb({ orders = [], events = [], failEventInsert = false, deposit = true, balanceDue = false, installAt = null } = {}) {
   const db = {
+    installAt,
     orders: new Map(orders.map((o) => [o.id, { note: null, delivered_at: null, completed_at: null, ...o }])),
     events: events.map((e) => ({ ...e })),
     violations: [],
@@ -211,6 +213,9 @@ function fakeDb({ orders = [], events = [], failEventInsert = false, deposit = t
       }
       return json(hit.map((e) => ({ ...e })));
     }
+    // 설치 일정 — installAt 이 있으면 그 설계의 설치 일정 하나 (잔금 줄의 받기로 한 날)
+    if (table === 'design_schedules' && method === 'GET' && db.installAt && q.get('type') === 'eq.installation')
+      return json([{ scheduled_at: db.installAt }]);
     // 다시 계획하기(생산 계획 · 제안 · 보관함) — 읽으면 비어 있고, 쓰기는 받은 그대로
     if (/^production_/.test(table) || ['company_settings', 'work_reports', 'design_snapshots', 'design_schedules'].includes(table)) {
       if (method === 'POST') {
@@ -714,6 +719,18 @@ test('잔금이 남은 수주는 완료로 안 바뀐다 — 409 balance_due · 
   assert.match(r2.body.message, /받은 돈과 잔금을 적은 뒤/);
   assert.equal(old.payments.length, 0);
   assert.equal(old.order('O1').status, 'delivered');
+});
+
+test('저절로 만든 잔금 줄의 받기로 한 날 = 설치일(KST), 설치 일정이 없으면 오늘 (2026-12-08 6차 리허설)', async () => {
+  // 설치 2026-12-10 01:00 KST (= 12-09 16:00 UTC) — UTC 날짜가 아니라 KST 날짜
+  const db = fakeDb({ orders: [partnerOrder('delivered')], balanceDue: true, installAt: '2026-12-09T16:00:00Z' });
+  db.payments.push({ order_id: 'O1', stage: 'deposit', amount: 500000, paid_on: '2026-10-01' });
+  const r = await patchOrder(db, P_STAFF, { status: 'completed' });
+  assert.equal(r.body.code, 'balance_due');
+  assert.deepEqual([db.payments[1].stage, db.payments[1].due_on], ['balance', '2026-12-10']);
+  assert.equal(kstDayOf('2026-12-09T14:59:59Z'), '2026-12-09');
+  assert.equal(kstDayOf('bad'), null);
+  assert.equal(kstDayOf(null), null);
 });
 
 test('날짜 — 배송에서 생산 중으로 돌아가면 배송일을 지운다 (보낸 날짜보다 앞선다)', async () => {

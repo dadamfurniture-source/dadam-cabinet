@@ -467,7 +467,12 @@ function asFactory({ orderNo } = {}) {
  * 업체 대표 · 실장(과 담당자)에게 — 고객이 앱에서 설치 날을 바꿔 달라고 했다 (0082). 날짜 · 이름 · 글은 싣지 않는다.
  * { factory: true } 면 받은 팩토리에게 (0097 — 설치 날은 영업 사원이 다시 정한다. 팩토리는 제작 의뢰함에서 본다)
  */
-function installChange({ factory } = {}) {
+function installChange({ factory, confirmed } = {}) {
+  // 고객이 「이 날 좋아요」를 눌렀다 (2026-12-08 대표님 — 6차 리허설 「알림함 + 앱 푸시」). 「바꿔 주세요」는 12-07 에 없앴다
+  if (confirmed === true)
+    return factory === true
+      ? { title: '고객 설치 날 확인', body: '고객이 설치 날을 확인했습니다. 제작 의뢰함에서 확인해 주세요.', url: FACTORY_REQUESTS_URL }
+      : { title: '고객 설치 날 확인', body: '고객이 설치 날을 확인했습니다.', url: COMPANY_INSTALL_URL };
   if (factory === true)
     return {
       title: '설치 날 변경 요청',

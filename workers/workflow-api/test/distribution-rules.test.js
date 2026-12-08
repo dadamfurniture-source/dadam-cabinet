@@ -121,6 +121,28 @@ test('위치 — 같은 시/군/구 15 · 같은 시/도 10 · 그 밖 5 (상수
   });
 });
 
+test('위치 — 글자가 조금 달라도 같은 곳 (대구 = 대구광역시 · 띄어쓰기 · 앞에 띄어 쓴 시 · 도) — 2026-12-08 6차 리허설 F06', () => {
+  const daegu = { sido: '대구광역시', gugun: '북구' };
+  for (const c of [
+    { sido: '대구', gugun: '북구' },
+    { sido: '대구시', gugun: ' 북구 ' },
+    { sido: '대구 광역시', gugun: '대구 북구' },
+    { sido: '대구광역시', gugun: '대구광역시 북구' },
+  ])
+    assert.deepEqual(R.locationScore(consult(daegu), company('a', c)), { sum: 15, why: 'same_gugun' }, JSON.stringify(c));
+  assert.deepEqual(R.locationScore(consult(daegu), company('a', { sido: '대구', gugun: '수성구' })), { sum: 10, why: 'same_sido' });
+  assert.deepEqual(R.locationScore(consult(daegu), company('a', { sido: '경북', gugun: '북구' })), { sum: 5, why: 'other' });
+  assert.deepEqual(R.locationScore(consult(daegu), company('a', { sido: '', gugun: '' })), { sum: 5, why: 'other' });
+  // 띄어 쓰지 않은 짧은 이름은 떼지 않는다 — 부산 「부산진구」 · 경기 「광주시」
+  assert.equal(R.gugunKey('부산진구', '부산광역시'), '부산진구');
+  assert.equal(R.gugunKey('광주시', '경기도'), '광주시');
+  assert.equal(R.gugunKey('경기 광주시', '경기도'), '광주시');
+  assert.equal(R.sidoKey('경상북도'), '경북');
+  assert.equal(R.sidoKey('강원특별자치도'), R.sidoKey('강원도'));
+  assert.equal(R.sameRegion({ sido: '서울', gugun: '강남구' }, { sido: '서울특별시', gugun: '강남구' }), true);
+  assert.equal(R.sameRegion({ sido: '서울', gugun: '' }, { sido: '서울특별시', gugun: '' }), false);
+});
+
 test('고객 가격대 — 같음 5 · 한 칸 1.7 · 그 밖 0, 모름 · 빈 값이면 모든 업체 2.5', () => {
   assert.equal(R.customerPriceTier(consult({ wanted_price_tier: 'mid' })), 'mid');
   assert.equal(R.customerPriceTier(consult({ wanted_price_tier: 'unknown' })), null);

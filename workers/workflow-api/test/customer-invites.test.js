@@ -236,12 +236,20 @@ test('고객의 설치 날 — 「이 날 좋아요」는 확인 표시를 고�
   assert.deepEqual([!!s().customer_confirmed_at, s().customer_confirmed_by], [true, ME]);
   const ev = fake.db.project_events.find((e) => e.type === 'schedule_confirmed');
   assert.deepEqual([ev.actor_kind, ev.payload && ev.payload.type], ['customer', 'installation']);
+  // 업체 대표 · 실장 · 담당자에게 알림함 + 앱 푸시 — 「고객이 설치 날을 확인했습니다」 (2026-12-08 6차 리허설)
+  const sent = () => fake.db.notification_outbox.filter((n) => n.kind === 'install_change');
+  const n0 = sent().length;
+  assert.ok(n0 > 0, '확인 알림이 간다');
+  assert.ok(sent().every((n) => n.title === '고객 설치 날 확인' && /확인했습니다/.test(n.body)), JSON.stringify(sent()));
+  // 같은 날을 다시 눌러도 한 번만
+  await call(fake, `/me/schedules/${S1}/confirm`, ME, { method: 'POST' });
+  assert.equal(sent().length, n0);
 
   // 예전 화면이 보내도 — 아무것도 쓰지 않고 알리지 않는다
   const ch = await call(fake, `/me/schedules/${S1}/change`, ME, { method: 'POST', body: { note: '오후 2시 뒤로 바꿔 주세요' } });
   assert.deepEqual([ch.status, ch.json.code], [422, 'change_by_contact']);
   assert.deepEqual([s().customer_change_requested_at || null, !!s().customer_confirmed_at], [null, true]);
-  assert.equal(fake.db.notification_outbox.filter((n) => n.kind === 'install_change').length, 0);
+  assert.equal(sent().length, n0);
   assert.ok(!events(fake).includes('install_change_requested'));
 });
 

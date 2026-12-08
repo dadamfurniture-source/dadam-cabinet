@@ -80,9 +80,7 @@ export function serviceRegions(settings, company) {
 
 function regionOk(consult, settings, company) {
   if (!consult || !consult.sido || !consult.gugun) return false;
-  return serviceRegions(settings, company).some(
-    (r) => r.sido === consult.sido && r.gugun === consult.gugun
-  );
+  return serviceRegions(settings, company).some((r) => R.sameRegion(r, consult));
 }
 
 function itemOk(items, settings) {

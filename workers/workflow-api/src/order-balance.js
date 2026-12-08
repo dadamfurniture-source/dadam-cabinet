@@ -4,7 +4,7 @@
  *  12-05 길 B F29 — 팩토리 「설치 완료」가 잔금 221만 원이 남은 영업 사원 수주를 저절로 「완료」로 바꿨다).
  *
  *   남은 돈 = 계약금액 − 받은 돈 (수금 일정이 있으면 받은 날이 적힌 줄의 합, 없으면 수주의 수금액 칸)
- *   일정 없는 돈 = 남은 돈 − 아직 안 받은 일정 줄의 합 → 0 보다 크면 그만큼 잔금 줄(받기로 한 날 = 오늘)을 넣는다
+ *   일정 없는 돈 = 남은 돈 − 아직 안 받은 일정 줄의 합 → 0 보다 크면 그만큼 잔금 줄(받기로 한 날 = 설치일, 없으면 오늘)을 넣는다
  *   계약금액이 없거나(0) 다 받았으면 막지 않는다.
  *   수금 일정이 하나도 없는데 수금액 칸에 받은 돈이 있는 옛 수주는 일정을 만들지 않고 막기만 한다 — 잔금 줄 하나만 넣으면
  *   수금액이 그 줄(받은 날)의 합으로 맞춰지며(payments.js syncReceived) 앞서 받은 돈이 사라진다. 받은 날을 모르는 줄을 지어내지 않는다.
@@ -44,16 +44,50 @@ export async function balanceDueOf(env, orderId) {
   return balanceOfRows(order, rows);
 }
 
-/** 일정 없는 남은 돈만큼 잔금 줄을 넣는다 (서비스 키 — 팩토리 사람이 맞출 때도). 넣었으면 그 금액, 아니면 0 */
+/** 시각 → KST 날짜 'YYYY-MM-DD' (순수). 못 읽으면 null */
+export function kstDayOf(at) {
+  const ms = typeof at === 'string' && at ? Date.parse(at) : NaN;
+  return Number.isFinite(ms) ? kstToday(ms) : null;
+}
+
+/**
+ * 그 수주 설계의 설치일 (KST 날짜) — 취소하지 않은 설치 일정 가운데 가장 늦은 것. 없거나 못 읽으면 null.
+ * 저절로 만든 잔금 줄의 받기로 한 날 기본값 (2026-12-08 대표님 — 6차 리허설 「기본값은 설치일, 따로 고칠 수 있게」)
+ */
+export async function installDayOfOrder(env, orderId) {
+  try {
+    const order = await selectOne(env, 'orders', { id: `eq.${orderId}`, select: 'id,design_id' });
+    if (!order || !order.design_id) return null;
+    const rows =
+      (await selectMany(env, 'design_schedules', {
+        design_id: `eq.${order.design_id}`,
+        type: 'eq.installation',
+        status: 'neq.cancelled',
+        select: 'scheduled_at',
+        order: 'scheduled_at.desc',
+        limit: '1',
+      })) || [];
+    return rows.length ? kstDayOf(rows[0].scheduled_at) : null;
+  } catch (e) {
+    if (!isMissingRelation(e)) console.warn('[order-balance] 설치일 읽기 실패:', e && (e.code || e.message));
+    return null;
+  }
+}
+
+/**
+ * 일정 없는 남은 돈만큼 잔금 줄을 넣는다 (서비스 키 — 팩토리 사람이 맞출 때도). 넣었으면 그 금액, 아니면 0.
+ * 받기로 한 날 = 설치일, 설치 일정이 없으면 오늘. 영업 사원은 수금 칸에서 날짜를 고칠 수 있다 (payments.js PATCH)
+ */
 export async function ensureBalanceSchedule(env, orderId, balance, user, nowMs = Date.now()) {
   const amount = balance && balance.unscheduled > 0 ? Math.round(balance.unscheduled) : 0;
   if (!amount) return 0;
+  const due = (await installDayOfOrder(env, orderId)) || kstToday(nowMs);
   try {
     await insertOne(env, 'order_payments', {
       order_id: orderId,
       stage: 'balance',
       amount,
-      due_on: kstToday(nowMs),
+      due_on: due,
       memo: '완료 전 남은 돈 — 저절로 만든 잔금 일정',
       created_by: (user && user.id) || null,
     });

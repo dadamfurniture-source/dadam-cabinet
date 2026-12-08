@@ -16,6 +16,7 @@
  *     POST /company/as-requests/:id/photo           A/S 완료 보고 사진 한 장 (본문 = JPEG · PNG) → { photo_path } — 받은 접수만
  *     POST /company/as-requests/:id/done            { note?, photo_paths? } | { report_id } 끝 — A/S 완료 보고와 함께 끝난다
  *       (2026-12-07 대표님 — 5차 리허설 D9 「보고와 함께」): 메모나 사진이 하나는 있어야 한다(없으면 422 report_required).
+ *       사진은 한 장 이상이어야 한다(없으면 422 photo_required — 2026-12-08 대표님 6차 리허설).
  *       서버가 그 수주의 「A/S 완료」 보고 줄을 만들고 done_report_id 로 잇는다 — 만든 팩토리가 처리한 A/S 도 같은 길
  *       (보고는 수주한 업체의 수주에, 쓴 팩토리 표시). 예전 화면처럼 먼저 올린 보고(report_id)를 이어도 된다 (그 업체 수주만).
  *       고객 「A/S 접수」에 그 보고(메모 · 사진)가 보인다.
@@ -41,7 +42,7 @@ import { isMissingRelation } from './work-order-data.js';
 import { uploadObject, createSignedUrls } from './storage.js';
 import { readBodyCapped } from './ledger/documents.js';
 import { sniffImage, PHOTO_MAX_BYTES, PHOTO_MAX_EDGE, PHOTO_MAX_PIXELS } from './ledger/checks.js';
-import { REPORT_BUCKET, storeReportPhoto } from './order-reports.js';
+import { AS_PHOTOS_MIN, REPORT_BUCKET, photosMinError, storeReportPhoto } from './order-reports.js';
 import { assertUuid } from './work/validate.js';
 import { enqueueNotification, notifyRoles } from './push/outbox.js';
 import { notifyCustomer } from './push/customer-hooks.js';
@@ -508,6 +509,8 @@ export function asReportOf(body, order) {
   const photos = [...new Set(raw.map(String))];
   if (photos.some((p) => !re.test(p))) throw new ValidationError('이 A/S 에 올린 사진만 붙일 수 있습니다', { field: 'photo_paths' });
   if (!note && !photos.length) throw reportRequired();
+  // 사진 한 장 이상 (2026-12-08 대표님 — 6차 리허설 「A/S 완료 보고도 사진 1장 이상」)
+  if (photos.length < AS_PHOTOS_MIN) throw photosMinError('photo_paths', 'as_done');
   return { note, photos };
 }
 

@@ -462,12 +462,16 @@ test('설치 날 — 이 날 좋아요, 「바꿔 주세요」는 없앴다(422)
   assert.equal(s1().customer_confirmed_by, null);
   assert.equal(events(fake, 'schedule_confirmed').length, 1);
   assert.equal(events(fake, 'schedule_confirmed')[0].actor_kind, 'customer');
+  // 업체에 「고객이 설치 날을 확인했습니다」 알림 (2026-12-08 6차 리허설)
+  const n0 = outbox(fake, 'install_change').length;
+  assert.ok(n0 > 0);
+  assert.ok(outbox(fake, 'install_change').every((n) => n.title === '고객 설치 날 확인'));
 
   // 「바꿔 주세요」 — 없앴다 (2026-12-07 리허설 F32 · F41). 확인 표시 · 알림 · 일지 그대로
   const ch = await call(fake, 'POST', `/public/project/install/${S1}/change`, null, { token, note: '다음 주로' });
   assert.deepEqual([ch.status, ch.json.code], [422, 'change_by_contact']);
   assert.ok(s1().customer_confirmed_at);
-  assert.equal(outbox(fake, 'install_change').length, 0);
+  assert.equal(outbox(fake, 'install_change').length, n0);
   assert.equal(events(fake, 'install_change_requested').length, 0);
 
   // 끝난 일정은 409 not_open

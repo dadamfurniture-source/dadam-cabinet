@@ -3,7 +3,8 @@
  * 2026-11-23 대표님 「프로젝트 한 길」 뒤 공정 3차).
  *
  *   POST /me/schedules/:id/confirm   「이 날 좋아요」 — 고객 확인 표시를 고객이 직접 (업체 화면의 「고객 확인」이 저절로 켜진다).
- *                                    변경 요청이 있었으면 지운다.
+ *                                    변경 요청이 있었으면 지운다. 업체 대표 · 실장 · 담당자와 받은 팩토리 대표 · 실장에게
+ *                                    알림함 + 앱 푸시 install_change { confirmed } (2026-12-08 대표님 — 6차 리허설).
  *   POST /me/schedules/:id/change    { note? } 「바꿔 주세요」 — 요청만 남긴다. 날짜는 업체가 고친다
  *                                    (날짜가 바뀌면 생산 계획 · 작업자 일정이 같이 움직이므로). 고객 확인 표시는 지운다.
  *                                    업체 대표 · 실장(과 그 프로젝트 담당자)에게 앱 알림 install_change (날짜 · 이름 · 글은 싣지 않는다).
@@ -119,7 +120,37 @@ export async function confirmInstall(env, ctx, { schedule, design, project, by =
     subject: { type: 'schedule', id: schedule.id },
     payload: { type: 'installation' },
   });
+  // 업체 대표 · 실장 · 담당자와 받은 팩토리 대표 · 실장에게 알림함 + 앱 푸시 (2026-12-08 대표님 — 6차 리허설).
+  // 알림 종류는 install_change { confirmed } — 날짜 · 이름은 싣지 않는다
+  await notifyInstall(env, ctx, { schedule, design, project, params: { confirmed: true }, suffix: `confirm:${schedule.scheduled_at || now}` });
   return view(row || {}, schedule);
+}
+
+/** 설치 날 알림 — 업체(대표 · 실장 · 담당자) + 그 설계의 수주를 받은 팩토리(대표 · 실장). 던지지 않는다 */
+async function notifyInstall(env, ctx, { schedule, design, project, params, suffix }) {
+  const wait = (p) => (ctx && typeof ctx.waitUntil === 'function' ? ctx.waitUntil(p) : p);
+  const msg = buildMessage('install_change', params);
+  if (msg)
+    await wait(
+      notifyRoles(env, {
+        companyId: design.company_id,
+        roles: ['owner', 'manager'],
+        userIds: project.assignee_id ? [project.assignee_id] : [],
+        kind: 'install_change',
+        ...msg,
+        refId: schedule.id,
+        dedupeSuffix: suffix,
+      }).catch((e) => console.error('install_change notify failed:', e && e.message))
+    );
+  await wait(
+    notifyFactoryOfDesign(env, {
+      designId: design.id,
+      kind: 'install_change',
+      params: { ...params, factory: true },
+      refId: schedule.id,
+      dedupeSuffix: `factory:${suffix}`,
+    })
+  );
 }
 
 /** POST /me/schedules/:id/change */
@@ -167,29 +198,7 @@ export async function requestInstallChange(env, ctx, { schedule, design, project
     type: 'install_change_requested',
     subject: { type: 'schedule', id: schedule.id },
   });
-  const msg = buildMessage('install_change', {});
-  if (msg) {
-    const send = notifyRoles(env, {
-      companyId: design.company_id,
-      roles: ['owner', 'manager'],
-      userIds: project.assignee_id ? [project.assignee_id] : [],
-      kind: 'install_change',
-      ...msg,
-      refId: schedule.id,
-      dedupeSuffix: at,
-    }).catch((e) => console.error('install_change notify failed:', e && e.message));
-    if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(send);
-    else await send;
-  }
-  // 그 설계의 수주를 받은 팩토리가 있으면 그 대표 · 실장에게도 (DB 0097 — 설치는 팩토리가 한다. 날짜는 영업 사원이 다시 정한다)
-  const toFactory = notifyFactoryOfDesign(env, {
-    designId: design.id,
-    kind: 'install_change',
-    params: { factory: true },
-    refId: schedule.id,
-    dedupeSuffix: `factory:${at}`,
-  });
-  if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(toFactory);
-  else await toFactory;
+  // 업체와 받은 팩토리에게 (DB 0097 — 설치는 팩토리가 한다. 날짜는 영업 사원이 다시 정한다)
+  await notifyInstall(env, ctx, { schedule, design, project, params: {}, suffix: at });
   return view(row || {}, schedule);
 }
