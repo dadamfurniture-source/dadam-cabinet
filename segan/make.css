@@ -1497,8 +1497,10 @@
    움직임은 house-map.js 가 transform 으로만 (SeganMotion 스프링) — 여기는 멈춘 모습만 적는다 */
 .mk--map .mk-steps,
 .mk--map .mk-drop--photo,
-.mk--map .mk-fit {
-  display: none;
+.mk--map .mk-fit,
+.mk--map .mk-shot--main,
+.mk--map .mk-progress {
+  display: none; /* 결과 · 진행은 맵 가운데 원에 (판 3 ①) — 아래 큰 사진 · 진행 막대는 뺀다 */
 }
 
 .sm {
@@ -1544,15 +1546,14 @@
 
 .sm-stage {
   position: relative;
-  height: min(88vw, 400px);
+  height: min(88vw, 400px); /* house-map.js 가 칸 폭에 맞춰 다시 적는다 (최대 620) */
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
   overflow: hidden;
 }
 
-.sm-lines,
-.sm-prog {
+.sm-lines {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -1572,18 +1573,86 @@
   stroke-width: 1;
 }
 
-.sm-prog circle {
+/* 만드는 중 — 원 둘레를 도는 연한 선 (transform 만) */
+.sm-orbit {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 4;
+  overflow: visible;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s;
+}
+
+.sm-orbit.is-on {
+  opacity: 1;
+}
+
+.sm-orbit-ring {
   fill: none;
-  stroke: var(--v5-tan);
-  stroke-width: 2;
-  transform-box: fill-box;
-  transform-origin: center;
-  transform: rotate(-90deg);
+  stroke: var(--v5-line);
+  stroke-width: 1;
+}
+
+.sm-orbit-spin {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+  animation: sm-spin 2.4s linear infinite;
+}
+
+.sm-orbit-arc {
+  fill: none;
+  stroke: url(#smFade);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+@keyframes sm-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sm-live {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 2px;
+  font-size: 13px;
+  font-weight: 300;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+
+.sm-live b {
+  font-family: var(--v5-display);
+  font-size: 30px;
+  font-weight: 300;
+  font-variant-numeric: tabular-nums;
+}
+
+.sm-node.is-busy .sm-live {
+  opacity: 1;
+}
+
+.sm-node.is-busy .sm-empty {
   opacity: 0;
 }
 
-.sm-prog.is-on circle {
-  opacity: 1;
+.sm-node.is-busy .sm-disc img {
+  opacity: 0.35;
+  filter: blur(2px);
+}
+
+.sm-zoom {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: var(--v5-photo);
 }
 
 .sm-node {
@@ -1672,6 +1741,12 @@
   display: none;
 }
 
+.sm-node.is-up .sm-label {
+  top: auto;
+  bottom: 100%;
+  margin: 0 0 5px;
+}
+
 .sm-head {
   display: flex;
   align-items: baseline;
@@ -1750,5 +1825,8 @@
 @media (prefers-reduced-motion: reduce) {
   .sm-disc {
     transition: none;
+  }
+  .sm-orbit-spin {
+    animation: none;
   }
 }

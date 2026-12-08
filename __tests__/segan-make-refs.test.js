@@ -4,7 +4,7 @@
  * SEGAN 만들기 — ③ 참고 사진 (segan/make.html + segan/make.js, 고르기 창은 segan/shell.js SeganShell.sheet).
  *
  *   - 「참고 사진 고르기」 → 시트 두 칸: 시공사례(collection_posts — AI 연출컷 빼고 · 품목으로 거름 + AI 연출 사진) ·
- *     테마(theme_images — approved · is_active). 최대 5장(워커 MAX_REFS), 장수 · 고른 차례 번호
+ *     좋아요(RPC collection_my_likes — 내가 ♡ 를 누른 시공사례, 2026-12-08 테마 칸을 바꿈). 최대 5장(워커 MAX_REFS), 장수 · 고른 차례 번호
  *   - 고른 사진은 단계 화면에 작은 그림 + 「빼기」, 이 기기에는 id · 주소 · 이름만 담는다 (그림 자료 없음)
  *   - 뒤로 가기는 시트만 닫는다 (단계 · 주소 그대로)
  *   - ?ref=<시공사례 id> · ?refs=a,b 로 열면 미리 담고 주소에서 뗀다
@@ -29,11 +29,12 @@ const POST = (n, over = {}) => ({
   source: 'upload',
   ...over,
 });
-const THEME = (n, over = {}) => ({
-  id: uid(n),
-  theme: 'flower',
-  thumb_path: `${uid(n)}/thumb.jpg`,
-  note: n === 7 ? '봄 꽃 색' : null,
+const LIKE = (n, over = {}) => ({
+  post_id: uid(n),
+  liked_at: '2026-12-0' + n + 'T00:00:00Z',
+  image_url: `${SUPA}/storage/v1/object/public/collection/l${n}.jpg`,
+  place_label: n === 7 ? '대구 수성 · 주방' : null,
+  door_color: '오크',
   ...over,
 });
 const POSTS = [
@@ -42,7 +43,12 @@ const POSTS = [
   POST(3, { source: 'ai_render' }), // 서버가 걸러야 하지만 와도 뺀다
   { id: 'not-a-uuid', image_url: `${SUPA}/x.jpg`, source: 'upload', category: 'kitchen' },
 ];
-const THEMES = [THEME(7), THEME(8, { theme: 'nature' }), THEME(9, { thumb_path: null })];
+const LIKES = [
+  LIKE(7),
+  LIKE(8),
+  LIKE(9, { image_url: 'javascript:alert(1)' }),
+  LIKE(6, { post_id: 'x' }),
+];
 
 /** 고른 값마다 [표, 거름] 을 남기는 가짜 Supabase — 어떤 사슬도 끝에서 { data, error } 로 풀린다 */
 function fakeClient(opts, calls) {
@@ -52,11 +58,17 @@ function fakeClient(opts, calls) {
     collection_posts: opts.postsError
       ? { data: null, error: { message: 'down' } }
       : { data: opts.posts || POSTS, error: null },
-    theme_images: { data: opts.themes || THEMES, error: null },
   };
   return {
     auth: { getSession: async () => ({ data: { session: opts.session || null } }) },
-    rpc: async () => ({ data: [{ scope: 'personal', balance: 1000, usable: true }], error: null }),
+    rpc: async (name, args) => {
+      calls.push({ rpc: name, args });
+      if (name === 'collection_my_likes')
+        return opts.likesError
+          ? { data: null, error: { message: 'down' } }
+          : { data: opts.likes || LIKES, error: null };
+      return { data: [{ scope: 'personal', balance: 1000, usable: true }], error: null };
+    },
     from(table) {
       const q = { table, ops: [] };
       calls.push(q);
@@ -88,7 +100,7 @@ function fakeClient(opts, calls) {
   };
 }
 
-/** index.html 을 올리고 공용 테마 이름(js/reference-images.js) · 셸 · make.js 를 차례로 돌린다 */
+/** index.html 을 올리고 셸 · make.js 를 차례로 돌린다 */
 async function load(options = {}) {
   const opts = { session: null, draft: null, url: '/segan/', ...options };
   const doc = new DOMParser().parseFromString(read('segan/make.html'), 'text/html');
@@ -104,7 +116,7 @@ async function load(options = {}) {
   window.fetch = jest.fn(async (url) => {
     throw new Error('예상하지 못한 요청: ' + url);
   });
-  for (const f of ['js/reference-images.js', 'segan/shell.js', 'segan/make.js']) (0, eval)(read(f));
+  for (const f of ['segan/shell.js', 'segan/make.js']) (0, eval)(read(f));
   const M = window.SeganMake;
   M.go = jest.fn();
   M.readImage = jest.fn(async (file) => ({ ...PHOTO, name: file.name }));
@@ -138,7 +150,6 @@ const pressedIds = () =>
     .map((t) => t.getAttribute('data-ref'));
 const inSheet = (sel) => sheet().querySelector(sel);
 const tab = (name) => inSheet(`[data-reftab="${name}"]`);
-const statics = (n) => n.map((s) => 's:' + s);
 
 async function choose(name = 'kitchen.jpg') {
   const input = $('mkAlbumInput');
@@ -192,8 +203,9 @@ describe('③ 참고 사진 단계', () => {
     // 참고 사진을 쓰지 않는다는 옛 안내는 없다 · 어떻게 쓰는지 적는다
     const text = document.querySelector('[data-step="refs"]').textContent;
     expect(text).toMatch(/최대 5장/);
-    expect(text).toMatch(/시공사례 사진은 도어 색 · 마감 · 분위기를 참고/);
-    expect(text).toMatch(/테마 사진은 색감만 빌려 추천안 한 장/);
+    expect(text).toMatch(/도어 색 · 마감 · 분위기를 참고/);
+    expect(text).toMatch(/좋아요 칸에는 시공사례에서 ♡ 를 누른 사진/);
+    expect(text).not.toMatch(/테마/);
     expect(read('segan/make.js')).not.toMatch(/참고 이미지 · 상세 요청은 앱에서 뺐다/);
   });
 
@@ -206,14 +218,16 @@ describe('③ 참고 사진 단계', () => {
   });
 });
 
-describe('고르기 창 — 시공사례 · 테마, 최대 5장', () => {
+describe('고르기 창 — 시공사례 · 좋아요, 최대 5장', () => {
   test('시공사례 칸(기본) — collection_posts 최신순 · AI 연출컷 빼고 · 고른 품목(싱크대 → kitchen) + AI 연출 사진', async () => {
     const { M, calls } = await toRefs();
     await openPicker(M);
     expect(sheet()).not.toBeNull();
     expect(sheet().querySelector('.sg-sheet-title').textContent).toBe('참고 사진 고르기');
     expect(tab('case').getAttribute('aria-selected')).toBe('true');
-    expect(tab('theme').getAttribute('aria-selected')).toBe('false');
+    expect(tab('like').getAttribute('aria-selected')).toBe('false');
+    expect(tab('like').textContent).toBe('좋아요');
+    expect(tab('theme')).toBeNull();
     const q = calls.find((c) => c.table === 'collection_posts');
     expect(q.ops).toEqual([
       ['select', 'id, image_url, region, category, source'],
@@ -268,31 +282,50 @@ describe('고르기 창 — 시공사례 · 테마, 최대 5장', () => {
     expect(calls.filter((c) => c.table === 'collection_posts')).toHaveLength(2);
   });
 
-  test('테마 칸 — theme_images (approved · is_active) 썸네일 공개 주소 · 테마 이름(공용 파일)', async () => {
-    const { M, calls } = await toRefs();
+  test('좋아요 칸 — collection_my_likes(로그인한 사람) · 좋아한 때 최신순 · 이상한 줄은 뺀다', async () => {
+    const { M, calls } = await toRefs({ session: SESSION });
     await openPicker(M);
-    tab('theme').click();
+    tab('like').click();
     await M.picking;
-    await until(() => tiles().length && tileIds()[0].startsWith('t:'));
-    expect(tab('theme').getAttribute('aria-selected')).toBe('true');
-    const q = calls.find((c) => c.table === 'theme_images');
-    expect(q.ops).toEqual([
-      ['select', 'id, theme, thumb_path, note'],
-      ['eq', 'status', 'approved'],
-      ['eq', 'is_active', true],
-      ['order', 'created_at', { ascending: false }],
-      ['limit', 300],
-    ]);
-    expect(tileIds()).toEqual(['t:' + uid(7), 't:' + uid(8)]); // 썸네일 없는 줄은 뺀다
-    expect(tiles().map((t) => t.textContent)).toEqual(['꽃', '자연']);
+    await until(() => tiles().length && tileIds()[0] === 'c:' + uid(7));
+    expect(tab('like').getAttribute('aria-selected')).toBe('true');
+    expect(calls.find((c) => c.rpc === 'collection_my_likes').args).toEqual({ p_limit: 100 });
+    expect(calls.some((c) => c.table === 'theme_images')).toBe(false);
+    expect(tileIds()).toEqual(['c:' + uid(7), 'c:' + uid(8)]);
+    expect(tiles().map((t) => t.textContent)).toEqual(['대구 수성 · 주방', '오크']);
     expect(tiles()[0].querySelector('.mk-pick-img').getAttribute('style')).toContain(
-      `${SUPA}/storage/v1/object/public/theme-images/${uid(7)}/thumb.jpg`
+      `${SUPA}/storage/v1/object/public/collection/l7.jpg`
     );
-    expect(inSheet('[data-pick-about]').textContent).toMatch(/색감만 빌려 추천안 한 장/);
+    expect(inSheet('[data-pick-about]').textContent).toMatch(/♡ 를 누른 사진/);
+  });
+
+  test('좋아요 칸 — 로그인 전에는 부르지 않고 안내, 비었으면 시공사례에서 ♡ 안내, 못 읽으면 다시 읽기 안내', async () => {
+    let r = await toRefs();
+    await openPicker(r.M);
+    tab('like').click();
+    await r.M.picking;
+    await until(() => /로그인하면 좋아요한 사진/.test(sheet().textContent));
+    expect(r.calls.some((c) => c.rpc === 'collection_my_likes')).toBe(false);
+    sheet().querySelector('.sg-sheet-x').click();
+    await settled();
+
+    r = await toRefs({ session: SESSION, likes: [] });
+    await openPicker(r.M);
+    tab('like').click();
+    await r.M.picking;
+    await until(() => /아직 좋아요한 사진이 없습니다/.test(sheet().textContent));
+    sheet().querySelector('.sg-sheet-x').click();
+    await settled();
+
+    r = await toRefs({ session: SESSION, likesError: true });
+    await openPicker(r.M);
+    tab('like').click();
+    await r.M.picking;
+    await until(() => /좋아요 사진을 불러오지 못했습니다/.test(sheet().textContent));
   });
 
   test('최대 5장 — 장수 · 고른 차례 번호, 여섯째는 안내만, 누르면 빠진다 (그림판은 다시 그리지 않는다)', async () => {
-    const { M } = await toRefs();
+    const { M } = await toRefs({ session: SESSION });
     await openPicker(M);
     const grid = inSheet('[data-pick-grid]');
     const first = tiles()[0];
@@ -316,22 +349,22 @@ describe('고르기 창 — 시공사례 · 테마, 최대 5장', () => {
     expect(M.state.refs.map((r) => r.id).slice(-1)).toEqual([tileIds()[5]]);
     expect(inSheet('[data-pick-grid]')).toBe(grid);
     expect(tiles()[0]).toBe(first);
-    // 시공사례 + 테마 섞어서도 5장까지
-    tab('theme').click();
+    // 시공사례 + 좋아요 섞어서도 5장까지
+    tab('like').click();
     await M.picking;
-    await until(() => tileIds()[0] && tileIds()[0].startsWith('t:'));
+    await until(() => tileIds()[0] === 'c:' + uid(7));
     tiles()[0].click();
     expect(M.state.refs).toHaveLength(5);
     expect(inSheet('[data-pick-msg]').textContent).toBe('최대 5장까지 고를 수 있습니다');
   });
 
-  test('완료 → 단계 화면에 작은 그림 · 「빼기」, 이 기기에는 id · 주소 · 이름만 (테마는 설명까지)', async () => {
-    const { M } = await toRefs();
+  test('완료 → 단계 화면에 작은 그림 · 「빼기」, 이 기기에는 id · 주소 · 이름만 (좋아요도 시공사례로)', async () => {
+    const { M } = await toRefs({ session: SESSION });
     await openPicker(M);
     tiles()[0].click();
-    tab('theme').click();
+    tab('like').click();
     await M.picking;
-    await until(() => tileIds()[0] && tileIds()[0].startsWith('t:'));
+    await until(() => tileIds()[0] === 'c:' + uid(7));
     tiles()[0].click();
     inSheet('[data-pick-done]').click();
     await settled();
@@ -339,11 +372,11 @@ describe('고르기 창 — 시공사례 · 테마, 최대 5장', () => {
     const figs = [...$('mkRefs').querySelectorAll('.mk-ref')];
     expect(figs.map((f) => f.querySelector('figcaption').textContent)).toEqual([
       '시공사례 · 다담가구 · 서울 성수',
-      '테마 · 꽃',
+      '시공사례 · 대구 수성 · 주방',
     ]);
     const x = [...$('mkRefs').querySelectorAll('[data-unref]')];
     expect(x.map((b) => b.textContent)).toEqual(['빼기', '빼기']);
-    expect(x[1].getAttribute('aria-label')).toBe('테마 꽃 빼기');
+    expect(x[1].getAttribute('aria-label')).toBe('시공사례 대구 수성 · 주방 빼기');
     expect(draft().refs).toEqual([
       {
         id: 'c:' + uid(1),
@@ -351,21 +384,20 @@ describe('고르기 창 — 시공사례 · 테마, 최대 5장', () => {
         label: '다담가구 · 서울 성수',
       },
       {
-        id: 't:' + uid(7),
-        src: `${SUPA}/storage/v1/object/public/theme-images/${uid(7)}/thumb.jpg`,
-        label: '꽃',
-        note: '봄 꽃 색',
+        id: 'c:' + uid(7),
+        src: `${SUPA}/storage/v1/object/public/collection/l7.jpg`,
+        label: '대구 수성 · 주방',
       },
     ]);
     // 빼기
     x[0].click();
     expect($('mkRefCount').textContent).toBe('1 / 5');
-    expect(draft().refs.map((r) => r.id)).toEqual(['t:' + uid(7)]);
+    expect(draft().refs.map((r) => r.id)).toEqual(['c:' + uid(7)]);
     // 다시 열면 고른 것이 눌려 있다
     await openPicker(M);
-    tab('theme').click();
-    await until(() => tileIds()[0] && tileIds()[0].startsWith('t:'));
-    expect(pressedIds()).toEqual(['t:' + uid(7)]);
+    tab('like').click();
+    await until(() => tileIds()[0] === 'c:' + uid(7));
+    expect(pressedIds()).toEqual(['c:' + uid(7)]);
   });
 
   test('뒤로 가기 — 시트만 닫히고 ③ 그대로 (단계 · 주소 · 고른 것)', async () => {
@@ -620,9 +652,8 @@ describe('정본과 같은 값', () => {
     expect(M.CASE_KINDS).toEqual(ai);
   });
 
-  test('index.html 이 공용 테마 파일(js/reference-images.js)을 싣는다', () => {
-    expect(read('segan/make.html')).toMatch(
-      /<script src="\.\.\/js\/reference-images\.js\?v=\d+"><\/script>/
-    );
+  test('테마 칸은 뺐다 — make.html 이 테마 파일(js/reference-images.js)을 싣지 않고, make.js 가 theme_images 를 읽지 않는다', () => {
+    expect(read('segan/make.html')).not.toMatch(/reference-images\.js/);
+    expect(read('segan/make.js')).not.toMatch(/theme_images/);
   });
 });
