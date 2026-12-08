@@ -25,7 +25,7 @@
 /* global self, caches, fetch, Request, Response, URL */
 'use strict';
 
-const ASSET_VERSION = '2026120803';
+const ASSET_VERSION = '2026120805';
 const CACHE_PREFIX = 'segan-shell-';
 const CACHE = CACHE_PREFIX + ASSET_VERSION;
 const SCOPE = new URL('./', self.location.href).pathname; // '/segan/'
@@ -60,7 +60,6 @@ const SHELL = [
   SCOPE + 'ledger-report.html', // 회계 › 보고서 — 인쇄용 월 회계 보고서 (대표 · 실장)
   SCOPE + 'assistant.html', // 마이페이지 › 업무 › 비서 — AI 비서 대화 (자격이 있는 업체 구성원)
   SCOPE + 'hq-board.html', // 마이페이지 › 본사 — 이익 · 목표 · 손익 분석 · 현금 · 미수 · 매출 예측 (관리자)
-  SCOPE + 'house.html', // 공간 맵 (시안) — 길은 걸지 않는다, 주소를 아는 사람만
   SCOPE + 'customer.html', // 고객 전용 링크 — 로그인 없이 진행 · 확인서 (토큰은 주소 #t= 라 담는 페이지에 없다)
   OFFLINE,
   SCOPE + 'manifest.webmanifest',
@@ -75,13 +74,13 @@ const SHELL = [
   versioned(SCOPE + 'magazine.css'), // 매거진 책장 · 표지
   versioned(SCOPE + 'blog.js'), // 매거진 — 책장 끌기 · 책 ↔ 글 화면 바꾸기
   versioned(SCOPE + 'plans.js'),
-  versioned(SCOPE + 'house.css'), // 공간 맵 (시안)
-  versioned(SCOPE + 'house-data.js'),
-  versioned(SCOPE + 'house.js'),
   versioned(SCOPE + 'customer.css'), // 고객 전용 링크
   versioned(SCOPE + 'customer.js'),
   versioned(SCOPE + 'make.css'),
   versioned(SCOPE + 'make.js'),
+  versioned(SCOPE + 'house-data.js'), // 연출컷 탭 공간 맵 (2026-12-08 안 B)
+  versioned(SCOPE + 'house-store.js'),
+  versioned(SCOPE + 'house-map.js'),
   versioned(SCOPE + 'render-attach.js'), // 만들기 결과 — 「프로젝트로 잇기」 시트 (업체 계정)
   versioned(SCOPE + 'consult.js'),
   versioned(SCOPE + 'regions.js'),
