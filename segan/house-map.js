@@ -37,7 +37,9 @@
   var theta = null; // 맵 돌림 (라디안)
   var drafts = {};
   var thumbs = {}; // 끝난 공간의 대표 그림 주소
-  var geo = { cx: 0, cy: 0, rc: 0, rr: 0, rn: 0 };
+  var geo = { w: 340, h: 340, cx: 0, cy: 0, rc: 0, rr: 0, rn: 0 };
+  var big = null; // 결과가 원 안에 있을 때 1 — 가운데 원이 커진다
+  var STAGE_MAX = 620; // 맵 칸 높이 한도 (PC)
   var more = false; // 「다른 품목」 펼침
   var lastPick = '';
   var lastPhase = '';
@@ -135,18 +137,38 @@
   }
 
   // ── 맵 그리기 ─────────────────────────────────────────
-  function layout(first) {
+  /*
+     크기 (2026-12-08 판 3 · 대표님 ① 「원 안에 크게」): 맵은 칸 폭을 가득 (높이 = 폭, 최대 STAGE_MAX).
+     바깥 원 + 이름 줄이 칸 안에, 가운데 원(+ 도는 선)은 바깥 원과 겹치지 않게. 결과가 나오면 가운데 원이 커지고
+     바깥 원이 작아진다(big 0 → 1, 스프링). 원마다 rs = 가운데다움 0(바깥) ~ 1(가운데) — 크기는 그때그때 geo 로 셈
+  */
+  function measure() {
     var stage = $('smStage');
     var w = stage.clientWidth || 340;
-    var h = stage.clientHeight || 320;
-    var m = Math.min(w, h);
-    var rn = m * 0.075;
-    // 바깥 원 + 이름 줄(약 24px)이 칸 안에 들어오게
-    geo = { cx: w / 2, cy: h / 2, rc: m * 0.2, rr: m / 2 - rn - 24, rn: rn };
+    var h = Math.min(w, STAGE_MAX);
+    stage.style.height = h + 'px';
+    geo.w = w;
+    geo.h = h;
+  }
+
+  function dims() {
+    var m = Math.min(geo.w, geo.h);
+    var b = big ? Math.max(0, Math.min(1, big.x)) : 0;
+    var rn = m * (0.085 - 0.025 * b);
+    var rr = m / 2 - rn - 22;
+    geo.cx = geo.w / 2;
+    geo.cy = geo.h / 2;
+    geo.rn = rn;
+    geo.rr = rr;
+    geo.rc = rr - rn - 14;
+  }
+
+  function layout(first) {
+    measure();
     store.rooms.forEach(function (r) {
       var n = N[r.id];
       if (!n) return;
-      var t = r.id === center ? geo.rc : geo.rn;
+      var t = r.id === center ? 1 : 0;
       if (first) n.rs.set(t);
       else n.rs.to(t);
     });
@@ -155,6 +177,7 @@
 
   function slot(id) {
     if (id === center) return { x: geo.cx, y: geo.cy, r: geo.rc };
+    if (ring.indexOf(id) < 0) return { x: geo.cx, y: geo.cy, r: geo.rn };
     var i = ring.indexOf(id);
     var a = theta.x + (i * 2 * Math.PI) / Math.max(1, ring.length) - Math.PI / 2;
     return { x: geo.cx + geo.rr * Math.cos(a), y: geo.cy + geo.rr * Math.sin(a), r: geo.rn };
@@ -162,6 +185,7 @@
 
   function draw() {
     if (!store) return;
+    dims();
     var pts = [];
     var c = null;
     store.rooms.forEach(function (room) {
@@ -170,14 +194,17 @@
       var s = slot(room.id);
       var x = s.x + n.ox.x;
       var y = s.y + n.oy.x;
-      var r = Math.max(0, n.rs.x);
+      var k = Math.max(0, Math.min(1.2, n.rs.x));
+      var r = Math.max(0, geo.rn + (geo.rc - geo.rn) * k);
       n.x = x;
       n.y = y;
       n.r = r;
       n.el.style.width = n.el.style.height = 2 * r + 'px';
       n.el.style.transform =
         'translate3d(' + (x - r).toFixed(1) + 'px,' + (y - r).toFixed(1) + 'px,0)';
-      n.el.style.zIndex = r > geo.rn * 1.5 ? '3' : '2';
+      n.el.style.zIndex = k > 0.5 ? '3' : '2';
+      // 위쪽 공간 이름은 원 위로 — 가운데 원과 겹치지 않게
+      n.el.classList.toggle('is-up', room.id !== center && y < geo.cy - 1);
       if (room.id === center) c = n;
       else pts.push([x, y, Math.atan2(y - geo.cy, x - geo.cx)]);
     });
@@ -210,22 +237,26 @@
           .join('')
       : '';
     if (c) {
-      var pc = $('smProgC');
-      pc.setAttribute('cx', c.x.toFixed(1));
-      pc.setAttribute('cy', c.y.toFixed(1));
-      pc.setAttribute('r', (c.r + 7).toFixed(1));
-      paintProgress(c.r + 7);
+      // 도는 선 — 가운데 원 둘레 (원 + 12px)
+      var R = c.r + 12;
+      var o = $('smOrbit');
+      o.style.width = o.style.height = 2 * R + 'px';
+      o.style.transform =
+        'translate3d(' + (c.x - R).toFixed(1) + 'px,' + (c.y - R).toFixed(1) + 'px,0)';
     }
   }
 
-  function paintProgress(radius) {
-    var on = S.phase === 'loading';
-    var pc = $('smProgC');
-    var len = 2 * Math.PI * radius;
-    var p = Math.max(0.04, Math.min(1, (Number(S.progress) || 0) / 100));
-    pc.style.strokeDasharray = len.toFixed(1);
-    pc.style.strokeDashoffset = (len * (1 - p)).toFixed(1);
-    $('smProg').classList.toggle('is-on', on);
+  /** 만드는 중 — 원 둘레를 연한 선이 계속 돈다(CSS 회전), 원 안은 사진이 흐려지고 「그리는 중 · n%」 */
+  function paintBusy() {
+    var on = S.phase === 'loading' && S.step === 'result';
+    $('smOrbit').classList.toggle('is-on', on);
+    store.rooms.forEach(function (r) {
+      var n = N[r.id];
+      if (!n) return;
+      var busy = on && r.id === center;
+      n.el.classList.toggle('is-busy', busy);
+      if (busy) n.live.textContent = (Number(S.progress) || 0) + '%';
+    });
   }
 
   function setDisc(id, src, label) {
@@ -262,12 +293,14 @@
     b.className = 'sm-node';
     b.setAttribute('data-room', room.id);
     b.innerHTML =
-      '<span class="sm-disc"></span><span class="sm-dot" aria-hidden="true"></span><span class="sm-label"></span>';
+      '<span class="sm-disc"></span><span class="sm-live" aria-hidden="true"><span>그리는 중</span><b></b></span>' +
+      '<span class="sm-dot" aria-hidden="true"></span><span class="sm-label"></span>';
     $('smStage').appendChild(b);
     var n = {
       el: b,
       disc: b.querySelector('.sm-disc'),
       label: b.querySelector('.sm-label'),
+      live: b.querySelector('.sm-live b'),
       src: null,
       x: 0,
       y: 0,
@@ -275,7 +308,7 @@
     };
     n.ox = M.spring(draw, { value: 0 });
     n.oy = M.spring(draw, { value: 0 });
-    n.rs = M.spring(draw, { value: 0, eps: 0.05 });
+    n.rs = M.spring(draw, { value: 0, eps: 0.002 });
     N[room.id] = n;
     return n;
   }
@@ -301,7 +334,7 @@
       n.oy.set(pos[k].y - s.y);
       n.ox.to(0);
       n.oy.to(0);
-      n.rs.to(s.r);
+      n.rs.to(k === center ? 1 : 0);
       n.el.classList.toggle('is-center', k === center);
     });
     draw();
@@ -443,7 +476,11 @@
     $('smName').textContent = room.name;
     $('smPill').textContent = status();
     $('smPill').classList.toggle('is-done', S.phase === 'done' && !!S.genId);
-    if (N[center]) paintProgress(N[center].r + 7);
+    // 결과가 원 안에 있으면 가운데 원을 크게 (① 원 안에 크게)
+    var showing = res && S.phase === 'done' && !!(S.results[S.sel] && S.results[S.sel].src);
+    var want = showing ? 1 : 0;
+    if (big.target !== want) big.to(want);
+    paintBusy();
     // 5) 끝났으면 이 공간의 대표 그림 (고른 장)
     if (S.phase === 'done' && S.genId && S.results[S.sel] && S.results[S.sel].src) {
       var key = center + '|' + S.genId + '|' + S.sel;
@@ -585,6 +622,7 @@
       }
       var id = b.getAttribute('data-room');
       if (id !== center) switchTo(id);
+      else if (S.step === 'result' && S.results[S.sel] && S.results[S.sel].src) zoomSheet();
       else if (!S.photo && S.step !== 'result') $('mkAlbum').click();
     });
   }
@@ -594,6 +632,18 @@
     var sh = window.SeganShell && window.SeganShell.sheet;
     if (!sh) return null;
     return sh.open({ title: title, body: body, kind: 'sheet' });
+  }
+
+  /** 가운데 결과 크게 보기 — 맵 아래 따로 그리던 큰 사진 대신 (판 3) */
+  function zoomSheet() {
+    var r = S.results[S.sel];
+    var room = store.find(center);
+    var body = document.createElement('div');
+    body.className = 'sm-sheet';
+    body.innerHTML = '<img class="sm-zoom" alt="" />';
+    body.firstChild.src = r.src;
+    body.firstChild.alt = (room ? room.name + ' · ' : '') + (r.label || '연출컷');
+    openSheet((room ? room.name + ' · ' : '') + (r.label || '연출컷'), body);
   }
 
   function addSheet() {
@@ -630,7 +680,6 @@
         var step = (2 * Math.PI) / ring.length;
         theta.to(Math.round(theta.x / step) * step, CALM);
         N[room.id].rs.set(0);
-        N[room.id].rs.to(geo.rn);
         paintRing();
         if (h) h.close();
       } catch (err) {
@@ -762,6 +811,7 @@
     S.roomId = window.SeganHouseStore.isServerId(center) ? center : null;
     if (!g) fitKind(store.find(center));
     theta = M.spring(draw, { value: 0, response: 0.4, damping: 0.8, eps: 0.0005 });
+    big = M.spring(draw, { value: 0, response: 0.45, eps: 0.002 });
     document.body.classList.add('mk--map');
     $('smMap').hidden = false;
     $('smHouse').textContent = store.name;

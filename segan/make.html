@@ -20,10 +20,10 @@
     <title>AI 연출컷 · SEGAN</title>
 
     <link rel="manifest" href="manifest.webmanifest" />
-    <link rel="icon" href="icons/icon.svg?v=2026120806" type="image/svg+xml" />
-    <link rel="icon" href="icons/favicon-32.png?v=2026120806" sizes="32x32" type="image/png" />
-    <link rel="icon" href="icons/favicon-16.png?v=2026120806" sizes="16x16" type="image/png" />
-    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2026120806" />
+    <link rel="icon" href="icons/icon.svg?v=2026120808" type="image/svg+xml" />
+    <link rel="icon" href="icons/favicon-32.png?v=2026120808" sizes="32x32" type="image/png" />
+    <link rel="icon" href="icons/favicon-16.png?v=2026120808" sizes="16x16" type="image/png" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2026120808" />
     <meta name="apple-mobile-web-app-title" content="SEGAN" />
     <meta name="mobile-web-app-capable" content="yes" />
 
@@ -33,33 +33,31 @@
       href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500&family=Cormorant+Garamond:wght@300&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="shell.css?v=2026120806" />
-    <link rel="stylesheet" href="make.css?v=2026120806" />
+    <link rel="stylesheet" href="shell.css?v=2026120808" />
+    <link rel="stylesheet" href="make.css?v=2026120808" />
     <!-- 로그인 · 크레딧 · 생성 — 기존 사이트와 같은 설정 · 라이브러리 -->
-    <script src="../js/config.js?v=2026120806"></script>
+    <script src="../js/config.js?v=2026120808"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45"></script>
     <!-- 관리 탭 — 관리자에게만 연다 (segan/shell.js applyAdminTab) -->
-    <script src="../js/admin-access.js?v=2026120806"></script>
+    <script src="../js/admin-access.js?v=2026120808"></script>
     <!-- 작업 탭 — 작업자에게만 연다 (segan/shell.js applyRoleTabs · GET /work/me) -->
-    <script src="../js/mypage-work.js?v=2026120806"></script>
+    <script src="../js/mypage-work.js?v=2026120808"></script>
     <!-- 결과 내려받기 직전 서명 URL 다시 확인 (내 연출컷 목록 · my-designs.html 과 같다) -->
-    <script src="../js/storage-urls.js?v=2026120806"></script>
-    <!-- ③ 참고 사진의 테마 이름 · 버킷 (ai-design.html · admin/reference-images.html 과 같은 공용 파일) -->
-    <script src="../js/reference-images.js?v=2026120806"></script>
+    <script src="../js/storage-urls.js?v=2026120808"></script>
     <!-- 움직임 한 벌 — 화면 바꾸기 방향을 첫 그림 전에 정한다 (CLAUDE.md 「SEGAN 앱 모션 규칙」) -->
     <!-- 유입 경로 — 처음 들어온 곳을 이 브라우저에 담는다 (상담 · 가입에 같이 남긴다, 처리방침 10항) -->
-    <script src="source.js?v=2026120806" defer></script>
-    <script src="motion.js?v=2026120806"></script>
-    <script src="shell.js?v=2026120806" defer blocking="render"></script>
+    <script src="source.js?v=2026120808" defer></script>
+    <script src="motion.js?v=2026120808"></script>
+    <script src="shell.js?v=2026120808" defer blocking="render"></script>
     <!-- SEGAN 비서 — 위 막대 「비서」 · PC 아래 입력 줄 (안내 모드, 로그인 전에는 자주 묻는 것) -->
-    <script src="guide.js?v=2026120806" defer></script>
+    <script src="guide.js?v=2026120808" defer></script>
     <!-- 결과의 「프로젝트로 잇기」 시트 — 업체 계정(Manager 이상)은 상담 신청 대신 (make.js 보다 먼저 싣는다) -->
-    <script src="render-attach.js?v=2026120806" defer></script>
-    <script src="make.js?v=2026120806" defer></script>
+    <script src="render-attach.js?v=2026120808" defer></script>
+    <script src="make.js?v=2026120808" defer></script>
     <!-- 공간 맵 (2026-12-08 안 B) — 본사 관리자에게만 켜진다(house-map.js MAP_OPEN), 아니면 아무것도 하지 않는다 -->
-    <script src="house-data.js?v=2026120806" defer></script>
-    <script src="house-store.js?v=2026120806" defer></script>
-    <script src="house-map.js?v=2026120806" defer></script>
+    <script src="house-data.js?v=2026120808" defer></script>
+    <script src="house-store.js?v=2026120808" defer></script>
+    <script src="house-map.js?v=2026120808" defer></script>
     <!-- 방문 수 — Cloudflare 웹 분석(쿠키 없음). 공개 13쪽에만 붙인다 — 로그인 뒤 화면에는 붙이지 않는다(처리방침 10항) -->
     <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "441a47f8277b4e9e87d5eeac2b017997"}'></script>
   </head>
@@ -107,7 +105,17 @@
             <polygon id="smPoly" points=""></polygon>
             <g id="smSpokes"></g>
           </svg>
-          <svg class="sm-prog" id="smProg" aria-hidden="true"><circle id="smProgC" cx="0" cy="0" r="0"></circle></svg>
+          <!-- 만드는 중 — 가운데 원 둘레를 연한 선이 계속 돈다 (판 3, 동작 줄이기면 멈춘 연한 고리) -->
+          <svg class="sm-orbit" id="smOrbit" viewBox="0 0 100 100" aria-hidden="true">
+            <defs>
+              <linearGradient id="smFade" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0" stop-color="#2d2a26" stop-opacity="0"></stop>
+                <stop offset="1" stop-color="#2d2a26" stop-opacity="0.38"></stop>
+              </linearGradient>
+            </defs>
+            <circle class="sm-orbit-ring" cx="50" cy="50" r="48"></circle>
+            <g class="sm-orbit-spin"><path class="sm-orbit-arc" d="M50 2 A48 48 0 0 1 98 50"></path></g>
+          </svg>
         </div>
         <div class="sm-head">
           <h2 class="sm-name" id="smName"></h2>
@@ -225,12 +233,12 @@
         </section>
       </section>
 
-      <!-- ③ 참고 사진 (고르지 않아도 된다) — 시공사례 · 테마 사진을 최대 5장. 고르기는 시트(SeganShell.sheet) -->
+      <!-- ③ 참고 사진 (고르지 않아도 된다) — 시공사례 · 좋아요 사진을 최대 5장. 고르기는 시트(SeganShell.sheet) -->
       <section class="mk-step" data-step="refs" aria-labelledby="mkRefsTitle" hidden>
         <div class="mk-head">
           <h1 class="mk-h1" id="mkRefsTitle">참고할 사진을 골라주세요</h1>
           <p class="mk-sub">
-            시공사례 · 테마 사진을 최대 5장까지 고르면 연출컷 디자인에 반영합니다. 고르지 않아도 만들 수 있습니다.
+            시공사례 · 좋아요한 사진을 최대 5장까지 고르면 연출컷 디자인에 반영합니다. 고르지 않아도 만들 수 있습니다.
           </p>
         </div>
         <div class="mk-refs-head">
@@ -240,8 +248,8 @@
         <div class="mk-refs" id="mkRefs"></div>
         <button type="button" class="mk-btn mk-btn--wide" id="mkRefPick">참고 사진 고르기</button>
         <p class="mk-note">
-          시공사례 사진은 도어 색 · 마감 · 분위기를 참고하고, 테마 사진은 색감만 빌려 추천안 한 장을 만듭니다. 배치는 내
-          공간 사진을 따릅니다.
+          고른 사진의 도어 색 · 마감 · 분위기를 참고합니다. 좋아요 칸에는 시공사례에서 ♡ 를 누른 사진이 모입니다. 배치는
+          내 공간 사진을 따릅니다.
         </p>
       </section>
 

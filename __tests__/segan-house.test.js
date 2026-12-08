@@ -386,6 +386,50 @@ describe('맵 — house-map.js 를 연출컷 화면에', () => {
     expect(Map.view().center).toBe(rooms[0].id);
     expect($('smNote').hidden).toBe(false);
   });
+
+  test('판 3 ① — 만드는 중 도는 선 · 원 안 「그리는 중 n%」, 끝나면 결과가 가운데 원에 · 누르면 크게 보기 · 아래 큰 사진은 뺀다', async () => {
+    const rooms = ROOMS();
+    const { M } = await boot({ admin: true, rooms });
+    const node = () => document.querySelector(`[data-room="${rooms[0].id}"]`);
+    expect($('smOrbit').classList.contains('is-on')).toBe(false);
+    await M.setPhoto(new window.File(['x'], 'k.jpg', { type: 'image/jpeg' }));
+    await flush();
+    M.state.step = 'result';
+    M.state.phase = 'loading';
+    M.state.progress = 42;
+    M.render();
+    await flush();
+    expect($('smOrbit').classList.contains('is-on')).toBe(true);
+    expect(node().classList.contains('is-busy')).toBe(true);
+    expect(node().querySelector('.sm-live').textContent).toBe('그리는 중42%');
+    // 끝 — 결과가 가운데 원에, 도는 선은 멈춘다
+    M.state.phase = 'done';
+    M.state.results = [{ src: 'https://example.supabase.co/r0.jpg', label: '기본안' }];
+    M.state.sel = 0;
+    M.render();
+    await flush();
+    expect($('smOrbit').classList.contains('is-on')).toBe(false);
+    expect(node().classList.contains('is-busy')).toBe(false);
+    expect(node().querySelector('.sm-disc img').getAttribute('src')).toBe(
+      'https://example.supabase.co/r0.jpg'
+    );
+    // 가운데 원(결과)을 누르면 크게 보기
+    const open = jest.fn(() => ({ close: async () => {} }));
+    window.SeganShell = { sheet: { open } };
+    node().click();
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open.mock.calls[0][0].body.querySelector('img.sm-zoom').getAttribute('src')).toBe(
+      'https://example.supabase.co/r0.jpg'
+    );
+    delete window.SeganShell;
+    // 맵 모드에서 아래 큰 사진 · 진행 막대는 뺀다 (결과 · 진행은 원 안에)
+    const css = read('segan/make.css');
+    expect(css).toMatch(/\.mk--map \.mk-shot--main,\s*\.mk--map \.mk-progress \{\s*display: none;/);
+    // 동작 줄이기 — 도는 선 멈춤
+    expect(css).toMatch(
+      /prefers-reduced-motion: reduce\)[\s\S]*?\.sm-orbit-spin \{\s*animation: none;/
+    );
+  });
 });
 
 describe('옛 시안', () => {

@@ -30,7 +30,9 @@
    ③ 참고 사진 (고르지 않아도 된다) — 시트(SeganShell.sheet)의 두 칸에서 최대 5장 (워커 MAX_REFS 와 같다):
      시공사례  collection_posts (AI 연출컷 source 'ai_render' 는 뺀다 — ai-design.html loadGallery 와 같다) + 자체 시공
                사진(segan/collection.js STATIC 과 같은 목록). 고른 품목의 사례가 있으면 그것만, 없으면 전체
-     테마      theme_images (관리자가 고른 것 — status approved · is_active, 누구나 읽는다) 썸네일
+     좋아요    내가 시공사례에서 ♡ 를 누른 사진 — RPC collection_my_likes (좋아한 때 최신순, 로그인한 사람만).
+               2026-12-08 대표님 「참고사진에 테마 빼고 내가 좋아요한 사진으로」 — 테마 칸을 이것으로 바꿨다.
+               역할은 시공사례와 같은 'style'. 예전에 담아 둔 테마(t:) 사진은 그대로 보낸다(역할 'theme')
    보낼 때 사진을 받아 방 사진처럼 긴 변 1600 JPEG 로 줄여 reference_images 로 싣는다 (ai-design.html run() 과 같은 모양):
      { base64, mimeType, role: 'style'(시공사례) | 'theme'(테마), note?(테마 설명 — 테마일 때만) }
    못 받은 사진은 빼고 만든다 (그렇다고 알린다). 크레딧은 그대로 한 번 단가다.
@@ -326,7 +328,7 @@
   var REF_EDGE = MAX_EDGE; // 보내기 전 긴 변 — 방 사진과 같은 1600 JPEG (ai-design.html 업로드 참고 이미지와 같다)
   var REF_PAGE = 12; // 고르기 창에 한 번에 그리는 장 수 (「더 보기」마다 더)
   var REF_ROWS = 300; // 서버에서 읽는 줄 수 (ai-design.html loadGallery 와 같다)
-  var THEME_BUCKET = 'theme-images'; // js/reference-images.js BUCKET 과 같다
+  var LIKE_ROWS = 100; // 좋아요 — collection_my_likes 한 번에 읽는 한도(서버 최대 100)
   var REF_FULL = '최대 ' + MAX_REFS + '장까지 고를 수 있습니다';
   var REF_ID_RE = /^(c:[0-9a-f-]{36}|t:[0-9a-f-]{36}|s:[a-z0-9-]{1,40})$/i;
   var STATIC_STEM_RE = /^[a-z0-9-]{1,40}$/i;
@@ -375,9 +377,9 @@
     choices: Object.assign({}, DEFAULTS),
     refs: [], // ③ 고른 참고 사진 (고른 차례) — [{ id, src, label, note? }]. id: c:<게시물> · s:<자체 사진> · t:<테마>
     cases: null, // 시공사례 목록 (읽기 전 null) — [{ id, src, label, category }]
-    themes: null, // 테마 목록 (읽기 전 null) — [{ id, src, label, note? }]
+    likes: null, // 좋아요 목록 (읽기 전 null) — [{ id, src, label }]
     casesFailed: false, // 지난번에 못 읽었다 — 고르기 창을 다시 열면 다시 읽는다
-    themesFailed: false,
+    likesFailed: false,
     sb: null,
     session: null,
     cost: null, // 생성 1회 크레딧 — credit_costs (ai-design.html 과 같은 출처)
@@ -732,27 +734,6 @@
     };
   }
 
-  function themeLabel(key) {
-    var R = window.DadamRefImages;
-    if (R && typeof R.themeLabel === 'function') return R.themeLabel(key) || '테마';
-    return String(key || '') || '테마';
-  }
-
-  /** 테마 썸네일 공개 주소 (버킷 theme-images 는 공개 — ai-design.html 이 getPublicUrl 로 만드는 것과 같은 주소) */
-  function themeUrl(path) {
-    var base =
-      window.DADAM_CONFIG && window.DADAM_CONFIG.supabase && window.DADAM_CONFIG.supabase.url;
-    if (!base || !path) return '';
-    var bucket = (window.DadamRefImages && window.DadamRefImages.BUCKET) || THEME_BUCKET;
-    return (
-      String(base).replace(/\/+$/, '') +
-      '/storage/v1/object/public/' +
-      bucket +
-      '/' +
-      String(path).split('/').map(encodeURIComponent).join('/')
-    );
-  }
-
   // ── 화면 ────────────────────────────────────────────────
   function chips(list, current, attr, key) {
     var k = key || 'value';
@@ -945,40 +926,33 @@
     return S.cases;
   }
 
-  /** 테마 — theme_images (관리자가 고른 것만 · 누구나 읽는다). 썸네일을 그리고, 그것을 보낸다 (ai-design.html 과 같다) */
-  async function loadThemes() {
-    if (S.themes) return S.themes;
+  /** 좋아요 — 내가 ♡ 를 누른 시공사례 사진 (collection_my_likes, 좋아한 때 최신순 100장). 로그인 전에는 빈 목록 */
+  async function loadLikes() {
+    if (S.likes) return S.likes;
     var rows = [];
-    var failed = !S.sb;
-    if (S.sb) {
+    var failed = false;
+    if (S.sb && S.session) {
       try {
-        var res = await S.sb
-          .from('theme_images')
-          .select('id, theme, thumb_path, note')
-          .eq('status', 'approved')
-          .eq('is_active', true)
-          .order('created_at', { ascending: false })
-          .limit(REF_ROWS);
-        if (res && !res.error) rows = res.data || [];
+        var res = await S.sb.rpc('collection_my_likes', { p_limit: LIKE_ROWS });
+        if (res && !res.error && Array.isArray(res.data)) rows = res.data;
         else failed = true;
       } catch {
         failed = true;
       }
     }
-    S.themes = rows
+    S.likes = rows
       .filter(function (r) {
-        return r && UUID_RE.test(r.id) && r.thumb_path;
+        return r && UUID_RE.test(r.post_id) && safeSrc(r.image_url);
       })
       .map(function (r) {
-        var t = { id: 't:' + r.id, src: themeUrl(r.thumb_path), label: themeLabel(r.theme) };
-        if (r.note) t.note = String(r.note).slice(0, 200); // 관리자가 적은 사진 설명 — 색감을 뽑을 때 힌트
-        return t;
-      })
-      .filter(function (t) {
-        return safeSrc(t.src);
+        return {
+          id: 'c:' + r.post_id,
+          src: r.image_url,
+          label: String(r.place_label || r.door_color || '좋아요').slice(0, 40),
+        };
       });
-    S.themesFailed = failed;
-    return S.themes;
+    S.likesFailed = failed;
+    return S.likes;
   }
 
   /** 고른 품목의 시공사례만 — 없으면 전체 (ai-design.html caseByKind 와 같다) */
@@ -1015,7 +989,7 @@
   }
 
   function pickList(tab) {
-    if (tab === 'theme') return S.themes;
+    if (tab === 'like') return S.likes;
     return S.cases ? caseScope().list : null;
   }
 
@@ -1028,8 +1002,8 @@
       t.setAttribute('aria-selected', String(t.getAttribute('data-reftab') === tab));
     });
     b.querySelector('[data-pick-about]').textContent =
-      tab === 'theme'
-        ? '분위기 · 색감만 빌려 추천안 한 장을 만듭니다. 다담이 고른 사진만 씁니다.'
+      tab === 'like'
+        ? '시공사례에서 ♡ 를 누른 사진 — 도어 색 · 마감 · 분위기를 참고합니다.'
         : '다담가구 시공 사진 — 도어 색 · 마감 · 분위기를 참고합니다.';
     var list = pickList(tab);
     var grid = b.querySelector('[data-pick-grid]');
@@ -1056,10 +1030,12 @@
     var hint = b.querySelector('[data-pick-hint]');
     if (!list.length) {
       hint.textContent =
-        tab === 'theme'
-          ? S.themesFailed
-            ? '테마 사진을 불러오지 못했습니다 · 창을 다시 열면 다시 읽습니다'
-            : '아직 준비된 테마 사진이 없습니다'
+        tab === 'like'
+          ? !S.session
+            ? '로그인하면 좋아요한 사진이 여기에 보입니다'
+            : S.likesFailed
+              ? '좋아요 사진을 불러오지 못했습니다 · 창을 다시 열면 다시 읽습니다'
+              : '아직 좋아요한 사진이 없습니다 · 시공사례에서 ♡ 를 눌러 보세요'
           : '아직 시공사례가 없습니다';
     } else if (tab === 'case') {
       var scope = caseScope();
@@ -1091,7 +1067,7 @@
   }
 
   function findRef(id) {
-    var lists = [S.cases || [], S.themes || []];
+    var lists = [S.cases || [], S.likes || []];
     for (var k = 0; k < lists.length; k++) {
       var i = refIndexIn(lists[k], id);
       if (i >= 0) return lists[k][i];
@@ -1123,7 +1099,7 @@
     P.msg = '';
     paintPicker();
     if (pickList(tab)) return;
-    await (tab === 'theme' ? loadThemes() : loadCases());
+    await (tab === 'like' ? loadLikes() : loadCases());
     if (P && P.tab === tab) paintPicker();
   }
 
@@ -1160,13 +1136,13 @@
     if (!sheet || P) return null;
     // 지난번에 못 읽은 목록은 다시 읽는다
     if (S.casesFailed) S.cases = null;
-    if (S.themesFailed) S.themes = null;
+    S.likes = null; // 창을 열 때마다 다시 — 그사이 ♡ 를 새로 눌렀을 수 있다
     var body = document.createElement('div');
     body.className = 'mk-pick';
     body.innerHTML =
       '<div class="cl-seg" role="tablist" aria-label="참고 사진 종류">' +
       '<button type="button" role="tab" data-reftab="case" aria-selected="true">시공사례</button>' +
-      '<button type="button" role="tab" data-reftab="theme" aria-selected="false">테마</button>' +
+      '<button type="button" role="tab" data-reftab="like" aria-selected="false">좋아요</button>' +
       '</div>' +
       '<p class="mk-note" data-pick-about></p>' +
       '<div class="mk-pick-grid" data-pick-grid></div>' +
@@ -1180,8 +1156,8 @@
     P = {
       body: body,
       tab: 'case',
-      shown: { case: REF_PAGE, theme: REF_PAGE },
-      drawn: { case: 0, theme: 0 },
+      shown: { case: REF_PAGE, like: REF_PAGE },
+      drawn: { case: 0, like: 0 },
       msg: '',
     };
     body.addEventListener('click', onPickClick);
