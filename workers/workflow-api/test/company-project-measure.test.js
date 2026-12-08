@@ -245,8 +245,14 @@ async function withSnapshots(measures, fn) {
       }
       const hash = u.searchParams.get('content_hash');
       const sid = u.searchParams.get('id');
+      const or = u.searchParams.get('or');
       if (sid) return json(rows.filter((r) => `eq.${r.id}` === sid));
       if (hash) return json(rows.filter((r) => `eq.${r.content_hash}` === hash).slice(0, 1));
+      if (or) {
+        // 같은 내용의 가장 새 판 (snapshots.js latestByContentQuery) — 처음 판 또는 「~p」 를 붙인 판, rev 내림
+        const base = /content_hash\.eq\.([^,]+),/.exec(or)[1];
+        return json(rows.filter((r) => r.content_hash === base || r.content_hash.startsWith(`${base}~p`)).sort((a, b) => b.rev - a.rev).slice(0, 1));
+      }
       return json(rows.slice().sort((a, b) => b.rev - a.rev).slice(0, 1));
     }
     if (u.pathname.endsWith('/project_measures')) {
@@ -313,5 +319,33 @@ test('동결 — 실측 전이면 0원 미확정 줄 · 철거를 확정하면 �
     const again = await previewQuote(SENV, { snapshotId: a.snapshot.id, user: SUSER });
     assert.equal(again.quote.total, qa.total);
     assert.equal(demolitionRow(again.quote).name, DEMOLITION_PENDING_NAME);
+  });
+});
+
+// 2026-12-08 대표님 「① 추천 진행」 — 「단가 없음」 줄이 있던 판은 다시 보내면 지금 단가로 새 판 (snapshots.js shouldReprice)
+test('동결 — 단가 없음 줄이 있던 판을 다시 보내면 지금 단가로 새 판, 한 번 더 보내면 그 새 판', async () => {
+  await withSnapshots([], async (rows) => {
+    await createSnapshot(SENV, { designId: 'D1', user: SUSER, body: sinkBody() });
+    const base = rows[0].content_hash;
+    // 그때는 걸레받이카바 값이 없었다 — 판에 「단가 없음」 줄이 남은 모습
+    rows[0].quote_payload = { ...rows[0].quote_payload, missing_prices: [{ kind: 'hardware', name: '걸레받이카바', qty: 1, unit: '개' }], settings_used: { ...rows[0].quote_payload.settings_used, kickCover: 0 } };
+
+    const b = await createSnapshot(SENV, { designId: 'D1', user: SUSER, body: sinkBody() });
+    assert.equal(b.reused, false);
+    assert.equal(rows.length, 2);
+    assert.ok(rows[1].content_hash.startsWith(`${base}~p`), '앞은 같은 내용 해시');
+    assert.equal(rows[1].rev, rows[0].rev + 1);
+
+    const c = await createSnapshot(SENV, { designId: 'D1', user: SUSER, body: sinkBody() });
+    assert.deepEqual([c.reused, c.snapshot.id, rows.length], [true, rows[1].id, 2]);
+  });
+});
+
+test('동결 — 단가 없음 줄이 없던 판은 다시 보내도 그 판 (설정이 바뀌어도 이미 나간 금액 그대로)', async () => {
+  await withSnapshots([], async (rows) => {
+    await createSnapshot(SENV, { designId: 'D1', user: SUSER, body: sinkBody() });
+    rows[0].quote_payload = { ...rows[0].quote_payload, missing_prices: [], settings_used: { ...rows[0].quote_payload.settings_used, kickCover: 0 } };
+    const b = await createSnapshot(SENV, { designId: 'D1', user: SUSER, body: sinkBody() });
+    assert.deepEqual([b.reused, rows.length], [true, 1]);
   });
 });
