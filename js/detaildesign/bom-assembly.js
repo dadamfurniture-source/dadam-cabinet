@@ -189,7 +189,8 @@
     const me = new ME();
     return {
       // 2026-12-07 띄움 서랍 — 맨 아래 전면이 옆 띄움 도어처럼 몸통 밑으로 내려온다 (extractors floatDrawerDropOf)
-      layout: me.drawerLayoutOf(mod, H, T, typeof me.floatDrawerDropOf === 'function' ? me.floatDrawerDropOf(mod, specs) : 0),
+      //   2026-12-09 C찬넬이면 서랍 박스 칸이 C찬넬 따내기 밑부터 (specs)
+      layout: me.drawerLayoutOf(mod, H, T, typeof me.floatDrawerDropOf === 'function' ? me.floatDrawerDropOf(mod, specs) : 0, specs),
       rules: typeof me.drawerRulesOf === 'function' ? me.drawerRulesOf(mod, T) : null,
     };
   }
@@ -406,7 +407,10 @@
     const D = side.w, H = grp ? grp.door.h + grp.drawer.h : side.h;
     const W = bottom.w + 2 * T;
     const sakuri = /sakuri/.test(String(side.note || ''));
-    const chanTop = /목찬넬 따내기 상단/.test(String(side.note || ''));   // 측판 앞 위 70×40 따내기 (목찬넬 손잡이)
+    // 측판 앞 위 따내기 — 목찬넬 70×40 · C찬넬 65×28 (2026-12-09 대표님 「목찬넬과 같은 짜임」, 측판 비고에서 읽는다 — DrawerRules.channelNotchOfNote)
+    const topNotch = DrawerRules.channelNotchOfNote(side.note);
+    const chanTop = !!topNotch;
+    const topNotchH = topNotch ? topNotch.topH : 0;
     // 띄움 시공 (2026-10-28 사장님 — 신발장): 바닥 줄 사쿠리 몸통은 상부장 짜임 — 도어가 몸통 밑으로 내려온다 (extractors addSimpleSakuriBox)
     const doorPos = sakuri && mod.pos === 'lower' && AsmRules.floatHOf(item && item.specs) > 0 ? 'upper' : mod.pos;
     const zBack = -D / 2, zFront = D / 2;
@@ -424,11 +428,14 @@
     if (grp && !(layout && layout.split && layout.split.doorH === grp.door.h && layout.split.drawerH === grp.drawer.h)) return null;
     if (grp) {
       // 서랍 모듈 위 따내기 — 도어 밑 중간 목찬넬로 나눴으면 그 90 (목찬넬 손잡이일 때만, 측판 비고), 아니면 없다
-      grp.drawer.notch = layout.split.viaMid && /따내기/.test(String(grp.drawer.side.note || '')) ? DR.CHANNEL_MID_NOTCH_H : 0;
-      grp.door.notch = chanTop ? DR.CHANNEL_TOP_NOTCH_H : 0;
+      const drawerNotch = DrawerRules.channelNotchOfNote(grp.drawer.side.note);   // 서랍 모듈 측판 비고 「… 따내기 상단 90×40」 (C찬넬 65×28)
+      grp.drawer.notch = layout.split.viaMid && drawerNotch && drawerNotch.midH > 0 ? drawerNotch.midH : 0;
+      grp.drawer.notchD = drawerNotch ? drawerNotch.d : DR.CHANNEL_BASE_W;
+      grp.door.notch = topNotchH;
+      grp.door.notchD = topNotch ? topNotch.d : DR.CHANNEL_BASE_W;
     }
     /** 행이 속한 몸통 — y0 · h · 위 따내기 높이 (두 몸통이 아니면 모듈 전체) */
-    const geomOf = (row) => (!grp ? { y0: 0, h: H, notch: chanTop ? DR.CHANNEL_TOP_NOTCH_H : 0 } : inDrawerMod(row) ? grp.drawer : grp.door);
+    const geomOf = (row) => (!grp ? { y0: 0, h: H, notch: topNotchH } : inDrawerMod(row) ? grp.drawer : grp.door);
     const boxes = drawerBoxesOf(layout, drawer.rules, W, D, H, T);
     const frontsOf = (kind) => (layout ? layout.fronts.filter((f) => f.kind === kind && f.h >= DR.MIN_FRONT_H) : []);
     // 2026-10-29 사장님 (간편 플래너 세로칸막이 · 속서랍): 사람이 정한 모듈 속 — 속서랍 구역은 지판 위, 처짐방지목은 그 상판 위부터 (bom-interior-rules.js)
@@ -437,7 +444,7 @@
     // 2026-10-30 세로칸막이 — 나뉜 칸 · 칸막이 자리 (BOM 행과 같은 규칙 interiorLayoutOf, x 는 몸통 왼쪽 겉면부터)
     const divLayout = interior && interior.mids > 0
       ? InteriorRules.interiorLayoutOf({ H, W, D, T, shelves: Math.max(0, Math.round(Number(mod.shelfCount) || 0)), mids: interior.mids, cols: interior.cols, inner: interior.inner,
-        xs: interior.xs, ys: interior.ys, topCut: chanTop ? DR.CHANNEL_TOP_NOTCH_H : 0 })
+        xs: interior.xs, ys: interior.ys, topCut: topNotchH })
       : null;
     const braceLift = innerZone ? innerZone.totalH : 0;
     const skip = (row, reason) => unplaced.push({ rowPartId: row.partId, moduleKey: mk, part: row.part, qty: row.qty, reason });
@@ -450,7 +457,7 @@
           if (grp) {
             // 두 몸통 — 몸통마다 제 높이의 측판. 위 따내기는 그 몸통 상단, 중간 따내기는 서랍 모듈 안의 것만 (모듈 좌표 → 측판 좌표)
             const g = geomOf(row);
-            if (g.notch) feats.push({ type: 'notch', u0: D - DR.CHANNEL_BASE_W, u1: D, v0: g.h - g.notch, v1: g.h, src: g === grp.door ? 'channel-top' : 'channel-mid' });
+            if (g.notch) feats.push({ type: 'notch', u0: D - g.notchD, u1: D, v0: g.h - g.notch, v1: g.h, src: g === grp.door ? 'channel-top' : 'channel-mid' });
             if (g === grp.drawer && /중간/.test(String(row.note || ''))) {
               layout.channels.filter((c) => c.kind === 'mid').forEach((c) => {
                 const v1 = H - c.y;
@@ -463,8 +470,9 @@
             return;
           }
           if (sakuri) feats.push({ type: 'groove', face: 'inner', u0: C.SAKURI_FROM_BACK, u1: C.SAKURI_FROM_BACK + C.SAKURI_W, v0: 0, v1: H, depth: AsmRules.sakuriGrooveDepth(T), src: 'sakuri' });
-          if (/목찬넬 따내기 상단/.test(String(row.note || ''))) {
-            feats.push({ type: 'notch', u0: D - DR.CHANNEL_BASE_W, u1: D, v0: H - DR.CHANNEL_TOP_NOTCH_H, v1: H, src: 'channel-top' });
+          const rowNotch = DrawerRules.channelNotchOfNote(row.note);   // 목찬넬 70×40 · C찬넬 65×28 (2026-12-09)
+          if (rowNotch) {
+            feats.push({ type: 'notch', u0: D - rowNotch.d, u1: D, v0: H - rowNotch.topH, v1: H, src: 'channel-top' });
           }
           if (/중간/.test(String(row.note || ''))) {
             // 서랍장 중간 따내기 — 서랍 레이아웃의 중간 목찬넬 자리 (y 는 몸통 상단에서 아래로, 플래너 notchesOf)
@@ -625,7 +633,7 @@
         case 'blind': {
           // 멍가림판 MDF 3T — 멍 W − 목대 15 × 몸통 H, 벽 쪽 끝부터. 2026-12-04: 도어 틈 5 안, 마감재 바로 뒤 (z D/2 + 2 … D/2 + 5)
           //   2026-10-27 사장님: 목찬넬 하부 멍장은 따내기 아래까지 (H − 70, 밑단 = 몸통 바닥) — 목찬넬이 멍 구간을 지나 코너까지
-          const coverLow = chanTop && row.h === H - DR.CHANNEL_TOP_NOTCH_H;
+          const coverLow = chanTop && row.h === H - topNotchH;
           if (!bl || row.qty !== 1 || row.w !== bl.coverEnd || (row.h !== H && !coverLow)) { skip(row, 'blind-layout-unknown'); return; }
           //   마감재가 없는 멍판(키큰장 EP 18T)은 그 자체가 앞면 — 도어 앞면에 맞춘다 (도어 행 두께, 없으면 마감재 뒤 자리)
           const finOn = keyed.some((x) => x.key && x.key.family === 'blindfin');
@@ -651,7 +659,7 @@
           //   빠진 높이": 지판 윗면(y T)에서 천판 밑(H−T), 목찬넬 몸통은 따내기 아래 앞 밴드 밑(H−T−70)까지 — 높이 = 밴드와 같다.
           //   앞다리 60×15T 는 멍판 바로 뒤(z D/2−15…D/2) 정면과 나란히, 도어 쪽 끝이 옆다리 바깥면(u coverEnd+15) 에서 멍 쪽으로 60.
           //   옆다리 60×15T 는 도어 쪽 끝(u coverEnd…coverEnd+15) 깊이 방향, 앞다리 뒤(z D/2−75…D/2−15). 앞선에서 75 (§3.5.0).
-          const legH = H - 2 * T - (chanTop ? DR.CHANNEL_TOP_NOTCH_H : 0);
+          const legH = H - 2 * T - topNotchH;
           if (!bl || row.qty !== 1 || row.w !== C.BLIND_BATTEN_LEG || row.thickness !== C.BLIND_BATTEN_T || row.h !== legH) { skip(row, 'blind-layout-unknown'); return; }
           const uEnd = bl.coverEnd + C.BLIND_BATTEN_T;
           if (key.family === 'body:batten-front') {

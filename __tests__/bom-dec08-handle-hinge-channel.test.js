@@ -440,17 +440,17 @@ describe('(다) C찬넬 — 목찬넬과 같은 자리 · 조각, 철물 행 (�
   });
 });
 
-describe('(다) C찬넬 측판 따내기 — 2026-12-08 대표님 Q7 ② 「65,28」 (엔진 적용 대기)', () => {
+describe('(다) C찬넬 측판 따내기 — 2026-12-08 대표님 Q7 ② 「65,28」 (2026-12-09 엔진 적용 — bom-c-channel-notch.test.js)', () => {
   test('상수 — 목찬넬 70 × 40 과 같은 차례 (높이 65 · 깊이 28)', () => {
     expect(X.BOM_C_CHANNEL_NOTCH).toEqual({ H: 65, D: 28 });
     const DR = require('../js/detaildesign/bom-drawer-rules.js').DRAWER_RULES;
     expect([DR.CHANNEL_TOP_NOTCH_H, DR.CHANNEL_BASE_W]).toEqual([70, 40]);
   });
 
-  test('아직 C찬넬 품목엔 따내기를 내지 않는다 — 측판 비고 · 처짐방지목 길이 그대로 (앞 밴드 · 처짐방지목 셈 답 대기)', () => {
+  test('2026-12-09 대표님 「1. 추천」 — C찬넬 품목도 따내기 65×28 (목찬넬과 같은 짜임, 자세한 셈은 bom-c-channel-notch.test.js)', () => {
     const c = fixtureBom('sink15', 'C찬넬');
     const sides = c.materials.filter((r) => r.part === '측판' && r.moduleKey === '0-l1');
     expect(sides.length).toBeGreaterThan(0);
-    sides.forEach((r) => expect(String(r.note || '')).not.toMatch(/따내기/));
+    sides.forEach((r) => expect(String(r.note || '')).toBe('C찬넬 따내기 상단 65×28'));
   });
 });

@@ -631,6 +631,17 @@
         return h.includes('C찬넬') ? 'c' : null;
       }
       /**
+       * 품목 손잡이의 측판 따내기 — 목찬넬 70 × 40 · C찬넬 65 × 28 (2026-12-09 대표님 「1. 추천」 ① — 목찬넬과 같은 짜임).
+       *   몸통 측판 비고 · 앞 밴드 · 처짐방지목 · 세로칸막이 · 속서랍 윗선 · 멍가림판 · 서랍 박스 칸이 이 값을 쓴다.
+       *   도어 높이(H − 30 · 키큰장 단 도어 bomTallTierDoorH)와 MDF 목찬넬 부재는 이걸 보지 않는다 — 예전 판정(includes('목찬넬')) 그대로.
+       * @returns {{kind:string, label:string, topH:number, d:number, midH:(number|null)}|null}  bom-drawer-rules channelNotchOf
+       */
+      function bomChannelNotchOf(specs) {
+        return DrawerRules ? DrawerRules.channelNotchOf(bomChannelHandleOf(specs)) : null;
+      }
+      /** 예전 부름(true = 목찬넬)과 따내기 값을 같은 꼴로 */
+      const bomNotchArg = (channel) => (channel === true ? (DrawerRules ? DrawerRules.channelNotchOf('wood') : null) : (channel || null));
+      /**
        * 키큰장 「푸쉬로 여는 도어」 — 2026-12-08 대표님 (② 안 「푸쉬 도어는 따로 줄」, hardware.md §2 손잡이).
        *   품목 손잡이가 찬넬(목찬넬 · C찬넬)이어도 키큰장에서 찬넬이 달리는 곳은 바닥 단뿐이다 — 그 밖의 도어는 푸쉬로 연다:
        *     · 찬넬을 짊어지지 않는 단(가운데 · 위 단)의 여닫이 도어
@@ -681,10 +692,10 @@
        * @param {object} L  drawerLayoutOf (drawerTop)
        */
       function bomDrawerTopBraceCutOf(L, H, T, channel) {
-        const R = DrawerRules.DRAWER_RULES;
+        const cn = bomNotchArg(channel);   // 2026-12-09: 목찬넬 · C찬넬 따내기 (bomChannelNotchOf)
         const mid = (L.channels || []).find((c) => c.kind === 'mid');
-        const top = channel && mid ? mid.y + mid.notchH : (L.fronts[0] && L.fronts[0].zone ? L.fronts[0].zone.bottom : 0);
-        const full = channel ? H - T * 2 - R.CHANNEL_TOP_NOTCH_H : H - T * 2;
+        const top = cn && cn.midH > 0 && mid ? mid.y + mid.notchH : (L.fronts[0] && L.fronts[0].zone ? L.fronts[0].zone.bottom : 0);
+        const full = cn ? H - T * 2 - cn.topH : H - T * 2;
         return Math.max(0, full - (H - T - top));
       }
       /**
@@ -1421,7 +1432,7 @@
         if (!bomDrawerTopOf(mod) || !DrawerRules) return null;
         const me = new MaterialExtractor();
         const T = me.thicknessFor(specs || {});
-        const L = me.drawerLayoutOf(mod, parseFloat(mod.h) || 0, T, bomFloatDrawerDropOf(mod, specs));
+        const L = me.drawerLayoutOf(mod, parseFloat(mod.h) || 0, T, bomFloatDrawerDropOf(mod, specs), specs);
         const f = L && L.fronts.find((x) => x.kind === 'door');
         return f ? f.h : null;
       }
@@ -1437,6 +1448,8 @@
        *   C찬넬은 사 오는 알루미늄 프로파일 — 판재가 아니라 **철물 행**(분류 CATEGORY, 규격 = 조각 길이)이라 재단 배치 · 판재 원장에 들지 않는다.
        *   막대 수는 목찬넬 막대와 같은 셈 (bom-site-bar-rules.js cChannelBarsOf — 막대 길이 · 톱날은 목찬넬 막대와 같은 값 — C찬넬 막대 길이 = 2026-12-08 목찬넬과 같게).
        *   C찬넬 품목의 몸통 · 도어 치수(도어 높이 · 측판 따내기 · 처짐방지목)는 바꾸지 않는다 — 조각 자리만 목찬넬 규칙을 빌린다.
+       *   → 2026-12-09 대표님 「1. 추천」: 측판 따내기 · 처짐방지목은 C찬넬도 목찬넬과 같은 짜임 (65 × 28, BOM_C_CHANNEL_NOTCH · bomChannelNotchOf).
+       *     도어 높이(H − 30 · 키큰장 단 도어)는 그대로다.
        *   AS_WOOD = 조각 자리를 셀 때만 쓰는 손잡이 값 (목찬넬 판정 includes('목찬넬') 이 서는 값 — FurnitureOptionCatalog handle 의 목찬넬 이름)
        */
       /**
@@ -1445,6 +1458,10 @@
        *   H 65 = 측판 위에서 아래로 (70 자리) · D 28 = 앞에서 뒤로 (40 자리).
        *   엔진 적용 대기 — 따내기가 앞 밴드 자리 · 처짐방지목 길이(목찬넬 −70) · 서랍 박스 자리와 한 짜임이라 그 셈을 대표님께 여쭌 뒤.
        *   (목찬넬은 따내기 높이만큼 앞 밴드가 내려가고(bom-assembly yFront) 처짐방지목이 짧아진다(bandH = H − 2T − 70) — C찬넬도 같은 짜임인지는 대표님 답 대기)
+       *   → 2026-12-09 대표님 「1. 추천」 (①) 「목찬넬과 같은 짜임」 — 엔진 적용: 값은 bom-drawer-rules C_CHANNEL_TOP_NOTCH_H · C_CHANNEL_NOTCH_D
+       *     (이 상수와 같은 값 — 시험이 맞춰 본다), 서랍장 중간 따내기 C_CHANNEL_MID_NOTCH_H 65 (2026-12-09 다시 여쭘 답, 깊이 28 은 위와 같게).
+       *     앞 밴드는 65 따내기 아래 · 처짐방지목 H − 2T − 65 · 세로칸막이 · 속서랍 윗선 65 · 서랍 박스 칸 「250 − 65 − 밴드 − 지판」 · 멍가림판 H − 65.
+       *     MDF 목찬넬 전면 · 지면판은 내지 않는다 (C찬넬은 알루미늄 — 조각은 철물 행, extractCChannelPieces).
        */
       const BOM_C_CHANNEL_NOTCH = Object.freeze({ H: 65, D: 28 });
 
@@ -2103,8 +2120,9 @@
          * 서랍 레이아웃 — drop > 0 이면 맨 아래 전면을 그만큼 몸통 밑으로 내린다 (띄움 서랍, bomFloatDrawerDropOf).
          *   박스 · 레일 · 목찬넬 자리는 몸통 그대로 — 전면 재단 높이와 자리(y1)만 늘어난다.
          */
-        drawerLayoutOf(mod, H, T, drop) {
-          const L = this.drawerLayoutBaseOf(mod, H, T);
+        drawerLayoutOf(mod, H, T, drop, specs) {
+          // 2026-12-09: specs 가 C찬넬이면 서랍 박스 칸이 C찬넬 따내기(65) 밑부터 (bomChannelNotchOf). 없으면 예전 그대로 (목찬넬 70)
+          const L = this.drawerLayoutBaseOf(mod, H, T, specs);
           const d = Number(drop) || 0;
           if (!L || !(d > 0) || !Array.isArray(L.fronts) || !L.fronts.length) return L;
           const fronts = L.fronts.slice();
@@ -2118,7 +2136,7 @@
           return bomFloatDrawerDropOf(mod, specs);
         }
 
-        drawerLayoutBaseOf(mod, H, T) {
+        drawerLayoutBaseOf(mod, H, T, specs) {
           if (!DrawerRules) throw new Error('bom-drawer-rules.js 가 실리지 않았다 — extractors.js 앞에 넣는다');
           const R = DrawerRules.DRAWER_RULES;
           const n = Math.max(1, parseInt(mod.drawerCount, 10) || 1);
@@ -2134,6 +2152,7 @@
             fronts.push({ kind: 'drawer', h });
           }
           const rules = this.drawerRulesOf(mod, T);
+          const channelNotch = bomChannelNotchOf(specs) || undefined;
           // 2026-09-16: 전면 배분식 — 배치(영역) 높이를 알면 그것으로 전면을 나눈다 (사장님 확정식).
           //   (배치 H − 상판) − 받침보정 − 30 × 목찬넬 개수 를 버줌(소1 중2 대2)으로 나눈다.
           //   `areaH` 는 브리지가 넘긴다. 없으면 모듈 전체 높이(totalH) 로 떨어지고, 그것도 없으면
@@ -2149,10 +2168,10 @@
             const hp = (mod.heightParts && typeof mod.heightParts === 'object') ? mod.heightParts : {};
             if (areaH > 0) {
               return DrawerRules.layoutDrawerTop({
-                areaH, topT: hp.topT, legH: hp.legH, pedestalH: hp.pedestalH, T, rail: rules.rail, frontSpecs: rules.fronts, drawerH: mod.drawerHeight,
+                areaH, topT: hp.topT, legH: hp.legH, pedestalH: hp.pedestalH, T, rail: rules.rail, frontSpecs: rules.fronts, drawerH: mod.drawerHeight, channelNotch,
               });
             }
-            const top = Object.assign(DrawerRules.layoutDrawerModule({ H, T, rail: rules.rail, frontSpecs: rules.fronts,
+            const top = Object.assign(DrawerRules.layoutDrawerModule({ H, T, rail: rules.rail, frontSpecs: rules.fronts, channelNotch,
               fronts: [{ kind: 'drawer', h: Number(mod.drawerHeight) > 0 ? Number(mod.drawerHeight) : R.TOP_DRAWER_FRONT_H }, { kind: 'door' }] }), { drawerTop: true });
             return top;
           }
@@ -2166,10 +2185,10 @@
             }));
             return DrawerRules.layoutByGrades({
               areaH, topT: hp.topT, legH: hp.legH, pedestalH: hp.pedestalH,
-              T, fronts: graded, rail: rules.rail, frontSpecs: rules.fronts,
+              T, fronts: graded, rail: rules.rail, frontSpecs: rules.fronts, channelNotch,
             });
           }
-          return DrawerRules.layoutDrawerModule({ H, T, fronts, rail: rules.rail, frontSpecs: rules.fronts });
+          return DrawerRules.layoutDrawerModule({ H, T, fronts, rail: rules.rail, frontSpecs: rules.fronts, channelNotch });
         }
 
         /**
@@ -2225,13 +2244,15 @@
          * 하부장 · 키큰장 단 몸통 (측판 · 지판 · 밴드 2 · 뒷판 · 처짐방지목) — 사쿠리 없음.
          *   보통은 몸통 하나. 2026-10-25 사장님: 위 도어 + 아래 서랍(L.split)은 **도어 모듈 · 서랍 모듈 두 몸통**으로 나누어 만든다 —
          *   몸통마다 같은 짜임, 서랍 모듈 행은 `-서랍모듈`. 처짐방지목은 도어 모듈에만 (서랍 모듈은 전부 서랍이라 없다, D2 (b)).
-         * @param {boolean} channel  목찬넬 손잡이 — 측판 따내기 비고 · 처짐방지목 −70
+         * @param {boolean|object} channel  찬넬 따내기 — bomChannelNotchOf 값 (true = 목찬넬, 예전 부름). 측판 따내기 비고 · 처짐방지목 − 따내기 높이
+         *   (목찬넬 −70 · C찬넬 −65, 2026-12-09 대표님)
          * @param {string} [extraNote]  측판 비고 뒤에 붙일 말 (키큰장 서랍 단 규칙 없음)
          * @param {boolean} [blind]  멍장 — 가운데 처짐방지목을 내지 않는다. ㄱ자 기둥 앞판이 처짐방지 밴드다 (addBlindFrontParts, 2026-10-26 사장님)
          * @param {boolean} [standBack]  개수대 · 가스대 — 앞 밴드 50 눕힘 · 뒤 밴드 70 세움 (bom-fixture-cabinet-rules BAND, 2026-10-26 사장님)
          */
         addLowerCarcassRows(materials, modLabel, W, H, T, modD, L, channel, extraNote, blind, standBack, braceCut, topPanel, braceOff) {
-          const notchH = DrawerRules ? DrawerRules.DRAWER_RULES.CHANNEL_TOP_NOTCH_H : 0;
+          channel = bomNotchArg(channel);
+          const notchH = channel ? channel.topH : 0;
           const carcass = (label, h, note, brace, cut) => {
             this.add(materials, label, '측판', 'PB', T, modD, h, 2, '1면(세로)', note);
             this.add(materials, label, '지판', 'PB', T, W - T * 2, modD, 1, '1면(전)');
@@ -2256,7 +2277,7 @@
           const sp = L && L.split;
           if (!sp) {
             const notes = [];
-            if (channel && DrawerRules) notes.push(DrawerRules.notchNote(L));
+            if (channel && DrawerRules) notes.push(DrawerRules.notchNote(L, channel));
             if (extraNote) notes.push(extraNote);
             // 전부 서랍이면 처짐방지목 없음 (D2) · 멍장은 ㄱ자 기둥이 대신 · 가운데 세로칸막이가 대신 (2026-10-30 사장님 「가운데 칸막이가 있으면 처짐방지목 빼기」)
             //   위 서랍 + 아래 도어 (2026-11-05 사장님 「아래 도어 칸에만」): 지판 위 ~ 서랍 밑 (목찬넬이면 중간 따내기 아랫선, 아니면 서랍 존 밑) — 위 서랍 박스를 막지 않는다
@@ -2267,7 +2288,7 @@
             carcass(modLabel, H, notes.join(' · '), !bomAllDrawers(L) && !blind && !braceOff);
             return;
           }
-          const nn = channel ? DrawerRules.splitNotchNotes(L) : null;
+          const nn = channel ? DrawerRules.splitNotchNotes(L, channel) : null;
           carcass(modLabel, sp.doorH, nn ? nn.door : '', true);
           carcass(bomDrawerModLabel(modLabel, L), sp.drawerH, nn ? nn.drawer : '', false);
         }
@@ -2355,7 +2376,7 @@
          * @param {number} [coverH] 멍가림판 높이 — 목찬넬 하부 멍장은 측판 따내기(70) 아래까지 (2026-10-27 사장님 "멍가림판을 따내기 아래까지만"
          *   — 목찬넬이 멍 구간을 지나 코너까지 이어져 보인다). 비우면 H.
          */
-        addBlindFrontParts(materials, modLabel, mod, H, battenH, fillerH, coverH) {
+        addBlindFrontParts(materials, modLabel, mod, H, battenH, fillerH, coverH, channelLabel) {
           const coverT = typeof CORNER_BLIND_COVER_T !== 'undefined' ? CORNER_BLIND_COVER_T : 3;
           const battenT = typeof CORNER_HINGE_BATTEN_T !== 'undefined' ? CORNER_HINGE_BATTEN_T : 15;
           const battenLeg = typeof CORNER_HINGE_BATTEN_LEG !== 'undefined' ? CORNER_HINGE_BATTEN_LEG : 60;
@@ -2382,7 +2403,7 @@
           } else {
             const cH = Number.isFinite(coverH) && coverH > 0 ? coverH : H;
             this.add(materials, modLabel, '멍가림판', 'MDF', coverT, coverW, cH, 1, '-',
-                     `멍 가림 MDF — 멍 폭 − 목대 (corner.md §3.5)${cH !== H ? ' · 목찬넬 따내기 아래까지 (목찬넬이 멍 구간을 지난다)' : ''}`);
+                     `멍 가림 MDF — 멍 폭 − 목대 (corner.md §3.5)${cH !== H ? ` · ${channelLabel || '목찬넬'} 따내기 아래까지 (${channelLabel || '목찬넬'}이 멍 구간을 지난다)` : ''}`);
           }
           // W12-54: 경첩 목대 — 멍 폭에 15T 가 들어가 있으므로 자재표에도 나온다.
           // 2026-09-13: **ㄱ자** — 앞판 60(정면과 나란히, 멍판 뒤) + 옆판 60(도어 쪽 끝,
@@ -2492,7 +2513,10 @@
           const channelHere = bomTallTierHasChannel(tier, specs) && !(mergedDoor && merge.dropChannel);
           // 2026-10-24 사장님 (키큰장 조합) "싱크 서랍장 규칙 그대로": 맨 아래 단 서랍 — 전면 · 박스 · 중간 목찬넬을
           //   싱크 하부장 서랍장과 같은 함수(drawerLayoutOf · addDrawerModuleParts)로, 단 몸통을 전면 영역으로 (bomTallDrawerTier).
-          const drawerLayout = (bomTallDrawerTier(mod) && DrawerRules) ? this.drawerLayoutOf(mod, H, T, floated ? bomFloatDrawerDropOf(mod, specs) : 0) : null;
+          const drawerLayout = (bomTallDrawerTier(mod) && DrawerRules) ? this.drawerLayoutOf(mod, H, T, floated ? bomFloatDrawerDropOf(mod, specs) : 0, specs) : null;
+          // 2026-12-09 대표님: 측판 따내기는 찬넬을 짊어지는 단 (바닥 단, 합친 도어 단은 뺀다) — 목찬넬 70 × 40 · C찬넬 65 × 28.
+          //   목찬넬 단이면 channelHere 와 같은 자리다. 도어 높이 · MDF 목찬넬 부재는 channelHere (목찬넬만) 그대로
+          const tierNotch = bomTallTierGrounded(tier) && !mergedDoor ? bomChannelNotchOf(specs) : null;
           if (drawerLayout && drawerLayout.warnings.length) dlog(`[Drawer] ${modLabel}: ${drawerLayout.warnings.join(' / ')}`);
 
           // 몸통 — 하부장과 같다 (사쿠리 없음). 목찬넬 단은 하부장처럼 측판 앞 위를 70×40 따낸다 (sink.md §5.1, 비고는 하부장과 같은 글).
@@ -2500,9 +2524,9 @@
           //   키큰장 단은 하부장 문턱(800) · 전부 서랍이면 처짐방지목 없음 · 위 도어 + 아래 서랍은 두 몸통 (addLowerCarcassRows)
           //   2026-10-30 사장님: 맨 아래 단(좌대 단 · 통짜)만 밴드, 가운데 · 위 단은 밴드 2 대신 천판 (「지금 짜임에서 밴드만 천판으로」 ·
           //   "맨 아래 단만 하부장 처럼 밴드 구성 그대로둬")
-          this.addLowerCarcassRows(materials, modLabel, W, H, T, modD, drawerLayout, !!(channelHere && DrawerRules),
+          this.addLowerCarcassRows(materials, modLabel, W, H, T, modD, drawerLayout, tierNotch,
             mod.isDrawer && !drawerLayout ? BOM_TALL_DRAWER_TIER_NOTE : '', isBlindModule(mod, 'lower'), false, bomBraceCutOf(mod, W, modD, T), !grounded, bomBraceOffOf(mod, W, T));
-          const bandH = channelHere ? H - T * 2 - DrawerRules.DRAWER_RULES.CHANNEL_TOP_NOTCH_H : H - T * 2;
+          const bandH = tierNotch ? H - T * 2 - tierNotch.topH : H - T * 2;
           // 선반 — 단이 가진 만큼 (하부장 규칙 "서랍·EL·오픈 아니면 1" 을 타지 않는다). 서랍 단에는 없다 (하부장 서랍장과 같다)
           const rawShelf = Number(mod.shelfCount);
           const shelfQty = drawerLayout ? 0 : (Number.isFinite(rawShelf) ? Math.max(0, Math.round(rawShelf)) : 1);
@@ -2997,6 +3021,8 @@
           const defaultUpperD = ASM.UPPER_D_DEFAULT; // 상부장 기본 깊이
           const defaultLowerD = ASM.LOWER_D_DEFAULT; // 하부장 기본 깊이
           const isWoodChannel = (specs.handle || '').includes('목찬넬');
+          // 2026-12-09 대표님: 측판 따내기 · 앞 밴드 · 처짐방지목은 C찬넬도 같은 짜임 (65 × 28). MDF 목찬넬 부재는 isWoodChannel 만
+          const chanNotch = bomChannelNotchOf(specs);
           const legH = specs.sinkLegHeight || 150;
           // W12-61: 멍장 정면 부재(멍가림판·목대·마감재) 치수는 addBlindFrontParts 로 모았다.
 
@@ -3085,16 +3111,16 @@
             const isOpen = mod.isOpen || false;
 
             // 2026-09-15: 서랍장은 전면·목찬넬·존·박스를 먼저 푼다 — 측판 비고(따내기)와 아래 부재가 같은 답을 쓴다.
-            const drawerLayout = isDrawer ? this.drawerLayoutOf(mod, H, T) : null;
+            const drawerLayout = isDrawer ? this.drawerLayoutOf(mod, H, T, 0, specs) : null;
             if (drawerLayout && drawerLayout.warnings.length) {
               dlog(`[Drawer] ${modLabel}: ${drawerLayout.warnings.join(' / ')}`);
             }
 
             // 몸통 — 측판 2 (하부장: 사쿠리 없음, 목찬넬이면 따내기 비고) · 지판 · 밴드 2 · 뒷판(측판 뒤 덮음) · 처짐방지목.
             //   위 도어 + 아래 서랍은 두 몸통 (2026-10-25, addLowerCarcassRows). 멍장은 가운데 처짐방지목 대신 ㄱ자 기둥 (2026-10-26)
-            this.addLowerCarcassRows(materials, modLabel, W, H, T, modD, drawerLayout, !!(isWoodChannel && DrawerRules), '', isBlindModule(mod, 'lower'),
+            this.addLowerCarcassRows(materials, modLabel, W, H, T, modD, drawerLayout, chanNotch, '', isBlindModule(mod, 'lower'),
               !!(FixtureRules && FixtureRules.hasStandingBackBand(mod)), isDrawer ? 0 : bomBraceCutOf(mod, W, modD, T), bomCabinetOnTop(mod) || undefined, bomBraceOffOf(mod, W, T));
-            const bandH = isWoodChannel ? H - T * 2 - DrawerRules.DRAWER_RULES.CHANNEL_TOP_NOTCH_H : H - T * 2;
+            const bandH = chanNotch ? H - T * 2 - chanNotch.topH : H - T * 2;
             // 선반 (서랍/EL/오픈장 없으면 1개, 하부장: 사쿠리 없음). 2026-10-26: 설비장 개수대도 없다 (예전 type 'sink' 와 같다)
             if (!isDrawer && !isEL && !isOpen && mod.type !== 'sink' && !(FixtureRules && FixtureRules.noShelf(mod))) {
               // 2026-09-13: 멍장은 ㄱ자 목대 깊이 75 만큼 짧다 (corner.md §3.5)
@@ -3111,7 +3137,7 @@
               const blindDoorW = this.blindDoorPartW(mod, W); // doorW + 11 — 도어가 목대를 덮는다 (corner.md §3.5.1)
               this.add(materials, modLabel, '도어', 'MDF', 18, blindDoorW, H - 30, mod.doorCount || 1, '4면', '멍장 도어(도어폭 기준) — 목대를 덮는다: doorW + 15 − 4 (corner.md §3.5.1)', mod);
               // 휠라(멍판) = 도어 높이 · 멍가림판 = 목찬넬 따내기 아래까지 (목찬넬 손잡이일 때 — 2026-10-27 사장님)
-              this.addBlindFrontParts(materials, modLabel, mod, H, bandH, H - 30, isWoodChannel ? H - DrawerRules.DRAWER_RULES.CHANNEL_TOP_NOTCH_H : H);
+              this.addBlindFrontParts(materials, modLabel, mod, H, bandH, H - 30, chanNotch ? H - chanNotch.topH : H, chanNotch ? chanNotch.label : '');
             } else if (isDrawer) {
               // ★ 2026-09-15: 서랍장 — 규칙은 bom-drawer-rules.js (도면 "서랍장 목찬넬 구조 도면").
               //   전면(위→아래): doorCount>0 이면 [도어, 서랍×n] — 플래너 doorTopDrawerBottom 과 같은 그림.
@@ -3746,6 +3772,7 @@
           const specs = item.specs || {};
           const T = this.thicknessFor(specs);
           const isWoodChannel = (specs.handle || '').includes('목찬넬');
+          const chanNotch = bomChannelNotchOf(specs);   // 2026-12-09 대표님: C찬넬도 측판 따내기 (extractSink 와 같다)
           const legH = parseFloat(specs.sinkLegHeight) || 150;
           const overlap = parseFloat(specs.upperDoorOverlap) || 15;
           const topT = bomSimpleTopTOf(specs);
@@ -3832,17 +3859,17 @@
             }
             // 2026-10-22 사장님 카드 "싱크 규칙으로 통일": 서랍장은 전면·목찬넬·박스 모두 싱크 하부장 서랍 규칙 (drawerLayoutOf ·
             //   addDrawerModuleParts). 측판 비고(따내기)도 싱크처럼 레이아웃에서 나온다.
-            const drawerLayout = isDrawer ? this.drawerLayoutOf(mod, H, T, bomFloatDrawerDropOf(mod, specs)) : null;
+            const drawerLayout = isDrawer ? this.drawerLayoutOf(mod, H, T, bomFloatDrawerDropOf(mod, specs), specs) : null;
             if (drawerLayout && drawerLayout.warnings.length) dlog(`[Drawer] ${modLabel}: ${drawerLayout.warnings.join(' / ')}`);
             // 몸통 — 위 도어 + 아래 서랍은 두 몸통 (2026-10-25, addLowerCarcassRows)
-            this.addLowerCarcassRows(materials, modLabel, W, H, T, modD, drawerLayout, !!(isWoodChannel && DrawerRules), floatH > 0 ? BOM_FLOAT_DRAWER_NOTE : '',
+            this.addLowerCarcassRows(materials, modLabel, W, H, T, modD, drawerLayout, chanNotch, floatH > 0 ? BOM_FLOAT_DRAWER_NOTE : '',
               false, false, isDrawer ? 0 : bomBraceCutOf(mod, W, modD, T), bomCabinetOnTop(mod) || undefined, !isDrawer && bomBraceOffOf(mod, W, T));
             // 서랍장은 선반이 없다 — 싱크 하부장 서랍 규칙 그대로 (2026-10-22 사장님 카드 "싱크 규칙으로 통일", extractSink 선반 조건).
             //   플래너 구조는 서랍 모듈에도 선반(shelves)을 남겨 shelfCount 가 실려 온다 — 서랍장 몸통에 선반 한 장이 더 나갔다
             const shelf = isDrawer ? { qty: 0, defaulted: false } : bomSimpleShelfQtyOf(mod, rules);
             this.addShelfRows(materials, modLabel, mod, W, H, T, modD, modD - T, shelf.qty, shelf.defaulted ? shelfNote : '');
             // 2026-10-29 세로칸막이 · 속서랍 (서랍장에는 없다) — 칸막이 깊이 = 지판 깊이 D
-            if (!isDrawer) this.addInteriorRows(materials, modLabel, mod, W, H, T, modD, modD, (isWoodChannel && DrawerRules) ? DrawerRules.DRAWER_RULES.CHANNEL_TOP_NOTCH_H : 0);
+            if (!isDrawer) this.addInteriorRows(materials, modLabel, mod, W, H, T, modD, modD, chanNotch ? chanNotch.topH : 0);
 
             if (isDrawer) {
               // 서랍장 — 싱크 하부장 서랍 규칙 그대로 (bom-drawer-rules.js): 전면 합 = H, 목찬넬 ㄴ자(중간은 모듈 부재, 상단은 EP),
@@ -4994,7 +5021,7 @@
           // 2026-12-07 키큰장 단 합친 도어 · 붙박이장 나눈 도어
           bomTallDoorMergeOf, bomWardrobeDoorSplitOf, BOM_DOOR_MERGE_MAX_H, BOM_DOOR_MERGE_CHECK,
           // 2026-12-08 손잡이 줄 — 키큰장의 찬넬 없는 도어는 「푸쉬」 줄
-          bomChannelHandleOf, bomTallPushDoorOf, BOM_HANDLE_PUSH,
+          bomChannelHandleOf, bomChannelNotchOf, bomTallPushDoorOf, BOM_HANDLE_PUSH,
           // 2026-12-08 경첩 자리 — 위아래 같은 치수 · 고정 판 피하기
           BOM_C_CHANNEL, BOM_C_CHANNEL_NOTCH,
           BOM_HINGE_PLACE, bomHingeCountOf, bomHingeBoringOf, bomHingeSpotText, bomMergedHingeOf, bomMergedDoorPanelsOf, bomWardrobePanelsOf,

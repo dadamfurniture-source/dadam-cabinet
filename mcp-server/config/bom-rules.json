@@ -90,7 +90,7 @@
       "handle_qty_basis": null,
       "handle_tall_push": {"item": "푸쉬", "when": "찬넬 품목(목찬넬 · C찬넬) 키큰장의 찬넬 없는 도어 — 가운데 · 위 단, 합친 도어", "qty_per_door": 1},
       "c_channel_pieces": {"category": "C찬넬", "items": ["C찬넬", "C찬넬(중간)"], "same_as": "목찬넬 전면 조각 (자리 · 길이 · 수량)", "nesting": false, "bar": "목찬넬 막대와 같은 셈", "_status": "C찬넬 막대 길이 2026-12-08 목찬넬과 같게 (2420)"},
-      "c_channel_notch": {"h": 65, "d": 28, "read_as": "목찬넬 70×40 과 같은 차례 (높이 × 깊이)", "decided": "2026-12-08 대표님 Q7 ②", "_status": "엔진 적용 대기 — 앞 밴드 · 처짐방지목 셈 여쭘"},
+      "c_channel_notch": {"h": 65, "d": 28, "read_as": "목찬넬 70×40 과 같은 차례 (높이 × 깊이)", "decided": "2026-12-08 대표님 Q7 ②", "mid_h": 65, "mid_d": 28, "same_structure": "2026-12-09 대표님 「1. 추천」 — 목찬넬과 같은 짜임 (앞 밴드 · 처짐방지목 H − 2T − 65 · 서랍 박스 칸), 중간 따내기 65 (깊이 28 = 위와 같게)", "_status": "엔진 적용 대기 — 앞 밴드 · 처짐방지목 셈 여쭘", "_status_2026_12_09": "엔진 적용 — 목찬넬과 같은 짜임"},
       "smartbar_width": null,
       "channel_ep_size": null,
       "channel_min_count": null,
