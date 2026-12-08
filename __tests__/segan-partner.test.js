@@ -671,6 +671,7 @@ describe('e. 업체 있음', () => {
     const box = root().querySelector('[data-view="company"]');
     expect(facts(box)).toEqual({
       '팩토리 이름': '다담 협력 주방',
+      주소: '대구광역시 북구',
       등급: 'Agent',
       상태: '이용 중',
       '내 역할': '대표',
@@ -711,7 +712,50 @@ describe('e. 업체 있음', () => {
     expect(row.textContent).toBe('실장 · 활동 중');
 
     await load({ partner: ok(meData({ company: company({ plan: 'manager', role: 'manager' }) })) });
-    expect(facts()).toEqual({ '영업 공간 이름': '다담 협력 주방', '내 역할': '실장' });
+    expect(facts()).toEqual({
+      '영업 공간 이름': '다담 협력 주방',
+      주소: '대구광역시 북구',
+      '내 역할': '실장',
+    });
+  });
+
+  test('주소 바꾸기 (2026-12-08 — 영업 공간도) — 대표 · 이용 중에만, 지금 값을 고른 채로 열고 POST /partner/company/region', async () => {
+    const calls = await load({
+      partner: [
+        owner({ plan: 'manager', sido: null, gugun: null }),
+        owner({ plan: 'manager', sido: '서울특별시', gugun: '강남구' }),
+      ],
+      posts: { '/partner/company/region': ok({ company: company({ plan: 'manager' }) }) },
+    });
+    expect(facts(root().querySelector('[data-view="company"]'))['주소']).toBe('정하지 않음');
+    await press('주소 바꾸기');
+    const form = formOf('region');
+    expect(form.querySelector('[name="sido"]').value).toBe('');
+    expect(form.querySelector('[name="gugun"]').disabled).toBe(true);
+    // 고르지 않으면 보내지 않는다
+    await submit(form);
+    expect(form.querySelector('[data-err]').textContent).toBe('시·도와 시·군·구를 골라 주세요.');
+    expect(posts(calls)).toEqual([]);
+    fill(form, { sido: '서울특별시' });
+    fill(form, { gugun: '강남구' });
+    await submit(form);
+    expect(posts(calls).map((p) => [p.url, p.auth, p.body])).toEqual([
+      [`${ACC}/partner/company/region`, 'Bearer tok-1', { sido: '서울특별시', gugun: '강남구' }],
+    ]);
+    expect(root().querySelector('.me-pt-msg').textContent).toBe('주소를 바꿨습니다.');
+    expect(facts(root().querySelector('[data-view="company"]'))['주소']).toBe('서울특별시 강남구');
+    expect(formOf('region')).toBeNull();
+    // 지금 값을 고른 채로 연다
+    await press('주소 바꾸기');
+    expect(formOf('region').querySelector('[name="sido"]').value).toBe('서울특별시');
+    expect(formOf('region').querySelector('[name="gugun"]').value).toBe('강남구');
+  });
+
+  test('주소 바꾸기 단추 — 실장 · 직원 · 결제 멈춤에는 없다', async () => {
+    for (const c of [company({ role: 'manager' }), company({ role: 'staff' }), company({ status: 'suspended' })]) {
+      await load({ partner: ok(meData({ company: c })) });
+      expect(buttons()).not.toContain('주소 바꾸기');
+    }
   });
 
   test('다른 통장(내 통장 · 다른 업체)이면 크레딧 줄을 적지 않는다', async () => {
@@ -980,6 +1024,7 @@ describe('e. 업체 있음', () => {
       });
       expect(facts()).toEqual({
         '팩토리 이름': '다담 협력 주방',
+        주소: '대구광역시 북구',
         '내 역할': role === 'manager' ? '실장' : '직원',
         크레딧: '2,400 크레딧 · 월 3,000',
       });

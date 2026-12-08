@@ -16,6 +16,8 @@
    화면 (위에서부터 먼저 맞는 것)
      업체 있음         업체 이름 · 등급(다음 결제일부터 바뀌는 등급) · 상태 · 내 역할 · 크레딧
                        대표: 등급 바꾸기 · 결제 관리(segan/billing.html)
+                       주소(시·도 · 시·군·구) 줄은 모두에게, 「주소 바꾸기」는 이용 중인 업체 대표에게 — 영업 공간도
+                       (2026-12-08 대표님 「영업사원도 주소도 설정 할 수 있도록」 — account-api POST /partner/company/region)
                        Agent 대표: 직원(내보내기) · 직원 초대(링크) — .me-pt-staff 한 덩이, 마이페이지 인사 › 직원(#staff)
                        화면에서만 보인다 (segan/me.js · shell.css data-me-view). Manager · Expert 는 인력 도구가 없다
                        (2026-11-09 대표님 결정 — account-api STAFF_TOOL_PLANS)
@@ -296,6 +298,17 @@
     return { company: { name: name, sido: sido, gugun: gugun } };
   }
 
+  /** 업체 주소 바꾸기 — 시·도 · 시·군·구 → { body } | { field, error } (account-api 와 같은 한도) */
+  function regionBody(values) {
+    var v = values || {};
+    var sido = String(v.sido == null ? '' : v.sido).trim();
+    var gugun = String(v.gugun == null ? '' : v.gugun).trim();
+    if (!sido || sido.length > 20) return { field: 'sido', error: '시·도와 시·군·구를 골라 주세요.' };
+    if (!gugun || gugun.length > 40)
+      return { field: 'gugun', error: '시·도와 시·군·구를 골라 주세요.' };
+    return { body: { sido: sido, gugun: gugun } };
+  }
+
   /** 초대 링크 — 서버는 토큰만 준다. 링크는 화면이 만든다 */
   function inviteLink(origin, token) {
     return origin + INVITE_PATH + token;
@@ -385,19 +398,45 @@
     );
   }
 
-  /** 시·도 · 시·군·구 — segan/regions.js (signup.html 과 같은 목록) */
-  function regionHtml() {
+  /** 시·도 · 시·군·구 — segan/regions.js (signup.html 과 같은 목록). sido · gugun 을 주면 그 값을 고른 채로 */
+  function regionHtml(sido, gugun) {
     var R = window.SeganRegions || {};
+    var list = (sido && R[sido]) || [];
+    var opt = function (v, on) {
+      return '<option value="' + esc(v) + '"' + (on ? ' selected' : '') + '>' + esc(v) + '</option>';
+    };
     return (
       '<div class="cs-region"><label class="mk-input"><span>시·도</span><select name="sido">' +
       '<option value="">시/도 선택</option>' +
       Object.keys(R)
         .map(function (s) {
-          return '<option value="' + esc(s) + '">' + esc(s) + '</option>';
+          return opt(s, s === sido);
         })
         .join('') +
-      '</select></label><label class="mk-input"><span>시·군·구</span><select name="gugun" disabled>' +
-      '<option value="">시/군/구 선택</option></select></label></div>'
+      '</select></label><label class="mk-input"><span>시·군·구</span><select name="gugun"' +
+      (list.length ? '' : ' disabled') +
+      '>' +
+      '<option value="">시/군/구 선택</option>' +
+      list
+        .map(function (g) {
+          return opt(g, g === gugun);
+        })
+        .join('') +
+      '</select></label></div>'
+    );
+  }
+
+  /** 업체 주소 바꾸기 칸 (대표 · 이용 중) — 지금 값을 고른 채로 */
+  function regionFormHtml(c) {
+    return (
+      '<form class="me-pt-form" data-form="region" novalidate>' +
+      '<p class="me-pt-title">주소 바꾸기</p>' +
+      regionHtml(c.sido || '', c.gugun || '') +
+      errBox() +
+      acts(
+        '<button type="submit" class="mk-btn mk-btn--solid">저장</button>' + btn('close', '닫기')
+      ) +
+      '</form>'
     );
   }
 
@@ -1099,6 +1138,7 @@
     // Manager 업체 = 가구설계 영업 사원의 「내 영업 공간」 (2026-11-21 대표님)
     var sales = c.plan === 'manager';
     var facts = [fact(sales ? '영업 공간 이름' : '팩토리 이름', c.name)];
+    facts.push(fact('주소', region(c) || '정하지 않음'));
     if (owner) {
       facts.push(
         fact(
@@ -1122,7 +1162,9 @@
       facts.join('') +
       '</dl>' +
       (notice ? '<p class="me-pt-warn">' + esc(notice) + '</p>' : '') +
+      (owner && active && P.open !== 'region' ? acts(btn('open-region', '주소 바꾸기')) : '') +
       '</div>';
+    if (owner && active && P.open === 'region') out += regionFormHtml(c);
     if (owner) {
       if (STAFF_PLANS.indexOf(c.plan) >= 0)
         out +=
@@ -1441,6 +1483,22 @@
     boxError(form, errText(res), res.status === 422 ? res.body.field : null);
   }
 
+  /** 업체 주소 바꾸기 (대표 · 이용 중 — 서버가 다시 본다) */
+  async function submitRegion(form) {
+    var r = regionBody({
+      sido: form.elements.sido ? form.elements.sido.value : '',
+      gugun: form.elements.gugun ? form.elements.gugun.value : '',
+    });
+    if (r.error) return boxError(form, r.error, r.field);
+    boxError(form, '');
+    setBusy(true);
+    var res = await call('/partner/company/region', { method: 'POST', body: r.body });
+    setBusy(false);
+    if (res.ok) return refresh('', '주소를 바꿨습니다.');
+    if (res.status === 403 || res.status === 409) return refresh(errText(res));
+    boxError(form, errText(res), res.status === 422 ? res.body.field : null);
+  }
+
   /** 팩토리 시작 (세 등급) — 새 업체 이름 · 지역을 partnerSignup 에 두고 카드 등록 */
   function submitStart(form, plan) {
     var r = startCompany({
@@ -1565,6 +1623,7 @@
       'open-agent': 'agent',
       'open-register': 'register',
       'open-invite': 'invite',
+      'open-region': 'region',
     }[act];
     if (open) return toggle(open);
     if (act === 'close') {
@@ -1606,6 +1665,7 @@
     if (SELF_SERVE.indexOf(kind) >= 0) return submitStart(form, kind);
     if (kind === 'apply') return submitApply(form);
     if (kind === 'cert') return submitCert(form);
+    if (kind === 'region') return submitRegion(form);
   }
 
   function onChange(e) {
@@ -1701,6 +1761,7 @@
     viewOf: viewOf,
     applyBody: applyBody,
     startCompany: startCompany,
+    regionBody: regionBody,
     certBody: certBody,
     certValues: certValues,
     certFit: certFit,
