@@ -1272,11 +1272,16 @@
     var n = {};
     list.forEach(function (p) {
       if (!p || (p.status && p.status !== 'active')) return; // 끝남 · 취소 · 넘김은 세지 않는다
-      // 서버가 정한 지금 단계(step — workflow-api pipeline.js)가 있으면 그것, 없으면 지금처럼 단계 + 수주 상태
+      // 서버가 정한 지금 단계(step — workflow-api pipeline.js)가 있으면 그것, 없으면 지금처럼 단계 + 수주 상태.
+      // 고객의 끝난 프로젝트(시공 완료 · 수주 완료)는 서버 step 처럼 'done' — 세지 않는다
+      // (2026-12-08 6차 리허설: 고객 겸 작업자 계정에 끝난 프로젝트가 「설치 3」). 업체 줄은 서버가 늘 step 을 준다
+      var os = p.order && typeof p.order === 'object' ? p.order.status : '';
       var k =
         typeof p.step === 'string' && p.step
           ? p.step
-          : menuStage(p.stage, p.order && typeof p.order === 'object' ? p.order.status : '');
+          : !v.member && (p.stage === 'installed' || os === 'completed')
+            ? 'done'
+            : menuStage(p.stage, os);
       n[k] = (n[k] || 0) + 1;
     });
     return n;

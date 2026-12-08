@@ -14,7 +14,7 @@
        GET  /company/as-requests                    { ready, items[{ id, order_no, body, photo_urls, state, label, mine, can_handle, … }] }
        POST /company/as-requests/:id/receive        받기
        POST /company/as-requests/:id/photo          A/S 완료 사진 한 장 → { photo_path }
-       POST /company/as-requests/:id/done           { note, photo_paths } 끝 — A/S 완료 보고와 함께 (메모나 사진 하나는 있어야, 없으면 422 report_required)
+       POST /company/as-requests/:id/done           { note, photo_paths } 끝 — A/S 완료 보고와 함께 (사진 한 장 이상 — 12-08, 없으면 422 photo_required · 예전엔 메모나 사진 하나, 없으면 422 report_required)
      「A/S 끝」 → 그 줄 아래 완료 보고 칸(메모 · 사진) → 「보고하고 끝내기」 (2026-12-07 대표님 5차 리허설 D9).
        고객은 「A/S 접수」 줄에서 그 보고(메모 · 사진)를 본다 (GET /me/as-requests items[].report)
      다담 공장 구성원 · Expert · Agent 구성원 (Manager 는 아직 A/S 길이 없다 — 프로젝트 칸은 Manager 부터라 다르다).
@@ -57,9 +57,9 @@
     done: 'A/S를 끝내고 완료 보고를 고객에게 보냈습니다.',
     doneLead: '어떻게 고쳤는지 적고, 고친 뒤 사진을 붙여 주세요. 고객 앱 「A/S 접수」에 그대로 보입니다.',
     doneNote: '처리 내용',
-    donePhotos: '고친 뒤 사진 (' + PHOTOS_MAX + '장까지)',
+    donePhotos: '고친 뒤 사진 (1 ~ ' + PHOTOS_MAX + '장)',
     doneSend: '보고하고 끝내기',
-    doneEmpty: '처리 내용을 적거나 사진을 한 장 이상 붙여 주세요.',
+    doneEmpty: '고친 뒤 사진을 한 장 이상 붙여 주세요.', // 2026-12-08 대표님 — 6차 리허설 「A/S 완료 보고도 사진 1장 이상」
     reportTitle: 'A/S 완료 보고',
     generic: '처리하지 못했습니다. 잠시 후 다시 시도해 주세요.',
   };
@@ -680,7 +680,7 @@
     var id = form.getAttribute('data-as-done') || '';
     var note = String((form.elements.note && form.elements.note.value) || '').trim();
     var files = [].slice.call((form.elements.photos && form.elements.photos.files) || []);
-    if (!note && !files.length) return formError(form, TEXT.doneEmpty);
+    if (!files.length) return formError(form, TEXT.doneEmpty);
     if (note.length > BODY_MAX) return formError(form, TEXT.bodyLong);
     if (files.length > PHOTOS_MAX) return formError(form, TEXT.tooMany);
     formError(form, '');

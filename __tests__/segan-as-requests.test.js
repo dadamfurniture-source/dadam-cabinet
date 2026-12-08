@@ -166,6 +166,7 @@ async function load(options = {}) {
     if (/\/me\/orders\/[^/]+\/as-requests$/.test(url)) return reply(await opts.send(body, url));
     if (/\/me\/as-requests\/[^/]+\/cancel$/.test(url)) return reply(await opts.cancel(url));
     if (url === WORK + '/company/as-requests') return reply(await opts.box());
+    if (/\/company\/as-requests\/[^/]+\/photo$/.test(url)) return reply(await (opts.donePhoto || (() => ok({ photo_path: 'done/1.jpg' })))(body, url));
     if (/\/company\/as-requests\/[^/]+\/(receive|done)$/.test(url)) return reply(await opts.act(url, body));
     if (url === WORK + '/company/projects') return reply(fail(404, 'not_found', 'x'));
     if (url === PAY + '/subscription') return reply(ok({ plan: 'free', status: 'active' }));
@@ -420,12 +421,13 @@ describe('팩토리 — A/S함', () => {
     await click(rows[1], '[data-as-act="done"]');
     const form = $('as').querySelector('form[data-as-done]');
     form.elements.note.value = '경첩 바꿈';
+    Object.defineProperty(form.elements.photos, 'files', { value: [new File(['x'], 'p.png', { type: 'image/png' })], configurable: true });
     form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await flush();
     expect(form.querySelector('[data-as-err]').textContent).toBe('그 사이 바뀌었습니다 — 새로 불러온 뒤 다시 해 주세요');
   });
 
-  test('「A/S 끝」 → 완료 보고 칸(메모 · 사진) → 비었으면 막고, 적으면 { note, photo_paths } 로 끝 — 끝낸 줄엔 보고가 보인다 (2026-12-07 D9)', async () => {
+  test('「A/S 끝」 → 완료 보고 칸(메모 · 사진) → 사진이 없으면 막고(메모만도 막음 — 12-08), 붙이면 { note, photo_paths } 로 끝 — 끝낸 줄엔 보고가 보인다 (2026-12-07 D9)', async () => {
     let done = false;
     const sent = [];
     await load({
@@ -452,12 +454,18 @@ describe('팩토리 — A/S함', () => {
     expect(box.querySelector('[data-as-act="done"]')).toBeNull();
     form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await flush();
-    expect(form.querySelector('[data-as-err]').textContent).toBe('처리 내용을 적거나 사진을 한 장 이상 붙여 주세요.');
+    expect(form.querySelector('[data-as-err]').textContent).toBe('고친 뒤 사진을 한 장 이상 붙여 주세요.');
     expect(sent).toEqual([]);
     form.elements.note.value = ' 경첩 바꿈 ';
     form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await flush();
-    expect(sent).toEqual([[`/company/as-requests/${A1}/done`, { note: '경첩 바꿈', photo_paths: [] }]]);
+    expect(form.querySelector('[data-as-err]').textContent).toBe('고친 뒤 사진을 한 장 이상 붙여 주세요.');
+    expect(sent).toEqual([]);
+    expect(form.querySelector('input[name="photos"]').closest('label').textContent).toBe('고친 뒤 사진 (1 ~ 5장)');
+    Object.defineProperty(form.elements.photos, 'files', { value: [new File(['x'], 'p.png', { type: 'image/png' })], configurable: true });
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await flush();
+    expect(sent).toEqual([[`/company/as-requests/${A1}/done`, { note: '경첩 바꿈', photo_paths: ['done/1.jpg'] }]]);
     expect(box.querySelector('[role="status"]').textContent).toBe('A/S를 끝내고 완료 보고를 고객에게 보냈습니다.');
     expect(box.querySelector('form[data-as-done]')).toBeNull();
     const rep = box.querySelector('[data-as-report]');
