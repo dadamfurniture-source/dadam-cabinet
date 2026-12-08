@@ -358,7 +358,7 @@ test('현장 사진 — 「현장 사진」을 적은 동의(v3)로 신청한 �
 });
 
 test('현장 사진 — 다음 판 동의(v4)로 신청한 상담도 넘긴다 (화면이 v4 로 바뀌기 전에 서버가 먼저 안다 — 2026-12-07), 모르는 판은 넘기지 않는다', async () => {
-  assert.deepEqual([...ROOM_CONSENT_VERSIONS], ['v3', 'v4']);
+  assert.deepEqual([...ROOM_CONSENT_VERSIONS], ['v3', 'v4', 'v5']);
   const fake = withRoom('v4');
   const list = await call(fake, '/company/consults', OWNER_A);
   const c1 = list.json.data.items.find((i) => i.id === C1);
@@ -372,7 +372,7 @@ test('현장 사진 — 다음 판 동의(v4)로 신청한 상담도 넘긴다 (
   assert.equal(writesOf(fake).length, 0);
   // 동의 시각이 없으면 판이 v4 여도 넘기지 않는다
   assert.equal(roomConsented({ third_party_agreed_at: null, consent_version: 'v4' }), false);
-  for (const consent of ['v5', 'V4', 'v4 ', '4']) {
+  for (const consent of ['v6', 'V4', 'v4 ', '4']) {
     const odd = withRoom(consent);
     const items = (await call(odd, '/company/consults', OWNER_A)).json.data.items;
     assert.equal(items.find((i) => i.id === C1).has_room_image, false, consent);
