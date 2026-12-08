@@ -522,7 +522,8 @@
     var src = '';
     if (res && S.results[S.sel] && S.results[S.sel].src) src = S.results[S.sel].src;
     else if (S.photo) src = photoUrl(S.photo);
-    setDisc(center, src, room.name + '\n현장 사진을 넣어 주세요');
+    // 사진은 가운데 원에서만 올린다 — 아래 따로 올리는 칸 없음 (12-09 대표님)
+    setDisc(center, src, room.name + '\n눌러서 현장 사진 넣기\n가구 놓을 벽이 보이게');
     if (lastPhase === 'loading' && S.phase === 'done') materialize(center);
     lastPhase = S.phase;
     $('smName').textContent = room.name;
@@ -675,8 +676,39 @@
       var id = b.getAttribute('data-room');
       if (id !== center) switchTo(id);
       else if (S.step === 'result' && S.results[S.sel] && S.results[S.sel].src) zoomSheet();
-      else if (!S.photo && S.step !== 'result') $('mkAlbum').click();
+      else if (canDrop()) $('mkAlbum').click();
     });
+    // PC — 가운데 원에 사진을 끌어다 놓아도 된다
+    function centerOf(e) {
+      var b = e.target.closest && e.target.closest('[data-room]');
+      return b && b.getAttribute('data-room') === center && canDrop() ? b : null;
+    }
+    function over(b) {
+      if (N[center]) N[center].el.classList.toggle('is-over', !!b);
+    }
+    ['dragenter', 'dragover'].forEach(function (t) {
+      stage.addEventListener(t, function (e) {
+        var b = centerOf(e);
+        if (b) e.preventDefault();
+        over(b);
+      });
+    });
+    stage.addEventListener('dragleave', function (e) {
+      if (!e.relatedTarget || !stage.contains(e.relatedTarget)) over(null);
+    });
+    stage.addEventListener('drop', function (e) {
+      var b = centerOf(e);
+      over(null);
+      if (!b) return;
+      e.preventDefault();
+      var fs = e.dataTransfer && e.dataTransfer.files;
+      if (fs && fs.length) mk.setPhoto(fs[0], false);
+    });
+  }
+
+  /** 가운데 원에 사진을 넣을 수 있을 때 — 사진 없고 결과가 아닐 때 */
+  function canDrop() {
+    return !S.photo && S.step !== 'result';
   }
 
   // ── 시트 — 공간 더하기 · 이름 · 지우기 · 집 전체 ─────────

@@ -42,6 +42,8 @@ import {
 import { ASSIGNMENT_TTL_HOURS } from '../src/distribution/rules.js';
 import { createFake, callWorker, withFetch, ENV } from './helpers/distribution-fake.js';
 import { HQ as FACTORY } from './fixtures/company.js';
+// 설치일 먼저 (2026-12-08) — 제작 의뢰는 설치일(wanted_done_date)이 필수, 앱 설계에 설치 일정이 없으면 시각도
+const INSTALL = { wanted_done_date: '2027-01-20', install_time: '10:00' };
 
 beforeEach(() => {
   clearHqCompanyCache();
@@ -261,7 +263,7 @@ const logOf = (fake, projectId) =>
 async function recommended(
   fake,
   ids = [E, A],
-  body = { draft_id: 'd-kitchen-01', sido: '서울특별시', gugun: '강남구' }
+  body = { ...INSTALL, draft_id: 'd-kitchen-01', sido: '서울특별시', gugun: '강남구' }
 ) {
   const r = await call(fake, '/production-requests', M_OWNER, { method: 'POST', body });
   assert.equal(r.status, 201, JSON.stringify(r.json));
@@ -287,6 +289,7 @@ test('흐름 — 실장이 의뢰 → 본사 검토 · 추천 → Manager 고름
       sido: '서울특별시',
       gugun: '강남구',
       wanted_done_date: '2027-01-20',
+      install_time: '10:00',
     },
   });
   assert.equal(made.status, 201, JSON.stringify(made.json));
@@ -536,7 +539,9 @@ test('흐름 — 실장이 의뢰 → 본사 검토 · 추천 → Manager 고름
   assert.equal(kindsOf(fake, 'production_cancelled').length, 0);
   // 프로젝트 일지 — 영업 사원 업체의 프로젝트: 누가 보냈고 · 본사 추천 · 누가 골랐고 · 팩토리가 받음 (팩토리 사람의 계정은 싣지 않는다).
   //   두 번째 받기(같은 답)는 다시 적지 않는다
+  // 앱 설계에 설치 일정이 없어 의뢰의 설치일로 넣었다 (2026-12-08 설치일 먼저)
   assert.deepEqual(logOf(fake, P1), [
+    ['schedule_added', 'member', M_CHIEF, fake.db.design_schedules[0].id],
     ['request_created', 'member', M_CHIEF, req.id],
     ['request_recommended', 'admin', ADMIN, req.id],
     ['request_chosen', 'member', M_OWNER, req.id],
@@ -560,7 +565,7 @@ test('같은 Manager 의 다음 의뢰를 받으면 팩토리 고객 줄을 다�
   const a1 = await call(fake, `/factory/production-requests/${first}/accept`, E_OWNER, {
     method: 'POST',
   });
-  const second = await recommended(fake, [E], { draft_id: 'd-closet-02' });
+  const second = await recommended(fake, [E], { ...INSTALL, draft_id: 'd-closet-02' });
   await call(fake, `/production-requests/${second}/choose`, M_OWNER, {
     method: 'POST',
     body: { company_id: E },
@@ -582,7 +587,7 @@ test('같은 Manager 의 다음 의뢰를 받으면 팩토리 고객 줄을 다�
 
 test('의뢰 내기 — Manager 등급 업체의 대표 · 실장만 (직책 manager 와 등급 manager 는 다르다)', async () => {
   const fake = fresh();
-  const body = { draft_id: 'd-kitchen-01' };
+  const body = { ...INSTALL, draft_id: 'd-kitchen-01' };
   const cases = [
     [E_OWNER, 403, 'not_manager_plan'], // Expert 팩토리 대표
     [E_CHIEF, 403, 'not_manager_plan'], // Expert 팩토리의 실장(직책 manager) — 등급이 manager 가 아니다
@@ -607,25 +612,25 @@ test('의뢰 내기 — Manager 등급 업체의 대표 · 실장만 (직책 man
 test('의뢰 내기 — 설계 확인: 남의 설계 · 버린 설계 · 설계 없음 · 같은 설계로 열린 의뢰', async () => {
   const fake = fresh();
   const post = (body) => call(fake, '/production-requests', M_OWNER, { method: 'POST', body });
-  assert.equal((await post({ draft_id: 'd-m2-0001' })).status, 404);
-  assert.equal((await post({ design_id: D_OTHER })).status, 404);
-  assert.equal((await post({ draft_id: 'd-old-0001' })).status, 404);
-  const none = await post({ note: '설계 없이' });
+  assert.equal((await post({ ...INSTALL, draft_id: 'd-m2-0001' })).status, 404);
+  assert.equal((await post({ ...INSTALL, design_id: D_OTHER })).status, 404);
+  assert.equal((await post({ ...INSTALL, draft_id: 'd-old-0001' })).status, 404);
+  const none = await post({ ...INSTALL, note: '설계 없이' });
   assert.deepEqual([none.status, none.json.code], [422, 'design_required']);
-  assert.equal((await post({ draft_id: 'bad id!' })).status, 422);
-  assert.equal((await post({ draft_id: 'd-kitchen-01', sido: '서울' })).status, 422);
+  assert.equal((await post({ ...INSTALL, draft_id: 'bad id!' })).status, 422);
+  assert.equal((await post({ ...INSTALL, draft_id: 'd-kitchen-01', sido: '서울' })).status, 422);
   assert.equal(
-    (await post({ draft_id: 'd-kitchen-01', wanted_done_date: '2027-02-30' })).status,
+    (await post({ ...INSTALL, draft_id: 'd-kitchen-01', wanted_done_date: '2027-02-30' })).status,
     422
   );
-  assert.equal((await post({ draft_id: 'd-kitchen-01', note: '가'.repeat(1001) })).status, 422);
+  assert.equal((await post({ ...INSTALL, draft_id: 'd-kitchen-01', note: '가'.repeat(1001) })).status, 422);
   // 앱 설계만 줘도 그 설계의 플래너 설계 · 프로젝트를 잇는다
-  const byDesign = await post({ design_id: D1 });
+  const byDesign = await post({ ...INSTALL, design_id: D1 });
   assert.equal(byDesign.status, 201, JSON.stringify(byDesign.json));
   assert.equal(byDesign.json.data.draft.id, 'd-kitchen-01');
   assert.equal(byDesign.json.data.project.id, P1);
   // 같은 설계로 열린 의뢰가 있으면 409 — 플래너 설계로 · 앱 설계로 모두
-  for (const body of [{ draft_id: 'd-kitchen-01' }, { design_id: D1 }]) {
+  for (const body of [{ ...INSTALL, draft_id: 'd-kitchen-01' }, { ...INSTALL, design_id: D1 }]) {
     const dup = await post(body);
     assert.deepEqual([dup.status, dup.json.code], [409, 'open_request']);
   }
@@ -638,7 +643,7 @@ test('의뢰 내기 — 설계 확인: 남의 설계 · 버린 설계 · 설계 
     ).status,
     200
   );
-  assert.equal((await post({ draft_id: 'd-kitchen-01' })).status, 201);
+  assert.equal((await post({ ...INSTALL, draft_id: 'd-kitchen-01' })).status, 201);
 });
 
 test('남의 의뢰 — 다른 Manager 는 보기 · 고르기 · 거두기 모두 404, 본사 화면은 관리자만', async () => {
@@ -724,7 +729,7 @@ test('추천 — 풀 안 팩토리만 (Manager · 정지 · 모르는 업체 · 
   const fake = fresh();
   const made = await call(fake, '/production-requests', M_OWNER, {
     method: 'POST',
-    body: { draft_id: 'd-kitchen-01' },
+    body: { ...INSTALL, draft_id: 'd-kitchen-01' },
   });
   const id = made.json.data.id;
   const rec = (body) =>
@@ -780,7 +785,7 @@ test('추천 — 팩토리마다 예상 가격대 · 제작 기간 (적은 것�
   const fake = fresh();
   const made = await call(fake, '/production-requests', M_OWNER, {
     method: 'POST',
-    body: { draft_id: 'd-kitchen-01' },
+    body: { ...INSTALL, draft_id: 'd-kitchen-01' },
   });
   const id = made.json.data.id;
   const rec = await call(fake, `/admin/production-requests/${id}/recommend`, ADMIN, {
@@ -838,7 +843,7 @@ test('추천 — 예상 가격대 · 제작 기간 검사 (422 code · 그 팩�
   const fake = fresh();
   const made = await call(fake, '/production-requests', M_OWNER, {
     method: 'POST',
-    body: { draft_id: 'd-kitchen-01' },
+    body: { ...INSTALL, draft_id: 'd-kitchen-01' },
   });
   const id = made.json.data.id;
   const rec = (estimates) =>
@@ -998,6 +1003,7 @@ test('못 받음 → 본사 차례 · Manager 알림, 그 팩토리는 다시 �
   assert.deepEqual(
     logOf(fake, P1).map((e) => e[0]),
     [
+      'schedule_added', // 설치일 먼저 (2026-12-08)
       'request_created',
       'request_recommended',
       'request_chosen',
@@ -1139,7 +1145,7 @@ test('거두기 — 답 기다리는 중에도, 팩토리 줄은 거둠으로 �
   );
   assert.equal(kindsOf(fake, 'production_cancelled').length, 2);
   // 받은 의뢰
-  const id2 = await recommended(fake, [A], { draft_id: 'd-closet-02' });
+  const id2 = await recommended(fake, [A], { ...INSTALL, draft_id: 'd-closet-02' });
   await call(fake, `/production-requests/${id2}/choose`, M_OWNER, {
     method: 'POST',
     body: { company_id: A },
@@ -1168,7 +1174,7 @@ test('고르기 — 추천 도착 전 · 이미 고른 의뢰는 409, 그사이 
   const fake = fresh();
   const made = await call(fake, '/production-requests', M_OWNER, {
     method: 'POST',
-    body: { draft_id: 'd-kitchen-01' },
+    body: { ...INSTALL, draft_id: 'd-kitchen-01' },
   });
   const id = made.json.data.id;
   const early = await call(fake, `/production-requests/${id}/choose`, M_OWNER, {
@@ -1292,7 +1298,7 @@ test('0050 적용 전 — 쓰기 409 db_pending, 목록 ready false', async () =
   });
   const w = await call(fake, '/production-requests', M_OWNER, {
     method: 'POST',
-    body: { draft_id: 'd-kitchen-01' },
+    body: { ...INSTALL, draft_id: 'd-kitchen-01' },
   });
   assert.deepEqual([w.status, w.json.code], [409, 'db_pending']);
   for (const [who, path] of [
@@ -1334,6 +1340,7 @@ test('본사 Slack — 새 의뢰 · 못 받음 · 답 없음 (업체 이름 · 
     await createRequest(env, {
       user: { id: M_OWNER },
       body: {
+        ...INSTALL,
         draft_id: 'd-kitchen-01',
         sido: '서울특별시',
         gugun: '강남구',
@@ -1525,16 +1532,21 @@ test('값 — 24시간은 상담 배정과 같다, 대표 · 실장만, 점수�
   assert.equal(factoryProjectTitle('가나 인테리어', 'sink'), '가나 인테리어 제작 의뢰 · 싱크대');
   assert.equal(factoryProjectTitle('가나', 'unknown_item'), '가나 제작 의뢰');
   assert.ok([...factoryProjectTitle('가'.repeat(200), 'sink')].length <= 100);
-  assert.deepEqual(parseRequest({ draft_id: 'd-kitchen-01', sido: ' 서울특별시 ', note: '  ' }), {
+  assert.deepEqual(parseRequest({ draft_id: 'd-kitchen-01', sido: ' 서울특별시 ', note: '  ', wanted_done_date: '2027-01-20' }), {
     draft_id: 'd-kitchen-01',
     design_id: null,
     project_id: null,
     note: null,
     sido: '서울특별시',
     gugun: null,
-    wanted_done_date: null,
+    wanted_done_date: '2027-01-20',
+    install_time: null,
   });
-  assert.throws(() => parseRequest({ draft_id: 'd-kitchen-01', gugun: '강남구' }), /시\/도와 같이/);
+  assert.throws(() => parseRequest({ ...INSTALL, draft_id: 'd-kitchen-01', gugun: '강남구' }), /시\/도와 같이/);
+  // 설치일 먼저 (2026-12-08) — 설치일은 필수 · 시각은 HH:MM
+  assert.throws(() => parseRequest({ draft_id: 'd-kitchen-01' }), (e) => e.code === 'install_date_required');
+  assert.throws(() => parseRequest({ ...INSTALL, draft_id: 'd-kitchen-01', install_time: '25:00' }), /HH:MM/);
+  assert.equal(parseRequest({ ...INSTALL, draft_id: 'd-kitchen-01' }).install_time, '10:00');
   const pr = parseRecommend({
     company_ids: [E.toUpperCase()],
     note: ' 말 ',
@@ -1591,23 +1603,78 @@ test('의뢰 내기 — 계약금을 받은 수주가 없으면 409 deposit_requ
   const none = fresh();
   none.db.orders = [];
   none.db.order_payments = [];
-  const r1 = await post(none, { draft_id: 'd-kitchen-01' });
+  const r1 = await post(none, { ...INSTALL, draft_id: 'd-kitchen-01' });
   assert.deepEqual([r1.status, r1.json.code], [409, 'deposit_required']);
   assert.match(r1.json.message, /계약/);
   // 수주는 있는데 계약금이 아직
   const unpaid = fresh();
   for (const p of unpaid.db.order_payments) p.paid_on = null;
-  const r2 = await post(unpaid, { draft_id: 'd-kitchen-01' });
+  const r2 = await post(unpaid, { ...INSTALL, draft_id: 'd-kitchen-01' });
   assert.deepEqual([r2.status, r2.json.code], [409, 'deposit_required']);
   // 계약금이 들어온 수주가 취소됐다
   const cancelled = fresh();
   for (const o of cancelled.db.orders) o.status = 'cancelled';
-  const r3 = await post(cancelled, { draft_id: 'd-kitchen-01' });
+  const r3 = await post(cancelled, { ...INSTALL, draft_id: 'd-kitchen-01' });
   assert.deepEqual([r3.status, r3.json.code], [409, 'deposit_required']);
   for (const f of [none, unpaid, cancelled]) assert.equal(f.db.production_requests.length, 0);
   // 프로젝트의 수주로도 된다 (설계에는 수주가 없고 같은 프로젝트의 다른 수주에 계약금)
   const byProject = fresh();
   byProject.db.orders[0].design_id = xid(99);
-  const r4 = await post(byProject, { draft_id: 'd-kitchen-01' });
+  const r4 = await post(byProject, { ...INSTALL, draft_id: 'd-kitchen-01' });
   assert.equal(r4.status, 201, JSON.stringify(r4.json));
+});
+
+// ── 설치일 먼저 (2026-12-08 대표님 「설치일에 따라 팩토리 상황에 대한 제작의뢰 승인 여부 달라질 수 있으니 제작의뢰 전 설치일 확정」) ──
+
+test('설치일 먼저 — 설치일 없으면 422 install_date_required, 의뢰도 일정도 넣지 않는다', async () => {
+  const fake = fresh();
+  const r = await call(fake, '/production-requests', M_OWNER, { method: 'POST', body: { draft_id: 'd-kitchen-01' } });
+  assert.deepEqual([r.status, r.json.code], [422, 'install_date_required']);
+  assert.equal(fake.db.production_requests.length, 0);
+  assert.equal(fake.db.design_schedules.length, 0);
+});
+
+test('설치일 먼저 — 앱 설계에 설치 일정이 없으면 의뢰의 설치일 · 시각으로 일정을 넣는다 (시각이 없으면 422, 아무것도 넣지 않는다)', async () => {
+  const fake = fresh();
+  const noTime = await call(fake, '/production-requests', M_OWNER, {
+    method: 'POST',
+    body: { draft_id: 'd-kitchen-01', wanted_done_date: '2027-01-20' },
+  });
+  assert.equal(noTime.status, 422);
+  assert.equal(noTime.json.details.field, 'install_time');
+  assert.equal(fake.db.production_requests.length, 0);
+  assert.equal(fake.db.design_schedules.length, 0);
+  const r = await call(fake, '/production-requests', M_OWNER, { method: 'POST', body: { ...INSTALL, draft_id: 'd-kitchen-01' } });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  assert.equal(r.json.data.wanted_done_date, '2027-01-20');
+  const [s] = fake.db.design_schedules;
+  assert.equal(fake.db.design_schedules.length, 1);
+  assert.deepEqual([s.design_id, s.type, Date.parse(s.scheduled_at)], [D1, 'installation', Date.parse('2027-01-20T10:00:00+09:00')]);
+});
+
+test('설치일 먼저 — 앱 설계에 설치 일정이 있으면 같은 날이어야 한다 (다르면 409 install_date_mismatch { install_date }), 같으면 일정을 더 넣지 않는다', async () => {
+  const fake = fresh();
+  fake.db.design_schedules.push({ id: xid(70), design_id: D1, type: 'installation', status: 'scheduled', scheduled_at: '2027-01-25T00:30:00Z' });
+  const other = await call(fake, '/production-requests', M_OWNER, { method: 'POST', body: { ...INSTALL, draft_id: 'd-kitchen-01' } });
+  assert.deepEqual([other.status, other.json.code, other.json.details], [409, 'install_date_mismatch', { install_date: '2027-01-25' }]);
+  assert.equal(fake.db.production_requests.length, 0);
+  // 같은 날(한국 날짜) — 시각은 없어도 된다
+  const same = await call(fake, '/production-requests', M_OWNER, {
+    method: 'POST',
+    body: { draft_id: 'd-kitchen-01', wanted_done_date: '2027-01-25' },
+  });
+  assert.equal(same.status, 201, JSON.stringify(same.json));
+  assert.equal(fake.db.design_schedules.length, 1);
+});
+
+test('설치일 먼저 — 앱 설계가 없는 플래너 설계 의뢰는 설치일만 적는다 (시각을 묻지 않고, 일정은 앱으로 보낸 뒤 계약 때)', async () => {
+  const fake = fresh({ hold: true }); // 0088 뒤 — 계약금 전에도 의뢰를 낸다
+  fake.db.designs = fake.db.designs.filter((d) => d.id !== D2); // d-closet-02 를 아직 앱으로 보내지 않았다
+  const r = await call(fake, '/production-requests', M_OWNER, {
+    method: 'POST',
+    body: { draft_id: 'd-closet-02', wanted_done_date: '2027-03-02' },
+  });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  assert.equal(r.json.data.wanted_done_date, '2027-03-02');
+  assert.equal(fake.db.design_schedules.length, 0);
 });

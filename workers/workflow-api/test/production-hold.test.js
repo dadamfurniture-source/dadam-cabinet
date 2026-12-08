@@ -30,6 +30,8 @@ import { buildMessage, isValidMessage } from '../src/push/messages.js';
 import { EVENT_LABEL, eventKind } from '../src/project-history.js';
 import { NEWS_LABEL } from '../src/company-inbox.js';
 import { createFake, callWorker, withFetch, ENV } from './helpers/distribution-fake.js';
+// 설치일 먼저 (2026-12-08) — 제작 의뢰는 설치일(wanted_done_date)이 필수, 앱 설계에 설치 일정이 없으면 시각도
+const INSTALL = { wanted_done_date: '2027-01-20', install_time: '10:00' };
 
 beforeEach(() => {
   clearHqCompanyCache();
@@ -108,6 +110,8 @@ function tables() {
   return {
     companies: [
       { id: PLATFORM, kind: 'platform', name: '다담 본사', status: 'active' },
+      // 다담 공장 — 설치 일정 넣기(schedules.js)가 본사 설계인지 본다 (2026-12-08 설치일 먼저)
+      { id: 'c0000000-0000-4000-8000-0000000000f0', kind: 'hq', name: '다담 공장', status: 'active' },
       partner(M, '가나 인테리어', { plan: 'manager' }),
       partner(M2, '다라 인테리어', { plan: 'manager' }),
       partner(E, '마바 가구'),
@@ -175,7 +179,7 @@ const draftOf = (fake, companyId, id) =>
 
 /** 의뢰 내기 → 추천(ids) → 고르기(E) — 의뢰 id */
 async function chosen(fake, { draft = 'd-kitchen-01', ids = [E, A], pick = E } = {}) {
-  const made = await post(fake, '/production-requests', M_OWNER, {
+  const made = await post(fake, '/production-requests', M_OWNER, { ...INSTALL, 
     draft_id: draft,
     note: '상판은 따로 발주합니다',
     sido: '서울특별시',
@@ -375,7 +379,9 @@ test('프로젝트 일지 — 프로젝트에 이어진 의뢰는 미리 받음(
   fake.db.order_payments.push({ id: xid(8), order_id: O1, stage: 'deposit', amount: 1, paid_on: '2026-12-03' });
   const st = await post(fake, `/production-requests/${id}/start`, M_OWNER);
   assert.equal(st.status, 200, JSON.stringify(st.json));
+  // 앱 설계에 설치 일정이 없어 의뢰의 설치일로 넣었다 (2026-12-08 설치일 먼저)
   assert.deepEqual(logOf(fake, P1), [
+    ['schedule_added', 'member', M_OWNER, fake.db.design_schedules[0].id],
     ['request_created', 'member', M_OWNER, id],
     ['request_recommended', 'admin', ADMIN, id],
     ['request_chosen', 'member', M_OWNER, id],
@@ -521,7 +527,7 @@ test('거두기 — 제작 대기 중에도 거둔다 → 미리 받은 팩토�
   contract(fake, { paidOn: '2026-12-03' });
   assert.deepEqual((await post(fake, `/production-requests/${id}/start`, M_OWNER)).json.code, 'not_held');
   // 거둔 뒤에는 같은 설계로 새 의뢰를 낸다
-  assert.equal((await post(fake, '/production-requests', M_OWNER, { draft_id: 'd-kitchen-01' })).status, 201);
+  assert.equal((await post(fake, '/production-requests', M_OWNER, { ...INSTALL, draft_id: 'd-kitchen-01' })).status, 201);
 });
 
 test('제작 시작 — 의뢰 잠금에 지면(그사이 팩토리가 돌려보냄) 만든 고객 · 프로젝트를 지우고 409', async () => {
@@ -613,7 +619,7 @@ test('지킴이 — 제작 대기에서는 팩토리 프로젝트 · 정식 사�
 test('0088 적용 전 — 제작 대기를 쓰지 않는다: 계약금 뒤에만 의뢰, 받으면 바로 accepted, 제작 시작은 409 not_held', async () => {
   const fake = fresh({ hold: false });
   assert.equal(await withFetch(fake, () => holdReady(ENV)), false);
-  const early = await post(fake, '/production-requests', M_OWNER, { draft_id: 'd-kitchen-01' });
+  const early = await post(fake, '/production-requests', M_OWNER, { ...INSTALL, draft_id: 'd-kitchen-01' });
   assert.deepEqual([early.status, early.json.code], [409, 'deposit_required']);
   contract(fake, { paidOn: '2026-12-01' });
   const id = await chosen(fake);
