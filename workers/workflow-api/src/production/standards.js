@@ -152,6 +152,9 @@ export const DEFAULT_QUOTE = Object.freeze({
   slidingRail: 0, // 슬라이딩 상·하레일 1조
   slidingFitting: 0, // 슬라이딩 상부속 · 하부속 1개
   benchPipe: 0, // 벤치 받침 각파이프 1개
+  // C찬넬 막대 (2026-12-08 대표님 「막대 1개 단가 칸을 생산 설정에 만들어 붙임」) — 엔진 「C찬넬 막대」 · 「C찬넬(중간) 막대」 철물 줄(bom-site-bar-rules.js cChannelBarsOf)
+  //   수량 × 이 값. 조각 줄(C찬넬 | <길이>mm)은 값을 매기지 않는다 — 막대로 한 번만 센다. 0 = 아직 안 적음 → 「단가 없음」
+  cChannelBar: 0, // C찬넬 막대 1개
   fastenerPerBox: 1800, // 미니픽스·피스
   cutterMonthly: 3500000, // 재단 기사 월급 (4대보험 포함)
   workDays: 22,
