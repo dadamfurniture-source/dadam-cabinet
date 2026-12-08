@@ -222,3 +222,24 @@ describe('키큰장 단 — C찬넬도 바닥 단만 따내기, 도어 식은 �
     expect(side(c).note || '').not.toMatch(/따내기/);
   });
 });
+
+const SB = require('../js/detaildesign/bom-site-bar-rules.js');
+const piece = (len, qty, extra) => Object.assign({ category: 'C찬넬', item: 'C찬넬', manufacturer: '-', spec: `${len}mm`, qty, unit: 'EA', cChannel: { len, kind: 'top' } }, extra || {});
+
+describe('C찬넬 막대 길이 3000 — 사 오는 알루미늄 길이 (2026-12-09 대표님)', () => {
+  test('상수 — C찬넬 막대 3000 · 목찬넬 막대(원장 2440) 와 따로 · 톱날 4 그대로', () => {
+    expect(SB.C_CHANNEL_BAR.LEN).toBe(3000);
+    expect(SB.SITE_BAR_RULES.LEN).toBe(2440);
+    expect(SB.SITE_BAR_RULES.KERF).toBe(4);
+  });
+
+  test('1500 + 1496 (+ 톱날 4) = 3000 은 막대 하나 — 목찬넬 막대 길이(barLen 2420)를 넘겨도 3000 으로 센다', () => {
+    const r = SB.cChannelBarsOf([piece(1500, 1), piece(1496, 1)], { barLen: 2420 });
+    expect(r.bars.map((b) => [b.item, b.qty, b.siteBar.barLen, b.siteBar.kerf])).toEqual([['C찬넬 막대', 1, 3000, 4]]);
+    expect(SB.cChannelBarsOf([piece(1500, 1), piece(1497, 1)]).bars[0].qty).toBe(2);   // 톱날 4 를 넣으면 3001
+  });
+
+  test('톱날은 부르는 쪽 값을 쓴다 (재단기 설정)', () => {
+    expect(SB.cChannelBarsOf([piece(1500, 1), piece(1497, 1)], { kerf: 3 }).bars[0].qty).toBe(1);
+  });
+});
