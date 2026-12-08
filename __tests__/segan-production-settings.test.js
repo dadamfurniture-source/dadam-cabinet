@@ -442,14 +442,17 @@ describe('생산 설정 화면 — 다담 공장', () => {
     // 27 + 실측 허용 차이 (2026-12-03 대표님 「10mm」 — 넘게 어긋나면 확인서 발행을 막는다)
     // + 상판 재질마다 원가 7칸 (2026-12-03 대표님 「세라믹은 1장당 가격으로 책정하고 나머지 상판은 m당 책정」)
     // + 1T 엣지 1롤 · 1롤 길이 (2026-12-07 대표님 「1T 단가 칸 생산설정에 만들어」)
-    expect(labelsOf('quote').length).toBe(46);
+    expect(labelsOf('quote').length).toBe(51);
     expect(labelsOf('quote').slice(4, 8)).toEqual(['0.6T 엣지 1롤', '0.6T 엣지 1롤 길이 (m)', '1T 엣지 1롤 (0 = 단가 없음)', '1T 엣지 1롤 길이 (m)']);
     // 철물 기본 단가 — 엔진 철물 분류 모두 (2026-12-03 대표님 「견적에 쓸 철물은 모두 쓸거고, 생산 설정에 기본값 입력」)
     expect(labelsOf('quote')).toContain('손잡이 1개 (0 = 단가 없음)');
     expect(labelsOf('quote')).toContain('슬라이딩 상·하레일 1조 (0 = 단가 없음)');
-    // C찬넬 막대 1개 (2026-12-08 대표님 「막대 1개 단가 칸을 생산 설정에 만들어 붙임」) — 철물 기본 단가 칸 맨 끝
-    expect(labelsOf('quote')).toContain('C찬넬 막대 1개 (0 = 단가 없음)');
-    expect(P.HW_KEYS[P.HW_KEYS.length - 1]).toBe('cChannelBar');
+    // C찬넬 (2026-12-08 · 12-09 대표님) — 막대 색 넷 · 꺽쇠 · 마감캡, 철물 기본 단가 칸 맨 끝
+    expect(labelsOf('quote').slice(-6)).toEqual([
+      'C찬넬 막대 (3000mm) — 실버 (0 = 단가 없음)', 'C찬넬 막대 (3000mm) — 흑니켈 (0 = 단가 없음)', 'C찬넬 막대 (3000mm) — 골드 (0 = 단가 없음)',
+      'C찬넬 막대 (3000mm) — 화이트 (0 = 단가 없음)', 'C찬넬 꺽쇠 1개 (0 = 단가 없음)', 'C찬넬 마감캡 1개 (0 = 단가 없음)',
+    ]);
+    expect(P.HW_KEYS.slice(-6)).toEqual(['cChannelBar', 'cChannelBarBlackNickel', 'cChannelBarGold', 'cChannelBarWhite', 'cChannelBracket', 'cChannelCap']);
     const hw = box().querySelector('[data-ps-group="quote"] [data-ps-hw]');
     expect(text(hw)).toBe('철물 기본 단가');
     expect([...hw.nextElementSibling.querySelectorAll('input[data-k]')].map((i) => i.getAttribute('data-k'))).toEqual(P.HW_KEYS);

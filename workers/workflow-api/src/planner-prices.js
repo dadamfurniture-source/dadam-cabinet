@@ -7,7 +7,8 @@
  *       boards 의 kind (body 몸통 · back 우라 · door 도어) · color (몸통 · 우라는 색 이름, 도어는 색 코드) 는 자재 가격표와 맞춰 볼 때만 쓴다 — 없어도 된다
  *     → 대표 · 실장(· 관리자): { money: true, company { id, name }, settings_missing,
  *          boards   [{ material, thickness, unit_price, unit, source }],     보낸 차례 그대로
- *          hardware [{ category, item, unit_price, unit, source, part_id?, part_name? }],   part_* = 카탈로그에서 고른 상품 (source 'catalog')
+ *          hardware [{ category, item, color?, unit_price, unit, source, part_id?, part_name? }],   part_* = 카탈로그에서 고른 상품 (source 'catalog')
+ *            C찬넬 막대 줄은 보낸 spec 끝의 색으로 그 색 칸 (color — 모르는 색 · spec 없음은 실버) · 손잡이 C찬넬은 0원 source 'included'
  *          edge     [{ t, unit_price, unit: 'm', source }],
  *          tops     [{ material, thickness, unit_price, unit: 'm' | '장', qty?, slab?, source }] }
  *            세라믹에 생산 설정 원장 값이 있으면 unit '장' · qty = pieces(상판 조각 [길이, 깊이] mm)를 원장에 놓은 장수 (top-sheets.js)
@@ -44,6 +45,7 @@ import { canonicalMatchKey, hardwareSuppliersOf, noMaker } from './hardware-name
 import { canHoldStock } from './stock.js';
 import { currentPriceItems, priceColorsOf } from './price-lists.js';
 import { catalogDefaultsOf } from './catalog-prices.js';
+import { cChannelColorOf, isCChannelBar } from './quote-sheet.js';
 import { priceOf, resolveBoardPrice, resolveEdgePrice, resolveHardwarePrice, resolveTopPrice } from './price-resolve.js';
 import { topCatalogFor } from './top-catalog.js';
 
@@ -115,7 +117,9 @@ export function priceLines(body, stock, quote, listItems = [], topCatalog = null
   const hardware = linesOf(body, 'hardware').map((r) => {
     const category = text(r.category);
     const item = text(r.item, 200);
-    return { category, item, ...resolveHardwarePrice(ctx, { category, item }) };
+    // C찬넬 막대는 색마다 단가 칸이 다르다 (2026-12-09) — 보낸 spec('3000mm · 흑니켈') 끝의 색, 없거나 모르는 색은 실버 칸
+    const color = isCChannelBar(category, item) ? cChannelColorOf(text(r.spec)) : null;
+    return { category, item, ...(color ? { color } : {}), ...resolveHardwarePrice(ctx, { category, item, color }) };
   });
   const edge = linesOf(body, 'edge').map((r) => {
     const t = Number(r.t);

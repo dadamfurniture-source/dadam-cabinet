@@ -179,9 +179,10 @@ const approvedDoc = (designId) => ({
   totals: { subtotal: 1000000, vat: 100000, total: 1100000 },
 });
 
-function orderCreateRoute(designId, { installs = [{ id: 'SC1', scheduled_at: '2026-12-20T10:00:00+09:00' }], scheduleTable = true } = {}) {
+function orderCreateRoute(designId, { installs = [{ id: 'SC1', scheduled_at: '2026-12-20T10:00:00+09:00' }], scheduleTable = true, requests = [] } = {}) {
   return baseRoute({
     extra: (u, method, body) => {
+      if (method === 'GET' && u.includes('/production_requests?')) return json(requests);
       if (method === 'GET' && u.includes('/design_documents?')) return json([approvedDoc(designId)]);
       if (method === 'GET' && u.includes('/orders?')) return json([]);
       // 설치일 먼저 (2026-12-08) — 기본은 설치 일정이 이미 있는 설계
@@ -249,6 +250,17 @@ test('설치일 먼저 — 설치 일정이 없고 설치일도 안 보냈으면
     );
     assert.equal(orderPosts(calls).length, 0);
     assert.equal(schedulePosts(calls).length, 0);
+  });
+});
+
+test('설치일 먼저 — 그 설계로 낸 제작 의뢰에 설치일이 있으면 409 details.install_date 로 실어 준다 (창에 미리 채움)', async () => {
+  await withFetch(orderCreateRoute('d-p', { installs: [], requests: [{ wanted_done_date: '2027-01-20' }] }), async (calls) => {
+    await assert.rejects(
+      createOrderFromDocument(ENV, { documentId: 'DOC1', user: { id: P_OWNER } }),
+      (e) => e.code === 'install_date_required' && e.details && e.details.install_date === '2027-01-20'
+    );
+    const q = calls.find((c) => c.url.includes('/production_requests?')).url;
+    assert.ok(q.includes('design_id.eq.d-p') && q.includes('status=neq.cancelled'), q);
   });
 });
 

@@ -22,6 +22,8 @@ import { WORK_STAGES, nextStagesOf, stageRank } from '../src/production-requests
 import { buildMessage, isValidMessage, NOTIFICATION_KINDS } from '../src/push/messages.js';
 import { EVENT_LABEL, eventKind } from '../src/project-history.js';
 import { createFake, callWorker, withFetch, ENV, objectsOf } from './helpers/distribution-fake.js';
+// 설치일 먼저 (2026-12-08) — 제작 의뢰는 설치일(wanted_done_date)이 필수, 앱 설계에 설치 일정이 없으면 시각도
+const INSTALL = { wanted_done_date: '2027-01-20', install_time: '10:00' };
 
 beforeEach(() => {
   clearHqCompanyCache();
