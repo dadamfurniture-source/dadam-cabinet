@@ -83,7 +83,7 @@
  *   GET  /ledger/close-memo — 월 마감 메모 (src/ledger/close-memo.js — 서버가 센 손볼 곳, AI 없음)
  *   GET|POST /orders/:orderId/reports · POST …/reports/photo · GET /admin/order-reports — 수주 완료 보고 (src/order-reports.js, DB 0043)
  *   POST /me/orders/:orderId/as-requests(/photo) · GET /me/as-requests · POST /me/as-requests/:id/cancel ·
- *   GET /company/as-requests · POST /company/as-requests/:id/receive|done · GET /admin/as-requests — 고객 A/S 접수 (src/as-requests.js, DB 0045)
+ *   GET /company/as-requests · POST /company/as-requests/:id/receive|photo|done · GET /admin/as-requests — 고객 A/S 접수 (src/as-requests.js, DB 0045)
  *   GET  /brief/today — 아침 브리핑 본문 (비서를 쓰는 업체 구성원, src/brief.js)
  *   POST|GET /production-requests · GET /production-requests/:id · POST …/:id/choose|start|cancel — Manager 업체 제작 의뢰
  *   GET /admin/production-requests · POST …/:id/review|recommend · GET …/:id/suggestions — 본사 추천
@@ -209,7 +209,7 @@ import { getBrief, runMorningBrief } from './brief.js';
 import { listReceivables, listPayables } from './ledger/money.js';
 import { getCloseMemo } from './ledger/close-memo.js';
 import { addOrderReport, addReportPhoto, listOrderReports, listReportsAdmin } from './order-reports.js';
-import { addAsPhoto, addAsRequest, listMyAsRequests, cancelMyAsRequest, listCompanyAsRequests, receiveAsRequest, finishAsRequest, listAsAdmin, runAsAlerts } from './as-requests.js';
+import { addAsPhoto, addAsRequest, listMyAsRequests, cancelMyAsRequest, listCompanyAsRequests, receiveAsRequest, addAsDonePhoto, finishAsRequest, listAsAdmin, runAsAlerts } from './as-requests.js';
 import { listSupplierModes, setSupplierMode, holdDocuments, listHeld, supplierEntries, attachStatements } from './ledger/statements.js';
 import { runLedgerPendingNotices } from './push/ledger-hooks.js';
 import { ledgerMe, getLedgerSettings, putLedgerSettings } from './ledger/settings.js';
@@ -1997,6 +1997,7 @@ const router = createRouter([
   { method: 'POST',   path: '/me/as-requests/:id/cancel',   auth: 'jwt', handler: workRoute(cancelMyAsRequest) },
   { method: 'GET',    path: '/company/as-requests',         auth: 'jwt', handler: workRoute(listCompanyAsRequests) },
   { method: 'POST',   path: '/company/as-requests/:id/receive', auth: 'jwt', handler: workRoute(receiveAsRequest) },
+  { method: 'POST',   path: '/company/as-requests/:id/photo', auth: 'jwt', handler: rawRoute(addAsDonePhoto, 201) },
   { method: 'POST',   path: '/company/as-requests/:id/done', auth: 'jwt', handler: workRoute(finishAsRequest) },
   { method: 'GET',    path: '/admin/as-requests',           auth: 'jwt', handler: workRoute(listAsAdmin) },
   { method: 'GET',    path: '/orders/:orderId/checks',      auth: 'jwt', handler: workRoute(getOrderChecks) },

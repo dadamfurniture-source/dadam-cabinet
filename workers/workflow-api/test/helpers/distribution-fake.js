@@ -12,6 +12,7 @@
  *   company_evaluations  company_id 기본 키, 넣거나 고치면 company_evaluation_history 에 한 줄 (트리거)
  *   company_service_settings  company_id 기본 키
  *   planner_drafts       (company_id, id) 기본 키
+ *   order_reports        (0097) production_request_id · factory_company_id 는 둘 다 있거나 둘 다 없다 (23514 order_reports_factory_check)
  *   production_requests  (0050) 같은 설계로 열린 의뢰 하나 · 상태 차례 · 고른 팩토리 칸 · 차례는 추천 때만 (지킴이와 같게),
  *                        상태 · 차례가 바뀌면 status_at
  *   project_customer_links (0099) 프로젝트마다 살아 있는(closed_at 없음) 링크 하나 (23505) · token_hash 는 64자 hex ·
@@ -261,6 +262,11 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
     }
     if (table === 'planner_drafts') {
       if (db.planner_drafts.some((x) => x !== self && x.company_id === row.company_id && x.id === row.id)) return fail('23505', 409);
+    }
+    // 팩토리가 쓴 완료 보고 (DB 0097 order_reports_factory_check) — 의뢰 · 쓴 팩토리 칸은 둘 다 있거나 둘 다 없다
+    if (table === 'order_reports' && stage) {
+      const has = (v) => v !== null && v !== undefined;
+      if (has(row.production_request_id) !== has(row.factory_company_id)) return fail('23514', 400, 'order_reports_factory_check');
     }
     if (table === 'production_requests') {
       const bad = productionRequestRule(row, self);
