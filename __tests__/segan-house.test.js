@@ -488,7 +488,7 @@ describe('맵 — house-map.js 를 연출컷 화면에', () => {
     expect(M.state.photo).toMatchObject({ base64: 'QUJD' });
   });
 
-  test('가운데 = 둥근 모서리 네모 (바깥 = 원) · 바깥 원과 닿지 않는 가장 큰 크기 · 도는 선도 네모 테', async () => {
+  test('가운데 = 원(12-08 「다시 둥글게」) · 바깥 원과 닿지 않는 가장 큰 크기 · 칸 높이 = 폭 + 이름 줄 · 도는 선도 원 테', async () => {
     const rooms = ROOMS().concat(
       ['bedroom_main', 'laundry', 'study'].map((kind, i) => ({
         id: uuid(),
@@ -509,24 +509,23 @@ describe('맵 — house-map.js 를 연출컷 화면에', () => {
       return { x: +m[1], y: +m[2], w, h, rad: parseFloat(el.querySelector('.sm-disc').style.borderRadius) };
     };
     const c = box(rooms[0].id);
-    expect(c.rad).toBe(16); // 모서리만 둥글게
-    expect(c.w).toBeGreaterThan(0.5 * 340); // 칸 폭의 절반보다 크다
+    expect(c.w).toBeCloseTo(c.h, 5);
+    expect(c.rad).toBeCloseTo(c.w / 2, 0); // 원
+    expect(c.w).toBeGreaterThan(0.6 * 340); // 칸 폭의 60 % 넘게 (예전 원은 45 %)
+    expect(parseFloat($('smStage').style.height)).toBe(340 + 36);
     const outer = rooms.slice(1).map((r) => box(r.id));
     outer.forEach((o) => {
       expect(o.w).toBeCloseTo(o.h, 5);
       expect(o.rad).toBeCloseTo(o.w / 2, 0); // 원
-      // 가운데 네모와 닿지 않는다
-      const ox = o.x + o.w / 2;
-      const oy = o.y + o.h / 2;
-      const dx = Math.max(c.x - ox, 0, ox - (c.x + c.w));
-      const dy = Math.max(c.y - oy, 0, oy - (c.y + c.h));
-      expect(Math.hypot(dx, dy)).toBeGreaterThan(o.w / 2);
+      // 가운데 원과 닿지 않는다
+      const d = Math.hypot(o.x + o.w / 2 - (c.x + c.w / 2), o.y + o.h / 2 - (c.y + c.h / 2));
+      expect(d - c.w / 2).toBeGreaterThan(o.w / 2);
     });
-    // 도는 선 — 네모 둘레 테 (원 svg 가 아니다)
+    // 도는 선 — 원 둘레 테 (원 + 8px)
     const orbit = $('smOrbit');
     expect(orbit.tagName).toBe('DIV');
     expect(orbit.querySelector('.sm-orbit-spin')).not.toBeNull();
-    expect(parseFloat(orbit.style.borderRadius)).toBe(24);
+    expect(parseFloat(orbit.style.borderRadius)).toBeCloseTo(c.w / 2 + 8, 0);
     const css = read('segan/make.css');
     expect(css).toMatch(/\.sm-orbit \{[^}]*mask:/);
     // 폰 — 맵 칸은 본문 여백까지

@@ -40,9 +40,8 @@
   var geo = { w: 340, h: 340, cx: 0, cy: 0, rn: 0, qx: 0, qy: 0, hx: 0, hy: 0, rr: 0 };
   var big = null; // 결과가 가운데에 있을 때 1 — 가운데 사진이 커진다
   var STAGE_MAX = 720; // 맵 칸 높이 한도 (PC) — 화면 높이에서 위 막대 · 아래 줄 몫을 뺀 것과 둘 중 작은 것
-  var CORNER = 16; // 가운데 사진 모서리 (2026-12-08 대표님 「사각형으로, 모서리만 둥글게」)
-  var EXP = 6; // 바깥 공간이 도는 길 — 둥근 네모(초타원) 지수. 클수록 네모에 가깝다
-  var GAP = 12; // 가운데 사진과 바깥 원 사이
+  var GAP = 10; // 가운데 원과 바깥 원 사이
+  var LABEL = 22; // 위 · 아래 공간 이름 줄 몫
   var more = false; // 「다른 품목」 펼침
   var lastPick = '';
   var lastPhase = '';
@@ -169,55 +168,44 @@
 
   // ── 맵 그리기 ─────────────────────────────────────────
   /*
-     크기 (2026-12-08 대표님 「가운데 사진은 사각형 · 모서리만 둥글게 · 다각형과 사진을 최대한 크게」):
-     · 맵 칸은 폰에서 본문 여백까지 써서 화면 폭 가득(make.css), 높이 = 폭 (PC 는 STAGE_MAX · 화면 높이 안).
-     · 바깥 공간은 원이 아니라 둥근 네모 길(초타원, 지수 EXP)을 돈다 — 칸 모서리 쪽까지 나가서 가운데 자리가 넓어진다.
-     · 가운데는 둥근 모서리 네모. 바깥 원이 대각선 자리에 와도 닿지 않는 가장 큰 크기로 잡는다.
-     결과가 나오면 바깥 원이 작아지고 가운데가 커진다(big 0 → 1, 스프링).
-     공간마다 rs = 가운데다움 0(바깥 원) ~ 1(가운데 네모) — 크기 · 모서리는 그때그때 geo 로 셈
+     크기 (2026-12-08 대표님 「가운데 다시 둥글게 · 사진이 최대한 많이 나오게」 — 네모(#2005)를 원으로 되돌리고 원을 가장 크게):
+     · 맵 칸은 폰에서 본문 여백까지 써서 화면 폭 가득(make.css).
+     · 칸 높이 = 폭 + 위 · 아래 이름 줄 몫 — 그래야 바깥 원이 위 · 아래 · 옆 어디에 와도 가운데에서 같은 거리라 가운데 원을
+       그만큼 키울 수 있다(폰). PC 는 STAGE_MAX · 화면 높이 안, 바깥 원은 가로로 긴 타원 길을 돈다.
+     · 가운데 원 반지름 = 바깥 길까지 가장 짧은 거리 − 바깥 원 − 틈. 사진은 원을 가득 채운다(가장자리만 잘림),
+       원을 누르면 크게 보기에서 사진 전체.
+     결과가 나오면 바깥 원이 작아지고 가운데 원이 커진다(big 0 → 1, 스프링).
+     공간마다 rs = 가운데다움 0(바깥) ~ 1(가운데) — 크기는 그때그때 geo 로 셈
   */
   function measure() {
     var stage = $('smStage');
     var w = stage.clientWidth || 340;
     var vh = window.innerHeight || 800;
-    var h = Math.min(w, STAGE_MAX, Math.max(320, vh - 160));
+    var h = Math.min(w + 2 * (LABEL - 4), STAGE_MAX, Math.max(320, vh - 160));
     stage.style.height = h + 'px';
     geo.w = w;
     geo.h = h;
   }
 
-  /** 둥근 네모 길 위의 점 (각 a) — 가운데에서 본 x · y 몫 */
+  /** 바깥 길(타원 — 폰은 원) 위의 점 (각 a) — 가운데에서 본 x · y 몫 */
   function onPath(a) {
-    var c = Math.cos(a);
-    var s = Math.sin(a);
-    var d = Math.pow(Math.pow(Math.abs(c), EXP) + Math.pow(Math.abs(s), EXP), 1 / EXP) || 1;
-    return { x: (geo.qx * c) / d, y: (geo.qy * s) / d };
+    return { x: geo.qx * Math.cos(a), y: geo.qy * Math.sin(a) };
   }
 
   function dims() {
     var m = Math.min(geo.w, geo.h);
     var b = big ? Math.max(0, Math.min(1, big.x)) : 0;
-    var rn = m * (0.08 - 0.022 * b);
+    var rn = m * (0.075 - 0.022 * b);
     geo.cx = geo.w / 2;
     geo.cy = geo.h / 2;
     geo.rn = rn;
     geo.qx = geo.w / 2 - rn - 4; // 옆 — 이름은 원 아래 · 위라 조금만
-    geo.qy = geo.h / 2 - rn - 22; // 위 · 아래 — 이름 줄 몫
+    geo.qy = geo.h / 2 - rn - LABEL; // 위 · 아래 — 이름 줄 몫
     geo.rr = (geo.qx + geo.qy) / 2; // 손으로 돌릴 때 속도 → 각도 셈에 쓰는 반지름
-    // 가운데 네모 — 바깥 원이 위 · 아래 · 옆에 올 때 닿지 않게, 그다음 대각선 자리에서도 닿지 않을 때까지 줄인다
-    var hx = geo.qx - rn - GAP;
-    var hy = geo.qy - rn - GAP;
-    var p = onPath(Math.atan2(geo.qy, geo.qx));
-    var need = rn + GAP;
-    for (var i = 0; i < 80; i++) {
-      var dx = p.x - (hx - CORNER);
-      var dy = p.y - (hy - CORNER);
-      if (dx <= 0 || dy <= 0 || Math.hypot(dx, dy) - CORNER >= need) break;
-      hx -= 1;
-      hy -= 1;
-    }
-    geo.hx = Math.max(rn, hx);
-    geo.hy = Math.max(rn, hy);
+    // 가운데 원 — 바깥 길에서 가장 가까운 곳(짧은 쪽 반지름)에 바깥 원이 와도 닿지 않게
+    var R = Math.max(rn, Math.min(geo.qx, geo.qy) - rn - GAP);
+    geo.hx = R;
+    geo.hy = R;
   }
 
   function layout(first) {
@@ -254,9 +242,7 @@
       var k = Math.max(0, Math.min(1.2, n.rs.x));
       var wx = Math.max(0, geo.rn + (geo.hx - geo.rn) * k);
       var wy = Math.max(0, geo.rn + (geo.hy - geo.rn) * k);
-      // 바깥 = 원(반지름 = 반 폭), 가운데 = 모서리 CORNER 네모 — 오가는 동안 그 사이
-      var kc = Math.min(1, k);
-      var rad = Math.min(wx, wy) * (1 - kc) + CORNER * kc;
+      var rad = Math.min(wx, wy); // 모두 원
       n.x = x;
       n.y = y;
       n.wx = wx;
@@ -302,7 +288,7 @@
           .join('')
       : '';
     if (c) {
-      // 도는 선 — 가운데 네모 둘레 (네모 + 8px, 모서리도 같이 둥글게)
+      // 도는 선 — 가운데 원 둘레 (원 + 8px)
       var o = $('smOrbit');
       var ex = c.wx + 8;
       var ey = c.wy + 8;
