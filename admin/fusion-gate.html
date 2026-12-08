@@ -341,8 +341,11 @@
         $('newFrom').innerHTML = '<option value="">사진 세트: 새로</option>' + S.runs.map((r) => '<option value="' + esc(r.id) + '">사진 세트: ' + esc(r.round) + '회차 것 그대로 (' + esc(r.sites) + ' × ' + esc(r.refs) + ')</option>').join('');
         if (S.meta) {
           $('newModel').innerHTML = S.meta.models.map((m) => '<option value="' + esc(m) + '">구조 모델: ' + esc(m) + '</option>').join('');
-          $('siteSpace').innerHTML = Object.keys(S.meta.spaces).map((k) => '<option value="' + esc(k) + '">' + esc(S.meta.spaces[k].label) + '</option>').join('');
-          renderCats();
+          // 공간 칸은 처음 한 번만 채운다 — 올리기마다 목록을 다시 읽어도 고른 공간 · 품목 칸이 「주방」으로 돌아가지 않게 (2026-12-08)
+          if (!$('siteSpace').options.length) {
+            $('siteSpace').innerHTML = Object.keys(S.meta.spaces).map((k) => '<option value="' + esc(k) + '">' + esc(S.meta.spaces[k].label) + '</option>').join('');
+            renderCats();
+          }
         }
         if (!$('refPortfolio').options.length) $('refPortfolio').innerHTML = PORTFOLIO.map((n) => '<option>' + n + '</option>').join('');
       }
@@ -459,13 +462,14 @@
         const files = [...input.files];
         if (!files.length) return say('photoMsg', '사진을 고르세요.', true);
         const cats = role === 'site' ? pickedCats() : null;
+        const space = role === 'site' ? $('siteSpace').value : undefined; // 누른 때의 공간 — 올리는 동안 칸이 바뀌어도 같은 공간으로
         if (role === 'site' && !cats.length) return say('photoMsg', '그릴 품목 후보를 하나 이상 고르세요.', true);
         let n = 0;
         for (const f of files) {
           say('photoMsg', '올리는 중 ' + (n + 1) + ' / ' + files.length);
           try {
             const base64 = await toJpeg(f);
-            await api('/runs/' + S.run + '/photos', { method: 'POST', body: { role: role, base64: base64, mimeType: 'image/jpeg', label: f.name.replace(/\.[^.]+$/, ''), space: role === 'site' ? $('siteSpace').value : undefined, categories: cats || undefined, request: role === 'site' ? $('siteRequest').value.trim() || undefined : undefined } });
+            await api('/runs/' + S.run + '/photos', { method: 'POST', body: { role: role, base64: base64, mimeType: 'image/jpeg', label: f.name.replace(/\.[^.]+$/, ''), space: space, categories: cats || undefined, request: role === 'site' ? $('siteRequest').value.trim() || undefined : undefined } });
             n += 1;
           } catch (e) {
             say('photoMsg', e.message, true);
