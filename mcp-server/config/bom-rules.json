@@ -87,6 +87,7 @@
     },
     "handle_channel": {
       "handle_qty_basis": null,
+      "handle_tall_push": {"item": "푸쉬", "when": "찬넬 품목(목찬넬 · C찬넬) 키큰장의 찬넬 없는 도어 — 가운데 · 위 단, 합친 도어", "qty_per_door": 1},
       "smartbar_width": null,
       "channel_ep_size": null,
       "channel_min_count": null,

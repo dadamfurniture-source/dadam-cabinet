@@ -615,8 +615,37 @@
 
       /** 키큰장 단이 목찬넬을 짊어지는가 — 바닥 단(하부단·통짜) + 목찬넬 손잡이 스펙. 도어 H·처짐방지·목찬넬 부재가 이걸 본다. */
       function bomTallTierHasChannel(tier, specs) {
-        const grounded = tier === 'bottom' || tier === 'single';
-        return grounded && String((specs && specs.handle) || '').includes('목찬넬');
+        return bomTallTierGrounded(tier) && String((specs && specs.handle) || '').includes('목찬넬');
+      }
+      /** 바닥에 닿는 단(하부단 · 통짜) — 찬넬을 짊어지는 자리 (bomTallTierHasChannel 의 단 판정 그대로) */
+      function bomTallTierGrounded(tier) {
+        return tier === 'bottom' || tier === 'single';
+      }
+      /**
+       * 품목 손잡이의 찬넬 종류 — 'wood' 목찬넬 · 'c' C찬넬 · null 그 밖 (스마트바 · 푸쉬 도어 …).
+       *   목찬넬 판정은 예전 그대로 includes('목찬넬') — 값은 specs.handle ('찬넬 (목찬넬)' · 'C찬넬', config-constants FurnitureOptionCatalog handle).
+       */
+      function bomChannelHandleOf(specs) {
+        const h = String((specs && specs.handle) || '');
+        if (h.includes('목찬넬')) return 'wood';
+        return h.includes('C찬넬') ? 'c' : null;
+      }
+      /**
+       * 키큰장 「푸쉬로 여는 도어」 — 2026-12-08 대표님 (② 안 「푸쉬 도어는 따로 줄」, hardware.md §2 손잡이).
+       *   품목 손잡이가 찬넬(목찬넬 · C찬넬)이어도 키큰장에서 찬넬이 달리는 곳은 바닥 단뿐이다 — 그 밖의 도어는 푸쉬로 연다:
+       *     · 찬넬을 짊어지지 않는 단(가운데 · 위 단)의 여닫이 도어
+       *     · 합친 도어 (bomTallDoorMergeOf) — 찬넬 단을 낀 합치기는 그 단의 찬넬을 빼고 푸쉬, 가운데 + 위는 본디 푸쉬
+       *   단 판정은 bomTallTierHasChannel 과 같은 것(bomTallTierGrounded)을 쓴다. 손잡이 줄(extractHandles)이 이 도어를 「푸쉬」 줄로 따로 센다.
+       *   범위는 키큰장 단의 여닫이 도어뿐 — 하부장 · 상부장 · 서랍 단 · 플랩 · 상자 단 · 띄움 시공 · 스마트바 품목의 셈은 그대로다.
+       * @param {object|null} merge bomTallDoorMergeOf 결과 (합쳐진 위 단 role 'none' 은 도어가 없어 부르는 쪽이 먼저 거른다)
+       */
+      function bomTallPushDoorOf(mod, specs, merge) {
+        if (!mod || mod.pos !== 'lower' || !bomChannelHandleOf(specs)) return false;
+        const tier = bomTallTierOf(mod);
+        if (!tier || AsmRules.floatHOf(specs) > 0) return false;
+        if (mod.isDrawer || mod.isOpen || mod.isEL || mod.moduleKind || mod.doorOpen === 'up' || mod.doorType) return false;
+        if (merge && merge.merged) return merge.role === 'door';
+        return !bomTallTierGrounded(tier);
       }
 
       /**
@@ -1396,6 +1425,9 @@
         const f = L && L.fronts.find((x) => x.kind === 'door');
         return f ? f.h : null;
       }
+
+      /** 손잡이 줄 「푸쉬」 — 붙박이장 푸쉬 줄(extractHandles nameMap)과 같은 이름. 키큰장의 찬넬 없는 도어가 이 줄로 나간다 (2026-12-08, bomTallPushDoorOf) */
+      const BOM_HANDLE_PUSH = '푸쉬';
 
       /** 경첩 컵 사이 최소 간격(mm) — 이보다 가까우면 비고에 [확인 필요] (끝 110 규칙이 짧은 도어에서 무너진다). */
       const BOM_HINGE_MIN_GAP = 100;
@@ -4243,17 +4275,24 @@
           const specs = item.specs || {};
           const category = item.categoryId || item.category;
           let totalDoors = 0;
+          // 2026-12-08 대표님 (② 안): 찬넬 품목(목찬넬 · C찬넬)의 키큰장에서 찬넬이 달리지 않아 푸쉬로 여는 도어 — 「푸쉬」 줄로 따로 (bomTallPushDoorOf).
+          //   totalDoors 에도 들어 있다 — 두 줄의 합은 예전 한 줄의 수량과 같다.
+          let pushDoors = 0;
           // B3: 단순 카테고리는 자재 도어 행과 같은 수(bomSimpleHingeDoorsOf — 경첩과 같은 함수)로 센다.
           const simpleRules = BOM_SIMPLE_CATEGORY_RULES[category];
           (item.modules || []).forEach((mod) => {
-            if (simpleRules && (mod.pos === 'upper' || mod.pos === 'lower')) totalDoors += bomSimpleHingeDoorsOf(mod, specs).count;
+            // 2026-12-07 합친 도어 — 합쳐진 위 단은 도어가 없다
+            const mg = mod.pos === 'lower' ? bomTallDoorMergeOf(mod, specs) : null;
+            let n;
+            if (simpleRules && (mod.pos === 'upper' || mod.pos === 'lower')) n = bomSimpleHingeDoorsOf(mod, specs).count;
             else {
-              // 2026-12-07 합친 도어 — 합쳐진 위 단은 도어가 없다 · 붙박이장 나눈 도어 — 도어가 몸통마다 한 장씩이라 두 배 (자재 도어 행과 같은 장수)
-              const mg = mod.pos === 'lower' ? bomTallDoorMergeOf(mod, specs) : null;
+              // 붙박이장 나눈 도어 — 도어가 몸통마다 한 장씩이라 두 배 (자재 도어 행과 같은 장수)
               const sp = bomWardrobeDoorSplitOf(item, mod);
               if (mg && mg.merged && mg.role === 'none') return;
-              totalDoors += (mod.doorCount || 0) * (sp && sp.split ? 2 : 1);
+              n = (mod.doorCount || 0) * (sp && sp.split ? 2 : 1);
             }
+            totalDoors += n;
+            if (category !== 'wardrobe' && bomTallPushDoorOf(mod, specs, mg)) pushDoors += n;
           });
 
           if (totalDoors === 0) return;
@@ -4277,18 +4316,34 @@
           } else {
             // 기타 카테고리
             const handleType = specs.handle || '찬넬';
-            hardware.push({
+            // 스마트바 품목은 모듈 수 — 합친 도어 · 키큰장 푸쉬 도어를 따로 세지 않는다 (정해지지 않았다)
+            const smartbar = handleType.includes('스마트바');
+            const push = smartbar ? 0 : pushDoors;
+            const qty = smartbar ? (item.modules || []).length : totalDoors - push;
+            // 찬넬 줄이 0 이면 내지 않는다 (키큰장 가운데 · 위 단만 물은 설계 — 도어가 모두 푸쉬)
+            if (qty > 0) hardware.push({
               category: '손잡이',
-              item: handleType.includes('스마트바')
+              item: smartbar
                 ? '스마트바'
                 : handleType.includes('목찬넬')
                   ? '목찬넬'
                   : handleType,
               manufacturer: '-',
               spec: '-',
-              qty: handleType.includes('스마트바') ? (item.modules || []).length : totalDoors,
+              qty,
               unit: 'EA',
               note: item.category,
+            });
+            // 2026-12-08 대표님 (② 안): 키큰장의 찬넬이 달리지 않는 도어 — 푸쉬 줄 (0 이면 내지 않는다 — 키큰장 없는 설계는 예전과 같다)
+            //   비고에 「합친 도어」 글을 쓰지 않는다 — 앱 지시서가 그 글로 합친 도어를 알아본다 (workers/workflow-api module-doors.js)
+            if (push > 0) hardware.push({
+              category: '손잡이',
+              item: BOM_HANDLE_PUSH,
+              manufacturer: '-',
+              spec: '-',
+              qty: push,
+              unit: 'EA',
+              note: [item.category, '키큰장 찬넬 없는 도어 — 푸쉬로 연다'].filter(Boolean).join(' · '),
             });
           }
         }
@@ -4662,6 +4717,8 @@
           bomSinkMoldingLenOf, bomSinkMoldingPlanOf,
           // 2026-12-07 키큰장 단 합친 도어 · 붙박이장 나눈 도어
           bomTallDoorMergeOf, bomWardrobeDoorSplitOf, BOM_DOOR_MERGE_MAX_H, BOM_DOOR_MERGE_CHECK,
+          // 2026-12-08 손잡이 줄 — 키큰장의 찬넬 없는 도어는 「푸쉬」 줄
+          bomChannelHandleOf, bomTallPushDoorOf, BOM_HANDLE_PUSH,
         };
       }
 

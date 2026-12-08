@@ -145,8 +145,8 @@ describe('(나) 세 조합 — 합친 도어 한 장', () => {
     expect(says[0].message).toContain('합친 도어 — 단 이음 자리 경첩 확인');
     expect(says[0].message).toContain(`도어 H ${H}`);
     expect(noticesOf(r, 'door-merge-off')).toEqual([]);
-    // 손잡이 수 = 도어 장수
-    expect(r.hardware.find((h) => h.category === '손잡이').qty).toBe(doorRows(r).reduce((a, m) => a + m.qty, 0));
+    // 손잡이 수 = 도어 장수 (2026-12-08 — 찬넬 줄 + 푸쉬 줄의 합, bom-dec08-handle-hinge-channel.test.js)
+    expect(r.hardware.filter((h) => h.category === '손잡이').reduce((a, h) => a + h.qty, 0)).toBe(doorRows(r).reduce((a, m) => a + m.qty, 0));
     // 몸통 W · H 는 그대로 — 도어 · 목찬넬 말고는 행 치수가 같다
     TIERS.forEach((t, i) => expect(sizesOf(rowsOfTier(r, i), /^도어$|목찬넬/)).toEqual(sizesOf(rowsOfTier(base, i), /^도어$|목찬넬/)));
   });
