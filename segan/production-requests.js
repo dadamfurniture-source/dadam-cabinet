@@ -55,6 +55,7 @@
   var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   var DRAFT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9-]{3,80}$/; // 워커 planner-drafts.js DRAFT_ID_RE
   var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+  var TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/; // 설치 시각 (서버 manager.js 와 같다)
 
   // 품목 — 워커 consult-notify.js FURNITURE_LABELS (플래너 설계의 item 키)
   var ITEMS = {
@@ -136,7 +137,11 @@
     pickDraft: '의뢰할 설계를 골라 주세요.',
     draftBusy: '이 설계로 이미 열린 제작 의뢰가 있습니다.',
     regionPick: '시/군/구는 시/도와 같이 골라 주세요.',
-    dateBad: '시공 완료 희망 날짜를 다시 골라 주세요.',
+    dateBad: '설치일을 다시 골라 주세요.',
+    // 설치일 먼저 (2026-12-08 대표님 「설치일에 따라 팩토리 … 승인 여부 달라질 수 있으니 제작의뢰 전 설치일 확정」)
+    dateNeed: '설치일을 골라 주세요 — 팩토리가 이 날을 보고 받을지 정합니다.',
+    timeBad: '설치 시각을 골라 주세요.',
+    installNote: '팩토리가 설치일을 보고 받을지 정합니다. 앱 설계에 설치 일정이 없으면 이 날이 업무 달력 「설치」로 들어가고 고객에게도 알립니다.',
     noteLong: '요청 메모는 ' + NOTE_MAX + '자까지 적을 수 있습니다.',
     sent: '제작 의뢰를 보냈습니다. 본사가 검토해 팩토리를 추천합니다.',
     detailLoading: '불러오는 중…',
@@ -473,7 +478,7 @@
 
   /**
    * 의뢰 칸 값 → 보낼 본문 | { error, field } (서버와 같은 검사)
-   * v = { draft_id, project_id, sido, gugun, wanted_done_date, note }, busy = 열린 의뢰가 걸린 설계 id
+   * v = { draft_id, project_id, sido, gugun, wanted_done_date(설치일 — 필수), install_time, note }, busy = 열린 의뢰가 걸린 설계 id
    */
   function bodyOf(v, busy) {
     var draft = String(v.draft_id || '');
@@ -491,10 +496,13 @@
     if (sido) out.sido = sido;
     if (gugun) out.gugun = gugun;
     var date = String(v.wanted_done_date || '').trim();
-    if (date) {
-      if (!DATE_RE.test(date)) return { error: TEXT.dateBad, field: 'wanted_done_date' };
-      out.wanted_done_date = date;
-    }
+    if (!date) return { error: TEXT.dateNeed, field: 'wanted_done_date' };
+    if (!DATE_RE.test(date)) return { error: TEXT.dateBad, field: 'wanted_done_date' };
+    out.wanted_done_date = date;
+    // 시각 — 앱 설계에 설치 일정이 없으면 이 날 · 시각으로 일정을 넣는다 (서버 production-requests/manager.js)
+    var time = String(v.install_time || '').trim();
+    if (!TIME_RE.test(time)) return { error: TEXT.timeBad, field: 'install_time' };
+    out.install_time = time;
     var note = String(v.note || '').trim();
     if ([...note].length > NOTE_MAX) return { error: TEXT.noteLong, field: 'note' };
     if (note) out.note = note;
@@ -570,7 +578,7 @@
     if (r.item_label) f.push(fact('품목', esc(r.item_label)));
     if (r.region) f.push(fact('현장 지역', esc(r.region)));
     if (day(r.wanted_done_date))
-      f.push(fact('희망 시기', esc(day(r.wanted_done_date)) + ' 시공 완료'));
+      f.push(fact('설치일', esc(day(r.wanted_done_date)))); // 2026-12-08 설치일 먼저 (예전 의뢰는 희망 완료일)
     if (typeof r.note === 'string' && r.note)
       f.push('<div class="me-cs-desc"><dt>요청 메모</dt><dd>' + esc(r.note) + '</dd></div>');
     if (kstDay(r.created_at)) f.push(fact('의뢰일', esc(kstDay(r.created_at))));
@@ -946,7 +954,13 @@
       regionHtml(reg.sido, reg.gugun) +
       (reg.sido ? '<p class="mk-note" data-region-note>' + esc(TEXT.regionNote) + '</p>' : '') +
       '</fieldset>' +
-      '<label class="mk-input"><span>시공 완료 희망 날짜 (없으면 비워 두세요)</span><input name="wanted_done_date" type="date" /></label>' +
+      '<div class="cal-form-row">' +
+      '<label class="mk-input"><span>설치일</span><input name="wanted_done_date" type="date" required /></label>' +
+      '<label class="mk-input"><span>시각</span><input name="install_time" type="time" value="09:00" /></label>' +
+      '</div>' +
+      '<p class="mk-note">' +
+      esc(TEXT.installNote) +
+      '</p>' +
       '<label class="mk-input"><span>요청 메모</span><textarea name="note" rows="4" maxlength="' +
       NOTE_MAX +
       '" placeholder="예: 상판은 세라믹으로 생각하고 있습니다."></textarea></label>' +
@@ -998,6 +1012,7 @@
       sido: get('sido'),
       gugun: get('gugun'),
       wanted_done_date: get('wanted_done_date'),
+      install_time: get('install_time'),
       note: get('note'),
     };
   }

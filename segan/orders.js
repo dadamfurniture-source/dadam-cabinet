@@ -2303,7 +2303,9 @@
     // 설계에 설치 일정이 없다 — 설치일부터 (서버 orders.js createOrderFromDocument, 2026-12-08)
     if (!r.ok && r.status === 409 && r.body && r.body.code === 'install_date_required') {
       if (install) return { ok: false, error: errText(r) };
-      return askInstallThenCreate(documentId);
+      // 제작 의뢰에 적은 설치일이 있으면 그 날을 미리 채운다 (서버 details.install_date)
+      var d = r.body.details && r.body.details.install_date;
+      return askInstallThenCreate(documentId, typeof d === 'string' && DAY_RE.test(d) ? d : '');
     }
     if (!r.ok) return { ok: false, error: errText(r) };
     var d = r.body && r.body.data && typeof r.body.data === 'object' ? r.body.data : {};
@@ -2322,7 +2324,7 @@
    * 끝나면 createFromDocument 와 같은 결과, 그만두면 { ok: false, cancelled: true, error: '' }.
    * 창을 못 열면(셸 없음) 서버 글 그대로.
    */
-  function askInstallThenCreate(documentId) {
+  function askInstallThenCreate(documentId, day) {
     var sheet = window.SeganShell && window.SeganShell.sheet;
     if (!sheet || typeof sheet.open !== 'function')
       return Promise.resolve({ ok: false, error: TEXT.orderInstallLead });
@@ -2341,7 +2343,7 @@
         esc(TEXT.orderInstallLead) +
         '</p>' +
         '<div class="cal-form-row">' +
-        fieldHtml('날짜', '<input type="date" name="date" required />') +
+        fieldHtml('날짜', '<input type="date" name="date" required value="' + esc(day || '') + '" />') +
         fieldHtml('시각', '<input type="time" name="time" value="' + INSTALL_TIME + '" />') +
         '</div>' +
         fieldHtml(
