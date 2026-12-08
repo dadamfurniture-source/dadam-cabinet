@@ -713,10 +713,17 @@ async function handleSaveSiteInfo(request, env, { params, user }) {
 }
 
 async function handleCreateOrder(request, env, { params, user, ctx }) {
-  const { order, reused } = await createOrderFromDocument(env, {
+  // 설치일 먼저 (2026-12-08) — 설계에 설치 일정이 없으면 install_at 을 같이 받아 그 일정부터 넣는다 (orders.js)
+  const body = (await readJson(request)) || {};
+  const { order, reused, install } = await createOrderFromDocument(env, {
     documentId: params.documentId,
     user,
+    installAt: typeof body.install_at === 'string' ? body.install_at : null,
+    installNotes: typeof body.install_notes === 'string' ? body.install_notes : null,
+    ctx,
   });
+  // 이번에 넣은 설치 일정 — 일정 넣기와 같은 뒤 일 (다시 계획 · 받은 팩토리 · 고객 알림)
+  if (install && install.id) await afterInstallSet(env, ctx, user, install.design_id || order.design_id, install);
   // 새 수주면 생산 계획을 다시 돌려 대표에게 인력 추천을 보낸다. 응답을 막지 않고, 실패해도 수주는 그대로다.
   // 제안은 본사 Slack 으로 나가므로 본사 수주일 때만.
   if (!reused && ctx && typeof ctx.waitUntil === 'function') {
@@ -1512,6 +1519,23 @@ function publicInstallRoute(action) {
 
 // ===== 일정 + Slack =====
 
+/**
+ * 설치 일정이 새로 들어온 뒤 — 일정 넣기 · 계약 만들기(설치일 먼저, 2026-12-08) 둘 다 이 길.
+ *   설치 일정이 들어오면 생산 마감이 바뀌므로 계획을 다시 돌리고,
+ *   그 설계의 수주를 받은 팩토리 대표 · 실장(DB 0097) · 고객 앱(2026-12-07 D5)에 알린다 (던지지 않는다).
+ */
+async function afterInstallSet(env, ctx, user, designId, install) {
+  replanLater(env, ctx, user, '설치 일정 등록', { designId });
+  await afterResponse(
+    ctx,
+    notifyFactoryOfDesign(env, { designId, kind: 'production_install', params: { change: 'set' }, refId: install.id, dedupeSuffix: 'set' })
+  );
+  await afterResponse(
+    ctx,
+    notifyCustomer(env, { designId, change: 'install', at: install.scheduled_at, refId: install.id, dedupeSuffix: 'set' })
+  );
+}
+
 async function handleCreateSchedules(request, env, { params, user, ctx }) {
   const body = (await readJson(request)) || {};
   const data = await createSchedules(env, ctx, {
@@ -1520,23 +1544,8 @@ async function handleCreateSchedules(request, env, { params, user, ctx }) {
     body,
   });
   // Slack 전송은 응답 후에 일어난다. 실패해도 일정은 이미 저장돼 있다.
-  // 설치 일정이 들어오면 생산 마감이 바뀌므로 계획을 다시 돌린다.
-  if (Array.isArray(body.items) && body.items.some((it) => it && it.type === 'installation')) {
-    replanLater(env, ctx, user, '설치 일정 등록', { designId: params.designId });
-  }
-  // 영업 사원이 설치 날을 정했다 — 그 설계의 수주를 받은 팩토리가 있으면 대표 · 실장에게 (DB 0097, 던지지 않는다)
   const install = ((data && data.schedules) || []).find((s) => s && s.type === 'installation');
-  if (install && install.id) {
-    await afterResponse(
-      ctx,
-      notifyFactoryOfDesign(env, { designId: params.designId, kind: 'production_install', params: { change: 'set' }, refId: install.id, dedupeSuffix: 'set' })
-    );
-    // 고객 앱 알림 — 설치 날이 잡혔다 (2026-12-07 D5)
-    await afterResponse(
-      ctx,
-      notifyCustomer(env, { designId: params.designId, change: 'install', at: install.scheduled_at, refId: install.id, dedupeSuffix: 'set' })
-    );
-  }
+  if (install && install.id) await afterInstallSet(env, ctx, user, params.designId, install);
   return jsonResponse(request, env, { success: true, data }, 201);
 }
 

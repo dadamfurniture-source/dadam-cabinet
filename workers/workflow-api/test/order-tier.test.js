@@ -62,6 +62,8 @@ const createRoute = (doc, { missing = false } = {}) => (u, method, body) => {
   if (companyRoute(u)) return companyRoute(u);
   if (method === 'GET' && u.includes('/designs?')) return json([{ id: 'D1', user_id: 'U1', company_id: HQ }]);
   if (method === 'GET' && u.includes('/orders?')) return json([]);
+  // 설치일 먼저 (2026-12-08) — 이 시험들은 설치 일정이 이미 있는 설계
+  if (method === 'GET' && u.includes('/design_schedules?')) return json([{ id: 'SC1', scheduled_at: '2026-12-20T10:00:00+09:00' }]);
   if (method === 'POST' && u.endsWith('/orders')) return missing && 'price_tier' in body ? NO_COLUMN() : json([{ id: 'O1', ...body }], 201);
   return null;
 };

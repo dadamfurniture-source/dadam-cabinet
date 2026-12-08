@@ -30,6 +30,7 @@ import { assertDepositFor } from './order-events.js';
 import { assertBalanceFor } from './order-balance.js';
 import { assertNotFactoryLed, factoryLeadOf } from './order-factory.js';
 import { isMissingRelation } from './work-order-data.js';
+import { createSchedules } from './schedules.js';
 import { EVIDENCE_TYPES, idempotencyKeyOf } from './ledger/checks.js';
 import { planStatusChange, requestStatusChange, applyStatusChange, statusPatch, statusClears, assertNoPendingEvent, staleError } from './order-events.js';
 
@@ -98,12 +99,46 @@ function toAmount(v, field) {
 }
 
 /**
+ * 그 설계의 설치 일정 — 취소하지 않은 설치 일정 가운데 가장 늦은 것 { id, scheduled_at } | null.
+ * 일정 표가 없으면(옛 DB) undefined — 설치일 먼저를 묻지 않는다.
+ */
+async function installOfDesign(env, designId) {
+  try {
+    return (
+      (await selectOne(env, 'design_schedules', {
+        design_id: `eq.${designId}`,
+        type: 'eq.installation',
+        status: 'neq.cancelled',
+        select: 'id,scheduled_at',
+        order: 'scheduled_at.desc',
+      })) || null
+    );
+  } catch (e) {
+    if (isMissingRelation(e)) return undefined;
+    throw e;
+  }
+}
+
+function installError(message, code) {
+  const e = code === 'not_manager' ? new ForbiddenError(message, code) : new ConflictError(message);
+  e.code = code;
+  return e;
+}
+
+/**
  * 승인된 고객 확인서 → 수주.
  *
  * 멱등하다: 같은 문서로 두 번 부르면 기존 수주를 돌려준다.
  * (DB 의 document_id UNIQUE 가 최후 방어선이고, 여기서는 먼저 조회해 409 를 피한다)
+ *
+ * 설치일 먼저 (2026-12-08 대표님 「설치일은 수주, 계약금 받기 전에 정해야함」 — 계약 만들 때 필수 · 모든 업체):
+ *   그 설계에 설치 일정(취소 아닌 installation)이 없으면 새 수주를 만들지 않는다 — 409 install_date_required.
+ *   installAt(설치 일정 scheduled_at — 「YYYY-MM-DDTHH:MM:00+09:00」)을 같이 보내면 그 일정을 먼저 넣고 만든다
+ *   (넣기는 일정 규칙 그대로 대표 · 실장만 — 아니면 403 not_manager, 모양 검사도 createSchedules).
+ *   이미 있는 수주(같은 문서)는 그대로 돌려준다. 일정 표가 없는 옛 DB 면 묻지 않는다.
+ *   돌려주는 install = 이번에 넣은 일정 (알림은 부르는 쪽 — worker.js handleCreateOrder 가 일정 넣기와 같은 길로).
  */
-export async function createOrderFromDocument(env, { documentId, user }) {
+export async function createOrderFromDocument(env, { documentId, user, installAt = null, installNotes = null, ctx = null }) {
   const doc = await selectOne(env, 'design_documents', { id: `eq.${documentId}`, select: '*' });
   if (!doc) throw new NotFoundError('문서를 찾을 수 없습니다');
   // 수주는 업체 구성원 누구나 만든다 — 응답의 계약금 · 수금액은 원가 · 수금 권한으로 가린다
@@ -125,6 +160,16 @@ export async function createOrderFromDocument(env, { documentId, user }) {
   const contract = toAmount(totals.total || 0, 'contract_amount');
   if (contract <= 0) {
     throw new ValidationError('확인서에 금액이 없어 수주로 전환할 수 없습니다');
+  }
+
+  let install = null;
+  if ((await installOfDesign(env, doc.design_id)) === null) {
+    if (!installAt) throw installError('설치일을 먼저 정해 주세요 — 계약을 만들 때 설치일이 필요합니다', 'install_date_required');
+    if (!money) throw installError('설치일은 팩토리 대표 · 실장이 정합니다', 'not_manager');
+    const item = { type: 'installation', scheduled_at: installAt };
+    if (typeof installNotes === 'string' && installNotes.trim()) item.notes = installNotes.trim();
+    const made = await createSchedules(env, ctx, { designId: doc.design_id, user, body: { items: [item] } });
+    install = (made && made.schedules && made.schedules[0]) || null;
   }
 
   const row = {
@@ -158,7 +203,7 @@ export async function createOrderFromDocument(env, { documentId, user }) {
       order = await insertOne(env, 'orders', row);
     }
   }
-  return { order: orderForViewer(order, money, view), reused: false };
+  return { order: orderForViewer(order, money, view), reused: false, install };
 }
 
 /** 원가 · 수금 권한이 있을 때만 싣는 수주 칸 — 계약금 · 수금액 */
