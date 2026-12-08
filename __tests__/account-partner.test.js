@@ -1435,6 +1435,74 @@ describe('POST /partner/plan — Agent 예약', () => {
   });
 });
 
+// ── 4-1) 업체 주소 (2026-12-08 대표님 「영업사원도 주소도 설정 할 수 있도록」) ──
+
+describe('POST /partner/company/region', () => {
+  test('영업 공간(Manager) 대표가 시·도 · 시·군·구를 넣는다 — 업체 줄 · 응답 · 이력 region_changed (값은 이력에 싣지 않는다)', async () => {
+    use({ mutate: withManager });
+    const r = await call('POST', '/partner/company/region', 'mgrOwner', {
+      sido: ' 대구광역시 ',
+      gugun: '북구',
+    });
+    expect(r.status).toBe(200);
+    expect(r.json.data.company).toMatchObject({
+      id: CO.manager,
+      plan: 'manager',
+      sido: '대구광역시',
+      gugun: '북구',
+      role: 'owner',
+    });
+    expect(Object.keys(r.json.data.company)).toEqual(COMPANY_KEYS);
+    expect(db.tables.companies.find((c) => c.id === CO.manager)).toMatchObject({
+      sido: '대구광역시',
+      gugun: '북구',
+      plan: 'manager',
+    });
+    expect(db.tables.company_events).toEqual([
+      expect.objectContaining({
+        company_id: CO.manager,
+        actor_user_id: U.mgrOwner,
+        actor_kind: 'member',
+        type: 'region_changed',
+        payload: {},
+      }),
+    ]);
+  });
+
+  test('Expert 대표도 바꾼다 · 대표 아님 403 · 정지 409 · 빈 값 · 긴 값 422 (업체 줄은 그대로)', async () => {
+    const ok = await call('POST', '/partner/company/region', 'owner', { sido: '서울특별시', gugun: '강남구' });
+    expect(ok.status).toBe(200);
+    expect(db.tables.companies.find((c) => c.id === CO.expert)).toMatchObject({
+      sido: '서울특별시',
+      gugun: '강남구',
+    });
+    for (const who of ['staff', 'hq', 'newbie']) {
+      const r = await call('POST', '/partner/company/region', who, { sido: '부산광역시', gugun: '중구' });
+      expect(r.status).toBe(403);
+      expect(r.json.code).toBe('not_owner');
+    }
+    const susp = await call('POST', '/partner/company/region', 'suspOwner', { sido: '부산광역시', gugun: '중구' });
+    expect(susp.status).toBe(409);
+    expect(susp.json.code).toBe('company_inactive');
+    for (const [b, field] of [
+      [{ sido: '', gugun: '중구' }, 'sido'],
+      [{ sido: '부산광역시' }, 'gugun'],
+      [{ sido: 'x'.repeat(21), gugun: '중구' }, 'sido'],
+      [{ sido: '부산광역시', gugun: 'x'.repeat(41) }, 'gugun'],
+      [null, 'sido'],
+    ]) {
+      const r = await call('POST', '/partner/company/region', 'owner', b);
+      expect(r.status).toBe(422);
+      expect(r.json.field).toBe(field);
+    }
+    expect(db.tables.companies.find((c) => c.id === CO.expert)).toMatchObject({
+      sido: '서울특별시',
+      gugun: '강남구',
+    });
+    expect(db.tables.company_events.map((e) => e.type)).toEqual(['region_changed']);
+  });
+});
+
 // ── 5) 직원 초대 ───────────────────────────────────────
 
 describe('직원 초대', () => {

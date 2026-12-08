@@ -632,6 +632,35 @@ async function changePlan(env, { user, body }) {
   return { data: { company: companyView(rows[0], m.role) } };
 }
 
+/**
+ * POST /partner/company/region — { sido, gugun }. 내 업체 주소의 시·도 · 시·군·구 (2026-12-08 대표님
+ * 「영업사원도 주소도 설정 할 수 있도록」). 등급과 상관없이 이용 중인 업체의 대표만 — 영업 공간(Manager)도.
+ * 상담 배정 위치 점수가 이 값을 읽는다(workflow-api distribution — 영업 공간은 배정 풀 밖이라 점수에 쓰이지 않는다).
+ */
+async function setRegion(env, { user, body }) {
+  const b = obj(body);
+  const sido = text(b.sido, 'sido', 20);
+  const gugun = text(b.gugun, 'gugun', 40);
+  const m = await partnerOwner(env, user.id);
+  const c = m.company;
+  if (c.status !== 'active') throw fail(409, 'company_inactive', MSG.company_inactive);
+  const rows = await db(
+    env,
+    'PATCH',
+    `companies?id=eq.${c.id}&kind=eq.partner&status=eq.active&select=${COMPANY_COLS}`,
+    { sido, gugun }
+  );
+  // 그사이 업체가 정지 · 해지됐다
+  if (!rows.length) throw fail(409, 'company_inactive', MSG.company_inactive);
+  await addEvent(env, {
+    company_id: c.id,
+    actor_user_id: user.id,
+    actor_kind: 'member',
+    type: 'region_changed',
+  });
+  return { data: { company: companyView(rows[0], m.role) } };
+}
+
 /** POST /partner/invites — { role }. 토큰은 이 응답에서 한 번만 돌려준다 */
 async function createInvite(env, { user, body }) {
   const role = obj(body).role;
@@ -1063,6 +1092,7 @@ const ROUTES = [
   { method: 'POST', path: '/partner/apply', run: apply },
   { method: 'POST', path: '/partner/apply/withdraw', run: withdraw },
   { method: 'POST', path: '/partner/plan', run: changePlan },
+  { method: 'POST', path: '/partner/company/region', run: setRegion },
   { method: 'POST', path: '/partner/invites', run: createInvite },
   { method: 'POST', path: '/partner/invites/peek', run: peekInvite },
   { method: 'POST', path: '/partner/invites/accept', run: acceptInvite },
