@@ -1,206 +1,120 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
-/* global require, describe, test, expect, __dirname, document, window, sessionStorage, beforeEach, afterEach, jest */
+/* global require, describe, test, expect, __dirname, document, window, DOMParser, sessionStorage, localStorage, beforeEach, afterEach, jest */
 /**
- * 공간 맵 (시안) — segan/house.html · house.js · house-data.js
+ * 연출컷 탭 공간 맵 (2026-12-08 대표님 「이대로 진행」 · 안 B) — segan/house-data.js · house-store.js · house-map.js
  *
- * 대표님 계획서 「세간AI 연출컷 계획」 2. 공간 맵 화면 (가짜 자료):
- *   다각형 꼭지점마다 공간 하나 · 공간 수 = 꼭지점 수 · 기본 여섯 · 더하기 · 지우기 · 상태 빈칸 → 진행중 → 완료(글로도) ·
- *   사진 두 장 → 퓨전(가짜) → 1 · 2 · 3안 → 고르면 완료 · 꼭지점 썸네일 · 다 차면 집 전체 보기.
- * 시안이라 지키는 것: 서버를 부르지 않는다 · 메뉴 · 탭 · 홈 어디에도 길이 없다 · 검색에서 숨긴다.
+ *   · 집 · 공간 담기 (house-store.js): 로그인 전 = 이 기기(기본 여섯), 로그인 뒤 = DB 0102 houses · house_rooms.
+ *     처음 로그인하면 이 기기의 공간을 계정 집으로 옮긴다. 1 ~ 10 · 「작은방 2」 · 이름 고치기 · 지우기(하나는 남긴다).
+ *     DB 를 못 쓰면(적용 전) 이 기기로 돌아선다.
+ *   · 맵 (house-map.js): 본사 관리자에게만 켜진다(MAP_OPEN 'hq'). 꼭지점 = 공간, 누르면 그 공간이 가운데로 ·
+ *     공간마다 사진을 따로 담는다 · 품목은 그 공간 후보 먼저 · 계정 공간이면 요청에 house_room_id.
+ *     관리자가 아니면 아무것도 바꾸지 않는다 (지금 네 화면 그대로).
  */
 const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const HTML = read('segan/house.html');
-const BODY = HTML.split('<body')[1].split('>').slice(1).join('>').split('</body>')[0];
-
+const UID = '11111111-1111-4111-8111-111111111111';
+const HOUSE = '22222222-2222-4222-8222-222222222222';
+const SESSION = { access_token: 'tok-1', user: { id: UID, email: 'customer@example.com' } };
+const PHOTO = { base64: 'QUJD', mime: 'image/jpeg', name: 'room.jpg', width: 1200, height: 900 };
+const flush = () => new Promise((r) => setTimeout(r, 0));
 const $ = (id) => document.getElementById(id);
-const nodes = () => [...document.querySelectorAll('#hmNodes .hm-node')];
-const fakeFile = () => new window.File(['x'], 'room.jpg', { type: 'image/jpeg' });
 
-function boot() {
-  document.body.innerHTML = BODY;
-  delete window.SeganHouse;
+function loadData() {
   delete window.SeganHouseData;
-  window.URL.createObjectURL = jest.fn(() => 'blob:fake/' + Math.random());
+  delete window.SeganHouseStore;
   (0, eval)(read('segan/house-data.js'));
-  (0, eval)(read('segan/house.js'));
-  return window.SeganHouse;
+  (0, eval)(read('segan/house-store.js'));
+  return window.SeganHouseStore;
 }
 
-function choose(role) {
-  const input = document.querySelector(`#hmEdit input[data-photo="${role}"]`);
-  Object.defineProperty(input, 'files', { value: [fakeFile()], configurable: true });
-  input.dispatchEvent(new window.Event('change', { bubbles: true }));
+let seq = 0;
+const uuid = () => `33333333-3333-4333-8333-${String(++seq).padStart(12, '0')}`;
+
+/** houses · house_rooms 만 아는 작은 가짜 supabase (지운 · 고친 줄을 기록한다) */
+function fakeDb(opts = {}) {
+  const db = { houses: opts.houses || [], house_rooms: opts.rooms || [], log: [] };
+  const from = (table) => {
+    if (opts.missing) {
+      const fail = { data: null, error: { code: '42P01', message: 'relation does not exist' } };
+      const c = {
+        select: () => c,
+        eq: () => c,
+        order: async () => fail,
+        maybeSingle: async () => fail,
+        single: async () => fail,
+        insert: () => c,
+      };
+      return c;
+    }
+    let rows = db[table] || [];
+    let op = 'select';
+    let payload = null;
+    const filters = [];
+    const run = () => {
+      let hit = rows.filter((r) => filters.every(([k, v]) => r[k] === v));
+      if (op === 'insert') {
+        const list = (Array.isArray(payload) ? payload : [payload]).map((p) => ({
+          id: uuid(),
+          ...(table === 'houses'
+            ? { name: '우리 집' }
+            : { pick_generation_id: null, pick_index: null }),
+          ...p,
+        }));
+        db[table].push(...list);
+        db.log.push([table, 'insert', list.length]);
+        hit = list;
+      } else if (op === 'update') {
+        hit.forEach((r) => Object.assign(r, payload));
+        db.log.push([table, 'update', payload]);
+      } else if (op === 'delete') {
+        db[table] = db[table].filter((r) => !hit.includes(r));
+        db.log.push([table, 'delete', hit.length]);
+      }
+      return hit;
+    };
+    const c = {
+      select: () => c,
+      eq: (k, v) => {
+        filters.push([k, v]);
+        return c;
+      },
+      in: () => c,
+      order: async () => ({ data: run().sort((a, b) => a.position - b.position), error: null }),
+      maybeSingle: async () => ({ data: run()[0] || null, error: null }),
+      single: async () => ({ data: run()[0], error: null }),
+      insert: (p) => {
+        op = 'insert';
+        payload = p;
+        return c;
+      },
+      update: (p) => {
+        op = 'update';
+        payload = p;
+        return c;
+      },
+      delete: () => {
+        op = 'delete';
+        return c;
+      },
+      then: (res, rej) => Promise.resolve({ data: run(), error: null }).then(res, rej),
+    };
+    return c;
+  };
+  return { db, sb: { from } };
 }
 
 beforeEach(() => {
+  localStorage.clear();
   sessionStorage.clear();
-  jest.useRealTimers();
-});
-afterEach(() => {
-  jest.useRealTimers();
+  seq = 0;
 });
 
-describe('맵', () => {
-  test('기본 여섯 — 주방 · 드레스룸 · 큰방 · 작은방 · 서재 · 현관, 꼭지점 수 = 공간 수, 모두 빈칸', () => {
-    boot();
-    expect(nodes().map((n) => n.querySelector('.hm-name').textContent)).toEqual([
-      '주방',
-      '드레스룸',
-      '큰방',
-      '작은방',
-      '서재',
-      '현관',
-    ]);
-    expect($('hmMap').getAttribute('data-sides')).toBe('6');
-    expect(document.querySelector('.hm-outline').getAttribute('points').split(' ')).toHaveLength(6);
-    // 상태는 색만이 아니라 글로도
-    expect(nodes().map((n) => n.querySelector('.hm-state').textContent)).toEqual(
-      Array(6).fill('빈칸')
-    );
-    expect(nodes()[0].getAttribute('aria-label')).toBe('주방 · 빈칸');
-    expect($('hmCount').textContent).toBe('공간 6개 · 완료 0 · 진행중 0 · 빈칸 6');
-  });
-
-  test('다각형 꼭지점 — 3 = 삼각형 … 10 = 십각형, 첫 꼭지점이 위 가운데', () => {
-    const H = boot();
-    for (let n = 3; n <= 10; n++) {
-      const pts = H.polygonPoints(n);
-      expect(pts).toHaveLength(n);
-      expect(pts[0]).toEqual({ x: 50, y: 12 });
-      // 모두 가운데에서 같은 거리
-      for (const p of pts) expect(Math.round(Math.hypot(p.x - 50, p.y - 50))).toBe(38);
-    }
-    // 2026-12-04 대표님 「1 ~ 10」 — 1개 = 점(위 가운데), 2개 = 좌우 한 줄
-    expect(H.polygonPoints(1)).toEqual([{ x: 50, y: 12 }]);
-    expect(H.polygonPoints(2)).toEqual([
-      { x: 12, y: 50 },
-      { x: 88, y: 50 },
-    ]);
-  });
-
-  test('더하기 — 열한 가지 공간에서, 같은 종류는 「작은방 2」, 열 개까지', () => {
-    boot();
-    expect([...$('hmAddKind').options].map((o) => o.textContent)).toEqual([
-      '주방',
-      '거실',
-      '큰방',
-      '작은방',
-      '아이방',
-      '드레스룸',
-      '서재',
-      '사무실',
-      '세탁실',
-      '현관',
-      '기타',
-    ]);
-    $('hmAddKind').value = 'bedroom_small';
-    $('hmAdd').click();
-    expect(
-      nodes()
-        .map((n) => n.querySelector('.hm-name').textContent)
-        .at(-1)
-    ).toBe('작은방 2');
-    expect(document.querySelector('.hm-outline').getAttribute('points').split(' ')).toHaveLength(7);
-    // 더한 공간이 가운데로 온다
-    expect($('hmCenter').textContent).toBe('작은방 2');
-    for (const k of ['living', 'kids', 'laundry']) {
-      $('hmAddKind').value = k;
-      $('hmAdd').click();
-    }
-    expect(nodes()).toHaveLength(10);
-    expect($('hmAdd').disabled).toBe(true);
-    expect($('hmAddNote').textContent).toBe('공간은 10개까지입니다.');
-  });
-
-  test('지우기 — 화면 안에서 한 번 더 묻고(그림은 내 연출컷에 남는다), 하나까지 지울 수 있다', () => {
-    const H = boot();
-    nodes()[5].click(); // 현관
-    expect($('hmCenter').textContent).toBe('현관');
-    $('hmRemove').click();
-    expect($('hmEdit').textContent).toContain(
-      '현관을(를) 맵에서 지울까요? 만든 그림은 「내 연출컷」에 그대로 남습니다.'
-    );
-    $('hmRemoveNo').click();
-    expect(nodes()).toHaveLength(6);
-    $('hmRemove').click();
-    $('hmRemoveYes').click();
-    expect(nodes()).toHaveLength(5);
-    expect($('hmEdit').hidden).toBe(true);
-    // 하나까지 지우고 나면 더는 못 지운다 (주방 하나만 해도 된다)
-    for (let i = 0; i < 4; i++) expect(H.remove(H.state.rooms[1].id)).toBe(true);
-    expect(nodes()).toHaveLength(1);
-    expect(document.querySelector('.hm-outline').getAttribute('points')).toBe('50,12');
-    expect(H.remove(H.state.rooms[0].id)).toBe(false);
-    nodes()[0].click();
-    expect($('hmRemove').disabled).toBe(true);
-    expect($('hmEdit').textContent).toContain('공간은 1개보다 적게 둘 수 없습니다.');
-  });
-
-  test('이름 고치기 — 「작은방 2」 → 「아들 방」, 품목 후보는 원래 종류(작은방)를 따른다', () => {
-    const H = boot();
-    $('hmAddKind').value = 'bedroom_small';
-    $('hmAdd').click();
-    expect($('hmName').value).toBe('작은방 2');
-    $('hmName').value = '  아들   방 ';
-    $('hmRename').click();
-    expect(nodes().at(-1).querySelector('.hm-name').textContent).toBe('아들 방');
-    expect($('hmCenter').textContent).toBe('아들 방');
-    expect($('hmEdit').textContent).toContain('종류: 작은방');
-    expect($('hmEdit').textContent).toContain(
-      '그릴 품목 후보 (잠정): 붙박이장 · 헤드보드장 · 화장대'
-    );
-    // 빈 이름은 받지 않는다 · 길이는 20자까지
-    expect(H.rename(H.state.sel, '   ')).toBe(false);
-    expect(H.rename(H.state.sel, '가'.repeat(30))).toBe(true);
-    expect(H.state.rooms.at(-1).name).toBe('가'.repeat(20));
-  });
-});
-
-describe('공간 하나 — 사진 두 장 → 퓨전 → 고르기', () => {
-  test('사진을 넣으면 진행중, 두 장이 다 있어야 퓨전 — 견본 세 장 → 하나 고르면 완료 · 꼭지점 썸네일', async () => {
-    const H = boot();
-    H.FUSE_MS = 0;
-    nodes()[0].click();
-    expect($('hmEdit').hidden).toBe(false);
-    expect($('hmEdit').textContent).toContain(
-      '그릴 품목 후보 (잠정): 싱크대 · 아일랜드 · 냉장고장'
-    );
-    expect($('hmFuse').disabled).toBe(true);
-    choose('site');
-    expect(nodes()[0].querySelector('.hm-state').textContent).toBe('진행중');
-    expect($('hmFuse').disabled).toBe(true);
-    choose('ref');
-    expect($('hmFuse').disabled).toBe(false);
-    const run = H.fuse(H.state.sel);
-    expect($('hmFuse').disabled).toBe(true); // 만드는 동안 잠긴다
-    expect($('hmFuse').textContent).toBe('만드는 중…');
-    await run;
-    const opts = [...document.querySelectorAll('.hm-variant')];
-    expect(opts.map((b) => b.textContent)).toEqual(['1안', '2안 · 색 바꿈', '3안 · 색 바꿈']);
-    // 다시 누르면 1회 값 (2026-12-04 대표님) — 시안이라 크레딧은 쓰지 않는다
-    expect($('hmFuse').textContent).toBe('퓨전 다시');
-    expect($('hmEdit').textContent).toContain('퓨전 다시는 누를 때마다 연출컷 1회 값이 듭니다.');
-    expect(nodes()[0].querySelector('.hm-state').textContent).toBe('진행중');
-    opts[1].click();
-    expect(nodes()[0].querySelector('.hm-state').textContent).toBe('완료');
-    expect(nodes()[0].getAttribute('aria-label')).toBe('주방 · 완료');
-    expect(nodes()[0].querySelector('img.hm-thumb').getAttribute('src')).toMatch(
-      /^data:image\/svg\+xml/
-    );
-    expect(document.querySelector('.hm-variant.is-on').textContent).toBe('2안 · 색 바꿈 · 고름');
-  });
-
-  test('견본 그림에 손잡이를 그리지 않는다 (문은 매립형 평문)', () => {
-    const src = read('segan/house.js');
-    expect(src).not.toMatch(/handle|knob|손잡이를 그린/i);
-  });
-
+describe('자료 — house-data.js', () => {
   test('공간마다 그릴 품목 후보 = 퓨전 관문의 잠정 표 (GATE_SPACES) — 같은 것 · 같은 차례', () => {
-    boot();
+    loadData();
     const gate = read('workers/generate-api/src/fusion-gate.js');
     const block = gate.split('export const GATE_SPACES = Object.freeze({')[1].split('});')[0];
     const rows = [
@@ -209,122 +123,276 @@ describe('공간 하나 — 사진 두 장 → 퓨전 → 고르기', () => {
     expect(rows).toHaveLength(11);
     const D = window.SeganHouseData;
     expect(D.ORDER.map((k) => [k, D.SPACES[k].label, D.SPACES[k].categories])).toEqual(rows);
-    // 품목 이름은 연출컷 화면과 같은 글
     const make = read('segan/make.js');
     for (const [k, label] of Object.entries(D.CATEGORY_LABELS))
       expect(make).toContain(`{ key: '${k}', label: '${label}' }`);
   });
 });
 
-describe('집 전체 보기', () => {
-  test('한 공간이라도 완료되면 열린다 — 끝나지 않은 공간은 빈칸', async () => {
-    const H = boot();
-    H.FUSE_MS = 0;
-    expect($('hmBoardBtn').disabled).toBe(true);
-    expect($('hmBoardNote').textContent).toBe('한 공간이라도 완료하면 집 전체를 볼 수 있습니다.');
-    const first = H.state.rooms[0];
-    H.select(first.id);
-    H.setPhoto(first.id, 'site', 'blob:a');
-    H.setPhoto(first.id, 'ref', 'blob:b');
-    await H.fuse(first.id);
-    H.pick(first.id, 1);
-    expect($('hmBoardBtn').disabled).toBe(false);
-    expect($('hmBoardNote').textContent).toBe('끝나지 않은 공간은 빈칸으로 보입니다.');
-    $('hmBoardBtn').click();
-    expect($('hmBoard').hidden).toBe(false);
-    expect([...document.querySelectorAll('.hm-tile figcaption')].map((f) => f.textContent)).toEqual(
-      [
-        '주방 · 2안 · 색 바꿈',
-        '드레스룸 · 빈칸',
-        '큰방 · 빈칸',
-        '작은방 · 빈칸',
-        '서재 · 빈칸',
-        '현관 · 빈칸',
-      ]
-    );
-    expect(document.querySelectorAll('.hm-tile img')).toHaveLength(1);
-    expect(document.querySelectorAll('.hm-tile--empty .hm-tile-empty')).toHaveLength(5);
+describe('담기 — house-store.js', () => {
+  test('로그인 전: 기본 여섯 · 같은 종류는 「작은방 2」 · 열 개까지 · 이름 · 지우기(하나는 남긴다) · 이 기기에 남는다', async () => {
+    const H = loadData();
+    const s = H.create({});
+    await s.load();
+    expect(s.mode).toBe('local');
+    expect(s.rooms.map((r) => r.name)).toEqual([
+      '주방',
+      '드레스룸',
+      '큰방',
+      '작은방',
+      '서재',
+      '현관',
+    ]);
+    expect((await s.add('bedroom_small')).name).toBe('작은방 2');
+    expect((await s.add('bedroom_small')).name).toBe('작은방 3');
+    await s.add('kids');
+    await s.add('laundry');
+    expect(s.rooms).toHaveLength(10);
+    await expect(s.add('office')).rejects.toThrow('10개까지');
+    await s.rename(s.rooms[3].id, '  아들   방  ');
+    expect(s.rooms[3].name).toBe('아들 방');
+    await s.rename(s.rooms[3].id, '   ');
+    expect(s.rooms[3].name).toBe('작은방'); // 빈 이름 = 원래 공간 이름
+
+    const again = H.create({});
+    await again.load();
+    expect(again.rooms.map((r) => r.name)).toEqual(s.rooms.map((r) => r.name));
+    expect(again.rooms.map((r) => r.id)).toEqual(s.rooms.map((r) => r.id));
+
+    for (const r of again.rooms.slice(1)) await again.remove(r.id);
+    expect(again.rooms).toHaveLength(1);
+    await expect(again.remove(again.rooms[0].id)).rejects.toThrow('하나 이상');
+    // 사진은 이 기기 목록에 담지 않는다
+    expect(localStorage.getItem(H.LOCAL_KEY)).not.toMatch(/base64|photo/);
   });
 
-  test('모든 공간이 완료되면 — 무드보드 · 실측 요청 · 제작 주문은 「시안입니다」', async () => {
-    const H = boot();
-    H.FUSE_MS = 0;
-    for (const r of [...H.state.rooms]) {
-      H.select(r.id);
-      H.setPhoto(r.id, 'site', 'blob:a');
-      H.setPhoto(r.id, 'ref', 'blob:b');
-      await H.fuse(r.id);
-      H.pick(r.id, 0);
-    }
-    expect($('hmBoardBtn').disabled).toBe(false);
-    expect($('hmBoardNote').textContent).toBe('모든 공간이 찼습니다.');
-    $('hmBoardBtn').click();
-    expect($('hmBoard').hidden).toBe(false);
-    expect([...document.querySelectorAll('.hm-tile figcaption')].map((f) => f.textContent)).toEqual(
-      ['주방 · 1안', '드레스룸 · 1안', '큰방 · 1안', '작은방 · 1안', '서재 · 1안', '현관 · 1안']
-    );
-    $('hmMeasure').click();
-    expect($('hmBoardMsg').textContent).toBe('시안입니다 — 실측 요청은 아직 보내지 않습니다.');
-    $('hmOrder').click();
-    expect($('hmBoardMsg').textContent).toBe('시안입니다 — 제작 주문은 아직 보내지 않습니다.');
+  test('처음 로그인: 집을 만들고 이 기기의 공간을 옮긴다(가운데도) · 이 기기 목록은 비운다', async () => {
+    const H = loadData();
+    const local = H.create({});
+    await local.load();
+    await local.rename(local.rooms[1].id, '안방 드레스룸');
+    local.setCenter(local.rooms[2].id);
+    const { db, sb } = fakeDb();
+    const s = H.create({ sb, userId: UID });
+    await s.load();
+    expect(s.mode).toBe('remote');
+    expect(db.houses).toHaveLength(1);
+    expect(db.houses[0].user_id).toBe(UID);
+    expect(db.house_rooms.map((r) => [r.kind, r.name, r.position])).toEqual([
+      ['kitchen', '주방', 0],
+      ['dressroom', '안방 드레스룸', 1],
+      ['bedroom_main', '큰방', 2],
+      ['bedroom_small', '작은방', 3],
+      ['study', '서재', 4],
+      ['entrance', '현관', 5],
+    ]);
+    expect(s.center).toBe(db.house_rooms[2].id);
+    expect(H.isServerId(s.center)).toBe(true);
+    expect(localStorage.getItem(H.LOCAL_KEY)).toBeNull();
   });
 
-  test('이 탭에 남는다 — 다시 열어도 공간 · 상태가 그대로, 「처음으로」는 기본 여섯으로', async () => {
-    let H = boot();
-    H.FUSE_MS = 0;
-    H.add('kids');
-    const id = H.state.sel;
-    H.setPhoto(id, 'site', 'blob:a');
-    H.setPhoto(id, 'ref', 'blob:b');
-    await H.fuse(id);
-    H.pick(id, 2);
-    H = boot();
-    expect(
-      nodes()
-        .map((n) => n.querySelector('.hm-name').textContent)
-        .at(-1)
-    ).toBe('아이방');
-    expect(nodes().at(-1).querySelector('.hm-state').textContent).toBe('완료');
-    $('hmReset').click();
-    expect(nodes()).toHaveLength(6);
-    expect(nodes().every((n) => n.querySelector('.hm-state').textContent === '빈칸')).toBe(true);
+  test('계정의 집: 있는 공간을 그대로 읽는다 · 더하기는 빈 자리 · 대표 그림 · 지우기는 DB 에', async () => {
+    const H = loadData();
+    const rooms = [
+      {
+        id: uuid(),
+        house_id: HOUSE,
+        kind: 'kitchen',
+        name: '주방',
+        position: 0,
+        pick_generation_id: null,
+        pick_index: null,
+      },
+      {
+        id: uuid(),
+        house_id: HOUSE,
+        kind: 'study',
+        name: '서재',
+        position: 2,
+        pick_generation_id: uuid(),
+        pick_index: 1,
+      },
+    ];
+    const { db, sb } = fakeDb({ houses: [{ id: HOUSE, user_id: UID, name: '우리 집' }], rooms });
+    const s = H.create({ sb, userId: UID });
+    await s.load();
+    expect(s.rooms.map((r) => [r.name, r.pick != null, r.pickIndex])).toEqual([
+      ['주방', false, null],
+      ['서재', true, 1],
+    ]);
+    const added = await s.add('kitchen');
+    expect([added.name, added.position]).toEqual(['주방 2', 1]);
+    const gen = uuid();
+    await s.setPick(rooms[0].id, gen, 2);
+    expect(db.house_rooms[0]).toMatchObject({ pick_generation_id: gen, pick_index: 2 });
+    await s.setPick(rooms[0].id, gen, 2); // 같은 값은 다시 쓰지 않는다
+    expect(db.log.filter((l) => l[1] === 'update')).toHaveLength(1);
+    await s.remove(added.id);
+    expect(db.house_rooms.map((r) => r.name)).toEqual(['주방', '서재']);
+  });
+
+  test('DB 0102 적용 전(표가 없다) — 이 기기로 돌아선다', async () => {
+    const H = loadData();
+    const { sb } = fakeDb({ missing: true });
+    const s = H.create({ sb, userId: UID });
+    await s.load();
+    expect(s.mode).toBe('local');
+    expect(s.error).toBeTruthy();
+    expect(s.rooms).toHaveLength(6);
+    expect(H.isServerId(s.rooms[0].id)).toBe(false);
   });
 });
 
-describe('시안이라 지키는 것', () => {
-  test('서버를 부르지 않는다 — fetch · supabase 쓰기 · 외부 주소가 없다', () => {
-    for (const f of ['segan/house.js', 'segan/house-data.js']) {
-      // 견본 그림의 SVG 이름 공간(www.w3.org)은 주소가 아니다
-      const src = read(f).split('http://www.w3.org/2000/svg').join('');
-      expect([f, /fetch\(|XMLHttpRequest|\.from\(|\.rpc\(|https?:\/\//.test(src)]).toEqual([
-        f,
-        false,
-      ]);
-    }
+describe('맵 — house-map.js 를 연출컷 화면에', () => {
+  async function boot({ admin, rooms }) {
+    const doc = new DOMParser().parseFromString(read('segan/make.html'), 'text/html');
+    document.body.innerHTML = doc.body.innerHTML;
+    document.body.className = '';
+    window.history.replaceState(null, '', '/segan/make');
+    ['SeganMake', 'SeganHouseMap', 'SeganHouseData', 'SeganHouseStore', 'SeganMotion'].forEach(
+      (k) => delete window[k]
+    );
+    window.scrollTo = () => {};
+    window.DADAM_CONFIG = { supabase: { url: 'https://example.supabase.co', anonKey: 'anon' } };
+    const fake = fakeDb({ houses: [{ id: HOUSE, user_id: UID, name: '우리 집' }], rooms });
+    const generic = {
+      select: () => generic,
+      eq: () => generic,
+      in: () => generic,
+      order: async () => ({ data: [], error: null }),
+      maybeSingle: async () => ({ data: null, error: null }),
+      single: async () => ({ data: null, error: null }),
+      then: (res) => Promise.resolve({ data: [], error: null }).then(res),
+    };
+    const sb = {
+      auth: {
+        getSession: async () => ({ data: { session: SESSION } }),
+        onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+      },
+      rpc: async () => ({ data: [], error: null }),
+      from: (t) => (t === 'houses' || t === 'house_rooms' ? fake.sb.from(t) : generic),
+      storage: { from: () => ({ createSignedUrls: async () => ({ data: [], error: null }) }) },
+    };
+    window.supabase = { createClient: () => sb };
+    window.AdminAccess = { isAdmin: jest.fn(async () => admin) };
+    window.fetch = jest.fn(async () => {
+      throw new Error('맵은 생성 API 를 부르지 않는다');
+    });
+    window.matchMedia = () => ({ matches: true }); // 동작 줄이기 — 스프링이 바로 끝난다
+    (0, eval)(read('segan/motion.js'));
+    (0, eval)(read('segan/make.js'));
+    window.SeganMake.readImage = jest.fn(async () => ({ ...PHOTO }));
+    (0, eval)(read('segan/house-data.js'));
+    (0, eval)(read('segan/house-store.js'));
+    (0, eval)(read('segan/house-map.js'));
+    await window.SeganMake.ready;
+    await window.SeganHouseMap.ready;
+    await flush();
+    return { M: window.SeganMake, Map: window.SeganHouseMap, db: fake.db };
+  }
+
+  const ROOMS = () => [
+    {
+      id: uuid(),
+      house_id: HOUSE,
+      kind: 'kitchen',
+      name: '주방',
+      position: 0,
+      pick_generation_id: null,
+      pick_index: null,
+    },
+    {
+      id: uuid(),
+      house_id: HOUSE,
+      kind: 'dressroom',
+      name: '드레스룸',
+      position: 1,
+      pick_generation_id: null,
+      pick_index: null,
+    },
+    {
+      id: uuid(),
+      house_id: HOUSE,
+      kind: 'entrance',
+      name: '현관',
+      position: 2,
+      pick_generation_id: null,
+      pick_index: null,
+    },
+  ];
+
+  afterEach(() => jest.restoreAllMocks());
+
+  test('관리자가 아니면 맵을 켜지 않는다 — 지금 네 화면 그대로 · 집을 만들지 않는다', async () => {
+    const { M, db } = await boot({ admin: false, rooms: ROOMS() });
+    expect(document.body.classList.contains('mk--map')).toBe(false);
+    expect($('smMap').hidden).toBe(true);
+    expect(M.state.roomId).toBeNull();
+    M.state.photo = { ...PHOTO };
+    expect(Object.keys(M.buildBody([]))).not.toContain('house_room_id');
+    expect(db.log).toEqual([]);
   });
 
-  test('검색에서 숨기고, 메뉴 · 탭 · 홈 · 다른 화면 어디에도 이 화면으로 가는 길이 없다', () => {
-    expect(HTML).toContain('<meta name="robots" content="noindex,nofollow" />');
-    const walk = (dir) =>
-      fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => {
-        const rel = `${dir}/${e.name}`;
-        if (e.isDirectory())
-          return ['node_modules', '.git', 'icons', 'og', 'magazine'].includes(e.name)
-            ? []
-            : walk(rel);
-        return /\.(html|js|txt|xml|webmanifest)$/.test(e.name) ? [rel] : [];
-      });
-    // sw.js 는 미리 담는 목록이지 고객이 누르는 길이 아니다 (segan-sw.test.js — 모든 앱 화면을 담는다)
-    const own = ['segan/house.html', 'segan/house.js', 'segan/house-data.js', 'segan/sw.js'];
-    const offenders = [
-      ...walk('segan'),
-      ...walk('js'),
-      'segan/../_redirects',
-      'robots.txt',
-      'sitemap.xml',
-    ]
-      .filter((f) => fs.existsSync(path.join(ROOT, f)) && !own.includes(f))
-      .filter((f) => /house\.html|segan\/house\b|['"(]house['")]/.test(read(f)));
-    expect(offenders).toEqual([]);
+  test('관리자: 꼭지점 = 공간 · 누르면 가운데로 · 공간마다 사진 따로 · 품목은 그 공간 후보 · 요청에 house_room_id', async () => {
+    const rooms = ROOMS();
+    const { M, Map } = await boot({ admin: true, rooms });
+    expect(document.body.classList.contains('mk--map')).toBe(true);
+    expect($('smMap').hidden).toBe(false);
+    expect(document.querySelectorAll('#smStage .sm-node')).toHaveLength(3);
+    expect(Map.view().center).toBe(rooms[0].id);
+    expect($('smName').textContent).toBe('주방');
+    expect($('mkRun').textContent).toBe('주방 변환');
+    expect($('mkRun').hidden).toBe(false);
+    expect($('mkNext').hidden).toBe(true);
+    // 결과 전에는 사진 · 품목 · 참고 사진이 한 칸에
+    const shown = [...document.querySelectorAll('[data-step]')]
+      .filter((s) => !s.hidden)
+      .map((s) => s.getAttribute('data-step'));
+    expect(shown).toEqual(['photo', 'kind', 'refs']);
+    // 주방 후보만 (다른 품목은 접힘)
+    const kinds = () =>
+      [...$('mkKinds').querySelectorAll('[data-kind]')]
+        .filter((b) => !b.hidden)
+        .map((b) => b.getAttribute('data-kind'));
+    expect(kinds().sort()).toEqual([...window.SeganHouseData.SPACES.kitchen.categories].sort());
+
+    await M.setPhoto(new window.File(['x'], 'k.jpg', { type: 'image/jpeg' }));
+    await flush();
+    expect(M.state.photo).toBeTruthy();
+    expect(M.buildBody([]).house_room_id).toBe(rooms[0].id);
+
+    // 바깥 「드레스룸」을 누르면 가운데로 — 사진은 비고, 품목은 드레스룸 후보
+    document.querySelector(`[data-room="${rooms[1].id}"]`).click();
+    await flush();
+    expect(Map.view().center).toBe(rooms[1].id);
+    expect(Map.view().ring).toContain(rooms[0].id);
+    expect($('smName').textContent).toBe('드레스룸');
+    expect(M.state.photo).toBeNull();
+    expect(M.state.choices.kind).toBe('wardrobe');
+    expect(M.state.roomId).toBe(rooms[1].id);
+
+    // 주방으로 돌아오면 그 사진이 돌아온다
+    document.querySelector(`[data-room="${rooms[0].id}"]`).click();
+    await flush();
+    expect(M.state.photo).toMatchObject({ base64: 'QUJD' });
+    expect(M.state.choices.kind).toBe('sink');
+  });
+
+  test('만드는 중에는 다른 공간으로 옮기지 않는다', async () => {
+    const rooms = ROOMS();
+    const { M, Map } = await boot({ admin: true, rooms });
+    M.state.phase = 'loading';
+    Map.switchTo(rooms[2].id);
+    expect(Map.view().center).toBe(rooms[0].id);
+    expect($('smNote').hidden).toBe(false);
+  });
+});
+
+describe('옛 시안', () => {
+  test('house.html · house.js(가짜 퓨전 시안)는 지웠다 — 맵은 연출컷 탭(make.html) 안에서만', () => {
+    expect(fs.existsSync(path.join(ROOT, 'segan/house.html'))).toBe(false);
+    expect(fs.existsSync(path.join(ROOT, 'segan/house.js'))).toBe(false);
+    expect(read('segan/sw.js')).not.toMatch(/house\.(html|js|css)/);
+    expect(read('segan/sw.js')).toMatch(/house-map\.js/);
   });
 });

@@ -400,6 +400,8 @@
     gen: null, // 서버가 준 행 — { id, status, error, category, title, created_at, share_* }
     post: null, // 시공사례에 올라간 게시물 — { id, storage_path } | null
     boxMsg: '',
+    // 공간 맵 (2026-12-08, segan/house-map.js) — 가운데 공간의 서버 id (DB 0102 house_rooms). 맵이 없으면 늘 null
+    roomId: null,
   };
 
   var $ = function (id) {
@@ -838,6 +840,7 @@
     document.querySelectorAll('[data-step]').forEach(function (sec) {
       sec.hidden = sec.getAttribute('data-step') !== S.step;
     });
+    painted();
   }
 
   function renderPhoto() {
@@ -1206,6 +1209,7 @@
     if ($('mkBrief').value !== c.brief) $('mkBrief').value = c.brief;
     renderChat();
     if (c.kind === 'fridge') loadFridgeModels();
+    painted();
   }
 
   // ── ② AI 상담 ──────────────────────────────────────────
@@ -1441,6 +1445,17 @@
     $('mkNotice').textContent = S.notice;
     $('mkNotice').hidden = !S.notice;
     $('mkBar').hidden = S.step === 'result';
+    painted();
+  }
+
+  /** 그린 뒤 — 공간 맵(segan/house-map.js)이 가운데 칸 모양을 맞춘다. 맵이 없으면 아무것도 안 한다 */
+  function painted() {
+    if (typeof api.onPaint !== 'function') return;
+    try {
+      api.onPaint();
+    } catch {
+      /* 맵이 실패해도 연출컷 흐름은 그대로 */
+    }
   }
 
   function render() {
@@ -1576,6 +1591,7 @@
     renderQuote();
     renderManage();
     $('mkResFoot').hidden = !(done || S.phase === 'failed');
+    painted();
   }
 
   // ── 결과 관리 — 공유 중단 · 시공사례 ──
@@ -1909,6 +1925,8 @@
       var models = [c.fModel, c.fKimchi].filter(Boolean);
       if (models.length) body.fridge_options.models = models;
     }
+    // 공간 맵 — 계정에 담긴 공간일 때만 (서버가 본인 집 공간인지 다시 본다, generate-api resolveHouseRoom)
+    if (S.roomId && UUID_RE.test(S.roomId)) body.house_room_id = S.roomId;
     return body;
   }
 
@@ -2684,6 +2702,14 @@
     chatting: null,
     picking: null, // 고르기 창의 목록 읽기 (시험이 기다린다)
     ready: null,
+    /** 공간 맵(segan/house-map.js)이 쓰는 것 — 그린 뒤 부르기 · 공간을 바꿀 때 결과 열기 · 비우기 · 단계 */
+    onPaint: null,
+    render: render,
+    setStep: setStep,
+    saveDraft: saveDraft,
+    resetResult: resetResult,
+    openGeneration: openGeneration,
+    run: run,
   };
   window.SeganMake = api;
 
