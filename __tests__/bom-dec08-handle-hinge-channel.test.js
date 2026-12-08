@@ -343,3 +343,99 @@ describe('(나) 경첩 자리 — 위아래 같은 치수 · 고정 판 피하�
     });
   });
 });
+
+// ────────────────────────────── (다) C찬넬 ──────────────────────────────
+const SB = require('../js/detaildesign/bom-site-bar-rules.js');
+const F = require('../test-utils/bom-golden/fixtures.js');
+const C = X.BOM_C_CHANNEL;
+const isWoodFront = (r) => r.part === '목찬넬(전면)' || r.part === '목찬넬(중간 전면)';
+/** 골든 픽스처를 손잡이만 바꿔 자재 · 철물 */
+function fixtureBom(name, handle) {
+  const fx = JSON.parse(JSON.stringify(F[name]));
+  if (handle) fx.specs.handle = handle;
+  const { MaterialExtractor, HardwareExtractor } = loadExtractors();
+  return { materials: new MaterialExtractor().extract({ items: [fx] }).materials, hardware: new HardwareExtractor().extract({ items: [fx] }).hardware };
+}
+
+describe('(다) C찬넬 — 목찬넬과 같은 자리 · 조각, 철물 행 (재단 배치 밖)', () => {
+  test('상수 — 분류 C찬넬 · 조각 자리를 셀 때 쓰는 목찬넬 이름은 목찬넬 판정에 선다', () => {
+    expect(C.CATEGORY).toBe('C찬넬');
+    expect([C.TOP, C.MID]).toEqual(['C찬넬', 'C찬넬(중간)']);
+    expect(X.bomChannelHandleOf({ handle: C.AS_WOOD })).toBe('wood');
+    expect(SB.C_CHANNEL_BAR.NOTE).toContain('C찬넬 재고 길이는 대표님 확인 전');
+  });
+
+  test.each(['sink15', 'sinkCorner', 'warehouse'])('%s — C찬넬 조각 = 목찬넬 전면 조각 (길이 · 수량 · 모듈 키)', (name) => {
+    const wood = fixtureBom(name, '찬넬 (목찬넬)');
+    const c = fixtureBom(name, 'C찬넬');
+    const want = wood.materials.filter(isWoodFront)
+      .map((r) => [r.part === '목찬넬(중간 전면)' ? C.MID : C.TOP, `${r.h}mm`, r.qty, r.moduleKey]);
+    const got = c.hardware.filter((h) => h.category === C.CATEGORY).map((h) => [h.item, h.spec, h.qty, h.moduleKey]);
+    expect(want.length).toBeGreaterThan(0);
+    expect(got).toEqual(want);
+    // 목찬넬 품목엔 C찬넬 조각이 없다
+    expect(wood.hardware.filter((h) => h.category === C.CATEGORY)).toEqual([]);
+    // 판재 행엔 C찬넬 · 목찬넬 행이 없다 — 재단 배치(nesting)에 들지 않는다
+    expect(c.materials.filter((r) => /찬넬/.test(r.part))).toEqual([]);
+  });
+
+  test('sink15 C찬넬 — 줄 조각 1800 · 1700 + 서랍장 중간 800 (모듈 몫), 줄 조각은 품목 -ep 키 · 모듈 몫은 모듈 이름', () => {
+    const rows = fixtureBom('sink15', 'C찬넬').hardware.filter((h) => h.category === C.CATEGORY);
+    expect(rows.map((h) => [h.item, h.cChannel.len, h.qty, h.moduleKey])).toEqual([
+      ['C찬넬(중간)', 800, 1, '0-l2'], ['C찬넬', 1800, 1, '0-ep'], ['C찬넬', 1700, 1, '0-ep'],
+    ]);
+    expect(rows[0].module).toBe('하부장-서랍장-서랍모듈');
+    rows.forEach((h) => expect(h.note).toContain('재단 배치에 넣지 않는다'));
+  });
+
+  test('C찬넬 품목의 판재 · 다른 철물은 그대로 — C찬넬 조각 행만 더해진다', () => {
+    // 조각을 셀 때 품목을 목찬넬로 바꿔 넣은 것이 C찬넬 품목의 자재를 건드리지 않는다
+    const { MaterialExtractor, HardwareExtractor } = loadExtractors();
+    const fx = JSON.parse(JSON.stringify(F.sink15));
+    fx.specs.handle = 'C찬넬';
+    const before = JSON.stringify(new MaterialExtractor().extract({ items: [fx] }).materials);
+    const hw = new HardwareExtractor().extract({ items: [fx] }).hardware;
+    expect(JSON.stringify(new MaterialExtractor().extract({ items: [fx] }).materials)).toBe(before);
+    expect(fx.specs.handle).toBe('C찬넬');
+    // 손잡이 수 줄 「손잡이 | C찬넬」 은 예전 그대로 있다
+    expect(hw.filter((h) => h.category === '손잡이').map((h) => h.item)).toEqual(['C찬넬']);
+    // C찬넬 품목 하부 도어는 H − 30 그대로 (도어 치수 안 바꿈)
+    const lowerDoor = JSON.parse(before).find((r) => r.part === '도어' && r.moduleKey === '0-l1');
+    expect(lowerDoor.h).toBe(708 - 30);
+  });
+
+  test('키큰장 아래 단 (C찬넬 품목) — 모듈 몫 한 조각 + 옆 하부장 줄 조각 · (가) 푸쉬 줄도 C찬넬에 든다', () => {
+    const c = tall(null, { lower: 2, specs: { handle: 'C찬넬' } });
+    const w = tall(null, { lower: 2 });
+    const want = w.materials.filter(isWoodFront).map((r) => [`${r.h}mm`, r.qty, r.moduleKey]);
+    expect(c.hardware.filter((h) => h.category === C.CATEGORY).map((h) => [h.spec, h.qty, h.moduleKey])).toEqual(want);
+    expect(want.some((x) => x[2] === tierKey(0))).toBe(true);
+    expect(handlesOf(c)).toEqual([['C찬넬', 3], ['푸쉬', 2]]);
+  });
+
+  test('C찬넬 막대 — 목찬넬 막대와 같은 셈 (막대 수 같음) · 종류마다 한 행 · 다른 철물은 그대로', () => {
+    ['sink15', 'sinkCorner', 'warehouse'].forEach((name) => {
+      const wood = fixtureBom(name, '찬넬 (목찬넬)');
+      const c = fixtureBom(name, 'C찬넬');
+      const woodBars = SB.siteBarsOf(wood.materials, { barLen: 2420 }).bars;
+      const cb = SB.cChannelBarsOf(c.hardware, { barLen: 2420 });
+      const qtyOf = (rows, test) => rows.filter(test).reduce((a, r) => a + r.qty, 0);
+      expect(qtyOf(cb.bars, (b) => b.item === 'C찬넬 막대')).toBe(qtyOf(woodBars, (b) => b.part === '목찬넬 막대'));
+      expect(qtyOf(cb.bars, (b) => b.item === 'C찬넬(중간) 막대')).toBe(qtyOf(woodBars, (b) => b.part === '중간 목찬넬 막대'));
+      expect(cb.rows.filter((h) => h.category !== C.CATEGORY)).toEqual(c.hardware.filter((h) => h.category !== C.CATEGORY));
+      cb.bars.forEach((b) => { expect(b.spec).toBe('2420mm'); expect(b.note).toContain('C찬넬 재고 길이는 대표님 확인 전'); });
+    });
+    // sink15 — 줄 1800 + 1700 → 막대 2 · 중간 800 → 막대 1
+    const s = SB.cChannelBarsOf(fixtureBom('sink15', 'C찬넬').hardware, { barLen: 2420 }).bars;
+    expect(s.map((b) => [b.item, b.qty])).toEqual([['C찬넬(중간) 막대', 1], ['C찬넬 막대', 2]]);
+  });
+
+  test('막대보다 긴 조각은 [확인 필요] · 조각이 없으면 막대 행도 없다', () => {
+    const piece = (len, qty) => ({ category: 'C찬넬', item: 'C찬넬', spec: `${len}mm`, qty, unit: 'EA', cChannel: { len, kind: 'top' } });
+    const r = SB.cChannelBarsOf([piece(2500, 1), piece(1000, 2)], { barLen: 2420 });
+    expect(r.bars).toHaveLength(1);
+    expect(r.bars[0].qty).toBe(2);   // 1000 + 1000 한 막대 · 2500 은 넘침 하나
+    expect(r.bars[0].note).toContain('[확인 필요] 2420 보다 긴 조각 2500');
+    expect(SB.cChannelBarsOf([{ category: '경첩', qty: 2 }]).bars).toEqual([]);
+  });
+});

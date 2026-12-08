@@ -1429,6 +1429,21 @@
       /** 손잡이 줄 「푸쉬」 — 붙박이장 푸쉬 줄(extractHandles nameMap)과 같은 이름. 키큰장의 찬넬 없는 도어가 이 줄로 나간다 (2026-12-08, bomTallPushDoorOf) */
       const BOM_HANDLE_PUSH = '푸쉬';
 
+      /**
+       * C찬넬 길이 조각 — 2026-12-08 대표님 「C찬넬도 같은 규칙 사용」 (hardware.md §7 `c_channel_pieces`).
+       *   C찬넬 품목(specs.handle 'C찬넬')에서 목찬넬과 **같은 자리 · 같은 조각 길이 · 같은 수량**으로 C찬넬 조각을 낸다:
+       *   줄 조각(linePlanOf channel — 하부 줄 붙은 모듈끼리 · 모듈 경계에서만 자름 · 최대 2400 · 최소 800 · 벽마다 · 하부 밥솥장 쌓인 칸에서 끊김) +
+       *   모듈 몫(키큰장 아래 단 · 서랍장 중간 · 밥솥장 밑 서랍 위 — 모듈 폭 한 조각).
+       *   C찬넬은 사 오는 알루미늄 프로파일 — 판재가 아니라 **철물 행**(분류 CATEGORY, 규격 = 조각 길이)이라 재단 배치 · 판재 원장에 들지 않는다.
+       *   막대 수는 목찬넬 막대와 같은 셈 (bom-site-bar-rules.js cChannelBarsOf — 막대 길이 · 톱날은 목찬넬 막대와 같은 값, C찬넬 재고 길이는 대표님 확인 전).
+       *   C찬넬 품목의 몸통 · 도어 치수(도어 높이 · 측판 따내기 · 처짐방지목)는 바꾸지 않는다 — 조각 자리만 목찬넬 규칙을 빌린다.
+       *   AS_WOOD = 조각 자리를 셀 때만 쓰는 손잡이 값 (목찬넬 판정 includes('목찬넬') 이 서는 값 — FurnitureOptionCatalog handle 의 목찬넬 이름)
+       */
+      const BOM_C_CHANNEL = Object.freeze({
+        CATEGORY: 'C찬넬', TOP: 'C찬넬', MID: 'C찬넬(중간)', AS_WOOD: '찬넬 (목찬넬)',
+        NOTE: '알루미늄 프로파일 — 재단 배치에 넣지 않는다 · 목찬넬과 같은 자리 · 조각 (2026-12-08 대표님)',
+      });
+
       /** 경첩 컵 사이 최소 간격(mm) — 이보다 가까우면 비고에 [확인 필요] (끝 110 규칙이 짧은 도어에서 무너진다). */
       const BOM_HINGE_MIN_GAP = 100;
 
@@ -4022,10 +4037,44 @@
           this.extractRails(item, hardware);
           this.extractWardrobeRods(item, hardware);
           this.extractHandles(item, hardware);
+          this.extractCChannelPieces(item, hardware);   // 2026-12-08 C찬넬 품목 — 목찬넬과 같은 자리 · 조각 (BOM_C_CHANNEL)
           this.extractLegs(item, hardware);
           this.extractBrackets(item, hardware);
           this.extractBenchSupports(item, hardware);
           this.extractOthers(item, hardware);
+        }
+
+        /**
+         * C찬넬 조각 — 2026-12-08 대표님 「C찬넬도 같은 규칙 사용」 (BOM_C_CHANNEL).
+         *   그 품목을 손잡이만 목찬넬로 바꿔 자재 추출기에 넣고, 목찬넬 전면 조각 행(목찬넬(전면) · 목찬넬(중간 전면))을 그대로 C찬넬 철물 행으로 옮긴다 —
+         *   줄 조각 규칙 · 모듈 몫을 두 군데 적지 않는다 (목찬넬 규칙이 바뀌면 C찬넬도 같이 바뀐다). 지면 행(40)은 목찬넬 ㄴ자의 받침이라 옮기지 않는다.
+         *   줄 조각은 자재 행과 같은 품목 단위 moduleKey (`<품목>-ep` — 플래너 server/bom.js lineLevel 이 줄 부재로 가르는 키), 모듈 몫은 그 모듈 moduleKey 와 module 이름으로.
+         */
+        extractCChannelPieces(item, hardware) {
+          const specs = (item && item.specs) || {};
+          if (bomChannelHandleOf(specs) !== 'c') return;
+          const idx = this._itemIdx | 0;
+          const items = [];
+          items[idx] = Object.assign({}, item, { specs: Object.assign({}, specs, { handle: BOM_C_CHANNEL.AS_WOOD }) });
+          const rows = new MaterialExtractor().extract({ items }).materials || [];
+          rows.filter((r) => r.part === '목찬넬(전면)' || r.part === '목찬넬(중간 전면)').forEach((r) => {
+            const mid = r.part === '목찬넬(중간 전면)';
+            const len = Math.round(parseFloat(r.h) || 0);
+            const qty = Math.round(parseFloat(r.qty) || 0);
+            if (!(len > 0) || !(qty > 0)) return;
+            const key = String(r.moduleKey || '');
+            const line = !key || /-ep$/.test(key);
+            hardware.push(Object.assign({
+              category: BOM_C_CHANNEL.CATEGORY,
+              item: mid ? BOM_C_CHANNEL.MID : BOM_C_CHANNEL.TOP,
+              manufacturer: '-',
+              spec: `${len}mm`,
+              qty,
+              unit: 'EA',
+              note: [line ? '' : r.module, r.note, BOM_C_CHANNEL.NOTE].filter(Boolean).join(' · '),
+              cChannel: { len, kind: mid ? 'mid' : 'top' },
+            }, line ? (key ? { moduleKey: key } : {}) : { module: r.module || '', moduleKey: key }));
+          });
         }
 
         /**
@@ -4937,6 +4986,7 @@
           // 2026-12-08 손잡이 줄 — 키큰장의 찬넬 없는 도어는 「푸쉬」 줄
           bomChannelHandleOf, bomTallPushDoorOf, BOM_HANDLE_PUSH,
           // 2026-12-08 경첩 자리 — 위아래 같은 치수 · 고정 판 피하기
+          BOM_C_CHANNEL,
           BOM_HINGE_PLACE, bomHingeCountOf, bomHingeBoringOf, bomHingeSpotText, bomMergedHingeOf, bomMergedDoorPanelsOf, bomWardrobePanelsOf,
         };
       }
