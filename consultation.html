@@ -548,6 +548,11 @@
                 </select>
               </div>
             </div>
+            <!-- 시공 주소 — consultations.address (DB 0101), 선택 · 200자 (2026-12-08 대표님 F28 문구 검수) -->
+            <div class="form-group">
+              <label for="address">시공 주소 · 선택</label>
+              <input type="text" id="address" maxlength="200" autocomplete="street-address" placeholder="동 · 호수까지 — 실측 때 다시 확인합니다" />
+            </div>
             <fieldset class="form-group">
               <legend>원하는 도어 마감 <span class="required">*</span></legend>
               <div class="chip-grid">
@@ -747,7 +752,7 @@
               <ul>
                 <li>필수: 이름, 연락처, 이메일, 상담 유형, 상담 제목, 시공 지역, 도어 마감, 철거, 가격대</li>
                 <li>
-                  선택: 상세 내용, 가구 종류, 설치 공간, 예산 범위, 공간 크기, 선호 스타일, 상세설계 권한 신청, 희망 날짜 ·
+                  선택: 시공 주소, 상세 내용, 가구 종류, 설치 공간, 예산 범위, 공간 크기, 선호 스타일, 상세설계 권한 신청, 희망 날짜 ·
                   시간대, 시공 완료 희망 날짜
                 </li>
                 <li>목적: 상담 신청 처리</li>
@@ -763,7 +768,7 @@
               <ul id="thirdPartyDetail">
                 <li>받는 곳: 다담 협력업체(다담 공장 포함) 중 다담이 정한 한 곳 — 연결되면 업체 이름을 알려 드립니다</li>
                 <li>
-                  항목: 이름 · 전화 · 이메일 · 지역 · 연락 시간 · 시공 완료 희망 날짜 · 품목 · 요청 사항 · 도어 마감 · 철거 ·
+                  항목: 이름 · 전화 · 이메일 · 지역 · 시공 주소 · 연락 시간 · 시공 완료 희망 날짜 · 품목 · 요청 사항 · 도어 마감 · 철거 ·
                   가격대 · 상세 설계 요청 · 연출컷 · 예상 견적
                 </li>
                 <li>목적: 상담 · 견적 · 시공</li>
@@ -813,7 +818,7 @@
       const DOOR_FINISHES = ['pet', 'highgloss', 'paint', 'veneer', 'ceramic', 'unknown'];
       const PRICE_TIERS = ['basic', 'mid', 'high', 'unknown'];
       // 업체 제공 동의 문구 판 — 「제공하는 내용 보기」를 바꾸면 올린다 (앱 상담 신청서와 같은 판)
-      const CONSENT_VERSION = 'v2';
+      const CONSENT_VERSION = 'v5'; // v5 (2026-12-08 F28) = 제공 항목에 시공 주소 — 앱 consult.js 와 같은 번호
       // 접수 화면 — 특정 업체를 약속하지 않는다 (앱 상담 신청서와 같은 문구)
       const DONE_TEXT = {
         partner: '신청 내용을 확인한 뒤 가까운 업체를 연결해 드립니다.',
@@ -1242,6 +1247,7 @@
             request_detail_design: requestDetailDesign,
             sido: sido,
             gugun: gugun,
+            address: (document.getElementById('address').value || '').replace(/\s+/g, ' ').trim().slice(0, 200) || null,
             door_finish: doorFinish,
             demolition_needed: demolition === 'yes',
             wanted_price_tier: priceTier,

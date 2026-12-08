@@ -274,6 +274,7 @@ describe('신청서', () => {
       'csPhone',
       'csSido',
       'csGugun',
+      'csAddress',
       'demolition=yes',
       'demolition=no',
       'csWantY',
@@ -289,8 +290,12 @@ describe('신청서', () => {
       '연락처 · 필수',
       '시공 지역 · 시/도 · 필수',
       '시/군/구 · 필수',
+      '시공 주소 · 선택',
       '요청 사항 · 선택',
     ]);
+    // 시공 주소 — 선택 · 200자 (2026-12-08 F28)
+    expect($('csAddress').getAttribute('maxlength')).toBe('200');
+    expect($('csAddress').getAttribute('placeholder')).toBe('동 · 호수까지 — 실측 때 다시 확인합니다');
     expect([...$('csForm').querySelectorAll('legend')].map((l) => l.textContent)).toEqual([
       '철거가 필요한가요? · 필수',
       '시공 완료 희망 날짜 (예: 입주 날) · 선택',
@@ -521,7 +526,7 @@ describe('신청서', () => {
       // 업체 사본에 실제로 넘기는 칸과 같다 (서버는 이 항목만 넣는다).
       // 현장 사진 = 연출컷을 만들 때 올린 방 사진 — 서버는 이 글(v3 · v4)로 동의한 상담에만 넘긴다 (2026-11-23).
       // v4 (2026-12-07 대표님 승인) = 이 신청서가 받지 않는 연락 시간 · 도어 마감 · 가격대를 뺐다
-      '항목: 이름 · 전화 · 이메일 · 지역 · 시공 완료 희망 날짜 · 품목 · 요청 사항 · 철거 · 상세 설계 요청 · 연출컷 · 현장 사진 · 예상 견적',
+      '항목: 이름 · 전화 · 이메일 · 지역 · 시공 주소 · 시공 완료 희망 날짜 · 품목 · 요청 사항 · 철거 · 상세 설계 요청 · 연출컷 · 현장 사진 · 예상 견적',
       '목적: 상담 · 견적 · 시공',
       '보유: 상담 목적을 이룰 때까지',
       '동의하지 않으면 업체 연결 없이 직접 상담해 드립니다',
@@ -530,7 +535,7 @@ describe('신청서', () => {
     const privacy = $('csFields').querySelector('.cs-agree-detail').textContent;
     expect(privacy).toContain('필수: 이름, 연락처, 이메일, 상담 제목, 시공 지역, 품목, 철거');
     expect(privacy).not.toMatch(/도어 마감|가격대|연락 받기 좋은 시간/);
-    expect(privacy).toContain('선택: 시공 완료 희망 날짜, 요청 사항');
+    expect(privacy).toContain('선택: 시공 주소, 시공 완료 희망 날짜, 요청 사항');
     expect(privacy).toContain('함께 보내는 것: 이 연출컷, 연출컷을 만들 때 올린 현장 사진, 예상 견적');
     expect($('csAttachNote').textContent).toBe('연출컷 · 올리신 현장 사진 · 예상 견적이 상담 내용에 함께 붙습니다.');
     expect(privacy).toContain('목적: 상담 신청 처리');
@@ -635,6 +640,7 @@ describe('보내기 — consultations insert (consultation.html 과 같은 길)'
       quote: QUOTE,
       sido: '대구광역시',
       gugun: '북구',
+      address: null,
       furniture_categories: ['sink'],
       demolition_needed: true,
       third_party_agreed_at: null,
@@ -684,7 +690,20 @@ describe('보내기 — consultations insert (consultation.html 과 같은 길)'
     expect(row.third_party_agreed_at).toBeNull();
   });
 
-  test('업체 제공 동의 — 같은 시각으로 third_party_agreed_at · consent_version v4(제공 항목에 현장 사진), 접수 화면은 「가까운 팩토리를 연결」', async () => {
+  test('시공 주소 — 적으면 빈칸을 줄여 200자까지 보낸다, 비우면 null (2026-12-08 F28)', async () => {
+    const calls = await load();
+    fillRequired();
+    $('csAddress').value = '  대구광역시 북구   시험로 1  101동 1203호 ';
+    await send();
+    expect(calls.inserts[0].row.address).toBe('대구광역시 북구 시험로 1 101동 1203호');
+    const again = await load();
+    fillRequired();
+    $('csAddress').value = 'ㄱ'.repeat(250);
+    await send();
+    expect(again.inserts[0].row.address).toHaveLength(200);
+  });
+
+  test('업체 제공 동의 — 같은 시각으로 third_party_agreed_at · consent_version v5(제공 항목에 현장 사진 · 시공 주소), 접수 화면은 「가까운 팩토리를 연결」', async () => {
     const calls = await load();
     fillRequired();
     $('csAgreeThird').checked = true;
@@ -692,12 +711,14 @@ describe('보내기 — consultations insert (consultation.html 과 같은 길)'
     const { row } = calls.inserts[0];
     expect(row.third_party_agreed_at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect(row.third_party_agreed_at).toBe(row.privacy_agreed_at);
-    // v4 — workflow-api distribution/company.js ROOM_CONSENT_VERSIONS 에 있다 (그 목록의 판일 때만 업체가 현장 사진을 받는다.
-    //      서버가 v4 를 먼저 알고 난 뒤에 화면이 올렸다 — 2026-12-07)
-    expect(row.consent_version).toBe('v4');
-    expect(window.SeganConsult.CONSENT_VERSION).toBe('v4');
+    // v5 — workflow-api distribution/company.js ROOM_CONSENT_VERSIONS 에 있다 (그 목록의 판일 때만 업체가 현장 사진을 받는다.
+    //      서버가 먼저 알고 난 뒤에 화면이 올린다 — v4 2026-12-07 · v5 2026-12-08 #1993)
+    expect(row.consent_version).toBe('v5');
+    expect(window.SeganConsult.CONSENT_VERSION).toBe('v5');
     // 서버가 화면의 지금 판을 안다 (서버가 먼저 나가 다음 판을 미리 알 수 있다 — 2026-12-08 F28 v5)
-    expect(read('workers/workflow-api/src/distribution/company.js')).toMatch(/ROOM_CONSENT_VERSIONS = Object\.freeze\(\[[^\]]*'v4'/);
+    expect(read('workers/workflow-api/src/distribution/company.js')).toMatch(/ROOM_CONSENT_VERSIONS = Object\.freeze\(\[[^\]]*'v5'/);
+    // 시공 주소를 넘기는 판 (2026-12-08 F28) — 서버가 같은 판을 안다
+    expect(read('workers/workflow-api/src/distribution/admin.js')).toMatch(/ADDRESS_CONSENT_VERSIONS = Object\.freeze\(\[[^\]]*'v5'/);
     expect($('csDoneText').textContent).toBe(
       '신청 내용을 확인한 뒤 가까운 팩토리를 연결해 드립니다.'
     );
@@ -1069,6 +1090,7 @@ describe('일반 상담 — ?g= 없이 (consultation.html 과 같은 신청서)'
       style_preference: 'modern',
       sido: '서울특별시',
       gugun: '강남구',
+      address: null,
       door_finish: 'paint',
       demolition_needed: true,
       wanted_price_tier: 'mid',
@@ -1105,7 +1127,7 @@ describe('일반 상담 — ?g= 없이 (consultation.html 과 같은 신청서)'
       budget_range: null,
       style_preference: null,
       demolition_needed: false,
-      consent_version: 'v2',
+      consent_version: 'v5',
     });
     expect(row.third_party_agreed_at).toBe(row.privacy_agreed_at);
     expect($('csDoneText').textContent).toBe(window.SeganConsult.DONE_TEXT.partner);
