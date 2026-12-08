@@ -179,11 +179,16 @@ const approvedDoc = (designId) => ({
   totals: { subtotal: 1000000, vat: 100000, total: 1100000 },
 });
 
-function orderCreateRoute(designId) {
+function orderCreateRoute(designId, { installs = [{ id: 'SC1', scheduled_at: '2026-12-20T10:00:00+09:00' }], scheduleTable = true } = {}) {
   return baseRoute({
     extra: (u, method, body) => {
       if (method === 'GET' && u.includes('/design_documents?')) return json([approvedDoc(designId)]);
       if (method === 'GET' && u.includes('/orders?')) return json([]);
+      // 설치일 먼저 (2026-12-08) — 기본은 설치 일정이 이미 있는 설계
+      if (method === 'GET' && u.includes('/design_schedules?'))
+        return scheduleTable ? json(installs) : json({ code: 'PGRST205', message: 'Could not find the table public.design_schedules' }, 404);
+      if (method === 'POST' && u.endsWith('/design_schedules'))
+        return json(body.map((r, i) => ({ id: `SC-new-${i}`, ...r })), 201);
       if (method === 'POST' && u.endsWith('/orders')) return json([{ id: 'O-new', received_amount: 0, ...body }], 201);
       return null;
     },
@@ -227,6 +232,92 @@ test('수주 만들기 — 협력업체 수주 응답에는 구분 · 거래처 
   await withFetch(orderCreateRoute('d-hq'), async () => {
     const { order } = await createOrderFromDocument(ENV, { documentId: 'DOC1', user: { id: CREATOR } });
     assert.equal(order.price_tier, 'customer');
+  });
+});
+
+// ── 설치일 먼저 (2026-12-08 대표님 「설치일은 수주, 계약금 받기 전에 정해야함」 — 계약 만들 때 필수 · 모든 업체) ──
+
+const AT = '2026-12-20T10:00:00+09:00';
+const orderPosts = (calls) => calls.filter((c) => c.method === 'POST' && c.url.endsWith('/orders'));
+const schedulePosts = (calls) => calls.filter((c) => c.method === 'POST' && c.url.endsWith('/design_schedules'));
+
+test('설치일 먼저 — 설치 일정이 없고 설치일도 안 보냈으면 409 install_date_required, 수주를 넣지 않는다', async () => {
+  await withFetch(orderCreateRoute('d-p', { installs: [] }), async (calls) => {
+    await assert.rejects(
+      createOrderFromDocument(ENV, { documentId: 'DOC1', user: { id: P_OWNER } }),
+      (e) => e.statusCode === 409 && e.code === 'install_date_required'
+    );
+    assert.equal(orderPosts(calls).length, 0);
+    assert.equal(schedulePosts(calls).length, 0);
+  });
+});
+
+test('설치일 먼저 — 설치일을 같이 보내면 설치 일정부터 넣고 수주를 만든다 (돌려주는 install = 그 일정)', async () => {
+  await withFetch(orderCreateRoute('d-p', { installs: [] }), async (calls) => {
+    const { order, install } = await createOrderFromDocument(ENV, {
+      documentId: 'DOC1', user: { id: P_OWNER }, installAt: AT, installNotes: '  엘리베이터 있음 ',
+    });
+    const posts = calls.filter((c) => c.method === 'POST' && /\/(design_schedules|orders)$/.test(c.url)).map((c) => c.url.split('/').pop());
+    assert.deepEqual(posts, ['design_schedules', 'orders'], '일정이 먼저');
+    const row = schedulePosts(calls)[0].body[0];
+    assert.equal(row.type, 'installation');
+    assert.equal(row.design_id, 'd-p');
+    assert.equal(row.notes, '엘리베이터 있음');
+    assert.equal(install.id, 'SC-new-0');
+    assert.equal(order.status, 'confirmed');
+  });
+});
+
+test('설치일 먼저 — 설치 일정이 이미 있으면 묻지 않고 일정도 더 넣지 않는다 (보낸 설치일은 쓰지 않는다)', async () => {
+  await withFetch(orderCreateRoute('d-p'), async (calls) => {
+    const { install } = await createOrderFromDocument(ENV, { documentId: 'DOC1', user: { id: P_OWNER }, installAt: AT });
+    assert.equal(install, null);
+    assert.equal(schedulePosts(calls).length, 0);
+    assert.equal(orderPosts(calls).length, 1);
+  });
+});
+
+test('설치일 먼저 — 설치일은 대표 · 실장만 정한다: 직원이 설치일을 보내면 403 not_manager, 수주 · 일정 모두 넣지 않는다', async () => {
+  await withFetch(orderCreateRoute('d-p', { installs: [] }), async (calls) => {
+    await assert.rejects(
+      createOrderFromDocument(ENV, { documentId: 'DOC1', user: { id: P_STAFF }, installAt: AT }),
+      (e) => e.statusCode === 403 && e.code === 'not_manager'
+    );
+    assert.equal(orderPosts(calls).length, 0);
+    assert.equal(schedulePosts(calls).length, 0);
+  });
+});
+
+test('설치일 먼저 — 설치일 모양이 틀리면 422, 수주를 넣지 않는다', async () => {
+  await withFetch(orderCreateRoute('d-p', { installs: [] }), async (calls) => {
+    await assert.rejects(
+      createOrderFromDocument(ENV, { documentId: 'DOC1', user: { id: P_OWNER }, installAt: '다음 주' }),
+      (e) => e.statusCode === 422
+    );
+    assert.equal(orderPosts(calls).length, 0);
+  });
+});
+
+test('설치일 먼저 — 일정 표가 없는 옛 DB 면 묻지 않는다 (예전 그대로 수주)', async () => {
+  await withFetch(orderCreateRoute('d-p', { scheduleTable: false }), async (calls) => {
+    await createOrderFromDocument(ENV, { documentId: 'DOC1', user: { id: P_OWNER } });
+    assert.equal(orderPosts(calls).length, 1);
+  });
+});
+
+test('설치일 먼저 — 같은 문서의 수주가 이미 있으면 설치일 없이도 그 수주를 돌려준다', async () => {
+  const route = baseRoute({
+    extra: (u, method) => {
+      if (method === 'GET' && u.includes('/design_documents?')) return json([approvedDoc('d-p')]);
+      if (method === 'GET' && u.includes('/orders?')) return json([{ id: 'O-old', status: 'confirmed', company_id: PARTNER }]);
+      return null;
+    },
+  });
+  await withFetch(route, async (calls) => {
+    const { order, reused } = await createOrderFromDocument(ENV, { documentId: 'DOC1', user: { id: P_OWNER } });
+    assert.equal(reused, true);
+    assert.equal(order.id, 'O-old');
+    assert.ok(!calls.some((c) => c.url.includes('/design_schedules')));
   });
 });
 
