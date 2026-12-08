@@ -192,13 +192,59 @@ const DAY_MS = 86400000;
 const isDate = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
 /**
- * ★① 위치 — 업체 주소(companies.sido · gugun)와 고객 지역.
+ * 시 · 도 이름의 줄임 — 「대구광역시」 · 「대구시」 · 「대구」를 같은 곳으로 본다 (2026-12-08 대표님 — 6차 리허설 F06
+ * 「글자가 조금 달라도 같은 곳으로」). 행정 구역 이름(특별시 · 광역시 · 특별자치시 · 도 · 특별자치도)의 공식 줄임말.
+ */
+const SIDO_SHORT = Object.freeze({
+  서울특별시: '서울', 부산광역시: '부산', 대구광역시: '대구', 인천광역시: '인천', 광주광역시: '광주',
+  대전광역시: '대전', 울산광역시: '울산', 세종특별자치시: '세종', 경기도: '경기', 강원도: '강원',
+  강원특별자치도: '강원', 충청북도: '충북', 충청남도: '충남', 전라북도: '전북', 전북특별자치도: '전북',
+  전라남도: '전남', 경상북도: '경북', 경상남도: '경남', 제주특별자치도: '제주', 제주도: '제주',
+});
+const squash = (v) => (typeof v === 'string' ? v.replace(/\s+/g, '') : '');
+
+/** 시 · 도 견줄 값 (순수) — 띄어쓰기 없이 줄임말로. 빈 값이면 '' */
+export function sidoKey(v) {
+  const s = squash(v);
+  if (!s) return '';
+  if (SIDO_SHORT[s]) return SIDO_SHORT[s];
+  const short = Object.values(SIDO_SHORT).find((k) => s === k || s === `${k}시`);
+  return short || s;
+}
+
+/**
+ * 시 · 군 · 구 견줄 값 (순수) — 띄어쓰기 없이. 앞에 띄어 쓴 시 · 도 이름(「대구 북구」 · 「대구광역시 북구」)은 뗀다.
+ * 띄어 쓰지 않은 짧은 이름은 떼지 않는다 (「부산진구」 · 경기 「광주시」는 그대로).
+ */
+export function gugunKey(v, sido) {
+  const t = typeof v === 'string' ? v.trim() : '';
+  if (!t) return '';
+  const names = [...Object.keys(SIDO_SHORT), ...Object.values(SIDO_SHORT), `${sidoKey(sido)}시`];
+  if (typeof sido === 'string' && sido.trim()) names.push(sido.trim());
+  const head = [...new Set(names)]
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length)
+    .find((n) => t.startsWith(n) && /^\s+\S/.test(t.slice(n.length)));
+  return squash(head ? t.slice(head.length) : t);
+}
+
+/** 두 지역이 같은 시 · 군 · 구인가 (순수) — 줄임 · 띄어쓰기 차이는 같게 본다 */
+export function sameRegion(a, b) {
+  if (!a || !b) return false;
+  const sa = sidoKey(a.sido);
+  const ga = gugunKey(a.gugun, a.sido);
+  return Boolean(sa && ga) && sa === sidoKey(b.sido) && ga === gugunKey(b.gugun, b.sido);
+}
+
+/**
+ * ★① 위치 — 업체 주소(companies.sido · gugun)와 고객 지역. 이름은 sidoKey · gugunKey 로 견준다.
  * @returns {{ sum: number, why: 'same_gugun' | 'same_sido' | 'other' }}
  */
 export function locationScore(consult, company) {
-  const sido = consult && consult.sido;
-  if (sido && company && company.sido === sido) {
-    if (consult.gugun && company.gugun === consult.gugun)
+  const sido = consult && sidoKey(consult.sido);
+  if (sido && company && sidoKey(company.sido) === sido) {
+    const gugun = gugunKey(consult.gugun, consult.sido);
+    if (gugun && gugunKey(company.gugun, company.sido) === gugun)
       return { sum: LOCATION_SAME_GUGUN, why: 'same_gugun' };
     // 이웃 시/군/구 표가 없어 같은 시/도를 이웃으로 본다
     return { sum: LOCATION_SAME_SIDO, why: 'same_sido' };

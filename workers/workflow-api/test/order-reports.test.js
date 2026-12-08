@@ -118,6 +118,8 @@ beforeEach(() => {
 });
 
 const p = { orderId: O1 };
+/** A/S 완료 보고 — 사진 한 장 이상 (2026-12-08 6차 리허설) */
+const AS = { kind: 'as_done', photo_paths: [`${PARTNER}/${O1}/00000009-0000-4000-8000-000000000000.jpg`] };
 
 test('본문 검사 (순수) — 종류 둘 · 메모 500자 · 이 수주 경로만 · 10장까지', () => {
   const order = { id: O1, company_id: PARTNER };
@@ -127,9 +129,10 @@ test('본문 검사 (순수) — 종류 둘 · 메모 500자 · 이 수주 경�
   assert.throws(() => reportOf({ kind: 'as_done', note: 'x'.repeat(501) }, order), (e) => e.statusCode === 422);
   assert.throws(() => reportOf({ kind: 'as_done', photo_paths: [`${PARTNER}/other/x.jpg`] }, order), (e) => e.statusCode === 422);
   assert.throws(() => reportOf({ kind: 'as_done', photo_paths: Array.from({ length: PHOTOS_MAX + 1 }, (_, i) => path(i)) }, order), (e) => e.statusCode === 422);
-  // 설치 완료 보고는 사진 한 장 이상 (2026-12-07 리허설 D4) — A/S 완료는 그대로
+  // 설치 완료 보고는 사진 한 장 이상 (2026-12-07 리허설 D4) — A/S 완료도 (2026-12-08 6차 리허설)
   assert.throws(() => reportOf({ kind: 'install_done', note: '끝' }, order), (e) => e.statusCode === 422 && e.code === 'photo_required');
-  assert.equal(reportOf({ kind: 'as_done' }, order).photos.length, 0);
+  assert.throws(() => reportOf({ kind: 'as_done', note: '끝' }, order), (e) => e.statusCode === 422 && e.code === 'photo_required' && /A\/S 완료 보고/.test(e.message));
+  assert.equal(reportOf({ kind: 'as_done', photo_paths: [path(2)] }, order).photos.length, 1);
 });
 
 test('대표 — 사진을 올리고 붙여 「설치 완료」 보고, 목록은 최신순 · 사진 서명 주소, 수주 상태는 그대로', async () => {
@@ -141,7 +144,7 @@ test('대표 — 사진을 올리고 붙여 「설치 완료」 보고, 목록�
     const r = await addOrderReport(ENV, { user: u(OWNER), params: p, body: { kind: 'install_done', note: '설치 끝났습니다', photo_paths: [photo_path] } });
     assert.deepEqual([r.kind, r.note, r.photo_count], ['install_done', '설치 끝났습니다', 1]);
     assert.deepEqual(db.order_reports[0], { ...db.order_reports[0], company_id: PARTNER, order_id: O1, photos: [photo_path], reported_by: OWNER });
-    await addOrderReport(ENV, { user: u(OWNER), params: p, body: { kind: 'as_done' } });
+    await addOrderReport(ENV, { user: u(OWNER), params: p, body: AS });
     // 프로젝트 일지 (2026-11-21) — 누가 어떤 보고를 올렸나. 메모 · 사진은 싣지 않는다
     assert.deepEqual(
       db.project_events.map((e) => [e.type, e.project_id, e.actor_kind, e.actor_user_id, e.subject_type, e.subject_id, e.payload]),
@@ -154,7 +157,7 @@ test('대표 — 사진을 올리고 붙여 「설치 완료」 보고, 목록�
     const v = await listOrderReports(ENV, { user: u(STAFF2), params: p });
     assert.equal(v.ready, true);
     assert.equal(v.can_report, false, '담당자가 아닌 직원은 보기만');
-    assert.deepEqual(v.items.map((x) => [x.label, x.photo_urls.length]), [['A/S 완료', 0], ['설치 완료', 1]]);
+    assert.deepEqual(v.items.map((x) => [x.label, x.photo_urls.length]), [['A/S 완료', 1], ['설치 완료', 1]]);
     assert.match(v.items[1].photo_urls[0], /order-report-photos/);
     assert.equal(db.orders[0].status, 'delivered');
   });
@@ -163,8 +166,8 @@ test('대표 — 사진을 올리고 붙여 「설치 완료」 보고, 목록�
 test('누가 — 담당자인 직원은 된다, 담당자가 아닌 직원은 403 not_reporter, 남의 팩토리는 수주부터 못 본다', async () => {
   const db = makeDb();
   await withDb(db, async () => {
-    await addOrderReport(ENV, { user: u(STAFF), params: p, body: { kind: 'as_done' } });
-    await assert.rejects(() => addOrderReport(ENV, { user: u(STAFF2), params: p, body: { kind: 'as_done' } }), (e) => e.statusCode === 403 && e.code === 'not_reporter');
+    await addOrderReport(ENV, { user: u(STAFF), params: p, body: AS });
+    await assert.rejects(() => addOrderReport(ENV, { user: u(STAFF2), params: p, body: AS }), (e) => e.statusCode === 403 && e.code === 'not_reporter');
     await assert.rejects(() => addReportPhoto(ENV, { user: u(STAFF2), params: p, request: photoRequest(png()) }), (e) => e.statusCode === 403);
     await assert.rejects(() => listOrderReports(ENV, { user: u(OTHER), params: p }), (e) => e.statusCode === 403 || e.statusCode === 404);
     assert.equal(db.order_reports.length, 1);
@@ -189,7 +192,7 @@ test('본사 모아 보기 — 관리자만, 팩토리 이름 · 주문번호 ·
 test('DB 0043 전 — 쓰기 409 db_pending, 보기 ready false', async () => {
   const db = makeDb({ reports: false });
   await withDb(db, async () => {
-    await assert.rejects(() => addOrderReport(ENV, { user: u(OWNER), params: p, body: { kind: 'as_done' } }), (e) => e.statusCode === 409 && e.code === 'db_pending');
+    await assert.rejects(() => addOrderReport(ENV, { user: u(OWNER), params: p, body: AS }), (e) => e.statusCode === 409 && e.code === 'db_pending');
     const v = await listOrderReports(ENV, { user: u(OWNER), params: p });
     assert.deepEqual(v, { ready: false, can_report: false, items: [] });
     const a = await listReportsAdmin(ENV, { user: u(ADMIN), query: {} });
@@ -204,7 +207,7 @@ test('학습 동의 (⑥ 동의한 수주의 사진만) — 그 프로젝트 상
   await withDb(direct, async () => {
     const m = await learnConsentOf(ENV, [{ id: O1, project_id: PRJ }, { id: 'o2', project_id: null }]);
     assert.deepEqual([m.get(O1), m.get('o2')], [true, null]);
-    await addOrderReport(ENV, { user: u(OWNER), params: p, body: { kind: 'as_done' } });
+    await addOrderReport(ENV, { user: u(OWNER), params: p, body: AS });
     assert.equal((await listOrderReports(ENV, { user: u(OWNER), params: p })).learn_ok, true);
     assert.equal((await listReportsAdmin(ENV, { user: u(ADMIN), query: {} })).items[0].learn_ok, true);
   });

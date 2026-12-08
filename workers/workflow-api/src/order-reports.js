@@ -34,10 +34,15 @@ export const REPORT_KINDS = Object.freeze(['install_done', 'as_done']);
 export const REPORT_KIND_LABEL = Object.freeze({ install_done: '설치 완료', as_done: 'A/S 완료' });
 export const NOTE_MAX = 500;
 export const PHOTOS_MAX = 10;
-/** 설치 완료 보고는 사진 한 장 이상 (2026-12-07 대표님 — 5차 리허설 D4 · F31) */
+/**
+ * 완료 보고는 사진 한 장 이상 — 설치 완료(2026-12-07 대표님 — 5차 리허설 D4 · F31) ·
+ * A/S 완료도(2026-12-08 대표님 — 6차 리허설 「A/S 완료 보고도 사진 1장 이상」)
+ */
 export const INSTALL_PHOTOS_MIN = 1;
-export function photosMinError(field) {
-  const e = new ValidationError('설치 완료 보고에는 사진을 한 장 이상 붙여 주세요', { field });
+export const AS_PHOTOS_MIN = 1;
+export function photosMinError(field, kind = 'install_done') {
+  const what = kind === 'as_done' ? 'A/S 완료 보고' : '설치 완료 보고';
+  const e = new ValidationError(`${what}에는 사진을 한 장 이상 붙여 주세요`, { field });
   e.code = 'photo_required';
   return e;
 }
@@ -99,6 +104,7 @@ export function reportOf(body, order) {
   const photos = [...new Set(paths.map(String))];
   if (photos.some((p) => !re.test(p))) throw new ValidationError('이 수주에 올린 사진만 붙일 수 있습니다', { field: 'photo_paths' });
   if (b.kind === 'install_done' && photos.length < INSTALL_PHOTOS_MIN) throw photosMinError('photo_paths');
+  if (b.kind === 'as_done' && photos.length < AS_PHOTOS_MIN) throw photosMinError('photo_paths', 'as_done');
   return { kind: b.kind, note, photos };
 }
 
