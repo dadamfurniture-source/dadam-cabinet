@@ -95,8 +95,11 @@ export const fakeId = () => {
  *   stage    받은 팩토리의 진행 단계(DB 0097)가 적용됐나 — false 면 production_requests 의 work_stage · stage_at · installed_at · done_at,
  *            order_reports 의 production_request_id · factory_company_id 칸이 없다 (읽거나 쓰면 42703).
  *            true 면 지킴이 흉내 — 받은 의뢰에서 앞으로만, 때를 찍는다
+ *   reask    설치일 다시 묻기(DB 0104)가 적용됐나 — false 면 production_requests.install_changed_at 칸이 없고 설치일은 못 바꾼다.
+ *            true 면 지킴이 흉내 — 받기 · 거두기 전에만 설치일을 바꾸고 바뀐 때를 찍는다, 설치일을 바꾸는 바꾸기에서만 held → chosen,
+ *            추천 줄은 설치일이 고른 때 뒤에 바뀌었으면 기한을 새로 찍고 미리 받은 답을 비운다
  */
-export function createFake({ tables = {}, admins = [], nowMs = Date.now(), before = null, objects = {}, buckets = null, hold = true, stage = true } = {}) {
+export function createFake({ tables = {}, admins = [], nowMs = Date.now(), before = null, objects = {}, buckets = null, hold = true, stage = true, reask = true } = {}) {
   let now = nowMs;
   const db = {
     companies: [],
@@ -156,6 +159,12 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
     let out = db[table].filter((row) => {
       for (const [k, v] of params) {
         if (RESERVED.has(k)) continue;
+        // or=(col.op.val,col.op.val) — 단순 조건끼리만 (괄호 안 괄호 없음)
+        if (k === 'or') {
+          const parts = v.replace(/^\(|\)$/g, '').split(',');
+          if (!parts.some((c) => { const d = c.indexOf('.'); return matches(row, c.slice(0, d), c.slice(d + 1)); })) return false;
+          continue;
+        }
         if (!matches(row, k, v)) return false;
       }
       return true;
@@ -321,8 +330,12 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
         return ['23505', 'production_requests_one_open_design'];
     }
     if (!old) return null;
-    for (const k of ['id', 'company_id', 'draft_id', 'draft_rev', 'design_id', 'project_id', 'item', 'note', 'sido', 'gugun', 'wanted_done_date', 'created_at'])
+    for (const k of ['id', 'company_id', 'draft_id', 'draft_rev', 'design_id', 'project_id', 'item', 'note', 'sido', 'gugun', 'created_at'])
       if (!same0(row[k], old[k])) return ['22023', `production_requests: ${k}`];
+    // 0104 — 설치일은 받기 · 거두기 전에만, 비울 수 없다 (0104 전에는 못 바꾼다)
+    const dateMoved = !same0(row.wanted_done_date, old.wanted_done_date);
+    if (dateMoved && (!reask || OPEN_DONE.includes(old.status) || !row.wanted_done_date))
+      return ['22023', 'production_requests: wanted_done_date'];
     if (OPEN_DONE.includes(old.status)) {
       for (const k of ['status', 'round', 'hq_note', 'factory_company_id', 'factory_project_id', 'preview_draft_id'])
         if (!same0(row[k], old[k])) return ['22023', 'production_requests: 끝난 의뢰'];
@@ -330,7 +343,9 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
         return ['22023', 'production_requests: 설계 사본'];
       return null;
     }
-    if (row.status !== old.status && !MOVES[old.status].includes(row.status)) return ['22023', `production_requests: ${old.status} -> ${row.status}`];
+    const reasked = reask && dateMoved && old.status === 'held' && row.status === 'chosen';
+    if (row.status !== old.status && !MOVES[old.status].includes(row.status) && !reasked)
+      return ['22023', `production_requests: ${old.status} -> ${row.status}`];
     if ((row.round !== old.round || !same0(row.hq_note, old.hq_note)) && !(row.round > old.round && row.status === 'recommended'))
       return ['22023', 'production_requests: 차례'];
     if (!same0(row.factory_company_id, old.factory_company_id)) {
@@ -370,6 +385,11 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
     for (const k of ['id', 'request_id', 'company_id', 'round', 'rank', 'note', 'price_min', 'price_max', 'lead_days', 'created_at'])
       if (!same0(row[k], old[k])) return ['22023', `production_recommendations: ${k}`];
     if (old.chosen && !row.chosen) return ['22023', '고른 줄은 그대로'];
+    // 0104 — 고른 때 · 기한은 고를 때와 설치일이 바뀐 뒤 다시 물을 때만, 미리 받은 답은 다시 물을 때 비운다
+    const again = recReaskOf(row, old);
+    if (old.chosen && row.chosen && (!same0(row.expires_at, old.expires_at) || !same0(row.chosen_at, old.chosen_at)) && !again)
+      return ['22023', '고른 때 · 기한'];
+    if (old.response === 'accepted' && (row.response ?? null) === null && again) return null;
     if (old.response && row.response !== old.response) {
       // 0088 — 미리 받은 줄(accepted)은 그 의뢰가 제작 대기에서 못 받음으로 돌아간 뒤 declined 로 한 번
       const req = db.production_requests.find((r) => r.id === row.request_id);
@@ -385,6 +405,15 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
     }
     return null;
   }
+  /** 0104 — 이 추천 줄을 고른 뒤 의뢰의 설치일이 바뀌었고 의뢰가 이 팩토리 · 차례로 답을 기다리나 */
+  function recReaskOf(row, old) {
+    if (!reask || !old || !old.chosen || !row.chosen) return false;
+    const req = db.production_requests.find((r) => r.id === row.request_id);
+    return Boolean(
+      req && req.status === 'chosen' && req.round === row.round && req.factory_company_id === row.company_id &&
+        req.install_changed_at && Date.parse(req.install_changed_at) >= Date.parse(old.chosen_at)
+    );
+  }
   /** 고친 뒤 DB 지킴이가 찍는 때 */
   function stamp(table, row, old) {
     // 실측 일정 지킴이 흉내 — 끝 · 취소한 때를 찍는다
@@ -395,6 +424,8 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
     }
     if (table === 'production_requests') {
       if (row.status !== old.status || row.round !== old.round) row.status_at = nowIso();
+      // 0104 — 설치일이 바뀐 때 (보낸 값은 무시)
+      if (reask) row.install_changed_at = !same0(row.wanted_done_date, old.wanted_done_date) ? nowIso() : old.install_changed_at ?? null;
       // 0097 — 진행 단계 때
       if (stage && (row.work_stage ?? null) !== (old.work_stage ?? null)) {
         row.stage_at = nowIso();
@@ -404,6 +435,16 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
       row.updated_at = nowIso();
     }
     if (table === 'production_recommendations') {
+      // 0104 — 다시 묻기: 고른 때 · 기한을 새로, 미리 받은 답을 비운다
+      if (recReaskOf(row, old) && (!same0(row.expires_at, old.expires_at) || !same0(row.chosen_at, old.chosen_at))) {
+        row.chosen_at = nowIso();
+        row.expires_at = new Date(now + 24 * 3600 * 1000).toISOString();
+      }
+      if (old.response === 'accepted' && (row.response ?? null) === null) {
+        row.responded_at = null;
+        row.responded_by = null;
+        row.reason = null;
+      }
       if (row.chosen && !old.chosen) {
         row.chosen_at = nowIso();
         row.expires_at = new Date(now + 24 * 3600 * 1000).toISOString();
@@ -477,6 +518,7 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
         factory_draft_id: null,
         ...(hold ? { preview_draft_id: null } : {}),
         ...(stage ? { work_stage: null, stage_at: null, installed_at: null, done_at: null } : {}),
+        ...(reask ? { install_changed_at: null } : {}),
         created_at: nowIso(),
         updated_at: nowIso(),
         status_at: nowIso(),
@@ -536,6 +578,10 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
     // 0088 전 — 없는 칸을 읽으면 PostgREST 처럼 42703 (production-requests/common.js holdReady 가 이것으로 안다)
     if (!hold && table === 'production_requests' && /(^|,)preview_draft_id(,|$)/.test(params.get('select') || ''))
       return json({ code: '42703', message: 'column production_requests.preview_draft_id does not exist' }, 400);
+
+    // 0104 전 — 설치일 바뀐 때 칸이 없다 (production-requests/install-sync.js reaskReady 가 이것으로 안다)
+    if (!reask && table === 'production_requests' && /(^|,)install_changed_at(,|$)/.test(params.get('select') || ''))
+      return json({ code: '42703', message: 'column production_requests.install_changed_at does not exist' }, 400);
 
     // 0097 전 — 진행 단계 · 팩토리 보고 칸이 없다
     if (!stage) {
