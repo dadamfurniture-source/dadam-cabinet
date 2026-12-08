@@ -57,9 +57,12 @@
   //   v3 (2026-11-23 대표님) = 연출컷 신청서 제공 항목에 「현장 사진」(연출컷을 만들 때 올린 방 사진)을 더한 판.
   //   v4 (2026-12-07 대표님) = 연출컷 신청서가 받지 않게 된 연락 시간 · 도어 마감 · 가격대를 제공 항목에서 뺀 판 — 「현장 사진」은 그대로.
   //   업체 서버(workflow-api distribution/company.js ROOM_CONSENT_VERSIONS)는 v3 · v4 상담에만 현장 사진을 넘긴다.
-  //   일반 상담(csgThirdDetail)은 연출컷 · 현장 사진이 없어 v2 그대로 — consultation.html 과 같은 글
-  var CONSENT_VERSION = 'v4';
-  var GENERAL_CONSENT_VERSION = 'v2';
+  //   v5 (2026-12-08 대표님 F28 문구 검수) = 두 신청서 모두 제공 항목에 「시공 주소」를 더한 판 — 번호를 맞춘다.
+  //   업체 서버(workflow-api distribution/company.js ROOM_CONSENT_VERSIONS)는 v3 · v4 · v5 상담에만 현장 사진을,
+  //   distribution/admin.js ADDRESS_CONSENT_VERSIONS 는 v5 상담에만 시공 주소를 넘긴다.
+  //   일반 상담(csgThirdDetail)은 연출컷 · 현장 사진이 없다 — consultation.html 과 같은 글
+  var CONSENT_VERSION = 'v5';
+  var GENERAL_CONSENT_VERSION = 'v5';
   // 상담 품목 키 = workflow-api consult-notify.js FURNITURE_LABELS 키 (정본 — 시험이 같은지 본다).
   //   책상장 · 책장 · 헤드보드장(office · study · bedroom)은 연출컷 품목 키 그대로다 (2026-12-07)
   var ITEM_KEYS = [
@@ -387,6 +390,8 @@
         quote: (C.gen && C.gen.quote) || null,
         sido: $('csSido').value || null,
         gugun: $('csGugun').value || null,
+        // 시공 주소 — 선택 (DB 0101). NEW_COLUMNS 에는 넣지 않는다 (연출컷 상담을 여닫는 칸 확인과 상관없다)
+        address: addressOf('csAddress'),
         // 품목 — 고르지 않는다. 이 연출컷의 품목 하나
         furniture_categories: [itemKeyOf(C.gen && C.gen.category)],
         demolition_needed: demolition === 'yes' ? true : demolition === 'no' ? false : null,
@@ -513,6 +518,7 @@
         style_preference: $('csgStyle').value || null,
         sido: $('csgSido').value,
         gugun: $('csgGugun').value,
+        address: addressOf('csgAddress'),
         door_finish: pickedIn('csgDoor', DOOR_FINISHES),
         demolition_needed: pickedIn('csgDemolition', ['yes', 'no']) === 'yes',
         wanted_price_tier: pickedIn('csgPrice', PRICE_TIERS),
@@ -525,6 +531,13 @@
       },
       inflow()
     );
+  }
+
+  /** 시공 주소 칸 — 앞뒤 빈칸을 떼고 200자까지(DB consultations_address_check), 비면 null */
+  function addressOf(id) {
+    var el = $(id);
+    var v = el && typeof el.value === 'string' ? el.value.replace(/\s+/g, ' ').trim() : '';
+    return v ? v.slice(0, 200) : null;
   }
 
   /** 빠진 필수 항목 — consultation.html missingMessage 와 같은 차례 · 같은 글, 다 있으면 '' */

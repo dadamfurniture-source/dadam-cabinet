@@ -313,6 +313,8 @@
         c.phone ? '<a href="' + esc(telHref(c.phone)) + '">' + esc(c.phone) + '</a>' : '-'
       ) +
       fact('지역', esc(region(c))) +
+      // 시공 주소 (상담 신청 선택 칸 · DB 0101, 2026-12-08 F28) — 적은 상담만
+      (typeof c.address === 'string' && c.address ? fact('시공 주소', esc(c.address)) : '') +
       fact('품목', esc(items.length ? items.join(' · ') : '-')) +
       (doorFinish ? fact('도어 마감', esc(doorFinish)) : '') +
       fact('철거', esc(demolition(c.demolition_needed))) +

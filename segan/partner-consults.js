@@ -422,6 +422,8 @@
 
   function factsHtml(x, returned) {
     var f = [];
+    // 시공 주소 — 고객이 적고 주소를 적은 동의 판(v5)으로 업체 제공에 동의한 상담만 서버가 싣는다 (2026-12-08 F28)
+    if (!returned && typeof x.address === 'string' && x.address) f.push(fact('시공 주소', esc(x.address)));
     // 희망 시기 = 시공 완료 희망 날짜 (분배가 업체 기간과 견주는 날). 희망 상담일은 연락 일정
     if (day(x.wanted_done_date))
       f.push(fact('희망 시기', esc(day(x.wanted_done_date)) + ' 시공 완료'));

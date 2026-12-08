@@ -19,35 +19,35 @@
     <title>상담 신청 · SEGAN</title>
 
     <link rel="manifest" href="manifest.webmanifest" />
-    <link rel="icon" href="icons/icon.svg?v=2026120809" type="image/svg+xml" />
-    <link rel="icon" href="icons/favicon-32.png?v=2026120809" sizes="32x32" type="image/png" />
-    <link rel="icon" href="icons/favicon-16.png?v=2026120809" sizes="16x16" type="image/png" />
-    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2026120809" />
+    <link rel="icon" href="icons/icon.svg?v=2026120810" type="image/svg+xml" />
+    <link rel="icon" href="icons/favicon-32.png?v=2026120810" sizes="32x32" type="image/png" />
+    <link rel="icon" href="icons/favicon-16.png?v=2026120810" sizes="16x16" type="image/png" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2026120810" />
     <meta name="apple-mobile-web-app-title" content="SEGAN" />
     <meta name="mobile-web-app-capable" content="yes" />
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="shell.css?v=2026120809" />
-    <link rel="stylesheet" href="make.css?v=2026120809" />
+    <link rel="stylesheet" href="shell.css?v=2026120810" />
+    <link rel="stylesheet" href="make.css?v=2026120810" />
     <!-- 로그인 · 상담 저장(consultations, consultation.html 과 같은 길) · 연출컷 읽기(generate-api) -->
-    <script src="../js/config.js?v=2026120809"></script>
+    <script src="../js/config.js?v=2026120810"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45"></script>
     <!-- 관리 탭 — 관리자에게만 연다 (segan/shell.js applyAdminTab) -->
-    <script src="../js/admin-access.js?v=2026120809"></script>
+    <script src="../js/admin-access.js?v=2026120810"></script>
     <!-- 작업 탭 — 작업자에게만 연다 (segan/shell.js applyRoleTabs · GET /work/me) -->
-    <script src="../js/mypage-work.js?v=2026120809"></script>
+    <script src="../js/mypage-work.js?v=2026120810"></script>
     <!-- 움직임 한 벌 — 화면 바꾸기 방향을 첫 그림 전에 정한다 (CLAUDE.md 「SEGAN 앱 모션 규칙」) -->
     <!-- 유입 경로 — 처음 들어온 곳을 이 브라우저에 담는다 (상담 · 가입에 같이 남긴다, 처리방침 10항) -->
-    <script src="source.js?v=2026120809" defer></script>
-    <script src="motion.js?v=2026120809"></script>
-    <script src="shell.js?v=2026120809" defer blocking="render"></script>
+    <script src="source.js?v=2026120810" defer></script>
+    <script src="motion.js?v=2026120810"></script>
+    <script src="shell.js?v=2026120810" defer blocking="render"></script>
     <!-- SEGAN 비서 — 위 막대 「비서」 · PC 아래 입력 줄 (안내 모드, 로그인 전에는 자주 묻는 것) -->
-    <script src="guide.js?v=2026120809" defer></script>
-    <script src="make.js?v=2026120809" defer></script>
-    <script src="regions.js?v=2026120809" defer></script>
-    <script src="consult.js?v=2026120809" defer></script>
+    <script src="guide.js?v=2026120810" defer></script>
+    <script src="make.js?v=2026120810" defer></script>
+    <script src="regions.js?v=2026120810" defer></script>
+    <script src="consult.js?v=2026120810" defer></script>
     <!-- 방문 수 — Cloudflare 웹 분석(쿠키 없음). 공개 13쪽에만 붙인다 — 로그인 뒤 화면에는 붙이지 않는다(처리방침 10항) -->
     <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "441a47f8277b4e9e87d5eeac2b017997"}'></script>
   </head>
@@ -113,6 +113,11 @@
               ><select id="csGugun" disabled></select
             ></label>
           </div>
+          <!-- 시공 주소 — consultations.address (DB 0101), 선택 · 200자 (2026-12-08 대표님 F28 문구 검수) -->
+          <label class="mk-input"
+            ><span>시공 주소 · 선택</span
+            ><input type="text" id="csAddress" maxlength="200" autocomplete="street-address" placeholder="동 · 호수까지 — 실측 때 다시 확인합니다"
+          /></label>
           <!-- 철거 — consultations.demolition_needed -->
           <fieldset class="cs-set cs-pick">
             <legend>철거가 필요한가요? · 필수</legend>
@@ -145,7 +150,7 @@
             <summary>수집하는 내용 보기</summary>
             <ul>
               <li>필수: 이름, 연락처, 이메일, 상담 제목, 시공 지역, 품목, 철거</li>
-              <li>선택: 시공 완료 희망 날짜, 요청 사항</li>
+              <li>선택: 시공 주소, 시공 완료 희망 날짜, 요청 사항</li>
               <li>함께 보내는 것: 이 연출컷, 연출컷을 만들 때 올린 현장 사진, 예상 견적</li>
               <li>목적: 상담 신청 처리</li>
               <li>보유 기간: 상담이 끝난 뒤 3년</li>
@@ -166,7 +171,7 @@
             <ul id="csThirdDetail">
               <li>받는 곳: 다담 협력업체(다담 공장 포함) 중 다담이 정한 한 곳 — 연결되면 업체 이름을 알려 드립니다</li>
               <li>
-                항목: 이름 · 전화 · 이메일 · 지역 · 시공 완료 희망 날짜 · 품목 · 요청 사항 · 철거 · 상세 설계 요청 ·
+                항목: 이름 · 전화 · 이메일 · 지역 · 시공 주소 · 시공 완료 희망 날짜 · 품목 · 요청 사항 · 철거 · 상세 설계 요청 ·
                 연출컷 · 현장 사진 · 예상 견적
               </li>
               <li>목적: 상담 · 견적 · 시공</li>
@@ -247,6 +252,11 @@
               ><select id="csgGugun" required disabled></select
             ></label>
           </div>
+          <!-- 시공 주소 — consultations.address (DB 0101), 선택 · 200자 (2026-12-08 대표님 F28 문구 검수) -->
+          <label class="mk-input"
+            ><span>시공 주소 · 선택</span
+            ><input type="text" id="csgAddress" maxlength="200" autocomplete="street-address" placeholder="동 · 호수까지 — 실측 때 다시 확인합니다"
+          /></label>
           <fieldset class="cs-set cs-pick">
             <legend>원하는 도어 마감 · 필수</legend>
             <div class="cs-choices">
@@ -420,7 +430,7 @@
             <ul id="csgPrivacyDetail">
               <li>필수: 이름, 연락처, 이메일, 상담 유형, 상담 제목, 시공 지역, 도어 마감, 철거, 가격대</li>
               <li>
-                선택: 상세 내용, 가구 종류, 설치 공간, 예산 범위, 공간 크기, 선호 스타일, 희망 날짜 · 시간대, 시공 완료
+                선택: 시공 주소, 상세 내용, 가구 종류, 설치 공간, 예산 범위, 공간 크기, 선호 스타일, 희망 날짜 · 시간대, 시공 완료
                 희망 날짜
               </li>
               <li>목적: 상담 신청 처리</li>
@@ -440,7 +450,7 @@
             <ul id="csgThirdDetail">
               <li>받는 곳: 다담 협력업체(다담 공장 포함) 중 다담이 정한 한 곳 — 연결되면 업체 이름을 알려 드립니다</li>
               <li>
-                항목: 이름 · 전화 · 이메일 · 지역 · 연락 시간 · 시공 완료 희망 날짜 · 품목 · 요청 사항 · 도어 마감 ·
+                항목: 이름 · 전화 · 이메일 · 지역 · 시공 주소 · 연락 시간 · 시공 완료 희망 날짜 · 품목 · 요청 사항 · 도어 마감 ·
                 철거 · 가격대 · 상세 설계 요청 · 연출컷 · 예상 견적
               </li>
               <li>목적: 상담 · 견적 · 시공</li>
