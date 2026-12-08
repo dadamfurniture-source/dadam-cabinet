@@ -35,7 +35,8 @@
     "hinge": {
       "count_by_door_h": null,
       "width_condition": {"extra_hinge_if_door_w_over": 600},
-      "boring_positions": {"edge": 110, "middle": "even (3:H/2, 4:H/3·2H/3)"},
+      "boring_positions": {"edge": 110, "middle": "even (3:H/2, 4:H/3·2H/3)", "middle_2026_12_08": "3:H/2 · 4:[A, H-A] · 5:[A, H/2, H-A] (대표님 — 위아래 같은 치수, middle 을 이것으로 바꿈)", "inner_a": 700, "fallback": "A 가 맞지 않으면 4:H/3 · 5:끝 110 사이 균등"},
+      "hinge_place": {"avoid": ["단 이음", "몸통 이음", "선반", "칸막이"], "move": "A 를 위아래 같이 · 3·5구 가운데는 따로 · 끝 110 고정", "clear": 30, "step": 10, "range": 300, "_status": "clear · step · range 대표님 확인 전 기본값"},
       "door_h_basis": null,
       "default_type": { "item": "H052W-5 105도 저압 경첩", "manufacturer": "문주", "note": "슬라이드온 · 2026-10-13 거래명세서 확인" },
       "overlay_inset": { "overlay": "full", "model_by_body_t": { "15": "H052W-5", "18": "H052W-3" } },

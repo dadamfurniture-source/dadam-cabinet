@@ -1432,6 +1432,202 @@
       /** 경첩 컵 사이 최소 간격(mm) — 이보다 가까우면 비고에 [확인 필요] (끝 110 규칙이 짧은 도어에서 무너진다). */
       const BOM_HINGE_MIN_GAP = 100;
 
+      // ============================================================
+      // 경첩 자리 (보링) — 2026-12-08 대표님 「플래너에서 설계한 그대로 넘기면 됨. 대신 자동으로 경첩 자리를 표시할 것,
+      //   최대한 선반에 겹치지 않게 통일된 위아래 치수로 설정 (예: 2200 높이 도어에 경첩 총 4구 보링 위에서 110, 700, 아래에서 110, 700)」
+      //   (hardware.md §1 `boring_positions` · `hinge_place`).
+      //   경첩 수는 그대로 (≤ 900 → 2 · ≤ 1600 → 3 · 넘으면 4 · 폭 > 600 이면 +1), 끝 110 그대로 (2026-10-13 확정).
+      //   안쪽 경첩은 위 · 아래에서 같은 치수 A:  4구 [110, A, H − A, H − 110] · 5구 [110, A, H/2, H − A, H − 110]. 2구 · 3구 식은 그대로.
+      //   A 가 그 도어에 맞지 않으면(안쪽 컵 간격이 BOM_HINGE_MIN_GAP 보다 좁다) 예전 셈 — 4구 H/3 (위아래 같은 치수다) · 5구 끝 110 사이 균등.
+      //   도어 뒤 몸통에 고정된 판(단 이음 = 천판 · 지판 · 밴드, 선반, 수평 칸막이)과 겹치면 A 를 위 · 아래 **같이** 옮긴다 —
+      //   기본값에서 가장 가까운 겹치지 않는 값. 3구 · 5구의 가운데 경첩은 따로 가장 가까운 자리로 (이때는 대칭이 아니다). 끝 110 은 옮기지 않는다.
+      //   판 높이는 엔진이 아는 값만 쓴다 — 합친 도어의 단 몸통 높이(span) · 붙박이장 통 배치(layoutWardrobeModule) ·
+      //   플래너 구조 선반 자리(mod.shelfYs — 브리지가 구조 s.shelves 를 싣는다, 조립 명세 opts.shelfY 와 같은 값). 모르는 선반은 지어내지 않는다.
+      //   끝까지 못 피하면 겹침이 가장 적은 값을 쓰고 경첩 행 비고에 무엇과 겹치는지 한 줄 (합친 도어는 알림에도).
+      // ============================================================
+      /**
+       * 새 숫자 — **대표님 확인 전 기본값** (INNER 700 은 대표님 예시를 기본값으로, 2026-12-08):
+       *   END    끝 경첩 — 도어 위 · 아래 끝에서 (2026-10-13 확정, 그대로)
+       *   INNER  안쪽 경첩 A — 위 · 아래 끝에서 같은 치수 (대표님 예시 「위에서 110, 700, 아래에서 110, 700」)
+       *   CLEAR  경첩 컵 중심 ~ 판 면 최소 거리 — 이보다 가까우면 겹침 (컵 지름 35 의 반 17.5 + 여유) [대표님 확인 전]
+       *   STEP   겹칠 때 A · 가운데 경첩을 옮기는 걸음 [대표님 확인 전]
+       *   RANGE  기본 자리에서 옮길 수 있는 범위 (±) [대표님 확인 전]
+       */
+      const BOM_HINGE_PLACE = Object.freeze({ END: 110, INNER: 700, CLEAR: 30, STEP: 10, RANGE: 300 });
+
+      /** 경첩 수 — 높이(재단 도어 H)로 2 · 3 · 4, 여닫이 도어 폭이 BOM_HINGE_WIDE_DOOR_W 를 넘으면 +1 (HardwareExtractor.getHingeCount 와 같은 문턱) */
+      function bomHingeCountOf(doorH, doorW) {
+        const base = doorH <= 900 ? 2 : doorH <= 1600 ? 3 : 4;
+        return base + (doorW > BOM_HINGE_WIDE_DOOR_W ? 1 : 0);
+      }
+
+      /** 몸통 판 두께 — MaterialExtractor.thicknessFor 와 같은 답 (설정 없는 추출기 기준) */
+      function bomBodyTOf(specs) {
+        const t = parseFloat((specs || {}).bodyThickness);
+        if (Number.isFinite(t) && t > 0) return t;
+        return typeof BODY_THICKNESS_DEFAULT !== 'undefined' ? BODY_THICKNESS_DEFAULT : 15;
+      }
+
+      /**
+       * 경첩 자리 — 도어 위 끝 기준 mm (boring[]).
+       * @param {number} H      재단 도어 높이
+       * @param {number} count  경첩 수
+       * @param {Array<{p0:number, p1:number, what:string}>} [panels]  도어 뒤 고정 판 — 도어 위 끝에서 p0 ~ p1 (p0 < p1)
+       * @returns {{boring:number[], hits:Array<{at:number, what:string, p0:number, p1:number}>, avoided:Array<{what:string, p0:number, p1:number}>, base:number[]}}
+       *   base = 판을 보지 않은 자리 · avoided = 기본 자리에서 겹쳤는데 옮겨 피한 판 · hits = 옮겨도 남은 겹침 (끝 110 포함)
+       */
+      function bomHingeBoringOf(H, count, panels) {
+        const P = BOM_HINGE_PLACE, G = BOM_HINGE_MIN_GAP, E = P.END;
+        const list = (panels || []).filter((p) => p && p.p1 > 0 && p.p0 < H);
+        const over = (c, p) => { const lo = p.p0 - P.CLEAR, hi = p.p1 + P.CLEAR; return c > lo && c < hi ? Math.min(c - lo, hi - c) : 0; };
+        const hitsAt = (c) => list.filter((p) => over(c, p) > 0);
+        const cost = (cs) => cs.reduce((a, c) => a + list.reduce((b, p) => b + over(c, p), 0), 0);
+        const steps = Math.floor(P.RANGE / P.STEP);
+        /** 기본 v0 에서 가장 가까운 (±STEP) 값 — ok(v) 인 것 중 겹침이 없는 첫 값, 없으면 겹침이 가장 적은 값 (같으면 가까운 쪽, 위쪽 먼저) */
+        const nearest = (v0, ok, cs) => {
+          let best = null;
+          for (let k = 0; k <= steps; k++) {
+            for (const v of k ? [v0 - k * P.STEP, v0 + k * P.STEP] : [v0]) {
+              if (!ok(v)) continue;
+              const c = cost(cs(v));
+              if (c === 0) return v;
+              if (!best || c < best.c) best = { v, c };
+            }
+          }
+          return best ? best.v : v0;
+        };
+        let base, boring;
+        if (count <= 2) {
+          base = boring = [E, H - E];
+        } else if (count === 3) {
+          const mid = Math.round(H / 2);
+          base = [E, mid, H - E];
+          const m = nearest(mid, (v) => v - E >= G && H - E - v >= G, (v) => [v]);
+          boring = [E, m, H - E];
+        } else if (count === 4 || count === 5) {
+          const mid = Math.round(H / 2);
+          const okA = count === 4 ? (a) => a - E >= G && H - 2 * a >= G : (a) => a - E >= G && mid - a >= G;
+          // A 가 맞지 않는 짧은 도어 — 예전 셈 (4구 H/3 · 5구 끝 110 사이 균등). 둘 다 위아래 같은 치수다
+          const A0 = okA(P.INNER) ? P.INNER : count === 4 ? Math.round(H / 3) : Math.round(E + (H - 2 * E) / 4);
+          base = count === 4 ? [E, A0, H - A0, H - E] : [E, A0, mid, H - A0, H - E];
+          const A = list.length ? nearest(A0, (a) => a === A0 || okA(a), (a) => [a, H - a]) : A0;
+          if (count === 4) boring = [E, A, H - A, H - E];
+          else {
+            const m = list.length ? nearest(mid, (v) => v - A >= G && H - A - v >= G, (v) => [v]) : mid;
+            boring = [E, A, m, H - A, H - E];
+          }
+        } else {
+          // 6구 이상 — 지금 셈 그대로 (끝 110 사이 균등). 경첩 수 규칙으로는 나오지 않는다 (4 + 폭 1)
+          const span = H - 2 * E;
+          base = boring = Array.from({ length: count }, (_, i) => Math.round(E + (span * i) / (count - 1)));
+        }
+        const hits = [];
+        boring.forEach((c) => hitsAt(c).forEach((p) => hits.push({ at: c, what: p.what, p0: p.p0, p1: p.p1 })));
+        const avoided = [];
+        base.forEach((c, i) => {
+          if (boring[i] === c) return;
+          hitsAt(c).forEach((p) => { if (!avoided.some((q) => q.p0 === p.p0 && q.p1 === p.p1) && over(boring[i], p) === 0) avoided.push({ what: p.what, p0: p.p0, p1: p.p1 }); });
+        });
+        return { boring, hits, avoided, base };
+      }
+
+      /** 남은 겹침 한 줄 — 「위에서 700: 선반 (위에서 690 ~ 708)」 */
+      function bomHingeHitText(hits) {
+        return hits.map((h) => `위에서 ${h.at}: ${h.what} (위에서 ${Math.round(h.p0)} ~ ${Math.round(h.p1)})`).join(', ');
+      }
+
+      /** 자리 글 — 「위에서 110 · 700 / 아래에서 110 · 700」 (홀수의 가운데는 「/ 가운데 위에서 n」) */
+      function bomHingeSpotText(boring, H) {
+        const n = boring.length;
+        const half = Math.floor(n / 2);
+        const top = boring.slice(0, half);
+        const bottom = boring.slice(n - half).map((v) => H - v).reverse();
+        return `위에서 ${top.join(' · ')} / 아래에서 ${bottom.join(' · ')}${n % 2 ? ` / 가운데 위에서 ${boring[half]}` : ''}`;
+      }
+
+      /** 판 높이(몸통 좌표 — 아래에서 y0 ~ y1) → 도어 위 끝 좌표 (도어 위 끝 = top) */
+      const bomPanelsFromTop = (body, top) => body.map((p) => ({ p0: top - p.y1, p1: top - p.y0, what: p.what }));
+      /** 구조 선반 자리(중심 y) → 판 (두께 T) */
+      const bomShelfPanels = (ys, T, base, what) => (Array.isArray(ys) ? ys : [])
+        .map(Number).filter(Number.isFinite).map((y) => ({ y0: base + y - T / 2, y1: base + y + T / 2, what: what || '선반' }));
+
+      /**
+       * 합친 도어 뒤 고정 판 — 단 이음(아래 단 천판 · 밴드 + 위 단 지판, 이음 선 ± T)과 선반.
+       *   선반은 이 단의 구조 자리(mod.shelfYs)와 span 에 실려 온 단마다 자리(span[i].shelves — 있으면)만. 몸통 좌표 = 구간 맨 아래 단 몸통 밑에서.
+       */
+      function bomMergedDoorPanelsOf(mod, specs, merge) {
+        const span = (mod && mod.doorMerge && mod.doorMerge.span) || [];
+        const T = bomBodyTOf(specs);
+        const body = [];
+        let cum = 0;
+        span.forEach((t, i) => {
+          const h = parseFloat(t.h) || 0;
+          const own = i === 0 && Array.isArray(mod.shelfYs) ? mod.shelfYs : t.shelves;
+          bomShelfPanels(own, T, cum).forEach((p) => body.push(p));
+          cum += h;
+          if (i < span.length - 1) body.push({ y0: cum - T, y1: cum + T, what: '단 이음' });
+        });
+        return bomPanelsFromTop(body, merge.y0 + merge.doorH);
+      }
+
+      /**
+       * 합친 도어 경첩 — 경첩 수 · 자리 (알림 · 경첩 행이 같은 답을 쓴다).
+       * @returns {{count:number, H:number, boring:number[], hits:Array, avoided:Array}}
+       */
+      function bomMergedHingeOf(mod, specs, merge) {
+        const doorCount = mod.doorCount || 0;
+        const doorW = parseFloat(mod.doorW) || (Math.floor((parseFloat(mod.w) || 0) / Math.max(1, doorCount)) - 4);
+        const count = bomHingeCountOf(merge.doorH, doorW);
+        const r = bomHingeBoringOf(merge.doorH, count, bomMergedDoorPanelsOf(mod, specs, merge));
+        return Object.assign({ count, H: merge.doorH }, r);
+      }
+
+      /**
+       * 붙박이장 통 도어 뒤 고정 판 — 통 배치(layoutWardrobeModule — 추출기 extractWardrobe 와 같은 입력)의 몸통 이음 · 선반 · 수평 칸막이.
+       *   통 구조 블록이 없는 옛 설계는 몸통 이음만 (선반 자리는 정해지지 않았다). 몸통 좌표 = 좌대 위 몸통 밑에서.
+       * @returns {{body:Array, bodyH:number, extra:number, lowerH:number}}
+       */
+      function bomWardrobePanelsOf(item, mod) {
+        const specs = item.specs || {};
+        const T = bomBodyTOf(specs);
+        const pedestalH = parseFloat(specs.wardrobePedestal) || WR_DEFAULTS.PEDESTAL_H;
+        const moldingH = parseFloat(specs.wardrobeMoldingH) || WR_DEFAULTS.MOLDING_H;
+        const bodyH = (parseFloat(item.h) || WR_DEFAULTS.DEFAULT_H) - pedestalH - moldingH;
+        const extra = WardrobeRules && WardrobeRules.doorTopExtraOf ? WardrobeRules.doorTopExtraOf(specs) : 0;
+        const modType = mod.moduleType || 'long';
+        const external = mod.isExternalDrawer && (mod.drawerCount || 0) > 0 ? mod.drawerCount * 350 : 0;
+        const avail = bodyH - external;
+        const lowerH = parseFloat(mod.lowerH) || Math.floor(avail / 2);
+        const body = [];
+        const block = (WardrobeRules && mod.wardrobe) ? WardrobeRules.normalizeBlock(mod.wardrobe) : null;
+        const L = block && (block.preset || block.cells) ? WardrobeRules.layoutWardrobeModule({
+          W: parseFloat(mod.w) || WR_DEFAULTS.SAMPLE_CELL_W,
+          D: parseFloat(mod.d) || parseFloat(item.d) || WR_DEFAULTS.DEFAULT_D,
+          T, bodyH,
+          preset: block.preset, cells: block.cells, drawers: block.drawers, externalDrawer: block.externalDrawer,
+          cellShelves: block.cellShelves, cellSplits: block.cellSplits, cellShelfYs: block.cellShelfYs, cellRods: block.cellRods,
+          doorCount: mod.doorCount, hingeSide: mod.hingeSide,
+        }) : null;
+        if (L) {
+          const cars = (L.carcasses || []).slice().sort((a, b) => a.y0 - b.y0);
+          cars.forEach((c, i) => { if (i > 0) body.push({ y0: c.y0 - T, y1: c.y0 + T, what: '몸통 이음' }); });
+          (L.shelves || []).forEach((s) => body.push({ y0: s.y, y1: s.y + T, what: '선반' }));
+          (L.dividers || []).filter((d) => d.axis === 'h').forEach((d) => body.push({ y0: d.y, y1: d.y + T, what: '칸막이' }));
+        } else {
+          if (external) body.push({ y0: external - T, y1: external + T, what: '몸통 이음' });
+          if (modType === 'short' || modType === 'shelf') body.push({ y0: external + lowerH - T, y1: external + lowerH + T, what: '몸통 이음' });
+        }
+        return { body, bodyH, extra, lowerH };
+      }
+
+      /** 도어 밑단 자리 (몸통 밑에서) — 조립 명세 doorYOf 와 같은 식. 모르면 null */
+      function bomDoorY0Of(pos, H, h) {
+        if (h === H - ASM.DOOR_GAP) return ASM.DOOR_GAP / 2;
+        if (pos === 'upper' && h >= H) return H - h;
+        if (pos === 'lower' && h < H) return 0;
+        return null;
+      }
+
       class MaterialExtractor {
         // W12-1: 제조 표준은 data-constants.js 가 정본.
         // Jest/Node 에서는 그 파일이 로드되지 않으므로 같은 값을 폴백으로 둔다
@@ -2243,7 +2439,12 @@
             if (!this._notices.some((n) => n.itemIdx === itemIdx && n.code === code && n.message === message)) this._notices.push({ itemIdx, code, message });
           };
           if (!merge.merged) say('door-merge-off', `${stackLabel || modLabel}: 도어를 합치지 않았습니다 — ${merge.reason}`);
-          else if (merge.role === 'door') say('door-merge-hinge', `${modLabel}: ${BOM_DOOR_MERGE_CHECK} (도어 H ${merge.doorH} · ${merge.tiers}단)`);
+          else if (merge.role === 'door') {
+            // 2026-12-08 대표님: 경첩 자리를 알린다 (위 · 아래에서 같은 치수, 단 이음 · 선반을 피한다). 못 피했을 때만 「단 이음 자리 경첩 확인」 + 겹침
+            const hp = bomMergedHingeOf(mod, specs, merge);
+            const hit = hp.hits.length ? ` — ${BOM_DOOR_MERGE_CHECK}: 겹침 ${bomHingeHitText(hp.hits)}` : '';
+            say('door-merge-hinge', `${modLabel}: 합친 도어 — 경첩 ${hp.count} (${bomHingeSpotText(hp.boring, hp.H)})${hit} (도어 H ${merge.doorH} · ${merge.tiers}단)`);
+          }
           return merge;
         }
 
@@ -3966,12 +4167,9 @@
 
         /** 개수가 정해진 경첩의 보링 — 끝 110, 가운데는 균등 분배 (폭 +1 로 개수가 늘어난 도어용). */
         boringFor(len, count) {
-          // 2·3·4구는 getBoringPositions 와 같은 식, 5구부터 끝 110 사이 균등
-          if (count <= 2) return [110, len - 110];
-          if (count === 3) return [110, Math.round(len / 2), len - 110];
-          if (count === 4) return [110, Math.round(len / 3), Math.round((len * 2) / 3), len - 110];
-          const span = len - 220;
-          return Array.from({ length: count }, (_, i) => Math.round(110 + (span * i) / (count - 1)));
+          // 2026-12-08 대표님: 4구 [110, A, H − A, H − 110] · 5구 [110, A, H/2, H − A, H − 110] (A 700, 맞지 않으면 예전 셈) — 판을 보지 않은 자리.
+          //   2 · 3구는 예전 식 그대로. 판을 피하는 자리는 bomHingeBoringOf(len, count, panels) (extractHinges)
+          return bomHingeBoringOf(len, count, []).boring;
         }
 
         // 보링 위치 계산
@@ -4050,15 +4248,34 @@
               return;
             }
 
+            // 2026-12-08 경첩 자리 — 도어 뒤 고정 판 (도어 위 끝 기준). 엔진이 아는 판만 — 합친 도어(단 이음 + 구조 선반) ·
+            //   붙박이장 통(통 배치) · 그 밖은 구조 선반 자리(mod.shelfYs). 밥솥장 · 홈카페장 · 위 서랍 + 아래 도어 · 자리를 모르는 도어는 판을 보지 않는다.
+            const wrDoor = (!riceDoor && !hcDoor) ? bomWardrobeDoorOf(item, mod) : null;
+            const hingePanelsOf = (dH, seq) => {
+              if (merge && merge.merged) return bomMergedDoorPanelsOf(mod, specs, merge);
+              if (wrDoor) {
+                const wp = bomWardrobePanelsOf(item, mod);
+                const top = doorHs.length > 1 && seq === 0 ? wp.lowerH - WR_DEFAULTS.DOOR_SPLIT_GAP / 2 : wp.bodyH + wp.extra;
+                return bomPanelsFromTop(wp.body, top);
+              }
+              if (riceDoor || hcDoor || drawerTopH != null || !Array.isArray(mod.shelfYs) || !mod.shelfYs.length) return [];
+              const y0 = bomDoorY0Of(mod.pos, parseFloat(mod.h) || 0, dH);
+              return y0 == null ? [] : bomPanelsFromTop(bomShelfPanels(mod.shelfYs, bomBodyTOf(specs), 0), y0 + dH);
+            };
+
             // 2026-10-13 사장님: 여닫이 도어 폭이 600 을 넘으면 경첩 1개 더 (보링 끝 110 은 그대로 — 가운데를 균등 분배)
             const swingDoorW = parseFloat(mod.doorW) || (Math.floor((parseFloat(mod.w) || 0) / Math.max(1, doorCount)) - 4);
             doorHs.forEach((doorH, seq) => {
             const hingesPerDoor = this.getHingeCount(doorH) + (swingDoorW > BOM_HINGE_WIDE_DOOR_W ? 1 : 0);
-            const boring = this.boringFor(doorH, hingesPerDoor);
+            // 2026-12-08 대표님: 안쪽 경첩 위 · 아래 같은 치수 + 도어 뒤 고정 판(단 이음 · 선반 · 칸막이)을 피한다 (bomHingeBoringOf)
+            const place = bomHingeBoringOf(doorH, hingesPerDoor, hingePanelsOf(doorH, seq));
+            const boring = place.boring;
             // 끝 110 규칙은 짧은 도어에서 컵 간격이 무너진다 (서랍 위 244 도어 → 110 · 134). 값은 규칙대로 두고 알린다.
             const gap = boring.length >= 2 ? Math.min(...boring.slice(1).map((v, i) => v - boring[i])) : Infinity;
             const shortNote = gap < BOM_HINGE_MIN_GAP ? ` [확인 필요] 도어 H ${Math.round(doorH)} — 컵 간격 ${gap}` : '';
-            const mergeNote = merge && merge.merged ? ` · ${BOM_DOOR_MERGE_CHECK}` : '';
+            // 못 피한 겹침만 적는다 — 합친 도어는 「단 이음 자리 경첩 확인」 글로 (다 피했으면 적지 않는다)
+            const mergeNote = !place.hits.length ? ''
+              : merge && merge.merged ? ` · ${BOM_DOOR_MERGE_CHECK} — 겹침 ${bomHingeHitText(place.hits)}` : ` · [확인 필요] 경첩 겹침 — ${bomHingeHitText(place.hits)}`;
             const splitNote = doorHs.length > 1 ? (seq === 0 ? ' · 나눈 도어 — 아래 도어' : ' · 나눈 도어 — 위 도어') : '';
 
             hardware.push({
@@ -4719,6 +4936,8 @@
           bomTallDoorMergeOf, bomWardrobeDoorSplitOf, BOM_DOOR_MERGE_MAX_H, BOM_DOOR_MERGE_CHECK,
           // 2026-12-08 손잡이 줄 — 키큰장의 찬넬 없는 도어는 「푸쉬」 줄
           bomChannelHandleOf, bomTallPushDoorOf, BOM_HANDLE_PUSH,
+          // 2026-12-08 경첩 자리 — 위아래 같은 치수 · 고정 판 피하기
+          BOM_HINGE_PLACE, bomHingeCountOf, bomHingeBoringOf, bomHingeSpotText, bomMergedHingeOf, bomMergedDoorPanelsOf, bomWardrobePanelsOf,
         };
       }
 

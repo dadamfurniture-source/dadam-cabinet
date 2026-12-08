@@ -5,6 +5,7 @@
  *
  *   (가) 손잡이 줄  찬넬 품목(목찬넬 · C찬넬)의 키큰장에서 찬넬이 달리지 않아 푸쉬로 여는 도어는 「손잡이 | 푸쉬」 줄로 따로 (② 안).
  *                   두 줄의 합 = 예전 한 줄의 수량. 키큰장이 아닌 모듈 · 스마트바 품목은 그대로.
+ *   (나) 경첩 자리  안쪽 경첩 위 · 아래 같은 치수 A (기본 700) · 도어 뒤 고정 판(단 이음 · 선반 · 칸막이)을 피한다.
  *
  * 합성 값만 쓴다 (세 단 861 · 979 · 460 = bom-door-merge-split 과 같은 스택).
  */
@@ -164,5 +165,181 @@ describe('(가) 손잡이 줄 — 키큰장의 찬넬 없는 도어는 「푸쉬
     expect(X.bomTallPushDoorOf(tier(bottom), specs, { merged: false, reason: 'x' })).toBe(false);
     expect(X.bomTallPushDoorOf({ pos: 'lower', type: 'storage', h: 720, w: 600, doorCount: 1 }, specs, null)).toBe(false);
     expect(X.bomTallPushDoorOf(tier(middle), { handle: '스마트바' }, null)).toBe(false);
+  });
+});
+
+/** 붙박이장 통 하나 900 × 2310 (몸통 2230) — 양문 (bom-door-merge-split 과 같은 모양) */
+function wardrobe(preset, o) {
+  const opt = o || {};
+  const specs = Object.assign({ bodyThickness: 15, wardrobePedestal: 60, wardrobeMoldingH: 20, handleType: 'push' }, opt.specs || {});
+  const structure = Object.assign({
+    horizontalLayout: 'doorOnly', areaTypes: ['door'], areaWidths: [900], areaIs2D: [true], shelves: [],
+    wardrobe: Object.assign({ preset }, opt.wardrobe || {}),
+  }, opt.structure || {});
+  return bomOf({ modules: [{ id: 'wardrobe-0', section: 'wardrobe', W: 900, H: 2310, D: 620, x: 0, y: 0 }], structures: { 'wardrobe-0': structure } },
+    specs, { categoryId: 'wardrobe', w: 900, h: 2310, d: 620 });
+}
+
+// ────────────────────────────── (나) 경첩 자리 ──────────────────────────────
+const P = X.BOM_HINGE_PLACE;
+const hingeRows = (r) => r.hardware.filter((h) => h.category === '경첩');
+const mergeNotes = (r) => r.notices.filter((n) => n.code === 'door-merge-hinge').map((n) => n.message);
+const panel = (p0, p1, what) => ({ p0, p1, what: what || '선반' });
+
+describe('(나) 경첩 자리 — 위아래 같은 치수 · 고정 판 피하기', () => {
+  test('상수 — 끝 110 · A 700 (대표님 예시 = 기본값) · 겹침 30 · 걸음 10 · 범위 300 (대표님 확인 전)', () => {
+    expect(P).toEqual({ END: 110, INNER: 700, CLEAR: 30, STEP: 10, RANGE: 300 });
+    expect(X.BOM_HINGE_MIN_GAP).toBe(100);
+  });
+
+  test('대표님 예시 — 2200 도어 4구: 위에서 110 · 700, 아래에서 110 · 700', () => {
+    const r = X.bomHingeBoringOf(2200, 4, []);
+    expect(r.boring).toEqual([110, 700, 1500, 2090]);
+    expect(X.bomHingeSpotText(r.boring, 2200)).toBe('위에서 110 · 700 / 아래에서 110 · 700');
+  });
+
+  test.each([
+    [771, 2, [110, 661]],                 // 2구 — 그대로
+    [975, 3, [110, 488, 865]],            // 3구 — 그대로 (H/2)
+    [1375, 3, [110, 688, 1265]],
+    [1778, 4, [110, 700, 1078, 1668]],    // 4구 — A 700
+    [2178, 4, [110, 700, 1478, 2068]],
+    [2270, 4, [110, 700, 1570, 2160]],
+    [2200, 5, [110, 700, 1100, 1500, 2090]],   // 5구 — 가운데 H/2
+    [1200, 4, [110, 400, 800, 1090]],     // 폭 +1 로 4구가 된 짧은 도어 — A 가 맞지 않아 예전 셈 H/3 (위아래 같은 치수)
+    [1499, 4, [110, 500, 999, 1389]],
+    [1500, 4, [110, 700, 800, 1390]],     // 안쪽 컵 간격 100 — A 가 맞는다
+  ])('판이 없으면 — H %d · %d구 → %j', (H, n, want) => {
+    expect(X.bomHingeBoringOf(H, n, []).boring).toEqual(want);
+    // HardwareExtractor.boringFor 도 같은 답 (판을 보지 않은 자리)
+    expect(new X.HardwareExtractor().boringFor(H, n)).toEqual(want);
+  });
+
+  test('4구 — 선반과 겹치면 A 를 위 · 아래 같이 옮긴다 (가장 가까운 값, 위아래 같은 치수 유지)', () => {
+    // 위에서 690 ~ 708 선반 — 700 이 겹친다 (컵 중심 ~ 판 면 30 미만). 660 은 판 면에서 30 — 겹치지 않는 가장 가까운 값
+    const r = X.bomHingeBoringOf(2178, 4, [panel(690, 708)]);
+    expect(r.boring).toEqual([110, 660, 1518, 2068]);
+    expect(r.boring[1]).toBe(2178 - r.boring[2]);
+    expect(r.hits).toEqual([]);
+    expect(r.avoided).toEqual([panel(690, 708)]);
+    // 아래쪽(H − A)이 겹쳐도 A 가 같이 옮겨진다
+    const low = X.bomHingeBoringOf(2178, 4, [panel(1470, 1488)]);
+    expect(low.boring).toEqual([110, 660, 1518, 2068]);
+  });
+
+  test('3구 가운데 경첩 — 따로 가장 가까운 자리 (대칭 아님) · 5구 가운데도 따로', () => {
+    expect(X.bomHingeBoringOf(1375, 3, [panel(680, 716, '단 이음')]).boring).toEqual([110, 648, 1265]);   // 650 은 판 면에서 30 — 겹치지 않는다
+    const five = X.bomHingeBoringOf(2200, 5, [panel(1090, 1108)]);
+    expect(five.boring).toEqual([110, 700, 1060, 1500, 2090]);
+  });
+
+  test('못 피하면 — 겹침이 가장 적은 값 + 무엇과 겹치는지 (끝 110 은 옮기지 않는다)', () => {
+    // 선반이 촘촘해 범위 안 어디에 놓아도 겹친다
+    const shelves = Array.from({ length: 40 }, (_, i) => panel(300 + i * 40, 318 + i * 40));
+    const r = X.bomHingeBoringOf(2178, 4, shelves);
+    expect(r.hits.length).toBeGreaterThan(0);
+    expect(r.boring[1]).toBe(2178 - r.boring[2]);
+    // 끝 경첩이 판과 겹치면 옮기지 않고 알린다
+    const end = X.bomHingeBoringOf(771, 2, [panel(100, 118)]);
+    expect(end.boring).toEqual([110, 661]);
+    expect(end.hits).toEqual([{ at: 110, what: '선반', p0: 100, p1: 118 }]);
+  });
+
+  test('합친 도어 셋 다 2178 — 경첩 행 boring [110, 700, 1478, 2068] · 「단 이음 자리 경첩 확인」 없음 · 알림은 자리', () => {
+    const r = tall([0, 2]);
+    const rows = hingeRows(r);
+    expect(rows.map((h) => [h.spec, h.qty, h.boring])).toEqual([['4구', 4, [110, 700, 1478, 2068]]]);
+    expect(rows[0].note).toBe('키큰장 (보링: 110, 700, 1478, 2068)');
+    expect(rows[0].note).not.toContain(X.BOM_DOOR_MERGE_CHECK);
+    expect(mergeNotes(r)).toEqual(['키큰장(하부단): 합친 도어 — 경첩 4 (위에서 110 · 700 / 아래에서 110 · 700) (도어 H 2178 · 3단)']);
+    // 단 이음 판 (위에서) — 383 ~ 413 · 1362 ~ 1392 (몸통 801 · 979 · 400, 이음 선 ± 몸통 15T)
+    const panels = X.bomMergedDoorPanelsOf(r.conv.modules[0], r.item.specs, X.bomTallDoorMergeOf(r.conv.modules[0], r.item.specs));
+    expect(panels.filter((p) => p.what === '단 이음').map((p) => [p.p0, p.p1])).toEqual([[1362, 1392], [383, 413]]);
+  });
+
+  test.each([
+    ['아래 + 가운데', [0, 1], '4구', [110, 700, 1078, 1668], '경첩 4 (위에서 110 · 700 / 아래에서 110 · 700) (도어 H 1778 · 2단)'],
+    ['가운데 + 위', [1, 2], '3구', [110, 688, 1265], '경첩 3 (위에서 110 / 아래에서 110 / 가운데 위에서 688) (도어 H 1375 · 2단)'],
+  ])('합친 도어 %s — 단 이음과 겹치지 않는 자리', (_, merge, spec, boring, text) => {
+    const r = tall(merge);
+    expect(hingeRows(r).filter((h) => h.boring.length > 2 || h.spec === spec).map((h) => [h.spec, h.boring])).toContainEqual([spec, boring]);
+    expect(mergeNotes(r)[0]).toContain(`합친 도어 — ${text}`);
+  });
+
+  test('합친 도어 — 단 이음이 가운데 경첩 자리면 옮기고, 그 단 구조 선반도 피한다', () => {
+    // 가운데 + 위 몸통 700 · 700 — 합친 도어 1396, 단 이음이 위에서 680 ~ 716 (가운데 경첩 698 과 겹친다)
+    const tiers = [{ H: 861, pedestalH: 60, moldingH: 0 }, { H: 700, pedestalH: 0, moldingH: 0 }, { H: 760, pedestalH: 0, moldingH: 60 }];
+    const r = tall([1, 2], { tiers });
+    const row = hingeRows(r).find((h) => h.moduleKey === tierKey(1));
+    expect(row.boring).toEqual([110, 648, 1286]);
+    expect(row.note).not.toContain(X.BOM_DOOR_MERGE_CHECK);
+    expect(mergeNotes(r)[0]).toContain('경첩 3 (위에서 110 / 아래에서 110 / 가운데 위에서 648)');
+    // 맨 아래 단 구조 선반 700 (몸통 밑에서) — 셋 다 합친 2178 도어의 위에서 1469 ~ 1487 → A 를 같이 옮긴다
+    const s = tall([0, 2], { over: { 0: { shelves: [700] } } });
+    expect(s.conv.modules[0].shelfYs).toEqual([700]);
+    expect(hingeRows(s)[0].boring).toEqual([110, 660, 1518, 2068]);
+  });
+
+  test('못 피한 합친 도어 — 경첩 행 비고 · 알림에 「단 이음 자리 경첩 확인 — 겹침 …」', () => {
+    // 선반을 촘촘히 — 어디에 놓아도 겹친다
+    const many = Array.from({ length: 30 }, (_, i) => 100 + i * 25);
+    const r = tall([0, 2], { over: { 0: { shelves: many } } });
+    const note = hingeRows(r)[0].note;
+    expect(note).toContain(`${X.BOM_DOOR_MERGE_CHECK} — 겹침 위에서`);
+    expect(mergeNotes(r)[0]).toContain(`${X.BOM_DOOR_MERGE_CHECK}: 겹침 위에서`);
+  });
+
+  test('합치지 않은 단 도어 — 3단 (771 · 975 · 396) 보링 그대로, 구조 선반이 겹치면 피한다', () => {
+    const r = tall(null);
+    expect(hingeRows(r).map((h) => [h.moduleKey, h.boring])).toEqual([
+      [tierKey(0), [110, 661]],
+      [tierKey(1), [110, 488, 865]],
+      [tierKey(2), [110, 286]],
+    ]);
+    // 가운데 단 979 몸통 선반 490 (몸통 밑에서) — 도어(밑단 2 · 975) 위에서 478 ~ 496 → 가운데 경첩이 옮겨진다
+    const s = tall(null, { over: { 1: { shelves: [490] } } });
+    expect(hingeRows(s).find((h) => h.moduleKey === tierKey(1)).boring).toEqual([110, 448, 865]);
+  });
+
+  test('붙박이장 통도어 (short2 · 2270) — 4구 위아래 같은 치수, 통 배치의 몸통 이음 · 선반을 피한다', () => {
+    const r = wardrobe('short2');
+    const row = hingeRows(r)[0];
+    expect(row.spec).toBe('4구');
+    expect(row.boring[0]).toBe(110);
+    expect(row.boring[3]).toBe(2270 - 110);
+    expect(row.boring[1]).toBe(2270 - row.boring[2]);
+    expect(row.note).not.toContain('겹침');
+    // 판 (통 배치) — 몸통 이음이 있다
+    const wp = X.bomWardrobePanelsOf(r.item, r.conv.modules[0]);
+    expect(wp.body.some((p) => p.what === '몸통 이음')).toBe(true);
+  });
+
+  test('나눈 도어 (short2) — 도어마다 그 도어 뒤 판만 본다', () => {
+    const r = wardrobe('short2', { structure: { doorSplit: true } });
+    const rows = hingeRows(r);
+    expect(rows.map((h) => h.doorSeq)).toEqual([0, 1]);
+    rows.forEach((h) => expect(h.note).not.toContain('겹침'));
+  });
+
+  test('플랩 · 마이다는 그대로 — 플랩은 폭 변 보링 · 서랍 단은 경첩 없음', () => {
+    const flap = tall(null, { only: 2, over: { 2: { areaDirections: ['up'] } } });
+    const f = hingeRows(flap);
+    expect(f.map((h) => [h.boringSide, h.boring])).toEqual([['top', [110, 486]]]);
+  });
+
+  test('조립 명세 — 경첩 컵 자리가 경첩 행 boring 과 같다 · 사전 검사 통과', () => {
+    const Asm = require('../js/detaildesign/bom-assembly.js');
+    const Pre = require('../js/detaildesign/bom-preflight.js');
+    const r = tall([0, 2], { over: { 0: { shelves: [700] } } });
+    const design = { items: [r.item] };
+    const { HardwareExtractor } = loadExtractors();
+    const spec = Asm.of(design, { HardwareExtractor });
+    const cups = spec.items[0].modules.flatMap((m) => m.hardware || []).filter((h) => h.kind === 'hinge' && h.cup != null).map((h) => h.cup);
+    expect(cups.slice(0, 4)).toEqual([110, 660, 1518, 2068]);
+    // 사전 검사 (도어 밖 · 컵 간격) — 경첩 줄 문제 없음. 셋 다 · 못 피한 도어 · 붙박이장 · 나눈 도어 모두
+    [r, tall([0, 1]), tall([1, 2]), tall(null), wardrobe('short2'), wardrobe('short2', { structure: { doorSplit: true } })].forEach((x) => {
+      const pre = Pre.check(x.materials, x.hardware, { hingeMinGap: X.BOM_HINGE_MIN_GAP });
+      expect(pre.issues.filter((i) => /^hinge/.test(i.code))).toEqual([]);
+    });
   });
 });

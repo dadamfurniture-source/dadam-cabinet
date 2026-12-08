@@ -1404,13 +1404,16 @@
           const h = Number(t.h);
           if (!(h > 0)) return null;
           const doors = Number(t.doors);
-          return {
+          const fact = {
             h,
             pedestalH: Number(t.pedestalH) > 0 ? Number(t.pedestalH) : 0,
             kind: String(t.kind || ''),
             doors: Number.isFinite(doors) ? doors : 0,
             hinge: t.hinge === 'left' || t.hinge === 'right' ? t.hinge : null,
           };
+          // 2026-12-08 경첩 자리: 그 단 구조 선반 자리(선반 중심 · 그 단 몸통 밑에서)가 실려 오면 BOM 합친 도어 경첩이 피한다 (없으면 예전 모양 그대로)
+          if (Array.isArray(t.shelves)) fact.shelves = t.shelves.map(Number).filter(Number.isFinite);
+          return fact;
         });
         return span.some((t) => !t) ? null : { role: v.role, span };
       }
@@ -1818,6 +1821,12 @@
             // 2026-10-30 사장님 (냉장고 위장 선반 「0장」): 냉장고장 위장은 선반 수를 구조 그대로 낸다 — 플래너 calcDefaultShelves('fridge')
             //   가 위장(최대 400)에 선반을 두지 않는다. BOM 싱크 상부장 2장 고정을 타지 않게 표시만 싣는다 (표시 없는 모듈은 예전과 같다).
             if (m.section === 'fridge') out[out.length - 1].fridgeUpper = true;
+            // 2026-12-08 대표님 (경첩 자리 — 「최대한 선반에 겹치지 않게」): 구조 선반 자리 s.shelves (선반 중심 · 몸통 밑에서, 조립 명세 opts.shelfY 와 같은 값)를
+            //   도어 칸에 싣는다 — BOM 경첩 보링이 그 선반을 피한다 (extractors.js bomHingeBoringOf). 선반이 없거나 오픈 칸이면 싣지 않는다 (예전 payload 그대로).
+            if (!isOpen && !isWardrobe && s && Array.isArray(s.shelves)) {
+              const ys = s.shelves.map(Number).filter(Number.isFinite);
+              if (ys.length) out[out.length - 1].shelfYs = ys;
+            }
             // 2026-09-15: 서랍 규칙(레일·사쿠리·서랍 자재 두께·전면 등급)은 서랍이 있는 셀에만 — 없는 모듈의 payload 는 예전과 같다.
             if (!isOpen && drawerAtBottom) out[out.length - 1].drawer = _drawerRulesOf(s);
             // 2026-10-24 사장님 "서랍장 맨 위 칸도 서랍": 플래너 서랍장(drawer.topDrawer)은 전면이 모두 서랍이다 —
