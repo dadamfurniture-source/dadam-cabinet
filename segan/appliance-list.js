@@ -686,6 +686,8 @@
     b.addEventListener('input', onInput);
     b.addEventListener('change', onChange);
     window.addEventListener('hashchange', ensure);
+    // 메뉴에서 누르면 주소만 바뀌고(pushState) hashchange 가 없다 — 마이페이지(segan/me.js)가 화면을 바꿀 때 알려 준다
+    window.addEventListener('segan-me-screen', ensure);
   }
 
   /**
