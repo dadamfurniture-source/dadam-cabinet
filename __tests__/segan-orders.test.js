@@ -648,6 +648,7 @@ describe('수주 창 — 설치일 정하기 · 완료 보고로 옮기기 (2026
     });
     await open(O1);
     window.SeganPartnerProjects.reload = jest.fn(async () => true);
+    Object.defineProperty(form('report').elements.photos, 'files', { value: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })], configurable: true });
     await submit(form('report'));
     expect(note()).toBe('설치 완료 보고를 남겼습니다.');
     expect(window.SeganPartnerProjects.reload).toHaveBeenCalledTimes(1);
@@ -1041,7 +1042,7 @@ describe('상세 시트', () => {
     ]);
     expect(lines(part('pay'))).toEqual([
       '계약금 1,000,000원받기로 한 날 2026.11.02 · 받은 날 2026.11.02되돌리기삭제',
-      '중도금 2,000,000원받기로 한 날 2026.11.05 (밀림) · 받은 날 -받음삭제',
+      '중도금 2,000,000원받기로 한 날 2026.11.05 (밀림) · 받은 날 -날짜 바꾸기받음삭제',
     ]);
     expect(text(part('pay').querySelector('ul + .mk-note'))).toBe(
       '일정 합 3,000,000원 · 받은 돈 1,000,000원 · 남은 돈 2,000,000원 — 계약금액 5,000,000원 과 다릅니다'
@@ -1353,6 +1354,35 @@ describe('상세 — 수금 일정', () => {
     expect(note()).toBe('받음을 되돌렸습니다.');
   });
 
+  test('날짜 바꾸기 — 아직 안 받은 줄만, 지금 날이 채워진 칸 → PATCH { due_on, expect_unpaid } · 「그대로」면 접는다 (2026-12-08 대표님 — 잔금 줄 날짜)', async () => {
+    const pay = jest.fn(() => ok({ id: P2 }));
+    await load({ pay });
+    await open(O1);
+    expect(part('pay').querySelector(`[data-act="due-edit"][data-id="${P1}"]`)).toBeNull(); // 받은 줄은 없다
+    const dueForm = () => part('pay').querySelector('form[data-form="due"]');
+    part('pay').querySelector(`[data-act="due-edit"][data-id="${P2}"]`).click();
+    await flush();
+    expect(dueForm().elements.due_on.value).toBe('2026-11-05');
+    part('pay').querySelector('[data-act="due-no"]').click();
+    await flush();
+    expect(dueForm()).toBeNull();
+    part('pay').querySelector(`[data-act="due-edit"][data-id="${P2}"]`).click();
+    await flush();
+    dueForm().elements.due_on.value = '';
+    await submit(dueForm());
+    expect(err()).toBe('받기로 한 날을 넣어 주세요.');
+    expect(pay).not.toHaveBeenCalled();
+    dueForm().elements.due_on.value = '2026-12-10';
+    await submit(dueForm());
+    expect(pay).toHaveBeenCalledWith(
+      'PATCH',
+      { due_on: '2026-12-10', expect_unpaid: true },
+      WORK + '/orders/' + O1 + '/payments/' + P2
+    );
+    expect(note()).toBe('받기로 한 날을 바꿨습니다.');
+    expect(dueForm()).toBeNull();
+  });
+
   test('삭제 — 한 번 더 묻는다 (그만 · 삭제)', async () => {
     const pay = jest.fn(() => ok({ deleted: true }));
     await load({ pay });
@@ -1364,7 +1394,7 @@ describe('상세 — 수금 일정', () => {
     expect(pay).not.toHaveBeenCalled();
     row().querySelector('[data-act="del-no"]').click();
     await flush();
-    expect(text(row().querySelector('.rd-acts'))).toBe('받음삭제');
+    expect(text(row().querySelector('.rd-acts'))).toBe('날짜 바꾸기받음삭제');
     row().querySelector('[data-act="del"]').click();
     await flush();
     row().querySelector('[data-act="del-yes"]').click();
@@ -1930,12 +1960,20 @@ describe('상세 — 설치 · A/S 완료 보고', () => {
     expect(form('report').querySelector('[data-od="report-msg"]').hidden).toBe(true);
     expect(listReads(calls)).toBe(before);
 
-    // 사진 · 메모 없이도 남긴다
+    // 사진이 없으면 보내지 않는다 — 설치 완료(12-07 D4) · A/S 완료(12-08) 모두. 메모는 없어도 된다
+    const posts = () => reports.mock.calls.filter((c) => c[0] === 'POST').length;
+    const sentBefore = posts();
     attach([]);
+    form('report').elements.note.value = '메모만';
+    await submit(form('report'));
+    expect(posts()).toBe(sentBefore);
+    expect(err()).toBe('사진을 한 장 이상 붙여 주세요.');
+    attach([photoFile('c.jpg', 'image/jpeg')]);
+    form('report').elements.note.value = '';
     await submit(form('report'));
     expect(reports).toHaveBeenCalledWith(
       'POST',
-      { kind: 'install_done', note: null, photo_paths: [] },
+      { kind: 'install_done', note: null, photo_paths: ['reports/3.jpg'] },
       WORK + '/orders/' + O1 + '/reports'
     );
     expect(note()).toBe('설치 완료 보고를 남겼습니다.');

@@ -801,6 +801,27 @@ describe('대시보드 — #dash-이름 (하위 줄마다 칸, 아래에 그 메
     ]);
   });
 
+  test('프로젝트 관리 (고객) — 끝난 프로젝트(시공 완료 · 수주 완료)는 「설치」에 세지 않는다 (2026-12-08 6차 리허설 — 고객 겸 작업자 「설치 3」)', async () => {
+    await load({
+      url: '/segan/me.html#dash-project',
+      projects: ok([
+        projectOf(1, { stage: 'installed', order: { status: 'completed' } }),
+        projectOf(2, { stage: 'order', order: { status: 'completed' } }),
+        projectOf(3, { stage: 'installed' }),
+        projectOf(4, { stage: 'order', order: { status: 'delivered' } }),
+        projectOf(5, { stage: 'order', order: { status: 'in_production' } }),
+      ]),
+    });
+    expect(counts()).toEqual([
+      ['상담', '0'],
+      ['설계', '0'],
+      ['견적 · 계약', '0'],
+      ['제작', '1'],
+      ['설치', '1'],
+      ['A/S', '0'],
+    ]);
+  });
+
   test('프로젝트 관리 (고객) — 내 프로젝트 · 내 A/S 로 센다, 아래에 내 프로젝트', async () => {
     await load({ url: '/segan/me.html#dash-project', projects: ok([]) });
     expect(tiles()).toEqual([]);

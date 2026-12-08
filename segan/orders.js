@@ -32,7 +32,8 @@
                GET   /order-requests?state=pending { items[…] } — 대표가 아니면 빈 목록
                POST  /order-events/:id/decide     { decision: 'approved' | 'rejected' }
                POST  /orders/:id/payments         { stage, amount, due_on }
-               PATCH /orders/:id/payments/:pid    { paid_on: 'YYYY-MM-DD' | null }
+               PATCH /orders/:id/payments/:pid    { paid_on: 'YYYY-MM-DD' | null } · { due_on } 아직 안 받은 줄의 받기로 한 날 바꾸기
+                                                    (2026-12-08 대표님 — 저절로 만든 잔금 줄은 설치일이 기본, 따로 고칠 수 있게)
                DELETE /orders/:id/payments/:pid
                GET   /company/schedules?from&to   items 중 source 'payment' = 아직 안 받은 수금 일정 (대표 · 실장만 실린다)
                GET   /designs/:design_id/schedules  { items[{ id, type, status, scheduled_at, customer_confirmed_at?,
@@ -193,6 +194,8 @@
     payAdded: '수금 일정을 넣었습니다.',
     payPaid: '받은 것으로 적었습니다.',
     payUnpaid: '받음을 되돌렸습니다.',
+    payDueEdit: '날짜 바꾸기',
+    payDueSaved: '받기로 한 날을 바꿨습니다.',
     saving: '적는 중',
     payDeleted: '수금 일정을 지웠습니다.',
     infoTitle: '수주 정보',
@@ -216,6 +219,7 @@
     reportMissing: '완료 보고 칸이 아직 준비되지 않았습니다.',
     reportEmpty: '아직 보고가 없습니다.',
     reportMany: '사진은 ' + PHOTOS_MAX + '장까지입니다.',
+    reportNoPhoto: '사진을 한 장 이상 붙여 주세요.', // 설치 완료(12-07 D4) · A/S 완료(12-08) 모두
     reportUploading: '사진 올리는 중…',
     reportSending: '보내는 중…',
     reportPhotoFail: '사진을 올리지 못했습니다',
@@ -1403,11 +1407,24 @@
           ? '<button type="button" class="mk-btn" data-act="unpay" data-id="' +
               esc(p.id) +
               '">되돌리기</button>'
-          : '<button type="button" class="mk-btn mk-btn--solid" data-act="pay" data-id="' +
+          : '<button type="button" class="mk-btn" data-act="due-edit" data-id="' +
+              esc(p.id) +
+              '">' +
+              esc(TEXT.payDueEdit) +
+              '</button><button type="button" class="mk-btn mk-btn--solid" data-act="pay" data-id="' +
               esc(p.id) +
               '">받음</button>'
       ) +
-      '</div></li>'
+      '</div>' +
+      (!p.paid_on && O.due === p.id
+        ? '<form class="od-form" data-form="due" data-id="' +
+          esc(p.id) +
+          '" novalidate><label class="mk-input"><span>받기로 한 날</span><input type="date" name="due_on" value="' +
+          esc(DAY_RE.test(str(p.due_on)) ? p.due_on : '') +
+          '" /></label><div class="rd-acts"><button type="submit" class="mk-btn mk-btn--solid">바꾸기</button>' +
+          '<button type="button" class="mk-btn" data-act="due-no">그대로</button></div></form>'
+        : '') +
+      '</li>'
     );
   }
   function paysOf(d) {
@@ -1798,6 +1815,7 @@
       failed: false,
       to: '',
       del: '',
+      due: '', // 받기로 한 날을 고치는 수금 줄 id
       busy: false,
       painted: {},
     };
@@ -1910,6 +1928,11 @@
         }
         await reload(O, DEL_DONE[kind], kind !== 'pay');
       });
+    } else if (a === 'due-edit' || a === 'due-no') {
+      O.due = a === 'due-edit' ? id : '';
+      paintOne(O, 'pay');
+      var dueInput = a === 'due-edit' ? O.node.querySelector('form[data-form="due"] input[name="due_on"]') : null;
+      if (dueInput) dueInput.focus();
     } else if (a === 'pay' || a === 'unpay') {
       act(O, async function () {
         var body = { paid_on: a === 'pay' ? todayKst() : null };
@@ -2029,6 +2052,7 @@
     var input = form.elements.photos;
     var files = input && input.files ? Array.prototype.slice.call(input.files) : [];
     if (files.length > PHOTOS_MAX) return fail(TEXT.reportMany);
+    if (!files.length) return fail(TEXT.reportNoPhoto);
     var kind = val(form, 'kind');
     var memo = val(form, 'note');
     var msg = form.querySelector('[data-od="report-msg"]');
@@ -2128,6 +2152,21 @@
             : '상태를 ' + label + '(으)로 바꿨습니다.'
         );
       }, form.querySelector('button[type="submit"]')); // 4 ~ 6초 — 「적는 중」 (2026-12-07 6차 리허설)
+    } else if (kind === 'due') {
+      var pid = form.getAttribute('data-id') || '';
+      var day = String(form.elements.due_on.value || '');
+      if (!DAY_RE.test(day)) return fail(TEXT.payDue);
+      act(
+        O,
+        async function () {
+          var r = await call('PATCH', sub(O, 'payments', pid), { due_on: day, expect_unpaid: true });
+          if (J.open !== O) return;
+          if (!r.ok) return fail(errText(r));
+          O.due = '';
+          await reload(O, TEXT.payDueSaved);
+        },
+        form.querySelector('button[type="submit"]')
+      );
     } else if (kind === 'pay') {
       var amount = Number(form.elements.amount.value);
       var due = String(form.elements.due_on.value || '');
