@@ -698,6 +698,8 @@ test('(사) 제작도 3면도 — 간편 플래너 동결본도 합친 도어의
 // ── (아) 설치 지시서 「합친 도어」 칸 ─────────────────────────────
 
 const instOf = (r, opts) => { const s = snapshotOf(r); return renderInstallationOrder({ ...docOf(s, opts), doc_type: 'installation_order' }, s, { toolbar: false }); };
+/** 경첩 행 비고에 엔진이 남긴 확인 글이 있으면 설치 지시서 줄 끝에도 붙는다 (못 피한 자리를 설치 기사도 본다) */
+const restOf = (h) => (typeof h.note === 'string' && h.note.endsWith(DOOR_MERGE_CHECK) ? ` · ${DOOR_MERGE_CHECK}` : '');
 const GUIDE = '단을 쌓아 고정한 뒤 도어를 답니다. 도어가 덮는 위 단에는 도어를 따로 달지 않습니다.';
 /** 설치 지시서의 「합친 도어」 칸 줄들 (제목 다음 ~ 안내 글 앞) */
 function mergedLinesOf(html) {
@@ -710,12 +712,12 @@ function mergedLinesOf(html) {
 }
 
 for (const [name, merge, no, tiers] of [['아래 + 가운데', [0, 1], 1, 2], ['가운데 + 위', [1, 2], 2, 2], ['셋 다', [0, 2], 1, 3]]) {
-  test(`(아) 설치 지시서 · 합친 도어 (${name}) — 「합친 도어」 칸: 모듈 · 도어 치수 · 덮는 단 수 · 경첩 위아래 치수 + 안내 한 줄 (확인 글이 있든 없든 같다)`, () => {
+  test(`(아) 설치 지시서 · 합친 도어 (${name}) — 「합친 도어」 칸: 모듈 · 도어 치수 · 덮는 단 수 · 경첩 위아래 치수(+ 엔진이 남긴 확인 · 겹침 글이 있으면 뒤에) + 안내 한 줄`, () => {
     for (const make of [withCheck, noCheck]) {
       const r = make(tall(merge));
       const door = doorRowsOf(r).find((m) => mergedDoorTiersOf(m) !== null);
       const [hinge] = r.hardware.filter((h) => carrierHinge(r, h));
-      const tail = `도어 ${door.w}×${door.h.toLocaleString('ko-KR')} × 1장 (${tiers}단을 한 장으로 덮음) · 경첩 ${hinge.spec} × ${hinge.qty}개 — ${endsTextOf(hinge.boring, door.h)}`;
+      const tail = `도어 ${door.w}×${door.h.toLocaleString('ko-KR')} × 1장 (${tiers}단을 한 장으로 덮음) · 경첩 ${hinge.spec} × ${hinge.qty}개 — ${endsTextOf(hinge.boring, door.h)}${restOf(hinge)}`;
       // 앱 설계 길 — 설치 모듈 명세의 번호 · 이름
       for (const layout2 of [false, true]) {
         const html = instOf(r, { layout2 });
@@ -737,7 +739,7 @@ test('(아) 설치 지시서 — 양문 합친 도어는 도어 2장 · 경첩 �
   const [hinge] = r.hardware.filter((h) => carrierHinge(r, h));
   assert.equal(door.qty, 2);
   assert.equal(hinge.qty, hinge.boring.length * 2);
-  assert.deepEqual(mergedLinesOf(instOf(r, { layout2: true })), [`1 키큰장 — 도어 ${door.w}×${door.h.toLocaleString('ko-KR')} × 2장 (2단을 한 장으로 덮음) · 경첩 ${hinge.spec} × ${hinge.qty}개 — ${endsTextOf(hinge.boring, door.h)}`]);
+  assert.deepEqual(mergedLinesOf(instOf(r, { layout2: true })), [`1 키큰장 — 도어 ${door.w}×${door.h.toLocaleString('ko-KR')} × 2장 (2단을 한 장으로 덮음) · 경첩 ${hinge.spec} × ${hinge.qty}개 — ${endsTextOf(hinge.boring, door.h)}${restOf(hinge)}`]);
 });
 
 test('(아) 설치 지시서 — 합친 도어가 없는 설계(값 없음 · 나눈 도어 · 엔진이 안 합친 구간)는 칸째 없다. 옛 동결본(경첩 확인 글만 있는 행)은 단 수 없이 적는다', () => {

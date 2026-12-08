@@ -167,7 +167,7 @@ export function mergedDoorBlock(snapshot) {
   if (!list.length) return '';
   const lines = list.map(({ label, door, tiers, hinges }) => [
     `${esc(label)} — 도어 ${num(door.w)}×${num(door.h)} × ${num(door.qty)}장${tiers ? ` (${num(tiers)}단을 한 장으로 덮음)` : ''}`,
-    ...hinges.map(({ row, at }) => `경첩 ${row.spec ? `${esc(row.spec)} × ` : ''}${num(row.qty)}${esc(unitNameOf(row.unit))}${at ? ` — ${esc(hingeEndsText(at.ends, num))}` : ''}`),
+    ...hinges.map(({ row, at }) => `경첩 ${row.spec ? `${esc(row.spec)} × ` : ''}${num(row.qty)}${esc(unitNameOf(row.unit))}${at ? ` — ${esc(hingeEndsText(at.ends, num))}${at.rest ? ` · ${esc(at.rest)}` : ''}` : ''}`),
   ].join(' · '));
   return `
   <h2>합친 도어</h2>
