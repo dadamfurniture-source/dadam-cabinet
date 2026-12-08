@@ -487,6 +487,28 @@ async function companyNameOf(env, id) {
   return (c && typeof c.name === 'string' && c.name.trim()) || null;
 }
 
+/**
+ * 처리한 팩토리가 그 팩토리 쪽 프로젝트로 받은 제작 의뢰 id — 없으면 null.
+ * 보고 줄의 의뢰 · 쓴 팩토리 칸은 둘 다 적거나 둘 다 비운다 (DB 0097 order_reports_factory_check)
+ */
+async function handlerRequestOf(env, row) {
+  if (!row.handler_company_id || !row.handler_project_id) return null;
+  try {
+    const hits = await selectMany(env, 'production_requests', {
+      company_id: `eq.${row.company_id}`,
+      factory_company_id: `eq.${row.handler_company_id}`,
+      factory_project_id: `eq.${row.handler_project_id}`,
+      select: 'id',
+      order: 'created_at.desc',
+      limit: '1',
+    });
+    return (hits && hits[0] && hits[0].id) || null;
+  } catch (e) {
+    if (isMissingRelation(e)) return null;
+    throw e;
+  }
+}
+
 function reportRequired() {
   const e = new ValidationError('A/S 완료 보고(메모나 사진)를 적어 주세요', { field: 'note' });
   e.code = 'report_required';
@@ -537,12 +559,15 @@ export async function finishAsRequest(env, { user, params, body, ctx }) {
     const order = await reportOrderOf(env, row);
     const r = asReportOf(body, order);
     const base = { company_id: order.company_id, order_id: order.id, kind: 'as_done', note: r.note, photos: r.photos, reported_by: user.id };
+    // 쓴 팩토리 표시 — 그 팩토리가 받은 제작 의뢰와 함께 적는다 (두 칸은 짝이다). 의뢰를 못 찾으면 표시 없이
+    const requestId = await handlerRequestOf(env, row);
+    const mark = requestId ? { production_request_id: requestId, factory_company_id: row.handler_company_id } : null;
     let rep;
     try {
-      rep = await insertOne(env, 'order_reports', row.handler_company_id ? { ...base, factory_company_id: row.handler_company_id } : base);
+      rep = await insertOne(env, 'order_reports', mark ? { ...base, ...mark } : base);
     } catch (e) {
       // 쓴 팩토리 칸(DB 0097) 전이면 표시 없이
-      if (!(row.handler_company_id && isMissingRelation(e))) throw e;
+      if (!(mark && isMissingRelation(e))) throw e;
       rep = await insertOne(env, 'order_reports', base);
     }
     reportId = rep.id;
