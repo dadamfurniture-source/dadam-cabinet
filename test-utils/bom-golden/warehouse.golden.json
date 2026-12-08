@@ -1359,8 +1359,18 @@
       "item": "목찬넬",
       "manufacturer": "-",
       "spec": "-",
-      "qty": 10,
+      "qty": 6,
       "unit": "EA",
+      "itemLabel": "창고장"
+    },
+    {
+      "category": "손잡이",
+      "item": "푸쉬",
+      "manufacturer": "-",
+      "spec": "-",
+      "qty": 4,
+      "unit": "EA",
+      "note": "키큰장 찬넬 없는 도어 — 푸쉬로 연다",
       "itemLabel": "창고장"
     },
     {

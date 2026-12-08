@@ -146,8 +146,9 @@ describe('키큰장 단별 경첩 수 — 경첩은 자재 행이 낸 도어 높
     const hw = new HardwareExtractor().extract({ appVersion: 't', items: [fridge] }).hardware;
     const hinge = hw.find((h) => h.category === '경첩');
     expect(hinge.spec).toBe('4구');
-    expect(hinge.note).toBe('키큰장 (보링: 110, 770, 1540, 2200)');
-    expect(hinge.boring).toEqual([110, 770, 1540, 2200]);
+    // 2026-12-08 대표님: 4구 안쪽 경첩 위아래 같은 치수 A 700 (예전 H/3 · 2H/3 = 770 · 1540)
+    expect(hinge.note).toBe('키큰장 (보링: 110, 700, 1610, 2200)');
+    expect(hinge.boring).toEqual([110, 700, 1610, 2200]);
   });
 
   test('경첩 수 문턱 — ≤900 2구 · 901~1600 3구 · 1601+ 4구 (bom-protocol.md §4-1)', () => {

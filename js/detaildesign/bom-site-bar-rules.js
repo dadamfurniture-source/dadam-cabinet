@@ -50,6 +50,9 @@
     ]),
   });
 
+  /** C찬넬 막대 (2026-12-08) — 철물 행. 막대 길이 · 톱날은 목찬넬 막대와 같다 (cChannelBarsOf). C찬넬 막대 길이 = 2026-12-08 목찬넬과 같게 (2420 — 원장 2440 − 여백) */
+  const C_CHANNEL_BAR = Object.freeze({ CATEGORY: 'C찬넬', NOTE: '알루미늄 프로파일 · 길이는 현장 재단 · 막대 길이 = 목찬넬 막대 (C찬넬 막대 길이 = 2026-12-08 목찬넬과 같게)' });
+
   const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
   const isMdf18 = (r) => String(r.material || '') === 'MDF' && num(r.thickness != null ? r.thickness : r.t) === 18;
 
@@ -162,5 +165,57 @@
     return { rows: result, pieces, bars };
   }
 
-  return { SITE_BAR_RULES, kindOfRow, packBars, siteBarsOf };
+  /**
+   * C찬넬 막대 — 2026-12-08 대표님 「C찬넬도 같은 규칙 사용」 (extractors.js BOM_C_CHANNEL · extractCChannelPieces).
+   *   엔진 철물 행의 C찬넬 조각(분류 'C찬넬', 행 cChannel.len)을 목찬넬 막대와 **같은 셈**(packBars — 큰 것부터 채우기 · 톱날 kerf)으로 막대에 채워
+   *   「C찬넬 막대 N개」 철물 행으로 바꾼다. 종류(C찬넬 · C찬넬(중간))마다 한 행. 그 밖의 철물 행은 그대로.
+   *   막대 길이 = 목찬넬 막대와 같은 값 (opts.barLen — 부르는 쪽이 siteBarsOf 에 주는 값, 없으면 LEN 2440) — **C찬넬 막대 길이 = 2026-12-08 목찬넬과 같게**.
+   *   알루미늄 프로파일이라 판재 재단 배치에 들지 않는다 (철물 행이다).
+   * @param {Array} hardware  엔진 철물 행
+   * @param {{barLen?:number, kerf?:number}} [opts]
+   * @returns {{rows:Array, pieces:Array, bars:Array}}  rows = 조각 행을 막대 행으로 바꾼 철물 행, pieces = 원래 조각 행, bars = 막대 행
+   */
+  function cChannelBarsOf(hardware, opts) {
+    const o = opts || {};
+    const kerf = o.kerf != null ? Number(o.kerf) : SITE_BAR_RULES.KERF;
+    const barLen = Number(o.barLen) > 0 ? Math.round(Number(o.barLen)) : SITE_BAR_RULES.LEN;
+    const groups = new Map();
+    const pieces = [];
+    const out = [];
+    (hardware || []).forEach((h) => {
+      if (!h || h.category !== C_CHANNEL_BAR.CATEGORY || !h.cChannel || !(num(h.cChannel.len) > 0)) { out.push(h); return; }
+      pieces.push(h);
+      const key = String(h.item || '');
+      if (!groups.has(key)) {
+        const grp = { first: h, list: [] };
+        groups.set(key, grp);
+        out.push(grp);
+      }
+      const len = num(h.cChannel.len);
+      for (let i = 0; i < Math.max(0, Math.round(num(h.qty))); i++) groups.get(key).list.push({ len, module: h.module || '', moduleKey: h.moduleKey || '' });
+    });
+    const bars = [];
+    const rows = out.map((x) => {
+      if (!x || !x.list) return x;
+      const pk = packBars(x.list.map((p) => p.len), barLen, kerf);
+      const total = x.list.reduce((a, p) => a + p.len, 0);
+      const row = {
+        category: C_CHANNEL_BAR.CATEGORY,
+        item: `${x.first.item} 막대`,
+        manufacturer: x.first.manufacturer || '-',
+        spec: `${barLen}mm`,
+        qty: pk.bars.length + pk.over.length,
+        unit: 'EA',
+        note: [`조각 ${x.list.length}개 · 길이 합 ${Math.round(total)}`, C_CHANNEL_BAR.NOTE,
+          pk.over.length ? `[확인 필요] ${barLen} 보다 긴 조각 ${pk.over.join(' · ')}` : ''].filter(Boolean).join(' · '),
+        siteBar: { kind: 'c-channel', barLen, kerf, pieces: x.list, layout: pk.bars, over: pk.over },
+      };
+      if (x.first.itemLabel) row.itemLabel = x.first.itemLabel;
+      bars.push(row);
+      return row;
+    });
+    return { rows, pieces, bars };
+  }
+
+  return { SITE_BAR_RULES, C_CHANNEL_BAR, kindOfRow, packBars, siteBarsOf, cChannelBarsOf };
 });

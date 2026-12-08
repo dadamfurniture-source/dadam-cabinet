@@ -32,7 +32,7 @@ function bomOf(payload, specs, item) {
   const mat = new MaterialExtractor().extract({ items: [it] });
   const hardware = new HardwareExtractor().extract({ items: [it] }).hardware;
   const spec = Asm.of({ items: [it] }, { materials: mat.materials, hardware });
-  return { conv, materials: mat.materials, notices: mat.notices, hardware, spec };
+  return { conv, item: it, materials: mat.materials, notices: mat.notices, hardware, spec };
 }
 const noticesOf = (r, code) => r.notices.filter((n) => n.code === code);
 const asmModules = (r) => r.spec.items.flatMap((it) => it.modules);
@@ -136,17 +136,20 @@ describe('(나) 세 조합 — 합친 도어 한 장', () => {
       if (i !== carrier) { expect(rows).toEqual([]); return; }
       expect(rows).toHaveLength(1);
       expect([rows[0].spec, rows[0].qty]).toEqual([`${hinges}구`, hinges]);
-      expect(rows[0].boring).toEqual(new X.HardwareExtractor().boringFor(H, hinges));   // 위치는 기존 보링 셈 그대로
-      expect(rows[0].note).toContain(X.BOM_DOOR_MERGE_CHECK);
+      // 2026-12-08 대표님: 위치는 경첩 자리 규칙 (위아래 같은 치수 A 700 · 단 이음을 피한다) — 세 조합 모두 단 이음과 겹치지 않아 판 없는 자리 그대로,
+      //   「단 이음 자리 경첩 확인」은 못 피했을 때만 (bom-dec08-handle-hinge-channel.test.js)
+      expect(rows[0].boring).toEqual(new X.HardwareExtractor().boringFor(H, hinges));
+      expect(rows[0].note).not.toContain(X.BOM_DOOR_MERGE_CHECK);
     });
     // 알림 — 합친 도어를 낸 단에서 한 줄
     const says = noticesOf(r, 'door-merge-hinge');
     expect(says).toHaveLength(1);
-    expect(says[0].message).toContain('합친 도어 — 단 이음 자리 경첩 확인');
+    expect(says[0].message).toContain(`합친 도어 — 경첩 ${hinges} (`);   // 2026-12-08 — 경첩 자리를 알린다
+    expect(says[0].message).not.toContain(X.BOM_DOOR_MERGE_CHECK);
     expect(says[0].message).toContain(`도어 H ${H}`);
     expect(noticesOf(r, 'door-merge-off')).toEqual([]);
-    // 손잡이 수 = 도어 장수
-    expect(r.hardware.find((h) => h.category === '손잡이').qty).toBe(doorRows(r).reduce((a, m) => a + m.qty, 0));
+    // 손잡이 수 = 도어 장수 (2026-12-08 — 찬넬 줄 + 푸쉬 줄의 합, bom-dec08-handle-hinge-channel.test.js)
+    expect(r.hardware.filter((h) => h.category === '손잡이').reduce((a, h) => a + h.qty, 0)).toBe(doorRows(r).reduce((a, m) => a + m.qty, 0));
     // 몸통 W · H 는 그대로 — 도어 · 목찬넬 말고는 행 치수가 같다
     TIERS.forEach((t, i) => expect(sizesOf(rowsOfTier(r, i), /^도어$|목찬넬/)).toEqual(sizesOf(rowsOfTier(base, i), /^도어$|목찬넬/)));
   });
@@ -351,11 +354,15 @@ describe('(라) 붙박이장 나눈 도어 — 몸통마다 한 장씩, 간격 4
     const rest = (x) => x.materials.filter((m) => m.part !== '도어').map((m) => [m.moduleKey, m.part, m.w, m.h, m.qty, m.note]);
     expect(rest(r)).toEqual(rest(whole));
     // 경첩 — 도어 높이마다 한 행 (기존 규칙), doorSeq 0 아래 · 1 위
+    //   2026-12-08 대표님: 자리는 경첩 자리 규칙 — 그 도어 뒤 선반 · 칸막이를 피한다 (판 = 통 배치, bomWardrobePanelsOf)
     const hinges = r.hardware.filter((h) => h.category === '경첩');
     const HX = new X.HardwareExtractor();
+    const wp = X.bomWardrobePanelsOf(r.item, r.conv.modules[0]);
+    const tops = [wp.lowerH - 2, wp.bodyH + wp.extra];
     expect(hinges.map((h) => [h.doorSeq, h.qty, h.boring])).toEqual(rows.map((m, seq) => {
       const n = HX.getHingeCount(m.h);
-      return [seq, n * 2, HX.boringFor(m.h, n)];
+      const panels = wp.body.map((p) => ({ p0: tops[seq] - p.y1, p1: tops[seq] - p.y0, what: p.what }));
+      return [seq, n * 2, X.bomHingeBoringOf(m.h, n, panels).boring];
     }));
     // 푸쉬 — 도어당 1
     expect(r.hardware.find((h) => h.category === '손잡이').qty).toBe(4);
