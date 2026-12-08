@@ -258,7 +258,7 @@
   function headerHTML(current) {
     return (
       '<header class="sg-header">' +
-      '<a class="sg-brand" href="./"><img src="icons/wordmark.svg?v=2026120818" alt="SEGAN" width="477" height="75" /></a>' +
+      '<a class="sg-brand" href="./"><img src="icons/wordmark.svg?v=2026120819" alt="SEGAN" width="477" height="75" /></a>' +
       '<nav class="sg-nav" aria-label="주 메뉴">' +
       links(current, 'pc') +
       '</nav>' +
@@ -545,6 +545,8 @@
             if (k && (k.indexOf(ASSISTANT_MEMO) === 0 || k.indexOf(GUIDE_MEMO) === 0))
               window.sessionStorage.removeItem(k);
           }
+          // 마이페이지가 적어 둔 지난번 메뉴 줄 · 수 — 다음 사람에게 보이지 않게 (segan/me.js HUB_KEY)
+          window.localStorage.removeItem('segan.me.hub.v1');
         } catch {
           /* noop */
         }

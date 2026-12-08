@@ -438,18 +438,41 @@ describe('전환 — 옛 주소는 앱으로', () => {
 
 describe('segan/shell.css — v5 토큰과 같은 값', () => {
   test('같은 이름의 토큰은 css/dadam-v5.css 와 값이 같다', () => {
+    // 처음 적은 값(:root)만 견준다 — 폰 · 태블릿의 기기 글꼴은 아래 시험이 따로 본다
     const tokens = (css) =>
       Object.fromEntries(
-        [...css.matchAll(/(--v5-[\w-]+)\s*:\s*([^;]+);/g)].map((m) => [
-          m[1],
-          m[2].trim().toLowerCase(),
-        ])
+        [...css.matchAll(/(--v5-[\w-]+)\s*:\s*([^;]+);/g)]
+          .map((m) => [m[1], m[2].trim().toLowerCase()])
+          .reverse()
       );
     const app = tokens(read('segan/shell.css'));
     const v5 = tokens(read('css/dadam-v5.css'));
     expect(Object.keys(app).length).toBeGreaterThan(5);
     for (const [name, value] of Object.entries(app))
       expect({ name, value }).toEqual({ name, value: v5[name] });
+  });
+
+  test('폰 · 태블릿은 기기 글꼴 — 한글 웹폰트는 마우스 기기에서만 읽는다 (2026-12-08 대표님)', () => {
+    const MEDIA = '(hover: hover) and (pointer: fine)';
+    const css = read('segan/shell.css');
+    const block = css.match(/@media not all and \(hover: hover\) and \(pointer: fine\) \{\s*:root \{\s*--v5-sans:([^;]+);/);
+    expect(block).not.toBeNull();
+    expect(block[1]).toContain('-apple-system');
+    expect(block[1]).not.toContain('Noto Sans KR');
+    const pages = fs.readdirSync(path.join(ROOT, 'segan')).filter((f) => f.endsWith('.html'));
+    let linked = 0;
+    for (const f of pages) {
+      const html = read('segan/' + f);
+      const links = html.match(/<link[^>]+fonts\.googleapis\.com\/css2[^>]*>/g) || [];
+      for (const l of links) {
+        if (!l.includes('Noto+Sans+KR')) continue;
+        linked++;
+        expect({ f, gated: l.includes('media="' + MEDIA + '"') }).toEqual({ f, gated: true });
+        // 영문 표제 글꼴은 한글 폰트 링크에 묶지 않는다 — 폰에서도 읽어야 한다
+        expect({ f, mixed: l.includes('Cormorant') }).toEqual({ f, mixed: false });
+      }
+    }
+    expect(linked).toBeGreaterThan(20);
   });
 
   test('유리는 토큰으로만 — 위 막대 · 아래 탭, 못 쓰는 곳은 불투명', () => {

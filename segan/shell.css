@@ -54,6 +54,14 @@
   --cal-sales: #2f6fb0;
 }
 
+/* 폰 · 태블릿 — 기기 글꼴 (2026-12-08 대표님 「기기 기본 글꼴로」). 한글 웹폰트를 기다리지 않아 들어올 때 글자 모양이
+   한 번 바뀌지 않는다. PC(마우스)는 Noto Sans KR 그대로 — 쪽마다 폰트 링크의 media 조건과 정반대다 */
+@media not all and (hover: hover) and (pointer: fine) {
+  :root {
+    --v5-sans: -apple-system, BlinkMacSystemFont, system-ui, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  }
+}
+
 *,
 *::before,
 *::after {
