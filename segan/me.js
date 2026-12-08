@@ -1055,6 +1055,9 @@
         return v.factory
           ? { title: title, section: 'partner', parts: ['siteAs', 'as'], label: 'asTitle' }
           : { title: title, soon: TEXT.managerAs };
+      // 생산 = 의뢰함 + 우리 생산 단계 프로젝트 (2026-12-08 대표님 「생산메뉴에 프로젝트가 없음」 — 의뢰함은 남이 보낸 것만이라
+      //   계약금 받고 생산을 시작한 우리 프로젝트가 안 보였다). 목록이 의뢰함 위다 (segan/shell.css p-make)
+      if (stage === 'make') return { title: title, section: 'partner', parts: tools.concat(['partnerProjects']), stage: stage };
       if (tools.some(shown)) return { title: title, section: 'partner', parts: tools };
       // 도구가 없는 단계(실측 · 설계)와 도구를 못 읽은 때 — 그 단계로 고른 프로젝트 목록
       return { title: title, section: 'partner', parts: ['partnerProjects'], stage: stage };

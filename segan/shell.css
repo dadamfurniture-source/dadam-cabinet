@@ -2889,6 +2889,22 @@ button.sm-num[aria-pressed='true'] {
   margin-top: 20px;
 }
 
+/* 생산 화면 — 우리 생산 단계 프로젝트를 제작 의뢰함 위에 (2026-12-08 대표님 「생산메뉴에 프로젝트가 없음」).
+   칸 차례(me.html)는 다른 화면이 쓰므로 그대로 두고 이 화면에서만 앞으로 */
+.me-main[data-me-screen='p-make'] #partner:not(.me-off):not([hidden]) {
+  display: flex;
+  flex-direction: column;
+}
+
+.me-main[data-me-screen='p-make'] #partner > #mePartnerTitle,
+.me-main[data-me-screen='p-make'] #partner > #mePartner {
+  order: -2;
+}
+
+.me-main[data-me-screen='p-make'] #partner > #partnerProjects {
+  order: -1;
+}
+
 .me-pt-sub {
   margin: 0 0 6px;
   font-size: 12px;

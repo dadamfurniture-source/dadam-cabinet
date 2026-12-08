@@ -924,7 +924,8 @@ describe('하위 화면 — 주소 #이름', () => {
     ['#partner-consults', 'partner-consults', ['partner-consults'], '상담', '상담'],
     ['#partner-projects', 'partner-projects', ['partnerProjects'], '프로젝트', null],
     ['#as', 'as', ['as'], 'A/S함', 'A/S'],
-    // 단계 화면은 그 단계의 도구만 — 프로젝트 목록은 프로젝트 관리 한 곳에 (2026-11-23 대표님 「반복 목록 뺌」)
+    // 단계 화면은 그 단계의 도구만 — 프로젝트 목록은 프로젝트 관리 한 곳에 (2026-11-23 대표님 「반복 목록 뺌」).
+    //   생산만 예외 — 의뢰함 + 생산 단계 프로젝트 (2026-12-08, 아래 시험)
     ['#p-consult', 'p-consult', ['partner-consults'], '상담', '상담'],
     ['#p-design', 'p-design', ['partnerProjects'], '설계', '설계'],
     ['#p-make', 'p-make', ['partnerProjects'], '제작', '생산'],
@@ -944,6 +945,20 @@ describe('하위 화면 — 주소 #이름', () => {
       expect(document.title).toBe(title + ' · 마이페이지 · SEGAN');
     }
   );
+
+  test('생산 화면 — 제작 의뢰함이 있어도 우리 생산 단계 프로젝트 목록을 같이 보인다 (2026-12-08 대표님 「생산메뉴에 프로젝트가 없음」)', async () => {
+    await load({ partner: member({ plan: 'expert' }) });
+    // 의뢰함 모듈이 칸을 연 모습 (segan/factory-requests.js 가 읽은 뒤 hidden 을 푼다)
+    $('factory-requests').hidden = false;
+    window.history.replaceState(null, '', '/segan/me.html#p-make');
+    window.dispatchEvent(new window.HashChangeEvent('hashchange'));
+    await flush();
+    expect(screen()).toBe('p-make');
+    expect(partnerParts()).toEqual(['factory-requests', 'partnerProjects']);
+    const on = [...$('partnerProjects').querySelectorAll('.pj-chip[aria-pressed="true"]')].map((b) => b.getAttribute('data-stage'));
+    expect(on).toEqual(['make']);
+    expect($('main').getAttribute('data-me-screen')).toBe('p-make'); // shell.css 가 이 화면에서만 목록을 의뢰함 위로 올린다
+  });
 
   test('설계 화면 — 도구가 없는 단계는 프로젝트 목록을 그 단계로 고른다 (머리글은 「프로젝트」, 보기 고르기에 「설계」가 켜진다)', async () => {
     await load({ url: '/segan/me.html#p-design', partner: member({ plan: 'expert' }) });
