@@ -1,0 +1,272 @@
+{
+  "title": "0102 우리 집 · 공간 — 연출컷 공간 맵 (scripts/rls-probe.mjs --migration database/migrations/0102_houses.sql --probe database/probes/0102-houses.json)",
+  "ids": [
+    "house_a",
+    "house_b",
+    "house_full",
+    "house_d",
+    "room_a",
+    "room_a2",
+    "room_b",
+    "room_gone",
+    "room_pick",
+    "room_d",
+    "gen_a",
+    "gen_b",
+    "gen_pick",
+    "gen_room",
+    "gen_gone"
+  ],
+  "users": [
+    "user_a",
+    "user_b",
+    "user_c",
+    "user_full",
+    "user_d"
+  ],
+  "setup": [
+    "INSERT INTO public.houses (id, user_id) VALUES ({{house_a}}, {{user_a}}), ({{house_b}}, {{user_b}}), ({{house_full}}, {{user_full}}), ({{house_d}}, {{user_d}})",
+    "INSERT INTO public.house_rooms (id, house_id, kind, name, position) VALUES ({{room_a}}, {{house_a}}, 'kitchen', '주방', 0), ({{room_a2}}, {{house_a}}, 'entrance', '현관', 1), ({{room_b}}, {{house_b}}, 'kitchen', '주방', 0), ({{room_gone}}, {{house_a}}, 'study', '서재', 3), ({{room_pick}}, {{house_a}}, 'dressroom', '드레스룸', 4), ({{room_d}}, {{house_d}}, 'kitchen', '주방', 0)",
+    "INSERT INTO public.house_rooms (house_id, kind, name, position) SELECT {{house_full}}, 'other', '공간 ' || g, g - 1 FROM generate_series(1, 10) g",
+    "INSERT INTO public.generations (id, user_id, status, category) VALUES ({{gen_a}}, {{user_a}}, 'done', 'sink'), ({{gen_b}}, {{user_b}}, 'done', 'sink'), ({{gen_pick}}, {{user_a}}, 'done', 'wardrobe')",
+    "INSERT INTO public.generations (id, user_id, status, category, house_room_id) VALUES ({{gen_room}}, {{user_a}}, 'done', 'sink', {{room_a}}), ({{gen_gone}}, {{user_a}}, 'done', 'study', {{room_gone}})",
+    "UPDATE public.house_rooms SET pick_generation_id = {{gen_pick}}, pick_index = 0 WHERE id = {{room_pick}}",
+    "DELETE FROM public.house_rooms WHERE id = {{room_gone}}",
+    "DELETE FROM public.generations WHERE id = {{gen_pick}}",
+    "DELETE FROM auth.users WHERE id = {{user_d}}"
+  ],
+  "roles": {
+    "owner_a": {
+      "role": "authenticated",
+      "user": "user_a"
+    },
+    "owner_b": {
+      "role": "authenticated",
+      "user": "user_b"
+    },
+    "owner_c": {
+      "role": "authenticated",
+      "user": "user_c"
+    },
+    "anon": {
+      "role": "anon"
+    },
+    "service_role": {
+      "role": "service_role"
+    }
+  },
+  "checks": [
+    {
+      "name": "집 — 본인 것만 보인다",
+      "sql": "select count(*)::text from public.houses where id in ({{house_a}}, {{house_b}})",
+      "expect": {
+        "owner_a": "1",
+        "owner_b": "1",
+        "anon": "deny",
+        "service_role": "2",
+        "owner_c": "0"
+      }
+    },
+    {
+      "name": "공간 — 본인 집 것만 보인다",
+      "sql": "select count(*)::text from public.house_rooms where id in ({{room_a}}, {{room_b}})",
+      "expect": {
+        "owner_a": "1",
+        "owner_b": "1",
+        "anon": "deny",
+        "service_role": "2",
+        "owner_c": "0"
+      }
+    },
+    {
+      "name": "집 넣기 — 남의 user_id 로는 못 넣는다",
+      "sql": "insert into public.houses (user_id, name) values ({{user_b}}, '남의 집')",
+      "expect": {
+        "owner_a": "deny"
+      },
+      "roles": [
+        "owner_a"
+      ]
+    },
+    {
+      "name": "집 넣기 — 계정마다 하나 (이미 있으면 막힌다)",
+      "sql": "insert into public.houses (user_id, name) values ({{user_a}}, '두 번째 집')",
+      "expect": {
+        "owner_a": "err:23505"
+      },
+      "roles": [
+        "owner_a"
+      ]
+    },
+    {
+      "name": "집 넣기 — 집이 없는 계정은 넣을 수 있다",
+      "sql": "insert into public.houses (user_id) values ({{user_c}})",
+      "expect": {
+        "owner_c": "ok"
+      },
+      "roles": [
+        "owner_c"
+      ]
+    },
+    {
+      "name": "집 이름 고치기 — 본인 것만",
+      "sql": "update public.houses set name = '새 이름' where id in ({{house_a}}, {{house_b}})",
+      "expect": {
+        "owner_a": "rows:1",
+        "owner_b": "rows:1"
+      },
+      "roles": [
+        "owner_a",
+        "owner_b"
+      ]
+    },
+    {
+      "name": "집 주인 바꾸기 — 칸 권한이 없다",
+      "sql": "update public.houses set user_id = {{user_b}} where id = {{house_a}}",
+      "expect": {
+        "owner_a": "deny"
+      },
+      "roles": [
+        "owner_a"
+      ]
+    },
+    {
+      "name": "공간 넣기 — 본인 집에",
+      "sql": "insert into public.house_rooms (house_id, kind, name, position) values ({{house_a}}, 'kids', '아이방', 2)",
+      "expect": {
+        "owner_a": "ok",
+        "owner_b": "deny"
+      },
+      "roles": [
+        "owner_a",
+        "owner_b"
+      ]
+    },
+    {
+      "name": "공간 넣기 — 모르는 종류는 막힌다",
+      "sql": "insert into public.house_rooms (house_id, kind, name, position) values ({{house_a}}, 'garage', '차고', 2)",
+      "expect": {
+        "owner_a": "err:23514"
+      },
+      "roles": [
+        "owner_a"
+      ]
+    },
+    {
+      "name": "공간 넣기 — 이름 21자는 막힌다",
+      "sql": "insert into public.house_rooms (house_id, kind, name, position) values ({{house_a}}, 'kids', repeat('가', 21), 2)",
+      "expect": {
+        "owner_a": "err:23514"
+      },
+      "roles": [
+        "owner_a"
+      ]
+    },
+    {
+      "name": "공간 넣기 — 열한 번째는 막힌다 (집 full 에 10개)",
+      "sql": "insert into public.house_rooms (house_id, kind, name, position) values ({{house_full}}, 'other', '열한째', 9)",
+      "expect": {
+        "service_role": "err:23514"
+      },
+      "roles": [
+        "service_role"
+      ]
+    },
+    {
+      "name": "공간 이름 · 대표 그림 — 본인 연출컷으로 고치기",
+      "sql": "update public.house_rooms set name = '우리 주방', pick_generation_id = {{gen_a}}, pick_index = 1 where id = {{room_a}}",
+      "expect": {
+        "owner_a": "rows:1",
+        "owner_b": "rows:0"
+      },
+      "roles": [
+        "owner_a",
+        "owner_b"
+      ]
+    },
+    {
+      "name": "대표 그림 — 남의 연출컷은 못 고른다",
+      "sql": "update public.house_rooms set pick_generation_id = {{gen_b}} where id = {{room_a}}",
+      "expect": {
+        "owner_a": "deny"
+      },
+      "roles": [
+        "owner_a"
+      ]
+    },
+    {
+      "name": "공간 옮기기 — 다른 집으로는 칸 권한이 없다",
+      "sql": "update public.house_rooms set house_id = {{house_b}} where id = {{room_a}}",
+      "expect": {
+        "owner_a": "deny"
+      },
+      "roles": [
+        "owner_a"
+      ]
+    },
+    {
+      "name": "공간 지우기 — 본인 것만",
+      "sql": "delete from public.house_rooms where id in ({{room_a}}, {{room_b}})",
+      "expect": {
+        "owner_a": "rows:1",
+        "owner_b": "rows:1",
+        "anon": "deny"
+      },
+      "roles": [
+        "owner_a",
+        "owner_b",
+        "anon"
+      ]
+    },
+    {
+      "name": "연출컷의 공간 칸 — 본인 연출컷에서 읽힌다",
+      "sql": "select (house_room_id = {{room_a}})::text from public.generations where id = {{gen_room}}",
+      "expect": {
+        "owner_a": "true"
+      },
+      "roles": [
+        "owner_a"
+      ]
+    },
+    {
+      "name": "연출컷의 공간 칸 — 화면은 못 고친다",
+      "sql": "update public.generations set house_room_id = null where id = {{gen_room}}",
+      "expect": {
+        "owner_a": "deny"
+      },
+      "roles": [
+        "owner_a"
+      ]
+    },
+    {
+      "name": "공간을 지워도 연출컷은 남는다 (setup 에서 room_gone 지움)",
+      "sql": "select (house_room_id is null)::text from public.generations where id = {{gen_gone}}",
+      "expect": {
+        "service_role": "true"
+      },
+      "roles": [
+        "service_role"
+      ]
+    },
+    {
+      "name": "대표 그림 연출컷을 지우면 공간의 대표 그림만 비워진다 (setup 에서 gen_pick 지움)",
+      "sql": "select (pick_generation_id is null)::text from public.house_rooms where id = {{room_pick}}",
+      "expect": {
+        "service_role": "true"
+      },
+      "roles": [
+        "service_role"
+      ]
+    },
+    {
+      "name": "계정을 지우면 집 · 공간도 지워진다 (setup 에서 user_d 지움)",
+      "sql": "select count(*)::text from public.house_rooms where id = {{room_d}}",
+      "expect": {
+        "service_role": "0"
+      },
+      "roles": [
+        "service_role"
+      ]
+    }
+  ]
+}
