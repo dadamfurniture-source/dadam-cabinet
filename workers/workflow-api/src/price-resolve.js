@@ -7,16 +7,17 @@
  *     1) 재고 — 자재 잇기로 이어진 품목의 단가 (판재 `B|재질|두께` · 철물 `H|분류|이름`, stock-needs.js 키) (source 'stock')
  *     1½) 철물만 — 철물 · 부속 카탈로그에서 그 분류에 「견적에 사용」으로 고른 상품 (매입가 → 참고가, catalog-prices.js) (source 'catalog')
  *         (2026-12-03 대표님 「부자재 값은 철물 · 부속 카탈로그에서」 — 견적 정확도 3단계, DB 0091)
- *     2) 생산 설정 quote — 판재 boardPriceKeyOf · 철물 hardwarePriceKeyOf (12 분류 + C찬넬 막대, 새 일곱 · C찬넬 막대는 0 = 단가 없음 — C찬넬 조각 줄은 값 없음) · 엣지 0.6T · 1T (1T 는 0 = 단가 없음) · 상판 인조대리석 (source 'settings')
+ *     2) 생산 설정 quote — 판재 boardPriceKeyOf · 철물 hardwarePriceKeyOf (12 분류 + C찬넬 막대 색 넷 · 꺽쇠 · 마감캡, 새 칸은 0 = 단가 없음 — C찬넬 조각 줄은 값 없음) · 엣지 0.6T · 1T (1T 는 0 = 단가 없음) · 상판 인조대리석 (source 'settings')
  *     상판은 따로 — 생산 설정(재질마다 — 세라믹은 원장 1장) → 고른 상판 색의 조사 참고가 → 그 재질 조사 참고가의 가운데 값 (source 'catalog', resolveTopPrice)
  *     철물 가운데 공장에서 직접 만드는 줄(SELF_MADE_HARDWARE — 손잡이 목찬넬)은 차례를 타지 않는다 — 값 0 · source 'self' (2026-12-08 대표님)
+ *     손잡이 C찬넬 줄(C_CHANNEL_HANDLE)도 차례를 타지 않는다 — 값 0 · source 'included' (값은 C찬넬 막대 · 꺽쇠 · 마감캡 줄, 2026-12-09 대표님)
  *     3) 단가 없음 — { unit_price: null, unit: null, source: null } (값을 지어내지 않는다)
  *
  * 순수 함수 — DB 를 읽지 않는다. 재고 Map · 가격표 줄 · 생산 설정 quote 는 부르는 쪽이 읽어 넘긴다.
  * 카탈로그 「견적에 사용」 Map(분류 → { part_id, part_name, unit_price }) 도 부르는 쪽이 읽어 ctx.catalog 로 넘긴다 (없으면 빈 것).
  */
 
-import { boardAskOf, boardGroupsOf, boardPriceKeyOf, bomTopMaterials, bomTopPieces, edgeLinesOf, hardwarePriceKeyOf, pricedHardwareLinesOf, ZERO_IS_EMPTY_HW_KEYS } from './quote-sheet.js';
+import { boardAskOf, boardGroupsOf, boardPriceKeyOf, bomTopMaterials, bomTopPieces, edgeLinesOf, hardwarePriceKeyOf, isCChannelBar, pricedHardwareLinesOf, ZERO_IS_EMPTY_HW_KEYS } from './quote-sheet.js';
 import { boardKey, hardwareKey } from './stock-needs.js';
 import { listBoardPrice } from './price-lists.js';
 import { topSheetsOf } from './top-sheets.js';
@@ -91,18 +92,29 @@ export function isSelfMadeHardware(category, item) {
 }
 
 /**
+ * 손잡이 C찬넬 줄 — 엔진이 C찬넬 품목의 손잡이 수(도어 수)로 내는 줄. 값은 C찬넬 막대 · 꺽쇠 · 마감캡 줄로 받는다 (2026-12-09 대표님) —
+ *   값 0 · source 'included', 「단가 없음」으로 세지 않고 손잡이 카탈로그 상품 · 생산 설정 손잡이 칸 · 재고 단가도 타지 않는다 (목찬넬 SELF_MADE_HARDWARE 와 같은 길).
+ */
+export const C_CHANNEL_HANDLE = Object.freeze({ category: '손잡이', item: 'C찬넬' });
+export function isCChannelHandle(category, item) {
+  return String(category || '').trim() === C_CHANNEL_HANDLE.category && String(item || '').trim() === C_CHANNEL_HANDLE.item;
+}
+
+/**
  * 철물 한 줄 (개당) — 재고 → 카탈로그 「견적에 사용」 → 생산 설정 (엔진 철물 분류 모두, 새 분류는 0 이면 건너뜀) → 단가 없음.
  *   카탈로그에서 고른 상품이면 part_id · part_name 을 같이 준다 (값이 없는 상품이면 그 다음 차례로 넘어간다).
+ *   color = C찬넬 막대의 색 (pricedHardwareLinesOf · 또는 spec — 그 색 칸, 모르는 색 · 없음은 실버 칸)
  */
-export function resolveHardwarePrice(ctx, { category, item }) {
+export function resolveHardwarePrice(ctx, { category, item, color, spec }) {
   if (isSelfMadeHardware(category, item)) return { unit_price: 0, unit: '개', source: 'self' };
+  if (isCChannelHandle(category, item)) return { unit_price: 0, unit: '개', source: 'included' };
   const key = hardwareKey(category, item);
   const stock = key ? ctx.stock.get(key.key) : null;
   const cat = !stock && ctx.catalog instanceof Map ? ctx.catalog.get(String(category || '').trim()) : null;
   if (cat && cat.unit_price !== null && cat.unit_price !== undefined) {
     return { unit_price: cat.unit_price, unit: '개', source: 'catalog', part_id: cat.part_id, part_name: cat.part_name };
   }
-  const hk = hardwarePriceKeyOf(category, item);
+  const hk = hardwarePriceKeyOf(category, item, color || spec);
   const setting = hk && ZERO_IS_EMPTY_HW_KEYS.includes(hk) && priceOf((ctx.quote || {})[hk]) === 0 ? null : settingOf(ctx.quote, hk, '개');
   return pick(stock, setting);
 }
@@ -196,7 +208,7 @@ export function quotePricesOf(ctx, { bom, cutPlan, vendorCodeOf, design, fixture
       return { key: g.key, material: g.material, thickness: g.thickness, kind: g.kind, color: g.color || null,
         ask_kind: ask.kind, ask_color: ask.color || null, ...resolveBoardPrice(ctx, ask) };
     }),
-    hardware: pricedHardwareLinesOf(bom).map((h) => ({ category: h.category, item: h.item, ...resolveHardwarePrice(ctx, h) })),
+    hardware: pricedHardwareLinesOf(bom).map((h) => ({ category: h.category, item: h.item, ...(h.color ? { color: h.color } : {}), ...resolveHardwarePrice(ctx, h) })),
     edge: edgeLinesOf(bom).map((e) => ({ t: e.t, ...resolveEdgePrice(ctx, e) })),
     tops: [...bomTopMaterials(bom)].map(([index, material]) => {
       // 세라믹 장수를 셀 상판 조각 (품목마다)
