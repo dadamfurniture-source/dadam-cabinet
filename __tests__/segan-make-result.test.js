@@ -611,9 +611,8 @@ describe('결과 아래 — 다시 만들기', () => {
     await tick();
     await tick(3000);
     expect(visible($('mkResActs'))).toBe(true);
-    expect([...$('mkResActs').querySelectorAll('button')].map((b) => b.textContent)).toEqual([
-      '다운로드',
-    ]);
+    expect([...$('mkResActs').querySelectorAll('button')].map((b) => b.id)).toEqual(['mkDownload']);
+    expect($('mkDownload').textContent).toMatch(/^(다운로드|모두 다운로드 · \d+장)$/);
     expect($('mkShare')).toBeNull();
     expect(visible($('mkShareBox'))).toBe(false);
     expect(calls.filter((c) => c.url.endsWith('/share'))).toEqual([]);

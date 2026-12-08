@@ -37,9 +37,12 @@
   var theta = null; // 맵 돌림 (라디안)
   var drafts = {};
   var thumbs = {}; // 끝난 공간의 대표 그림 주소
-  var geo = { w: 340, h: 340, cx: 0, cy: 0, rc: 0, rr: 0, rn: 0 };
-  var big = null; // 결과가 원 안에 있을 때 1 — 가운데 원이 커진다
-  var STAGE_MAX = 620; // 맵 칸 높이 한도 (PC)
+  var geo = { w: 340, h: 340, cx: 0, cy: 0, rn: 0, qx: 0, qy: 0, hx: 0, hy: 0, rr: 0 };
+  var big = null; // 결과가 가운데에 있을 때 1 — 가운데 사진이 커진다
+  var STAGE_MAX = 720; // 맵 칸 높이 한도 (PC) — 화면 높이에서 위 막대 · 아래 줄 몫을 뺀 것과 둘 중 작은 것
+  var CORNER = 16; // 가운데 사진 모서리 (2026-12-08 대표님 「사각형으로, 모서리만 둥글게」)
+  var EXP = 6; // 바깥 공간이 도는 길 — 둥근 네모(초타원) 지수. 클수록 네모에 가깝다
+  var GAP = 12; // 가운데 사진과 바깥 원 사이
   var more = false; // 「다른 품목」 펼침
   var lastPick = '';
   var lastPhase = '';
@@ -112,14 +115,42 @@
     }
   }
 
+  /**
+   * 지금 공간을 담는다 — 사진 · 참고 사진 · 고른 값, 그리고 보고 있던 결과(gen · sel).
+   * view = 'result' 면 돌아왔을 때 그 결과를 다시 연다 (2026-12-08 대표님 「싱크대 → 큰방으로 돌아오니 연출컷이 없어짐」:
+   * 예전에는 사진이 담겨 있으면 결과 대신 사진 단계를 열었다)
+   */
   function stash() {
     if (!center) return;
+    var showing = S.step === 'result' && !!S.genId && S.phase !== 'failed';
     drafts[center] = {
       photo: S.photo || null,
       refs: (S.refs || []).slice(0, 5),
       choices: Object.assign({}, S.choices),
+      view: showing ? 'result' : 'edit',
+      gen: showing ? S.genId : null,
+      sel: showing ? S.sel || 0 : 0,
     };
     writeDrafts();
+  }
+
+  /** 이 공간에서 다시 열 결과 — 담아 둔 것이 있으면 그것대로(결과를 보던 중이었으면 그 결과), 없으면 공간의 대표 그림 */
+  function resultOf(room) {
+    var d = drafts[room.id];
+    if (!d && S.photo) return null; // 담은 것 없이 새 사진을 넣어 둔 공간 — 만들던 것 그대로
+    if (d && d.view === 'edit') return null;
+    if (d && d.view === 'result' && typeof d.gen === 'string' && d.gen)
+      return { gen: d.gen, sel: Number(d.sel) || 0 };
+    return room.pick ? { gen: room.pick, sel: room.pickIndex || 0 } : null;
+  }
+
+  /** 결과를 가운데에 연다 — 그사이 다른 공간으로 옮겼으면 아무것도 하지 않는다 */
+  async function showResult(id, hit) {
+    await mk.openGeneration(hit.gen);
+    if (center !== id) return;
+    S.sel = Math.min(hit.sel, Math.max(0, S.results.length - 1));
+    lastPick = id + '|' + S.genId + '|' + S.sel;
+    mk.render();
   }
 
   function categories(room) {
@@ -138,29 +169,55 @@
 
   // ── 맵 그리기 ─────────────────────────────────────────
   /*
-     크기 (2026-12-08 판 3 · 대표님 ① 「원 안에 크게」): 맵은 칸 폭을 가득 (높이 = 폭, 최대 STAGE_MAX).
-     바깥 원 + 이름 줄이 칸 안에, 가운데 원(+ 도는 선)은 바깥 원과 겹치지 않게. 결과가 나오면 가운데 원이 커지고
-     바깥 원이 작아진다(big 0 → 1, 스프링). 원마다 rs = 가운데다움 0(바깥) ~ 1(가운데) — 크기는 그때그때 geo 로 셈
+     크기 (2026-12-08 대표님 「가운데 사진은 사각형 · 모서리만 둥글게 · 다각형과 사진을 최대한 크게」):
+     · 맵 칸은 폰에서 본문 여백까지 써서 화면 폭 가득(make.css), 높이 = 폭 (PC 는 STAGE_MAX · 화면 높이 안).
+     · 바깥 공간은 원이 아니라 둥근 네모 길(초타원, 지수 EXP)을 돈다 — 칸 모서리 쪽까지 나가서 가운데 자리가 넓어진다.
+     · 가운데는 둥근 모서리 네모. 바깥 원이 대각선 자리에 와도 닿지 않는 가장 큰 크기로 잡는다.
+     결과가 나오면 바깥 원이 작아지고 가운데가 커진다(big 0 → 1, 스프링).
+     공간마다 rs = 가운데다움 0(바깥 원) ~ 1(가운데 네모) — 크기 · 모서리는 그때그때 geo 로 셈
   */
   function measure() {
     var stage = $('smStage');
     var w = stage.clientWidth || 340;
-    var h = Math.min(w, STAGE_MAX);
+    var vh = window.innerHeight || 800;
+    var h = Math.min(w, STAGE_MAX, Math.max(320, vh - 160));
     stage.style.height = h + 'px';
     geo.w = w;
     geo.h = h;
   }
 
+  /** 둥근 네모 길 위의 점 (각 a) — 가운데에서 본 x · y 몫 */
+  function onPath(a) {
+    var c = Math.cos(a);
+    var s = Math.sin(a);
+    var d = Math.pow(Math.pow(Math.abs(c), EXP) + Math.pow(Math.abs(s), EXP), 1 / EXP) || 1;
+    return { x: (geo.qx * c) / d, y: (geo.qy * s) / d };
+  }
+
   function dims() {
     var m = Math.min(geo.w, geo.h);
     var b = big ? Math.max(0, Math.min(1, big.x)) : 0;
-    var rn = m * (0.085 - 0.025 * b);
-    var rr = m / 2 - rn - 22;
+    var rn = m * (0.08 - 0.022 * b);
     geo.cx = geo.w / 2;
     geo.cy = geo.h / 2;
     geo.rn = rn;
-    geo.rr = rr;
-    geo.rc = rr - rn - 14;
+    geo.qx = geo.w / 2 - rn - 4; // 옆 — 이름은 원 아래 · 위라 조금만
+    geo.qy = geo.h / 2 - rn - 22; // 위 · 아래 — 이름 줄 몫
+    geo.rr = (geo.qx + geo.qy) / 2; // 손으로 돌릴 때 속도 → 각도 셈에 쓰는 반지름
+    // 가운데 네모 — 바깥 원이 위 · 아래 · 옆에 올 때 닿지 않게, 그다음 대각선 자리에서도 닿지 않을 때까지 줄인다
+    var hx = geo.qx - rn - GAP;
+    var hy = geo.qy - rn - GAP;
+    var p = onPath(Math.atan2(geo.qy, geo.qx));
+    var need = rn + GAP;
+    for (var i = 0; i < 80; i++) {
+      var dx = p.x - (hx - CORNER);
+      var dy = p.y - (hy - CORNER);
+      if (dx <= 0 || dy <= 0 || Math.hypot(dx, dy) - CORNER >= need) break;
+      hx -= 1;
+      hy -= 1;
+    }
+    geo.hx = Math.max(rn, hx);
+    geo.hy = Math.max(rn, hy);
   }
 
   function layout(first) {
@@ -176,11 +233,11 @@
   }
 
   function slot(id) {
-    if (id === center) return { x: geo.cx, y: geo.cy, r: geo.rc };
-    if (ring.indexOf(id) < 0) return { x: geo.cx, y: geo.cy, r: geo.rn };
+    if (id === center || ring.indexOf(id) < 0) return { x: geo.cx, y: geo.cy };
     var i = ring.indexOf(id);
     var a = theta.x + (i * 2 * Math.PI) / Math.max(1, ring.length) - Math.PI / 2;
-    return { x: geo.cx + geo.rr * Math.cos(a), y: geo.cy + geo.rr * Math.sin(a), r: geo.rn };
+    var p = onPath(a);
+    return { x: geo.cx + p.x, y: geo.cy + p.y };
   }
 
   function draw() {
@@ -195,15 +252,23 @@
       var x = s.x + n.ox.x;
       var y = s.y + n.oy.x;
       var k = Math.max(0, Math.min(1.2, n.rs.x));
-      var r = Math.max(0, geo.rn + (geo.rc - geo.rn) * k);
+      var wx = Math.max(0, geo.rn + (geo.hx - geo.rn) * k);
+      var wy = Math.max(0, geo.rn + (geo.hy - geo.rn) * k);
+      // 바깥 = 원(반지름 = 반 폭), 가운데 = 모서리 CORNER 네모 — 오가는 동안 그 사이
+      var kc = Math.min(1, k);
+      var rad = Math.min(wx, wy) * (1 - kc) + CORNER * kc;
       n.x = x;
       n.y = y;
-      n.r = r;
-      n.el.style.width = n.el.style.height = 2 * r + 'px';
+      n.wx = wx;
+      n.wy = wy;
+      n.rad = rad;
+      n.el.style.width = 2 * wx + 'px';
+      n.el.style.height = 2 * wy + 'px';
+      n.disc.style.borderRadius = rad.toFixed(1) + 'px';
       n.el.style.transform =
-        'translate3d(' + (x - r).toFixed(1) + 'px,' + (y - r).toFixed(1) + 'px,0)';
+        'translate3d(' + (x - wx).toFixed(1) + 'px,' + (y - wy).toFixed(1) + 'px,0)';
       n.el.style.zIndex = k > 0.5 ? '3' : '2';
-      // 위쪽 공간 이름은 원 위로 — 가운데 원과 겹치지 않게
+      // 위쪽 공간 이름은 원 위로 — 가운데와 겹치지 않게
       n.el.classList.toggle('is-up', room.id !== center && y < geo.cy - 1);
       if (room.id === center) c = n;
       else pts.push([x, y, Math.atan2(y - geo.cy, x - geo.cx)]);
@@ -237,16 +302,19 @@
           .join('')
       : '';
     if (c) {
-      // 도는 선 — 가운데 원 둘레 (원 + 12px)
-      var R = c.r + 12;
+      // 도는 선 — 가운데 네모 둘레 (네모 + 8px, 모서리도 같이 둥글게)
       var o = $('smOrbit');
-      o.style.width = o.style.height = 2 * R + 'px';
+      var ex = c.wx + 8;
+      var ey = c.wy + 8;
+      o.style.width = 2 * ex + 'px';
+      o.style.height = 2 * ey + 'px';
+      o.style.borderRadius = (c.rad + 8).toFixed(1) + 'px';
       o.style.transform =
-        'translate3d(' + (c.x - R).toFixed(1) + 'px,' + (c.y - R).toFixed(1) + 'px,0)';
+        'translate3d(' + (c.x - ex).toFixed(1) + 'px,' + (c.y - ey).toFixed(1) + 'px,0)';
     }
   }
 
-  /** 만드는 중 — 원 둘레를 연한 선이 계속 돈다(CSS 회전), 원 안은 사진이 흐려지고 「그리는 중 · n%」 */
+  /** 만드는 중 — 가운데 둘레를 연한 선이 계속 돈다(CSS 회전), 안은 사진이 흐려지고 「그리는 중 · n%」 */
   function paintBusy() {
     var on = S.phase === 'loading' && S.step === 'result';
     $('smOrbit').classList.toggle('is-on', on);
@@ -304,7 +372,9 @@
       src: null,
       x: 0,
       y: 0,
-      r: 0,
+      wx: 0,
+      wy: 0,
+      rad: 0,
     };
     n.ox = M.spring(draw, { value: 0 });
     n.oy = M.spring(draw, { value: 0 });
@@ -368,13 +438,9 @@
     } catch {
       /* noop */
     }
-    if (!S.photo && room.pick && S.session) {
-      mk.openGeneration(room.pick).then(function () {
-        if (center !== id) return;
-        S.sel = Math.min(room.pickIndex || 0, Math.max(0, S.results.length - 1));
-        lastPick = id + '|' + S.genId + '|' + S.sel;
-        mk.render();
-      });
+    var hit = S.session ? resultOf(room) : null;
+    if (hit) {
+      showResult(id, hit);
     } else {
       mk.setStep(S.photo ? 'refs' : 'photo', false);
     }
@@ -824,16 +890,10 @@
       layout(false);
     });
     loadThumbs();
-    // 가운데 공간이 끝난 공간이고 이 화면에 진행 중인 것이 없으면 그 결과를 연다
+    // 가운데 공간에 보던 결과(또는 대표 그림)가 있고 이 화면에 진행 중인 것이 없으면 그 결과를 연다
     var room = store.find(center);
-    if (!g && room && room.pick && S.session && !S.photo && S.phase === 'idle') {
-      await mk.openGeneration(room.pick);
-      if (center === room.id) {
-        S.sel = Math.min(room.pickIndex || 0, Math.max(0, S.results.length - 1));
-        lastPick = room.id + '|' + S.genId + '|' + S.sel;
-        mk.render();
-      }
-    }
+    var open = !g && room && S.session && S.phase === 'idle' ? resultOf(room) : null;
+    if (open) await showResult(room.id, open);
   }
 
   async function boot() {

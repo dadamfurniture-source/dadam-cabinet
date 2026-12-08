@@ -27,7 +27,8 @@
    ① 사진 — 고른 사진은 칸 안에 원본 전체가 보이게 그린다(전체 보기, 기본). 채워 보기는 보기만 바꾼다 —
    올리는 사진은 자르지 않는다 (긴 변 1600 JPEG 로 줄이기만 한다, ai-design.html 과 같다).
 
-   ③ 참고 사진 (고르지 않아도 된다) — 시트(SeganShell.sheet)의 두 칸에서 최대 5장 (워커 MAX_REFS 와 같다):
+   ③ 참고 사진 (고르지 않아도 된다) — 단계 안 좌우로 넘기는 줄의 두 칸에서 최대 5장 (워커 MAX_REFS 와 같다).
+   2026-12-08 대표님 「고르기 버튼 만들지 말고 바로 고를 수 있게」 — 시트 대신 줄을 바로 보인다:
      시공사례  collection_posts (AI 연출컷 source 'ai_render' 는 뺀다 — ai-design.html loadGallery 와 같다) + 자체 시공
                사진(segan/collection.js STATIC 과 같은 목록). 고른 품목의 사례가 있으면 그것만, 없으면 전체
      좋아요    내가 시공사례에서 ♡ 를 누른 사진 — RPC collection_my_likes (좋아한 때 최신순, 로그인한 사람만).
@@ -64,7 +65,7 @@
    쓰는 페이지: segan/make.html (data-tab="make")
    의존: js/config.js · supabase-js (없으면 로그인 안 된 것으로 본다)
    ============================================================ */
-/* global window, document, location, history, sessionStorage, FileReader, Image, URL, URLSearchParams, atob, fetch, setTimeout, CustomEvent, Blob */
+/* global window, document, location, history, sessionStorage, FileReader, Image, URL, URLSearchParams, atob, fetch, setTimeout, CustomEvent, Blob, File */
 (function () {
   'use strict';
 
@@ -326,7 +327,6 @@
   // ③ 참고 사진
   var MAX_REFS = 5; // generate-api worker.js MAX_REFS 와 같다 (넘는 것은 워커가 버린다)
   var REF_EDGE = MAX_EDGE; // 보내기 전 긴 변 — 방 사진과 같은 1600 JPEG (ai-design.html 업로드 참고 이미지와 같다)
-  var REF_PAGE = 12; // 고르기 창에 한 번에 그리는 장 수 (「더 보기」마다 더)
   var REF_ROWS = 300; // 서버에서 읽는 줄 수 (ai-design.html loadGallery 와 같다)
   var LIKE_ROWS = 100; // 좋아요 — collection_my_likes 한 번에 읽는 한도(서버 최대 100)
   var REF_FULL = '최대 ' + MAX_REFS + '장까지 고를 수 있습니다';
@@ -971,7 +971,8 @@
     return '';
   }
 
-  // 고르기 창 (시트 · PC 옆 패널) — 열려 있는 동안만 P 가 있다
+  // 고르기 칸 — ③ 단계 안에서 바로 좌우로 넘기며 고른다 (2026-12-08 대표님 「고르기 버튼 만들지 말고 바로」).
+  // 칸 두 개: 시공사례 · 좋아요. 칸이 처음 보일 때 P 를 만들고 목록을 읽는다
   var P = null;
 
   function pickTile(r) {
@@ -980,9 +981,9 @@
       esc(r.id) +
       '" aria-pressed="false" aria-label="' +
       esc(r.label || '사진') +
-      '"><span class="mk-pick-img" style="background-image:' +
-      esc(cssUrl(refThumb(r))) +
-      '"></span><span class="mk-pick-cap">' +
+      '"><img class="mk-pick-img" alt="" loading="lazy" decoding="async" src="' +
+      esc(refThumb(r)) +
+      '" /><span class="mk-pick-cap">' +
       esc(r.label) +
       '</span><span class="mk-pick-no" aria-hidden="true"></span></button>'
     );
@@ -993,7 +994,7 @@
     return S.cases ? caseScope().list : null;
   }
 
-  /** 지금 칸을 다시 그린다 (칸을 바꿨거나 목록이 왔을 때) */
+  /** 지금 칸을 다시 그린다 (칸을 바꿨거나 · 목록이 왔거나 · 품목이 바뀌었을 때) — 넘긴 자리는 처음으로 */
   function paintPicker() {
     if (!P) return;
     var b = P.body;
@@ -1008,16 +1009,14 @@
     var list = pickList(tab);
     var grid = b.querySelector('[data-pick-grid]');
     var hint = b.querySelector('[data-pick-hint]');
-    var more = b.querySelector('[data-pick-more]');
+    P.kind = S.choices.kind;
     if (!list) {
       grid.innerHTML = '';
       hint.textContent = '불러오는 중…';
-      more.hidden = true;
       return;
     }
-    var shown = list.slice(0, P.shown[tab]);
-    grid.innerHTML = shown.map(pickTile).join('');
-    P.drawn[tab] = shown.length;
+    grid.innerHTML = list.map(pickTile).join('');
+    grid.scrollLeft = 0;
     paintHint();
     syncPicker();
   }
@@ -1026,7 +1025,6 @@
     var b = P.body;
     var tab = P.tab;
     var list = pickList(tab) || [];
-    var n = P.drawn[tab];
     var hint = b.querySelector('[data-pick-hint]');
     if (!list.length) {
       hint.textContent =
@@ -1034,7 +1032,7 @@
           ? !S.session
             ? '로그인하면 좋아요한 사진이 여기에 보입니다'
             : S.likesFailed
-              ? '좋아요 사진을 불러오지 못했습니다 · 창을 다시 열면 다시 읽습니다'
+              ? '좋아요 사진을 불러오지 못했습니다 · 「좋아요」를 다시 누르면 다시 읽습니다'
               : '아직 좋아요한 사진이 없습니다 · 시공사례에서 ♡ 를 눌러 보세요'
           : '아직 시공사례가 없습니다';
     } else if (tab === 'case') {
@@ -1042,16 +1040,14 @@
       var k = kindLabel();
       hint.textContent =
         (scope.filtered ? k + ' 사례 ' : k ? k + ' 사례가 아직 없어 전체 ' : '전체 ') +
-        n +
-        ' / ' +
-        list.length;
+        list.length +
+        '장 · 옆으로 넘겨 보세요';
     } else {
-      hint.textContent = n + ' / ' + list.length;
+      hint.textContent = list.length + '장 · 옆으로 넘겨 보세요';
     }
-    b.querySelector('[data-pick-more]').hidden = n >= list.length;
   }
 
-  /** 누른 표시 · 고른 차례 번호 · 장수 — 그림판은 다시 그리지 않는다 (다시 그리면 스크롤이 맨 위로 튄다) */
+  /** 누른 표시 · 고른 차례 번호 · 장수 — 줄은 다시 그리지 않는다 (다시 그리면 넘긴 자리가 처음으로 튄다) */
   function syncPicker() {
     if (!P) return;
     P.body.querySelectorAll('[data-ref]').forEach(function (t) {
@@ -1059,8 +1055,6 @@
       t.setAttribute('aria-pressed', String(i >= 0));
       t.querySelector('.mk-pick-no').textContent = i >= 0 ? String(i + 1) : '';
     });
-    P.body.querySelector('[data-pick-count]').textContent =
-      S.refs.length + ' / ' + MAX_REFS + ' 선택';
     var msg = P.body.querySelector('[data-pick-msg]');
     msg.textContent = P.msg;
     msg.hidden = !P.msg;
@@ -1093,10 +1087,13 @@
     renderPhoto();
   }
 
-  async function pickTab(tab) {
+  /** 칸 바꾸기 — 좋아요는 누를 때마다 다시 읽는다(그사이 ♡ 를 새로 눌렀을 수 있다), 못 읽은 시공사례도 다시 */
+  async function pickTab(tab, fresh) {
     if (!P) return;
     P.tab = tab;
     P.msg = '';
+    if (fresh && tab === 'like') S.likes = null;
+    if (fresh && tab === 'case' && S.casesFailed) S.cases = null;
     paintPicker();
     if (pickList(tab)) return;
     await (tab === 'like' ? loadLikes() : loadCases());
@@ -1106,73 +1103,28 @@
   function onPickClick(e) {
     var t = e.target.closest('[data-reftab]');
     if (t) {
-      api.picking = pickTab(t.getAttribute('data-reftab'));
+      api.picking = pickTab(t.getAttribute('data-reftab'), true);
       return;
     }
     var tile = e.target.closest('[data-ref]');
-    if (tile) {
-      toggleRef(tile.getAttribute('data-ref'));
-      return;
-    }
-    if (e.target.closest('[data-pick-more]')) {
-      var list = pickList(P.tab) || [];
-      var from = P.drawn[P.tab];
-      var next = list.slice(from, from + REF_PAGE);
-      P.body
-        .querySelector('[data-pick-grid]')
-        .insertAdjacentHTML('beforeend', next.map(pickTile).join(''));
-      P.drawn[P.tab] = from + next.length;
-      P.shown[P.tab] = P.drawn[P.tab];
-      paintHint();
-      syncPicker();
-      return;
-    }
-    if (e.target.closest('[data-pick-done]')) P.h.close();
+    if (tile) toggleRef(tile.getAttribute('data-ref'));
   }
 
-  /** 「참고 사진 고르기」 — 시트(폰) · 옆 패널(PC). 뒤로 가기는 창만 닫는다 (셸이 기록 칸을 맡는다) */
-  function openPicker() {
-    var sheet = window.SeganShell && window.SeganShell.sheet;
-    if (!sheet || P) return null;
-    // 지난번에 못 읽은 목록은 다시 읽는다
-    if (S.casesFailed) S.cases = null;
-    S.likes = null; // 창을 열 때마다 다시 — 그사이 ♡ 를 새로 눌렀을 수 있다
-    var body = document.createElement('div');
-    body.className = 'mk-pick';
-    body.innerHTML =
-      '<div class="cl-seg" role="tablist" aria-label="참고 사진 종류">' +
-      '<button type="button" role="tab" data-reftab="case" aria-selected="true">시공사례</button>' +
-      '<button type="button" role="tab" data-reftab="like" aria-selected="false">좋아요</button>' +
-      '</div>' +
-      '<p class="mk-note" data-pick-about></p>' +
-      '<div class="mk-pick-grid" data-pick-grid></div>' +
-      '<p class="mk-note" data-pick-hint></p>' +
-      '<button type="button" class="mk-btn mk-btn--wide" data-pick-more hidden>더 보기</button>' +
-      '<div class="mk-pick-foot">' +
-      '<span class="mk-pick-count" data-pick-count aria-live="polite"></span>' +
-      '<span class="mk-pick-msg" data-pick-msg role="status" hidden></span>' +
-      '<button type="button" class="mk-btn mk-btn--solid" data-pick-done>완료</button>' +
-      '</div>';
-    P = {
-      body: body,
-      tab: 'case',
-      shown: { case: REF_PAGE, like: REF_PAGE },
-      drawn: { case: 0, like: 0 },
-      msg: '',
-    };
-    body.addEventListener('click', onPickClick);
-    var mine = P;
-    P.h = sheet.open({
-      title: '참고 사진 고르기',
-      body: body,
-      kind: 'sheet',
-      onClose: function () {
-        if (P === mine) P = null;
-        renderRefs();
-      },
-    });
-    api.picking = pickTab('case');
-    return P.h;
+  /** ③ 칸이 보일 때 한 번 — 시공사례부터 읽는다. 그 뒤 품목이 바뀌면 시공사례 줄을 다시 거른다 */
+  function ensurePicker() {
+    var box = $('mkPick');
+    if (!box) return;
+    var sec = box.closest('[data-step]');
+    var shown = S.step === 'refs' || (sec && !sec.hidden);
+    if (!P) {
+      if (!shown) return;
+      P = { body: box, tab: 'case', msg: '', kind: null };
+      box.addEventListener('click', onPickClick);
+      api.picking = pickTab('case');
+      return;
+    }
+    if (P.tab === 'case' && S.cases && P.kind !== S.choices.kind) paintPicker();
+    else syncPicker();
   }
 
   function renderKind() {
@@ -1441,6 +1393,7 @@
     renderRefs();
     renderBar();
     renderResult();
+    ensurePicker();
   }
 
   // ── ③ 결과 ─────────────────────────────────────────────
@@ -1517,6 +1470,7 @@
     // 만드는 중에는 진행 줄(서버의 단계 안내 · 진행률)만, 끝나면 장수
     $('mkResState').textContent = loading ? '약 1~2분 걸립니다' : done ? n + ' / ' + MAX_SHOTS : '';
     $('mkResActs').hidden = !(done && n);
+    $('mkDownload').textContent = n > 1 ? '모두 다운로드 · ' + n + '장' : '다운로드';
     $('mkProgress').hidden = !loading;
     $('mkProgressBar').style.width = Math.max(4, Math.min(100, S.progress || 0)) + '%';
     $('mkProgressLabel').textContent = S.progressLabel || '생성을 요청하는 중';
@@ -2190,35 +2144,79 @@
     setStep('photo', false);
   }
 
+  /** 받을 주소 — 오래 열어 둔 화면이면 서명이 낡았을 수 있어 받기 직전에 다시 확인한다 (js/storage-urls.js) */
+  async function freshSrc(r) {
+    if (!(window.DadamStorageUrls && S.sb)) return r.src;
+    try {
+      return (await window.DadamStorageUrls.signUrl(S.sb, r.src)) || r.src;
+    } catch {
+      return r.src;
+    }
+  }
+
+  function saveBlob(blob, name) {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(function () {
+      URL.revokeObjectURL(url);
+    }, 10000);
+  }
+
+  /**
+   * 다운로드 = 이 결과의 연출컷 모두 (기본안 + 추천안, 2026-12-08 대표님 「가운데 하나만 받아진다 → 모두」).
+   * 이름: 기본안 segan-<품목>, 추천안 -2 · -3 …  폰(공유로 파일 보내기가 되는 기기)은 공유 창 한 번으로 모두 —
+   * 사진 앱에 한꺼번에 저장된다. 그 밖에는 차례로 받는다. 못 받은 장은 새 창으로 연다.
+   */
   async function download() {
-    var i = S.sel;
-    var r = S.results[i];
-    if (!r) return;
-    // 오래 열어 둔 화면이면 서명이 낡았을 수 있다 — 받기 직전에 다시 확인한다 (js/storage-urls.js)
-    var src = r.src;
-    if (window.DadamStorageUrls && S.sb) {
+    var list = [];
+    S.results.forEach(function (r, i) {
+      if (r && r.src) list.push({ r: r, i: i });
+    });
+    if (!list.length) return;
+    var kind = (S.gen && S.gen.category) || S.choices.kind;
+    var got = [];
+    for (var k = 0; k < list.length; k++) {
+      var it = list[k];
+      var src = await freshSrc(it.r);
       try {
-        src = (await window.DadamStorageUrls.signUrl(S.sb, r.src)) || r.src;
+        var blob = await (await fetch(src)).blob();
+        got.push({
+          blob: blob,
+          name:
+            'segan-' +
+            kind +
+            (it.i ? '-' + (it.i + 1) : '') +
+            (blob.type === 'image/png' ? '.png' : '.jpg'),
+        });
       } catch {
-        src = r.src;
+        window.open(src, '_blank');
       }
     }
-    var kind = (S.gen && S.gen.category) || S.choices.kind;
-    try {
-      var blob = await (await fetch(src)).blob();
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement('a');
-      a.href = url;
-      // 기본안은 segan-<품목>, 추천안은 -2 · -3 …
-      a.download =
-        'segan-' + kind + (i ? '-' + (i + 1) : '') + (blob.type === 'image/png' ? '.png' : '.jpg');
-      a.click();
-      setTimeout(function () {
-        URL.revokeObjectURL(url);
-      }, 10000);
-    } catch {
-      window.open(src, '_blank');
+    if (!got.length) return;
+    var nav = window.navigator;
+    var touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    if (got.length > 1 && touch && nav.canShare && typeof File === 'function') {
+      var files = got.map(function (g) {
+        return new File([g.blob], g.name, { type: g.blob.type || 'image/jpeg' });
+      });
+      try {
+        if (nav.canShare({ files: files })) {
+          await nav.share({ files: files });
+          return;
+        }
+      } catch (e) {
+        if (e && e.name === 'AbortError') return; // 고객이 공유 창을 닫았다
+      }
     }
+    got.forEach(function (g, i) {
+      // 한꺼번에 누르면 브라우저가 둘째부터 막는 일이 있어 조금씩 띄운다
+      setTimeout(function () {
+        saveBlob(g.blob, g.name);
+      }, i * 400);
+    });
   }
 
   // ── 데이터 (Supabase) ───────────────────────────────────
@@ -2421,7 +2419,6 @@
     $('mkRun').onclick = run;
 
     // ③ 참고 사진
-    $('mkRefPick').onclick = openPicker;
     $('mkRefs').onclick = function (e) {
       var b = e.target.closest('[data-unref]');
       if (b) removeRef(b.getAttribute('data-unref'));
@@ -2667,8 +2664,7 @@
     start: start,
     buildBody: buildBody,
     setPhoto: setPhoto,
-    /** ③ 참고 사진 — 고르기 창 열기 · 사진 하나 받기(시험이 바꿔 끼운다) · 긴 변 줄이기 */
-    openPicker: openPicker,
+    /** ③ 참고 사진 — 사진 하나 받기(시험이 바꿔 끼운다) · 긴 변 줄이기 */
     readRef: readRef,
     fitEdge: fitEdge,
     /** ② AI 상담 — 방 사진 줄이기(시험이 바꿔 끼운다) · 지금 보내는 중인 상담 (시험이 기다린다) */
@@ -2676,7 +2672,7 @@
     CHAT_EDGE: CHAT_EDGE,
     CHAT_TURNS: CHAT_TURNS,
     chatting: null,
-    picking: null, // 고르기 창의 목록 읽기 (시험이 기다린다)
+    picking: null, // 고르기 칸의 목록 읽기 (시험이 기다린다)
     ready: null,
     /** 공간 맵(segan/house-map.js)이 쓰는 것 — 그린 뒤 부르기 · 공간을 바꿀 때 결과 열기 · 비우기 · 단계 */
     onPaint: null,

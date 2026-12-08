@@ -453,8 +453,7 @@
   margin: 0;
 }
 
-.mk-ref-img,
-.mk-pick-img {
+.mk-ref-img {
   display: block;
   width: 100%;
   aspect-ratio: 4 / 3;
@@ -480,29 +479,41 @@
   letter-spacing: 0.04em;
 }
 
-/* 고르기 창 (SeganShell.sheet — 폰 아래 시트 · PC 옆 패널). 탭은 셸의 .cl-seg */
+/* 고르기 줄 — ③ 단계 안에서 좌우로 넘긴다 (2026-12-08 「고르기 버튼 없이 바로」). 탭은 셸의 .cl-seg */
 .mk-pick {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
+  min-width: 0;
 }
 
 .mk-pick .cl-seg {
   margin: 0;
 }
 
-.mk-pick-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 12px 8px;
+.mk-pick .mk-note {
+  margin: 0;
+}
+
+.mk-pick-row {
+  display: flex;
+  gap: 8px;
+  min-height: 120px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scroll-padding: 0 2px;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
 }
 
 .mk-pick-tile {
   position: relative;
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  min-width: 0;
+  width: min(42vw, 180px);
   min-height: 44px;
   padding: 0;
   border: 0;
@@ -511,6 +522,15 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
+  scroll-snap-align: start;
+}
+
+.mk-pick-img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: var(--v5-photo);
 }
 
 .mk-pick-tile[aria-pressed='true'] .mk-pick-img {
@@ -547,34 +567,14 @@
   display: none;
 }
 
-/* 장수 · 완료 — 창 안에서 넘겨도 아래에 붙는다 */
-.mk-pick-foot {
-  position: sticky;
-  bottom: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  padding: 12px 0 4px;
-  border-top: 1px solid var(--v5-line);
-  background: var(--v5-paper);
-}
-
-.mk-pick-count {
-  font-size: 13px;
-  letter-spacing: 0.08em;
+.mk-pick-hint {
   font-variant-numeric: tabular-nums;
 }
 
 .mk-pick-msg {
-  flex: 1 1 140px;
+  margin: 0;
   font-size: 12.5px;
   color: var(--v5-tan);
-}
-
-.mk-pick-foot .mk-btn {
-  margin-left: auto;
-  min-width: 96px;
 }
 
 /* ── 아래 버튼 줄 ──
@@ -1467,12 +1467,6 @@
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 
-  .mk-step[data-step='refs'] > .mk-btn--wide {
-    align-self: flex-start;
-    width: auto;
-    min-width: 240px;
-  }
-
   /* 넓은 본문 여백 안에 — 아래 탭 위에 붙는 것(bottom)은 1024px 까지 그대로 */
   .mk-bar {
     margin: auto 0 0;
@@ -1546,11 +1540,18 @@
 
 .sm-stage {
   position: relative;
-  height: min(88vw, 400px); /* house-map.js 가 칸 폭에 맞춰 다시 적는다 (최대 620) */
+  height: min(100vw, 400px); /* house-map.js 가 칸 폭에 맞춰 다시 적는다 (최대 720 · 화면 높이 안) */
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
   overflow: hidden;
+}
+
+/* 폰 — 맵 칸은 본문 좌우 여백까지 쓴다 (2026-12-08 「최대한 크게」). PC 는 본문 폭 그대로 */
+@media (max-width: 767px) {
+  .sm-stage {
+    margin: 0 calc(-1 * var(--sg-px, 20px));
+  }
 }
 
 .sm-lines {
@@ -1573,39 +1574,37 @@
   stroke-width: 1;
 }
 
-/* 만드는 중 — 원 둘레를 도는 연한 선 (transform 만) */
+/* 만드는 중 — 가운데 네모 둘레를 도는 연한 선 (transform 만).
+   둥근 네모 테(1.5px)만 남기고 안을 가린 뒤(mask), 그 안에서 큰 원뿔 그러데이션이 돈다 — 모서리 반지름은 house-map.js */
 .sm-orbit {
   position: absolute;
   top: 0;
   left: 0;
   z-index: 4;
-  overflow: visible;
+  overflow: hidden;
+  padding: 1.5px;
+  background: var(--v5-line);
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.35s;
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
 }
 
 .sm-orbit.is-on {
   opacity: 1;
 }
 
-.sm-orbit-ring {
-  fill: none;
-  stroke: var(--v5-line);
-  stroke-width: 1;
-}
-
 .sm-orbit-spin {
-  transform-box: view-box;
-  transform-origin: 50% 50%;
+  position: absolute;
+  inset: -150%;
+  background: conic-gradient(from 0deg, transparent 0 72%, rgba(45, 42, 38, 0.5) 100%);
   animation: sm-spin 2.4s linear infinite;
-}
-
-.sm-orbit-arc {
-  fill: none;
-  stroke: url(#smFade);
-  stroke-width: 1.5;
-  stroke-linecap: round;
 }
 
 @keyframes sm-spin {
@@ -1676,7 +1675,7 @@
   place-items: center;
   overflow: hidden;
   border: 1px solid var(--v5-line-25);
-  border-radius: 50%; /* 공간 원 — 원형 요소만 예외 */
+  border-radius: 50%; /* 바깥 공간 = 원, 가운데 = 둥근 모서리 네모 — 그때그때 반지름은 house-map.js (대표님 12-08) */
   background: var(--v5-well);
   transition: transform 0.1s ease-out;
 }
