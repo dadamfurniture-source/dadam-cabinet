@@ -554,6 +554,11 @@ test('팩토리 목록 — 받은 의뢰에 단계 · 갈 단계 · 설치 날(�
   it = (await call(fake, '/factory/production-requests', E_OWNER)).json.data.items[0];
   assert.deepEqual([it.work_stage, it.next_stages, it.can_stage, it.can_report], ['done', [], false, false]);
   assert.equal(it.report.id, fake.db.order_reports[0].id);
+  // 팩토리가 끝낸 A/S 보고(as_done)는 같은 의뢰 칸을 써도 「완료 보고」로 치지 않는다 — 나중에 적혀도 설치 완료 보고가 보인다
+  const install = fake.db.order_reports[0];
+  fake.db.order_reports.push({ ...install, id: xid(71), kind: 'as_done', created_at: at(-1000) });
+  it = (await call(fake, '/factory/production-requests', E_OWNER)).json.data.items[0];
+  assert.equal(it.report.id, install.id);
 });
 
 test('팩토리 목록 — 제작 시작 전(제작 대기)에는 고객 · 설치 날 · 단계가 없다, DB 0097 전에도 없다', async () => {

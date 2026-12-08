@@ -386,9 +386,12 @@
     var items = await read();
     Q.busy = false;
     if (items) Q.items = items;
+    // 설치일 창에서 그만뒀다 — 글 없이 (2026-12-08 설치일 먼저)
     Q.note = r.ok
       ? { id: id, text: r.dead ? TEXT.orderDead : TEXT.ordered, error: !!r.dead }
-      : { id: id, text: r.error || TEXT.orderFail, error: true };
+      : r.cancelled
+        ? null
+        : { id: id, text: r.error || TEXT.orderFail, error: true };
     render();
     var PP = window.SeganPartnerProjects;
     if (r.ok && PP && typeof PP.reload === 'function') PP.reload();

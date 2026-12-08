@@ -994,7 +994,8 @@
     var r = await O.createFromDocument(documentId);
     var list = r.ok ? await fetchList() : null;
     J.busy = false;
-    J.msg = !r.ok ? r.error || TEXT.generic : r.dead ? TEXT.orderDead : TEXT.ordered;
+    // 설치일 창에서 그만뒀다 — 글 없이 (2026-12-08 설치일 먼저)
+    J.msg = r.cancelled ? '' : !r.ok ? r.error || TEXT.generic : r.dead ? TEXT.orderDead : TEXT.ordered;
     if (list) J.data = list;
     render();
     if (list) changed();
