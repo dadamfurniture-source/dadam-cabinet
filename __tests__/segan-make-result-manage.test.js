@@ -412,26 +412,62 @@ describe('시공사례에서 내리기 — 가운데 창으로 묻고, my-design
   });
 });
 
-describe('내려받기 — 받기 직전 서명 확인 → blob 저장, 못 받으면 새 창', () => {
-  test('크게 보는 컷 — 기본안은 segan-<품목>.png, 추천안은 -2 · -3 …', async () => {
-    const { calls } = await load();
+describe('내려받기 — 이 결과의 연출컷 모두 (2026-12-08 대표님), 받기 직전 서명 확인 → blob 저장, 못 받으면 새 창', () => {
+  /** 저장은 400ms 씩 띄워 차례로 한다 — 넉넉히 기다린다 */
+  async function untilSaved(fn) {
+    const end = Date.now() + 5000;
+    while (Date.now() < end) {
+      if (fn()) return;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    throw new Error('기다린 상태가 오지 않았다');
+  }
+
+  test('PC — 고른 컷과 상관없이 모두 차례로: 기본안은 segan-<품목>.png, 추천안은 -2 · -3 … · 단추에 장수', async () => {
+    const { calls, M } = await load();
+    const n = M.state.results.length;
+    expect(n).toBeGreaterThan(1);
+    expect($('mkDownload').textContent).toBe('모두 다운로드 · ' + n + '장');
     window.URL.createObjectURL = jest.fn(() => 'blob:x');
     window.URL.revokeObjectURL = jest.fn();
     const names = [];
     jest.spyOn(window.HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
       if (this.download) names.push(this.download);
     });
-    $('mkDownload').click();
-    await until(() => names.length === 1);
     $('mkShots').querySelector('[data-shot="2"]').click();
     $('mkDownload').click();
-    await until(() => names.length === 2);
-    expect(names).toEqual(['segan-wardrobe.png', 'segan-wardrobe-3.png']);
+    await untilSaved(() => names.length === n);
+    expect(names).toEqual(
+      Array.from({ length: n }, (_, i) => 'segan-wardrobe' + (i ? '-' + (i + 1) : '') + '.png')
+    );
     const dl = calls.fetch.filter((f) => f.url.startsWith('https://signed.example/'));
-    expect(dl.map((f) => f.url)).toEqual([
-      `https://signed.example/user-1/${ID}/v0.png?t=1`,
-      `https://signed.example/user-1/${ID}/v2.png?t=1`,
-    ]);
+    expect(dl.map((f) => f.url)).toEqual(
+      Array.from({ length: n }, (_, i) => `https://signed.example/user-1/${ID}/v${i}.png?t=1`)
+    );
+  });
+
+  test('폰 — 공유 창 한 번으로 모두 (사진 앱에 한꺼번에 저장), 하나씩 받지 않는다', async () => {
+    const { M } = await load();
+    const n = M.state.results.length;
+    window.matchMedia = jest.fn(() => ({ matches: true }));
+    const share = jest.fn(async () => {});
+    Object.defineProperty(window.navigator, 'canShare', { value: () => true, configurable: true });
+    Object.defineProperty(window.navigator, 'share', { value: share, configurable: true });
+    const clicks = jest.spyOn(window.HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      $('mkDownload').click();
+      await untilSaved(() => share.mock.calls.length === 1);
+      const files = share.mock.calls[0][0].files;
+      expect(files.map((f) => f.name)).toEqual(
+        Array.from({ length: n }, (_, i) => 'segan-wardrobe' + (i ? '-' + (i + 1) : '') + '.png')
+      );
+      await new Promise((r) => setTimeout(r, 50));
+      expect(clicks).not.toHaveBeenCalled();
+    } finally {
+      delete window.navigator.canShare;
+      delete window.navigator.share;
+      delete window.matchMedia;
+    }
   });
 
   test('받지 못하면 새 창으로 연다', async () => {

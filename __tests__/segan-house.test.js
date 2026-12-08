@@ -430,6 +430,108 @@ describe('맵 — house-map.js 를 연출컷 화면에', () => {
       /prefers-reduced-motion: reduce\)[\s\S]*?\.sm-orbit-spin \{\s*animation: none;/
     );
   });
+
+  test('결과는 공간마다 남는다 — 주방 결과 → 드레스룸 결과 → 주방 → 드레스룸 (2026-12-08 「돌아오니 연출컷이 없어짐」), 고치러 돌아간 공간은 고치던 화면', async () => {
+    const rooms = ROOMS();
+    const { M, Map } = await boot({ admin: true, rooms });
+    const opened = [];
+    M.openGeneration = jest.fn(async (id) => {
+      opened.push(id);
+      M.state.genId = id;
+      M.state.step = 'result';
+      M.state.phase = 'done';
+      M.state.results = [{ src: 'https://example.supabase.co/' + id + '.jpg', label: '기본안' }];
+      M.state.sel = 0;
+      M.render();
+    });
+    const disc = (id) => document.querySelector(`[data-room="${id}"] .sm-disc img`);
+    const finish = (gen) => {
+      M.state.genId = gen;
+      M.state.step = 'result';
+      M.state.phase = 'done';
+      M.state.results = [{ src: 'https://example.supabase.co/' + gen + '.jpg', label: '기본안' }];
+      M.state.sel = 0;
+      M.render();
+    };
+    const gK = uuid();
+    const gD = uuid();
+    await M.setPhoto(new window.File(['x'], 'k.jpg', { type: 'image/jpeg' }));
+    finish(gK);
+    await flush();
+    Map.switchTo(rooms[1].id);
+    await flush();
+    expect(M.state.genId).toBeNull();
+    await M.setPhoto(new window.File(['x'], 'd.jpg', { type: 'image/jpeg' }));
+    finish(gD);
+    await flush();
+    // 주방으로 — 사진이 담겨 있어도 보던 결과를 연다
+    Map.switchTo(rooms[0].id);
+    await flush();
+    expect(opened).toEqual([gK]);
+    expect(M.state.step).toBe('result');
+    expect(disc(rooms[0].id).getAttribute('src')).toBe('https://example.supabase.co/' + gK + '.jpg');
+    // 드레스룸으로 — 그 결과
+    Map.switchTo(rooms[1].id);
+    await flush();
+    expect(opened).toEqual([gK, gD]);
+    expect(disc(rooms[1].id).getAttribute('src')).toBe('https://example.supabase.co/' + gD + '.jpg');
+    // 바깥으로 간 주방은 대표 그림을 단다
+    expect(disc(rooms[0].id).getAttribute('src')).toBe('https://example.supabase.co/' + gK + '.jpg');
+    // 드레스룸에서 고치러(참고 사진 단계) 갔다가 옮기고 돌아오면 고치던 화면 그대로
+    M.setStep('refs', false);
+    Map.switchTo(rooms[0].id);
+    await flush();
+    Map.switchTo(rooms[1].id);
+    await flush();
+    expect(opened).toEqual([gK, gD, gK]);
+    expect(M.state.step).toBe('refs');
+    expect(M.state.photo).toMatchObject({ base64: 'QUJD' });
+  });
+
+  test('가운데 = 둥근 모서리 네모 (바깥 = 원) · 바깥 원과 닿지 않는 가장 큰 크기 · 도는 선도 네모 테', async () => {
+    const rooms = ROOMS().concat(
+      ['bedroom_main', 'laundry', 'study'].map((kind, i) => ({
+        id: uuid(),
+        house_id: HOUSE,
+        kind,
+        name: kind,
+        position: 3 + i,
+        pick_generation_id: null,
+        pick_index: null,
+      }))
+    );
+    await boot({ admin: true, rooms });
+    const box = (id) => {
+      const el = document.querySelector(`[data-room="${id}"]`);
+      const m = /translate3d\(([-\d.]+)px,([-\d.]+)px/.exec(el.style.transform);
+      const w = parseFloat(el.style.width);
+      const h = parseFloat(el.style.height);
+      return { x: +m[1], y: +m[2], w, h, rad: parseFloat(el.querySelector('.sm-disc').style.borderRadius) };
+    };
+    const c = box(rooms[0].id);
+    expect(c.rad).toBe(16); // 모서리만 둥글게
+    expect(c.w).toBeGreaterThan(0.5 * 340); // 칸 폭의 절반보다 크다
+    const outer = rooms.slice(1).map((r) => box(r.id));
+    outer.forEach((o) => {
+      expect(o.w).toBeCloseTo(o.h, 5);
+      expect(o.rad).toBeCloseTo(o.w / 2, 0); // 원
+      // 가운데 네모와 닿지 않는다
+      const ox = o.x + o.w / 2;
+      const oy = o.y + o.h / 2;
+      const dx = Math.max(c.x - ox, 0, ox - (c.x + c.w));
+      const dy = Math.max(c.y - oy, 0, oy - (c.y + c.h));
+      expect(Math.hypot(dx, dy)).toBeGreaterThan(o.w / 2);
+    });
+    // 도는 선 — 네모 둘레 테 (원 svg 가 아니다)
+    const orbit = $('smOrbit');
+    expect(orbit.tagName).toBe('DIV');
+    expect(orbit.querySelector('.sm-orbit-spin')).not.toBeNull();
+    expect(parseFloat(orbit.style.borderRadius)).toBe(24);
+    const css = read('segan/make.css');
+    expect(css).toMatch(/\.sm-orbit \{[^}]*mask:/);
+    // 폰 — 맵 칸은 본문 여백까지
+    expect(css).toMatch(/@media \(max-width: 767px\) \{\s*\.sm-stage \{\s*margin: 0 calc\(-1 \* var\(--sg-px, 20px\)\);/);
+  });
 });
 
 describe('옛 시안', () => {
