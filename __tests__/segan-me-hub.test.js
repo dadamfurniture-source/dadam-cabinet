@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
-/* global require, describe, test, expect, afterEach, __dirname, document, window, DOMParser, sessionStorage, jest, setTimeout, Element */
+/* global require, describe, test, expect, afterEach, __dirname, document, window, DOMParser, sessionStorage, jest, setTimeout, Element, Event */
 /**
  * SEGAN 마이페이지 메뉴 · 대시보드 · 하위 화면 (segan/me.js + segan/me.html) — 페이지가 싣는 실제 모듈을 모두 올린다
  * (업체 칸 · 상담 · 회계 · 프로젝트 · A/S · 결제 · 셸 · 만들기 · 마이페이지, 알림 push.js 만 뺀다).
@@ -1073,6 +1073,41 @@ describe('하위 화면 — 주소 #이름', () => {
     expect(opened()).toEqual(['project']); // A/S함이 든 프로젝트 관리를 펼쳐 둔다
   });
 
+  test('보이는 화면이 바뀔 때마다 한 번 알린다 (segan-me-screen) — 메뉴에서 누르면 hashchange 가 없어, 열 때 읽는 화면이 이것을 듣는다', async () => {
+    await load({ partner: member({ plan: 'expert' }) });
+    const heard = [];
+    const onScreen = (e) => heard.push(e.detail.screen);
+    const onHash = jest.fn();
+    window.addEventListener('segan-me-screen', onScreen);
+    window.addEventListener('hashchange', onHash);
+    try {
+      row('상담').click();
+      await flush();
+      expect(window.location.hash).toBe('#p-consult');
+      expect(onHash).not.toHaveBeenCalled(); // 기록만 넣는다 (pushState)
+      expect(heard).toEqual(['p-consult']);
+      // 같은 화면을 다시 맞춰도 (목록이 바뀜 · 같은 줄을 또 누름 · 같은 주소의 hashchange) 알리지 않는다
+      window.SeganPartnerProjects.onChange();
+      row('상담').click();
+      window.dispatchEvent(new Event('hashchange'));
+      await flush();
+      expect(heard).toEqual(['p-consult']);
+      // 메뉴로 돌아가도 · 알림이 # 만 바꿔도 한 번씩
+      $('meBack').click();
+      await flush();
+      expect(screen()).toBe('');
+      expect(heard).toEqual(['p-consult', '']);
+      window.history.replaceState(null, '', '/segan/me.html#as');
+      window.dispatchEvent(new window.HashChangeEvent('hashchange'));
+      await flush();
+      expect(screen()).toBe('as');
+      expect(heard).toEqual(['p-consult', '', 'as']);
+    } finally {
+      window.removeEventListener('segan-me-screen', onScreen);
+      window.removeEventListener('hashchange', onHash);
+    }
+  });
+
   test('앱이 열린 채 알림이 # 만 바꾸면 그 화면으로', async () => {
     await load({ partner: member({ plan: 'expert' }) });
     window.history.replaceState(null, '', '/segan/me.html#as');
@@ -1157,6 +1192,68 @@ describe('움직임 — 들어온 쪽으로 (segan/motion.js · CLAUDE.md 「SEG
     expect(enter.mock.calls).toEqual([
       [$('mePane'), { transform: 'translateX(-28px)', opacity: 0.3 }],
     ]);
+  });
+
+  test('줄의 수가 바뀌면 굴린다 — 실제 segan/motion.js 로 (적는 꼴 없이 불러 메뉴 맞추기가 멈추던 것, 2026-12-08), 끝은 새 수', async () => {
+    await load({
+      url: '/segan/me.html#dash-project',
+      partner: member(),
+      companyProjects: PROJECTS,
+    });
+    expect(counts()[0]).toEqual(['상담', '1']);
+    // 실제 움직임 파일 — 화면 주기는 손으로 돌린다 (16ms 씩)
+    const raf = window.requestAnimationFrame;
+    const caf = window.cancelAnimationFrame;
+    let t = 0;
+    let queue = [];
+    window.requestAnimationFrame = (fn) => {
+      queue.push(fn);
+      return queue.length;
+    };
+    window.cancelAnimationFrame = () => {};
+    jest.spyOn(window.performance, 'now').mockImplementation(() => t);
+    const step = (n) => {
+      for (let i = 0; i < n; i++) {
+        t += 16;
+        const q = queue;
+        queue = [];
+        q.forEach((fn) => fn(t));
+      }
+    };
+    try {
+      (0, eval)(read('segan/motion.js'));
+      expect(typeof window.SeganMotion.roll).toBe('function');
+      // 상담 단계 프로젝트가 둘 더 생겼다 — 목록을 다시 읽으면 partner-projects 가 onChange(= 메뉴 맞추기)를 부른다
+      const more = ok({
+        company: { id: CO },
+        can_manage: false,
+        items: [...PROJECTS.body.data.items, projectOf(6), projectOf(7)],
+      });
+      const prev = window.fetch;
+      window.fetch = jest.fn(async (url, init) =>
+        url === WORK + '/company/projects'
+          ? { ok: true, status: 200, json: async () => more.body }
+          : prev(url, init)
+      );
+      const sync = jest.spyOn(window.SeganPartnerProjects, 'onChange');
+      expect(await window.SeganPartnerProjects.reload()).toBe(true);
+      expect(sync.mock.results.map((r) => r.type)).toEqual(['return']); // 던지지 않는다
+      expect(counts()[0]).toEqual(['상담', '1']); // 처음은 지난 수 — 여기서 굴러간다
+      await flush(); // 미룬 시작
+      step(200);
+      expect(counts()).toEqual([
+        ['상담', '3'],
+        ['설계', '1'],
+        ['견적 · 계약', '1'],
+        ['생산', '1'],
+        ['설치', '1'],
+        ['A/S', '0'],
+      ]);
+      expect($('partnerProjects').querySelectorAll('[data-project]')).toHaveLength(7);
+    } finally {
+      window.requestAnimationFrame = raf;
+      window.cancelAnimationFrame = caf;
+    }
   });
 
   test('움직임 파일이 없으면 그대로 (화면만 바뀐다)', async () => {

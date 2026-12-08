@@ -208,6 +208,23 @@ describe('숫자 굴리기 · 들어오기 · 막대 · 선', () => {
     expect(el.textContent).toBe('287만');
   });
 
+  test('숫자: 적는 꼴(format)이 없으면 반올림한 정수 — 멈추지 않고 끝은 새 값 (마이페이지 메뉴 줄의 수)', async () => {
+    const { M, f } = boot();
+    const el = document.createElement('b');
+    expect(() => M.roll(el, 1, 3)).not.toThrow();
+    expect(el.textContent).toBe('1'); // 처음은 지난 값
+    await new Promise((r) => setTimeout(r, 5)); // 미룬 시작
+    f.step(3);
+    expect(['1', '2', '3']).toContain(el.textContent);
+    f.step(120);
+    expect(el.textContent).toBe('3');
+    // 함수가 아닌 값을 줘도 · 동작 줄이기에서도 같다
+    const still = boot({ reduce: true }).M;
+    const b = document.createElement('b');
+    expect(() => still.roll(b, 2, 12.4, '건')).not.toThrow();
+    expect(b.textContent).toBe('12');
+  });
+
   test('들어오기: from → 지금 모습 (fill backwards — 멈춘 모습이 최종), 동작 줄이기면 흐려지기만', () => {
     let { M } = boot();
     let a = fakeAnim();

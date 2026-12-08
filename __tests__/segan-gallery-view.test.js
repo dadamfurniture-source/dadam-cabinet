@@ -452,6 +452,33 @@ describe('화면', () => {
     expect(calls.table.length).toBe(1);
   });
 
+  test('왼쪽 메뉴 줄을 누르면 그때 읽는다 — 주소만 바뀌고(pushState) hashchange 가 없어, 마이페이지가 알리는 화면 바뀜(segan-me-screen)을 듣는다', async () => {
+    const calls = await load({ hash: '' });
+    expect(calls.table.length).toBe(0);
+    // 알림이 와도 주소가 이 화면이 아니면 읽지 않는다 (지금처럼 주소로 가린다)
+    window.dispatchEvent(
+      new window.CustomEvent('segan-me-screen', { detail: { screen: 'gallery-list' } })
+    );
+    await flush();
+    expect(calls.table.length).toBe(0);
+    const onHash = jest.fn();
+    window.addEventListener('hashchange', onHash);
+    menu('gallery-list').querySelector('a').click();
+    await flush();
+    window.removeEventListener('hashchange', onHash);
+    expect(onHash).not.toHaveBeenCalled();
+    expect(window.location.hash).toBe('#gallery-list');
+    expect(calls.table.length).toBe(1);
+    expect(seen('galleryView')).toBe(true);
+    expect(tiles().length).toBe(window.SeganGalleryView.PAGE);
+    // 같은 알림이 또 와도 다시 읽지 않는다
+    window.dispatchEvent(
+      new window.CustomEvent('segan-me-screen', { detail: { screen: 'gallery-list' } })
+    );
+    await flush();
+    expect(calls.table.length).toBe(1);
+  });
+
   test('설명 · 스타일 · 모르는 품목은 글자 그대로 그린다. 이상한 주소의 줄은 버린다', async () => {
     const all = images(3);
     all[0].description = '<img src=x onerror=1>';
