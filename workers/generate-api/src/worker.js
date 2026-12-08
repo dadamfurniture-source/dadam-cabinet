@@ -450,6 +450,23 @@ export async function photoLearnAgreed(env, userId) {
   }
 }
 
+const ROOM_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * 공간 맵 (2026-12-08 대표님 「이대로 진행」, DB 0102): 이 연출컷을 만든 공간 (generations.house_room_id).
+ *   본인 집의 공간일 때만 받는다 — 크레딧보다 먼저 본다. 없으면 null (칸을 두지 않는다 — 예전 행과 같은 모양).
+ *   다시 생성은 새 값이 없으면 원본의 공간을 잇는다.
+ *   GET 응답(PUBLIC_COLUMNS)에는 넣지 않는다 — 화면은 Supabase 로 바로 읽는다 (칸 SELECT 권한, DB 0102).
+ */
+export async function resolveHouseRoom(env, userId, raw, parent) {
+  if (raw == null || raw === '') return parent && parent.house_room_id ? parent.house_room_id : null;
+  if (typeof raw !== 'string' || !ROOM_ID_RE.test(raw)) throw badRequest('house_room_id must be a uuid', 'bad_house_room');
+  const room = await selectOne(env, 'house_rooms', { id: `eq.${raw}`, select: 'id,house_id' });
+  const house = room ? await selectOne(env, 'houses', { id: `eq.${room.house_id}`, select: 'user_id' }) : null;
+  if (!house || house.user_id !== userId) throw badRequest('공간을 찾을 수 없습니다', 'bad_house_room');
+  return room.id;
+}
+
 async function createGeneration(request, env, headers) {
   if (!env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY not configured');
 
@@ -497,6 +514,7 @@ async function createGeneration(request, env, headers) {
     planner_clear,
     planner_cleared,
     planner_reform,
+    house_room_id,
   } = body;
 
   // 입력 검사 (2026-10-26) — 크레딧 차감 전에. 방 사진 형식은 버킷 Content-Type 으로 그대로 가고,
@@ -517,6 +535,7 @@ async function createGeneration(request, env, headers) {
     if (parent.options && parent.options.gate === true) throw badRequest('관문 연출컷은 다시 생성할 수 없습니다', 'gate_row');
   }
   if (!parent && !room_image) throw new ValidationError('room_image is required');
+  const houseRoomId = await resolveHouseRoom(env, user.id, house_room_id, parent);
 
   // 플래너 모드 (2026-10-08, docs/01-plan/planner-render-realize.plan.md §6): 방 사진 + 도면 렌더 + 도면 요약.
   //   reference_images 는 받지 않는다. 재생성이면 원본의 모드를 잇는다.
@@ -570,6 +589,7 @@ async function createGeneration(request, env, headers) {
     category,
     options,
     title,
+    houseRoomId,
     uploadInputs: async (prefix) => {
       const room = await uploadObject(
         env,
@@ -734,7 +754,7 @@ async function createPlannerGeneration(request, env, headers, p) {
  * 접수 공통 꼬리: 크레딧 차감 → 행 생성 → 입력 업로드(재생성이면 원본 입력) → 잡 시작 → 202.
  * 어디서든 실패하면 차감을 되돌리고 행을 지운다.
  */
-async function enqueueGeneration(request, env, headers, { user, parent, category, options, title, uploadInputs }) {
+async function enqueueGeneration(request, env, headers, { user, parent, category, options, title, uploadInputs, houseRoomId = null }) {
   // 크레딧 차감 — 사용자 토큰으로, 어떤 업로드보다 먼저. 뒤에서 실패하면 같은 토큰으로 되돌린다.
   let credit;
   try {
@@ -787,6 +807,7 @@ async function enqueueGeneration(request, env, headers, { user, parent, category
       credit_cost: credit.cost || null,
       model: env.GEMINI_IMAGE_MODEL || 'gemini-3-pro-image',
       ...(learn ? { consent_training: true } : {}),
+      ...(houseRoomId ? { house_room_id: houseRoomId } : {}),
     });
 
     let inputs = parent ? parent.inputs : null;
