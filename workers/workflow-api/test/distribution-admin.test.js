@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import worker from '../src/worker.js';
 import { clearHqCompanyCache } from '../src/supabase.js';
 import { clearAdminCache } from '../src/reports/admin.js';
-import { COPY_FIELDS } from '../src/distribution/admin.js';
+import { COPY_FIELDS, ADDRESS_CONSENT_VERSIONS, addressConsented } from '../src/distribution/admin.js';
 import { RULES_VERSION } from '../src/distribution/rules.js';
 import { createFake, callWorker, writesOf } from './helpers/distribution-fake.js';
 import { HQ as FACTORY } from './fixtures/company.js';
@@ -117,6 +117,8 @@ const P1_ROW = {
   quote: { total: 5200000, items: [] },
   sido: '서울특별시',
   gugun: '강남구',
+  // 시공 주소 (DB 0101) — 업체에는 주소를 적은 동의 판(v5)일 때만 (합성 값)
+  address: '서울특별시 강남구 시험로 1 101동 1203호',
   // 유입 (DB 0080) — 본사 목록에만, 업체 사본에는 넘기지 않는다
   inflow_source: 'instagram',
   inflow_medium: 'social',
@@ -319,6 +321,7 @@ test('목록 — 기본은 본사 대기 상담 (업체 사본 · 공장 상담 
     [P1, P4, P7]
   );
   assert.deepEqual(Object.keys(items[0]).sort(), [
+    'address',
     'assignment',
     'consent',
     'created_at',
@@ -533,8 +536,10 @@ test('배정 — 201, 업체 사본(넘기는 칸만) · 배정 기록(순위 ·
       'status',
       'title',
       'furniture_categories',
+      'address',
     ].sort()
   );
+  assert.equal(insert.body.address, null, '옛 동의 판(v1)이면 시공 주소는 넘기지 않는다');
   for (const hidden of [
     'space_type',
     'space_width_mm',
@@ -604,6 +609,30 @@ test('배정 — 201, 업체 사본(넘기는 칸만) · 배정 기록(순위 ·
     for (const pii of ['김고객', '010-1111-2222', 'kim@example.test', '상부장'])
       assert.ok(!n.body.includes(pii));
   }
+});
+
+test('배정 — 시공 주소는 주소를 적은 동의 판(v5)으로 동의한 상담만 사본에 (2026-12-08 F28), 본사 목록에는 늘', async () => {
+  assert.deepEqual([...ADDRESS_CONSENT_VERSIONS], ['v5']);
+  const fake = fakeOf();
+  fake.db.consultations.find((c) => c.id === P1).consent_version = 'v5';
+  const r = await assign(fake, P1, A);
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  const copy = fake.db.consultations.find((c) => c.id === r.json.data.copy_consultation_id);
+  assert.equal(copy.address, P1_ROW.address);
+  // 본사 목록 — 동의 판과 관계없이 본사는 본다
+  const list = await call(fake, '/admin/consult-inbox?state=all');
+  assert.equal(list.status, 200, JSON.stringify(list.json));
+  assert.equal(list.json.data.items.find((i) => i.id === P1).address, P1_ROW.address);
+  // 판 · 동의 시각
+  assert.equal(addressConsented({ third_party_agreed_at: '2026-12-08T00:00:00Z', consent_version: 'v5' }), true);
+  for (const v of ['v4', 'v2', 'V5', 'v5 ', null])
+    assert.equal(addressConsented({ third_party_agreed_at: '2026-12-08T00:00:00Z', consent_version: v }), false, String(v));
+  assert.equal(addressConsented({ third_party_agreed_at: null, consent_version: 'v5' }), false, '동의 시각 없음');
+  // 빈 주소는 null
+  const blank = fakeOf();
+  Object.assign(blank.db.consultations.find((c) => c.id === P1), { consent_version: 'v5', address: '' });
+  const r2 = await assign(blank, P1, A);
+  assert.equal(blank.db.consultations.find((c) => c.id === r2.json.data.copy_consultation_id).address, null);
 });
 
 test('배정 — 이미 기다리는 배정이 있으면 409 open_assignment (같은 상담 다시 · 배정됨 상담)', async () => {

@@ -17,7 +17,7 @@
  *   프로젝트  업체 · 그 고객으로 새로 (제목은 사본 제목)
  *   배정 기록 accepted (기다리는 배정일 때만 — 그사이 무응답 처리됐으면 만든 행을 지우고 409)
  *   사본  고객 · 프로젝트를 잇고 status confirmed
- * 못 받음 · 무응답 — 배정 기록 declined · expired, 사본 status returned + 이름 · 전화 · 이메일 지움,
+ * 못 받음 · 무응답 — 배정 기록 declined · expired, 사본 status returned + 이름 · 전화 · 이메일 · 시공 주소 지움,
  *   본사 상담은 다시 pending (다음 순위).
  *
  * 연출컷 — 사본에 연출컷을 잇지 않는다 (표 권한이 생기지 않게). 목록은 원래 상담 연출컷 첫 장이 있는지만
@@ -63,7 +63,7 @@ export const EXPIRE_BATCH = 50;
 export const REASON_MAX = 500;
 
 const COPY_COLUMNS =
-  'id,company_id,origin_consultation_id,customer_id,project_id,created_at,status,name,phone,email,sido,gugun,' +
+  'id,company_id,origin_consultation_id,customer_id,project_id,created_at,status,name,phone,email,sido,gugun,address,' +
   'furniture_categories,door_finish,demolition_needed,wanted_price_tier,preferred_date,preferred_time,wanted_done_date,' +
   'description,' +
   'request_detail_design,quote,title';
@@ -96,10 +96,11 @@ export { renderRef };
 
 /**
  * 업체 제공 동의 문구 가운데 「현장 사진」을 제공 항목에 적은 판 — 이 판으로 동의한 상담만 업체에 현장 사진을 넘긴다.
+ * 'v5' = 시공 주소를 더한 판 (2026-12-08 F28 — 현장 사진은 그대로 적혀 있다).
  * 'v4' = 상담 신청서를 줄인 판 (2026-12-07 — 화면의 CONSENT_VERSION 이 v4 로 바뀌기 전에 서버가 먼저 안다.
  *        거꾸로면 v4 상담의 현장 사진이 팩토리에 넘어가지 않는다)
  */
-export const ROOM_CONSENT_VERSIONS = Object.freeze(['v3', 'v4']);
+export const ROOM_CONSENT_VERSIONS = Object.freeze(['v3', 'v4', 'v5']);
 export const roomConsented = (origin) =>
   Boolean(origin && origin.third_party_agreed_at && ROOM_CONSENT_VERSIONS.includes(origin.consent_version));
 
@@ -208,6 +209,8 @@ export async function listCompanyConsults(env, { user }) {
         email: returned ? null : r.email || null,
         sido: r.sido,
         gugun: r.gugun,
+        // 시공 주소 — v5 동의 상담만 사본에 들어 있다 (admin.js copyRow). 돌려보낸 상담은 없다
+        address: returned ? null : r.address || null,
         furniture_categories: r.furniture_categories || [],
         door_finish: r.door_finish ?? null,
         demolition_needed: r.demolition_needed ?? null,
@@ -385,7 +388,7 @@ export async function returnAssignment(
       env,
       'consultations',
       { id: `eq.${assignment.copy_consultation_id}`, select: 'id' },
-      { status: 'returned', name: '', phone: null, email: '', updated_at: nowIso }
+      { status: 'returned', name: '', phone: null, email: '', address: null, updated_at: nowIso }
     );
   }
   await updateBy(

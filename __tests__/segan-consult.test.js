@@ -696,7 +696,8 @@ describe('보내기 — consultations insert (consultation.html 과 같은 길)'
     //      서버가 v4 를 먼저 알고 난 뒤에 화면이 올렸다 — 2026-12-07)
     expect(row.consent_version).toBe('v4');
     expect(window.SeganConsult.CONSENT_VERSION).toBe('v4');
-    expect(read('workers/workflow-api/src/distribution/company.js')).toContain("ROOM_CONSENT_VERSIONS = Object.freeze(['v3', 'v4'])");
+    // 서버가 화면의 지금 판을 안다 (서버가 먼저 나가 다음 판을 미리 알 수 있다 — 2026-12-08 F28 v5)
+    expect(read('workers/workflow-api/src/distribution/company.js')).toMatch(/ROOM_CONSENT_VERSIONS = Object\.freeze\(\[[^\]]*'v4'/);
     expect($('csDoneText').textContent).toBe(
       '신청 내용을 확인한 뒤 가까운 팩토리를 연결해 드립니다.'
     );

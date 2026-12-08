@@ -100,6 +100,15 @@ export const COPY_FIELDS = Object.freeze([
   'quote',
 ]);
 
+/**
+ * 시공 주소(consultations.address, DB 0101)를 업체에 넘기는 동의 문구 판 — 「제공하는 내용」에 시공 주소를 적은 판.
+ * 2026-12-08 대표님 F28 문구 검수 「올려도 됨」 — 연출컷 신청서 v4 → v5 · 일반 상담 신청서 v2 → v5 (앱 consult.js · consultation.html).
+ * 그 전 판으로 동의한 상담 · 동의하지 않은 상담의 주소는 본사만 본다 (사본에 싣지 않는다).
+ */
+export const ADDRESS_CONSENT_VERSIONS = Object.freeze(['v5']);
+export const addressConsented = (consult) =>
+  Boolean(consult && consult.third_party_agreed_at && ADDRESS_CONSENT_VERSIONS.includes(consult.consent_version));
+
 const CONSULT_COLUMNS = [
   'id',
   'company_id',
@@ -108,6 +117,8 @@ const CONSULT_COLUMNS = [
   'furniture_categories',
   'generation_id',
   'third_party_agreed_at',
+  'consent_version',
+  'address',
   ...COPY_FIELDS,
 ].join(',');
 
@@ -115,7 +126,7 @@ const CONSULT_COLUMNS = [
 const INBOX_COLUMNS =
   'id,created_at,status,name,phone,sido,gugun,furniture_categories,door_finish,demolition_needed,wanted_price_tier,' +
   'preferred_date,preferred_time,wanted_done_date,request_detail_design,quote,generation_id,third_party_agreed_at,' +
-  'inflow_source,inflow_medium,inflow_campaign,inflow_referrer';
+  'address,inflow_source,inflow_medium,inflow_campaign,inflow_referrer';
 
 /** 업체 제공 동의가 있나 — 없으면 배정하지 않고 본사가 직접 상담한다 */
 export const hasConsent = (consult) => Boolean(consult && consult.third_party_agreed_at);
@@ -240,6 +251,7 @@ export async function consultInbox(env, { user, query = {} }) {
       phone: r.phone,
       sido: r.sido,
       gugun: r.gugun,
+      address: r.address ?? null,
       furniture_categories: r.furniture_categories || [],
       door_finish: r.door_finish ?? null,
       demolition_needed: r.demolition_needed ?? null,
@@ -335,6 +347,8 @@ export function copyRow(consult, companyId, items) {
   row.name = consult.name || '';
   row.email = consult.email || '';
   row.request_detail_design = consult.request_detail_design === true;
+  // 시공 주소 — 주소를 적은 동의 문구(v5)로 동의한 상담만
+  row.address = addressConsented(consult) && typeof consult.address === 'string' && consult.address ? consult.address : null;
   return row;
 }
 
