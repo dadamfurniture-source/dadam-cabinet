@@ -243,3 +243,51 @@ describe('C찬넬 막대 길이 3000 — 사 오는 알루미늄 길이 (2026-12
     expect(SB.cChannelBarsOf([piece(1500, 1), piece(1497, 1)], { kerf: 3 }).bars[0].qty).toBe(1);
   });
 });
+
+describe('C찬넬 마감캡 · 꺽쇠 — 조각마다 2개씩 (2026-12-09 대표님)', () => {
+  const CC = X.BOM_C_CHANNEL;
+  const fitRows = (hw) => hw.filter((h) => h.category === CC.CATEGORY && !h.cChannel);
+  const piecesBy = (hw) => {
+    const m = new Map();
+    hw.filter((h) => h.category === CC.CATEGORY && h.cChannel).forEach((h) => {
+      const k = `${h.moduleKey || ''}|${h.module || ''}`;
+      m.set(k, (m.get(k) || 0) + h.qty);
+    });
+    return m;
+  };
+
+  test('상수 — 마감캡 · 꺽쇠 조각마다 2', () => {
+    expect([CC.CAP, CC.CAP_PER_PIECE, CC.BRACKET, CC.BRACKET_PER_PIECE]).toEqual(['C찬넬 마감캡', 2, 'C찬넬 꺽쇠', 2]);
+  });
+
+  test('sink15 — 서랍장 중간 조각 1 → 마감캡 2 · 꺽쇠 2 (모듈 몫), 줄 조각 2 → 마감캡 4 · 꺽쇠 4 (품목 -ep)', () => {
+    const hw = fixtureBom('sink15', CCH).hardware;
+    expect(fitRows(hw).map((h) => [h.item, h.spec, h.qty, h.unit, h.moduleKey, h.module || ''])).toEqual([
+      ['C찬넬 마감캡', '-', 2, 'EA', '0-l2', '하부장-서랍장-서랍모듈'],
+      ['C찬넬 꺽쇠', '-', 2, 'EA', '0-l2', '하부장-서랍장-서랍모듈'],
+      ['C찬넬 마감캡', '-', 4, 'EA', '0-ep', ''],
+      ['C찬넬 꺽쇠', '-', 4, 'EA', '0-ep', ''],
+    ]);
+    // 조각 비고의 중간 따내기도 C찬넬 크기
+    const mid = hw.find((h) => h.item === CC.MID);
+    expect(mid.note).toContain('중간 따내기 65×28');
+    expect(mid.note).not.toContain('90×40');
+  });
+
+  test.each(['sink15', 'sinkCorner', 'warehouse', 'storage'])('%s — 모듈 키마다 마감캡 = 꺽쇠 = 조각 수 × 2', (name) => {
+    const hw = fixtureBom(name, CCH).hardware;
+    const want = piecesBy(hw);
+    expect(want.size).toBeGreaterThan(0);
+    want.forEach((n, k) => {
+      const at = fitRows(hw).filter((h) => `${h.moduleKey || ''}|${h.module || ''}` === k);
+      expect(at.map((h) => [h.item, h.qty])).toEqual([[CC.CAP, n * 2], [CC.BRACKET, n * 2]]);
+    });
+    expect(fitRows(fixtureBom(name, WOOD).hardware)).toEqual([]);
+  });
+
+  test('막대로 바꿀 때 마감캡 · 꺽쇠 줄은 그대로 남는다 (조각만 막대로)', () => {
+    const hw = fixtureBom('sink15', CCH).hardware;
+    const r = SB.cChannelBarsOf(hw);
+    expect(fitRows(r.rows.filter((h) => !h.siteBar))).toEqual(fitRows(hw));
+  });
+});

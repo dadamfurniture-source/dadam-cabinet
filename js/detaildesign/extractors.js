@@ -1469,6 +1469,13 @@
       const BOM_C_CHANNEL = Object.freeze({
         CATEGORY: 'C찬넬', TOP: 'C찬넬', MID: 'C찬넬(중간)', AS_WOOD: '찬넬 (목찬넬)',
         NOTE: '알루미늄 프로파일 — 재단 배치에 넣지 않는다 · 목찬넬과 같은 자리 · 조각 (2026-12-08 대표님)',
+        // 2026-12-09 대표님 값 「… 꺽쇠 1개 200원 · 마감캡 2개 500원」 — 조각마다 붙는 부속 (extractCChannelPieces):
+        //   마감캡 「2개」 = 조각 하나의 양 끝에 하나씩 → 조각 수 × CAP_PER_PIECE
+        //   꺽쇠 「목찬넬 수량 정하는 방법으로 재단되는 경우 +2씩」 = 목찬넬과 같은 조각 셈의 조각 하나마다 2개 → 조각 수 × BRACKET_PER_PIECE
+        CAP: 'C찬넬 마감캡', CAP_PER_PIECE: 2,
+        CAP_NOTE: '조각 하나 양 끝 2개 (2026-12-09 대표님 「마감캡 2개」)',
+        BRACKET: 'C찬넬 꺽쇠', BRACKET_PER_PIECE: 2,
+        BRACKET_NOTE: '조각 하나마다 2개 (2026-12-09 대표님 「목찬넬 수량 정하는 방법으로 재단되는 경우 +2씩」)',
       });
 
       /** 경첩 컵 사이 최소 간격(mm) — 이보다 가까우면 비고에 [확인 필요] (끝 110 규칙이 짧은 도어에서 무너진다). */
@@ -4095,6 +4102,19 @@
           const items = [];
           items[idx] = Object.assign({}, item, { specs: Object.assign({}, specs, { handle: BOM_C_CHANNEL.AS_WOOD }) });
           const rows = new MaterialExtractor().extract({ items }).materials || [];
+          // 2026-12-09 대표님: 조각마다 마감캡 2 · 꺽쇠 2 — 조각 행과 같은 모듈 키로 묶어 (줄 조각 = 품목 -ep · 모듈 몫 = 그 모듈) 조각 뒤에 낸다
+          const fits = [];
+          // 조각 비고는 목찬넬 행에서 오므로 중간 따내기 크기를 C찬넬 것으로 (2026-12-09 — 목찬넬 90×40 → C찬넬 65×28)
+          const woodN = DrawerRules ? DrawerRules.channelNotchOf('wood') : null;
+          const cN = DrawerRules ? DrawerRules.channelNotchOf('c') : null;
+          const pieceNote = (s) => (woodN && cN && cN.midH > 0
+            ? String(s || '').split(`중간 따내기 ${woodN.midH}×${woodN.d}`).join(`중간 따내기 ${cN.midH}×${cN.d}`) : (s || ''));
+          const fitOf = (tag, n) => {
+            const k = `${tag.moduleKey || ''}|${tag.module || ''}`;
+            let f = fits.find((x) => x.k === k);
+            if (!f) { f = { k, tag, n: 0 }; fits.push(f); }
+            f.n += n;
+          };
           rows.filter((r) => r.part === '목찬넬(전면)' || r.part === '목찬넬(중간 전면)').forEach((r) => {
             const mid = r.part === '목찬넬(중간 전면)';
             const len = Math.round(parseFloat(r.h) || 0);
@@ -4102,6 +4122,7 @@
             if (!(len > 0) || !(qty > 0)) return;
             const key = String(r.moduleKey || '');
             const line = !key || /-ep$/.test(key);
+            fitOf(line ? (key ? { moduleKey: key } : {}) : { module: r.module || '', moduleKey: key }, qty);
             hardware.push(Object.assign({
               category: BOM_C_CHANNEL.CATEGORY,
               item: mid ? BOM_C_CHANNEL.MID : BOM_C_CHANNEL.TOP,
@@ -4109,9 +4130,24 @@
               spec: `${len}mm`,
               qty,
               unit: 'EA',
-              note: [line ? '' : r.module, r.note, BOM_C_CHANNEL.NOTE].filter(Boolean).join(' · '),
+              note: [line ? '' : r.module, pieceNote(r.note), BOM_C_CHANNEL.NOTE].filter(Boolean).join(' · '),
               cChannel: { len, kind: mid ? 'mid' : 'top' },
             }, line ? (key ? { moduleKey: key } : {}) : { module: r.module || '', moduleKey: key }));
+          });
+          fits.forEach((f) => {
+            [[BOM_C_CHANNEL.CAP, BOM_C_CHANNEL.CAP_PER_PIECE, BOM_C_CHANNEL.CAP_NOTE, 'cap'],
+              [BOM_C_CHANNEL.BRACKET, BOM_C_CHANNEL.BRACKET_PER_PIECE, BOM_C_CHANNEL.BRACKET_NOTE, 'bracket']].forEach(([item, per, note, kind]) => {
+              hardware.push(Object.assign({
+                category: BOM_C_CHANNEL.CATEGORY,
+                item,
+                manufacturer: '-',
+                spec: '-',
+                qty: f.n * per,
+                unit: 'EA',
+                note: [f.tag.module || '', note].filter(Boolean).join(' · '),
+                cChannelFit: { kind, pieces: f.n, per },
+              }, f.tag));
+            });
           });
         }
 
