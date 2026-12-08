@@ -596,6 +596,8 @@ export async function factoryExtrasOf(env, { companyId, reqs, canAct, userId }) 
       selectMany(env, 'order_reports', {
         production_request_id: inList(reqs.map((r) => r.id)),
         factory_company_id: `eq.${companyId}`,
+        // 설치 완료 보고만 — 팩토리가 끝낸 A/S 보고(as_done)도 같은 의뢰 칸을 쓴다 (as-requests.js)
+        kind: 'eq.install_done',
         select: 'id,production_request_id,created_at',
         order: 'created_at.desc',
         limit: ROW_LIMIT,

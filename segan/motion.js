@@ -15,7 +15,7 @@
      curve(response, damping)          같은 스프링의 CSS linear() 곡선 { easing, ms }
      UI                                curve(0.35, 1) — :root 의 --sg-spring · --sg-spring-ms 로도 둔다
      enter(el, from, delay)            들어오기 (from = 시작 keyframe — transform · opacity)
-     roll(el, from, to, format, delay) 숫자 굴리기
+     roll(el, from, to, format, delay) 숫자 굴리기 (format 이 없으면 반올림한 정수로 적는다)
      grow(el, scale, axis, delay)      막대 자라기 (transform scaleX · scaleY — 멈춘 모습은 scale 그대로)
      draw(path, delay)                 선 그리기 (stroke-dashoffset)
      rubber(over, dim) · project(v)    끌기 — 끝에서 고무줄 · 놓은 속도로 멈출 곳 (애플 WWDC 2018 식)
@@ -216,7 +216,12 @@
     });
   }
 
-  /** 숫자 굴리기 — from → to 를 format 으로 적는다. 동작 줄이기면 바로 to */
+  /** 굴리는 숫자를 적는 기본 꼴 — 반올림한 정수 */
+  function wholeText(v) {
+    return String(Math.round(v));
+  }
+
+  /** 숫자 굴리기 — from → to 를 format 으로 적는다 (format 이 함수가 아니면 반올림한 정수). 동작 줄이기면 바로 to */
   function roll(el, from, to, format, delay) {
     if (!el) return;
     if (el._sgRoll) el._sgRoll.halt();
@@ -228,7 +233,7 @@
         },
         { value: to, response: 0.6, damping: 1, eps: Math.max(0.001, Math.abs(to - from) / 2000) }
       ));
-    el._sgFmt = format;
+    el._sgFmt = typeof format === 'function' ? format : wholeText;
     if (reduced() || !hasFrames() || from === to || !isFinite(from)) {
       sp.set(to);
       return;

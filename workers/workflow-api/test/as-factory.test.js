@@ -9,6 +9,8 @@
  *   3) 영업 사원 업체 A/S함에는 「만든 팩토리가 처리」로 보이고 단추가 없다 — 받기 · 끝은 403 factory_handles
  *   4) 받은 의뢰가 없으면 · 팩토리 등급 업체면 지금처럼 수주한 업체가 받는다
  *   5) DB 0082 전 — 처리 업체 칸이 없으면 지금처럼 수주한 업체가 받는다
+ *   6) A/S 완료 사진 올리기 길 POST /company/as-requests/:id/photo — 받은 접수만, 수주한 업체의 수주 경로에 올린다
+ *   7) 팩토리가 끝낸 보고 줄 — 의뢰 · 쓴 팩토리 칸을 함께 적는다 (DB 0097 order_reports_factory_check), 의뢰를 못 찾으면 두 칸 없이
  * 가짜 Supabase 는 test/helpers/distribution-fake.js. 시험 데이터는 모두 가짜다.
  */
 import { test, beforeEach } from 'node:test';
@@ -16,7 +18,7 @@ import assert from 'node:assert/strict';
 import worker from '../src/worker.js';
 import { clearHqCompanyCache } from '../src/supabase.js';
 import { clearAdminCache } from '../src/reports/admin.js';
-import { createFake, callWorker } from './helpers/distribution-fake.js';
+import { createFake, callWorker, ENV } from './helpers/distribution-fake.js';
 
 beforeEach(() => {
   clearHqCompanyCache();
@@ -113,6 +115,36 @@ const box = async (fake, token) => {
 };
 const outbox = (fake, kind) => fake.db.notification_outbox.filter((n) => n.kind === kind);
 
+function png(w = 4, h = 3) {
+  const u8 = new Uint8Array(33);
+  u8.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  const dv = new DataView(u8.buffer);
+  dv.setUint32(16, w);
+  dv.setUint32(20, h);
+  return u8;
+}
+/** A/S 완료 사진 올리기 — 본문이 바이트라 callWorker 를 쓰지 않는다 */
+async function upload(fake, id, token) {
+  const original = globalThis.fetch;
+  globalThis.fetch = fake.fetch;
+  try {
+    const r = await worker.fetch(
+      new Request(`https://api.test/company/as-requests/${id}/photo`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'image/png' },
+        body: png(),
+      }),
+      ENV,
+      { waitUntil: () => {} }
+    );
+    const text = await r.text();
+    return { status: r.status, json: text ? JSON.parse(text) : null };
+  } finally {
+    globalThis.fetch = original;
+  }
+}
+const photoPathRe = (company, order) => new RegExp(`^${company}/${order}/[0-9a-f-]{36}\\.png$`);
+
 test('영업 사원 업체 수주 — 접수가 만든 팩토리로 (팩토리 담당자에게 as_request, 영업 사원 업체 대표 · 담당자에게 as_factory), 두 일지에', async () => {
   const fake = createFake({ tables: tables() });
   const r = await file(fake);
@@ -148,6 +180,13 @@ test('팩토리 A/S함 — 보이고 받기 · 끝을 한다 (보고는 메모 �
   assert.deepEqual([no.status, no.json.code], [403, 'factory_handles']);
   // 남의 업체는 있는지도 모른다
   assert.equal((await call(fake, `/company/as-requests/${id}/receive`, E_OWNER, { method: 'POST' })).status, 404);
+  // 사진 올리기 — 받기 전에는 409, 영업 사원 업체 · 남의 업체는 못 올린다
+  const early = await upload(fake, id, F_STAFF);
+  assert.deepEqual([early.status, early.json.code], [409, 'not_received']);
+  const mUp = await upload(fake, id, M_OWNER);
+  assert.deepEqual([mUp.status, mUp.json.code], [403, 'factory_handles']);
+  assert.equal((await upload(fake, id, E_OWNER)).status, 404);
+  assert.equal(fake.calls.filter((c) => c.method === 'UPLOAD').length, 0);
   // 팩토리 담당자가 받고 끝낸다
   const got = await call(fake, `/company/as-requests/${id}/receive`, F_STAFF, { method: 'POST' });
   assert.equal(got.status, 200, JSON.stringify(got.json));
@@ -163,7 +202,12 @@ test('팩토리 A/S함 — 보이고 받기 · 끝을 한다 (보고는 메모 �
   assert.equal(fake.db.as_requests[0].state, 'received');
   const badPhoto = await call(fake, `/company/as-requests/${id}/done`, F_STAFF, { method: 'POST', body: { photo_paths: [`${F}/${OM}/${rid(5)}.jpg`] } });
   assert.equal(badPhoto.status, 422, '수주한 업체의 수주 경로만');
-  const photo = `${M}/${OM}/${rid(6)}.jpg`;
+  // 사진은 올리기 길로 — 수주한 업체의 수주 경로에 (앱 「보고하고 끝내기」가 사진마다 부른다)
+  const up = await upload(fake, id, F_STAFF);
+  assert.equal(up.status, 201, JSON.stringify(up.json));
+  const photo = up.json.data.photo_path;
+  assert.match(photo, photoPathRe(M, OM));
+  assert.deepEqual(fake.calls.filter((c) => c.method === 'UPLOAD').map((c) => [c.table, c.path]), [['storage:order-report-photos', photo]]);
   const done = await call(fake, `/company/as-requests/${id}/done`, F_STAFF, { method: 'POST', body: { note: '경첩 교체', photo_paths: [photo] } });
   assert.equal(done.status, 200, JSON.stringify(done.json));
   assert.equal(fake.db.as_requests[0].state, 'done');
@@ -172,6 +216,8 @@ test('팩토리 A/S함 — 보이고 받기 · 끝을 한다 (보고는 메모 �
     [report.company_id, report.order_id, report.kind, report.note, report.photos, report.reported_by, report.factory_company_id],
     [M, OM, 'as_done', '경첩 교체', [photo], F_STAFF, F]
   );
+  // 쓴 팩토리 칸은 그 제작 의뢰와 함께 적는다 (DB 0097 order_reports_factory_check — 둘 다 있거나 둘 다 없다)
+  assert.equal(report.production_request_id, REQ);
   assert.equal(fake.db.as_requests[0].done_report_id, report.id);
   assert.equal(done.json.data.report_id, report.id);
   // 고객 「A/S 접수」에 보고 (팩토리 이름 없이)
@@ -184,6 +230,59 @@ test('팩토리 A/S함 — 보이고 받기 · 끝을 한다 (보고는 메모 �
     recv.map((e) => [e.project_id, e.actor_kind, e.actor_user_id || null]).sort(),
     [[PM, 'system', null], [PF, 'member', F_STAFF]].sort()
   );
+});
+
+test('팩토리가 끝낸 보고 줄 — 팩토리 쪽 프로젝트로 의뢰를 못 찾으면 두 칸 없이, DB 0097 전에도 두 칸 없이', async () => {
+  const finish = async (fake) => {
+    assert.equal((await file(fake)).status, 201);
+    const id = fake.db.as_requests[0].id;
+    assert.equal((await call(fake, `/company/as-requests/${id}/receive`, F_OWNER, { method: 'POST' })).status, 200);
+    const up = await upload(fake, id, F_OWNER);
+    assert.equal(up.status, 201, JSON.stringify(up.json));
+    const done = await call(fake, `/company/as-requests/${id}/done`, F_OWNER, { method: 'POST', body: { photo_paths: [up.json.data.photo_path] } });
+    assert.equal(done.status, 200, JSON.stringify(done.json));
+    assert.equal(fake.db.order_reports.length, 1);
+    return fake.db.order_reports[0];
+  };
+  // 팩토리 쪽 프로젝트가 없는 접수 (handler_project_id 없음) — 이을 의뢰를 찾지 못한다
+  const t = tables();
+  t.production_requests[0].factory_project_id = null;
+  const bare = createFake({ tables: t });
+  let report = await finish(bare);
+  assert.equal(bare.db.as_requests[0].handler_project_id, null);
+  assert.deepEqual(
+    [report.company_id, report.order_id, report.kind, report.reported_by, 'production_request_id' in report, 'factory_company_id' in report],
+    [M, OM, 'as_done', F_OWNER, false, false]
+  );
+  assert.equal(bare.db.as_requests[0].state, 'done');
+  // DB 0097 전 — 두 칸이 없다
+  const old = createFake({ tables: tables(), stage: false });
+  report = await finish(old);
+  assert.deepEqual(['production_request_id' in report, 'factory_company_id' in report], [false, false]);
+  assert.equal(old.db.as_requests[0].state, 'done');
+});
+
+test('A/S 완료 사진 올리기 길 — 수주한 업체가 받는 접수: 받은 접수만 201 photo_path, 그 사진으로 끝낸다 (두 칸 없이)', async () => {
+  const fake = createFake({ tables: tables({ accepted: false }) });
+  assert.equal((await file(fake)).status, 201);
+  const id = fake.db.as_requests[0].id;
+  const early = await upload(fake, id, M_STAFF);
+  assert.deepEqual([early.status, early.json.code], [409, 'not_received']);
+  assert.equal((await call(fake, `/company/as-requests/${id}/receive`, M_STAFF, { method: 'POST' })).status, 200);
+  const up = await upload(fake, id, M_STAFF);
+  assert.equal(up.status, 201, JSON.stringify(up.json));
+  assert.equal(up.json.success, true);
+  assert.match(up.json.data.photo_path, photoPathRe(M, OM));
+  assert.equal((await upload(fake, id, E_OWNER)).status, 404, '남의 업체는 있는지도 모른다');
+  const done = await call(fake, `/company/as-requests/${id}/done`, M_STAFF, { method: 'POST', body: { photo_paths: [up.json.data.photo_path] } });
+  assert.equal(done.status, 200, JSON.stringify(done.json));
+  const [report] = fake.db.order_reports;
+  assert.deepEqual(
+    [report.kind, report.photos, report.reported_by, 'production_request_id' in report, 'factory_company_id' in report],
+    ['as_done', [up.json.data.photo_path], M_STAFF, false, false]
+  );
+  // 끝낸 뒤에는 더 올리지 못한다
+  assert.equal((await upload(fake, id, M_STAFF)).status, 409);
 });
 
 test('받은 의뢰가 없거나 팩토리 등급 업체의 수주면 지금처럼 수주한 업체가 받는다', async () => {

@@ -989,6 +989,7 @@
     kept: null, // 지난번 메뉴 줄 · 수 (localStorage — 다 읽기 전까지 그 모습부터 보인다)
     syncId: null, // 미뤄 둔 메뉴 맞추기 (syncSoon)
     loadRest: null, // 나중 차례 모듈을 지금 읽는다 (start — 프로젝트 관리 밖의 화면을 열면)
+    told: '', // 지난번에 알린 화면 (segan-me-screen — 보이는 화면이 바뀔 때만 알린다)
   };
 
   /** 움직임 — segan/motion.js 를 실은 화면만 (없으면 움직이지 않는다) */
@@ -1349,6 +1350,11 @@
     );
   }
 
+  /** 굴리는 수를 적는 꼴 — 반올림한 정수 */
+  function countText(v) {
+    return String(Math.round(v));
+  }
+
   /** 프로젝트 관리 하위 줄마다 수를 적는다 — 모르면 비운다 (값이 바뀌면 굴린다 — segan/motion.js) */
   function paintCounts(v, kept) {
     var M = motion();
@@ -1362,7 +1368,8 @@
       if (el.getAttribute('data-n') === text) return;
       var from = el.getAttribute('data-n');
       el.setAttribute('data-n', text);
-      if (M && typeof M.roll === 'function' && n !== null && from) M.roll(el, Number(from), n);
+      if (M && typeof M.roll === 'function' && n !== null && from)
+        M.roll(el, Number(from), n, countText);
       else el.textContent = text;
     });
   }
@@ -1419,6 +1426,22 @@
         : '<p class="me-empty">' + esc(TEXT.dashEmpty) + '</p>';
     paint(body, html);
     body.hidden = !html;
+  }
+
+  /**
+   * 보이는 화면이 바뀌었다고 알린다 — window 의 'segan-me-screen' (detail.screen = 화면 이름, '' = 메뉴만).
+   * 메뉴에서 누르면(go — pushState) hashchange 가 없어, 화면을 열 때 읽는 칸(가전 카탈로그 · 시공사례 · 참고 이미지)이 이것을 듣는다
+   */
+  function tellScreen(name) {
+    if (H.told === name) return;
+    H.told = name;
+    if (typeof window.CustomEvent !== 'function' || typeof window.dispatchEvent !== 'function')
+      return;
+    try {
+      window.dispatchEvent(new window.CustomEvent('segan-me-screen', { detail: { screen: name } }));
+    } catch {
+      /* 못 알려도 화면은 그대로 */
+    }
   }
 
   /** 지금 주소 · 폭에 맞는 화면을 보인다 ('' = 메뉴만, 폰 · 태블릿) */
@@ -1494,6 +1517,7 @@
     if (open && name === 'consult-notes' && window.SeganConsultNotes) window.SeganConsultNotes.open(H);
     if (H.shown !== null && H.shown !== asked && !wide) slideIn(!!asked);
     H.shown = asked;
+    tellScreen(name);
   }
 
   function toTop() {
