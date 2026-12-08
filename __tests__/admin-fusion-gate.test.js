@@ -252,3 +252,10 @@ test('요청 글 칸 — 적으면 동의 사진을 고를 때 같이 보내고,
   expect(SCRIPT).toContain("request: role === 'site' ? $('siteRequest').value.trim() || undefined : undefined");
   expect(SCRIPT).toContain("label: '동의 사진', request: $('siteRequest').value.trim() || undefined");
 });
+
+test('공간 칸 — 올리기 뒤 목록을 다시 읽어도 고른 공간이 「주방」으로 돌아가지 않고, 여러 장은 누른 때의 공간으로 (2026-12-08)', () => {
+  expect(SCRIPT).toContain("if (!$('siteSpace').options.length) {");
+  expect(SCRIPT).toContain("const space = role === 'site' ? $('siteSpace').value : undefined;");
+  expect(SCRIPT).toContain('space: space, categories');
+  expect(SCRIPT).not.toContain("space: role === 'site' ? $('siteSpace').value : undefined");
+});
