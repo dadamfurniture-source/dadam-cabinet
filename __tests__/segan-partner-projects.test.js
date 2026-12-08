@@ -369,27 +369,31 @@ describe('프로젝트 관리 — 단계로 거른 보기 (segan/me.js 가 setVi
       expect(window.SeganMe.menuStage(a, b)).toBe(menuStage(a, b));
   });
 
-  test('보기 고르기 — 전체 · 단계마다 · 담당자 없음(수와 함께). 누르면 그 줄만, 다시 누르면 전체. 새 고객 단추는 전체 · 상담에서만', async () => {
+  test('보기 고르기 — 전체 · 담당자 없음(수와 함께). 단계는 책갈피가 고른다 (2026-12-08) — 단계 단추가 없고, 단계로 고른 목록에는 보기 고르기가 없다. 새 고객 단추는 전체 · 상담에서만', async () => {
     await load({ list: staged });
     await flush();
     await openScreen('partner-projects');
+    const PP = window.SeganPartnerProjects;
     expect(box().querySelector('.me-pt-sub').textContent).toBe('프로젝트');
-    // 단계의 수는 진행 중인 것만 (끝난 붙박이장은 전체에만 있다). 머문 날을 안 주는 서버면 「멈춘 것」이 없다
-    expect(chips()).toEqual(['전체 3*', '상담 0', '설계 1', '견적 0', '계약 0', '생산 1', '설치 0', '담당자 없음 2']);
+    // 머문 날을 안 주는 서버면 「멈춘 것」이 없다. 단계 단추(상담 · 설계 …)는 없다
+    expect(chips()).toEqual(['전체 3*', '담당자 없음 2']);
+    expect(box().querySelectorAll('.pj-chip[data-stage]:not([data-stage=""])')).toHaveLength(0);
     expect(titles()).toEqual(['붙박이장', '싱크대', '신발장']);
     expect(box().querySelector('[data-act="open"]')).not.toBeNull();
-    chip('[data-stage="design"]').click();
+    // 단계 — 책갈피(segan/me.js)가 setView 로 고른다. 진행 중인 것만 (끝난 붙박이장은 전체에만 있다)
+    PP.setView({ stage: 'design' });
     expect(titles()).toEqual(['싱크대']);
-    expect(chips().filter((c) => c.endsWith('*'))).toEqual(['설계 1*']);
+    expect(chips()).toEqual([]);
     expect(box().querySelector('[data-act="open"]')).toBeNull();
     expect(box().querySelector('.me-pt-sub').textContent).toBe('프로젝트');
-    chip('[data-stage="make"]').click();
+    PP.setView({ stage: 'make' });
     expect(titles()).toEqual(['신발장']);
-    chip('[data-stage="quote"]').click();
+    PP.setView({ stage: 'quote' });
     expect(titles()).toEqual([]);
     expect(box().querySelector('.me-empty').textContent).toBe('이 단계의 프로젝트가 없습니다.');
-    chip('[data-stage="consult"]').click();
+    PP.setView({ stage: 'consult' });
     expect(box().querySelector('[data-act="open"]')).not.toBeNull();
+    PP.setView({});
     chip('[data-pick="unassigned"]').click();
     expect(titles()).toEqual(['싱크대', '신발장']);
     expect(box().querySelector('[data-act="open"]')).toBeNull();
@@ -407,17 +411,19 @@ describe('프로젝트 관리 — 단계로 거른 보기 (segan/me.js 가 setVi
     await flush();
     await openScreen('p-design');
     expect(titles()).toEqual(['싱크대']);
-    expect(chips().filter((c) => c.endsWith('*'))).toEqual(['설계 1*']);
-    // 같은 화면에서 다른 보기를 골랐다 — 메뉴가 다시 맞춰도(apply) 그대로
-    chip('[data-stage="make"]').click();
-    window.SeganMe.apply();
-    await flush();
-    expect(titles()).toEqual(['신발장']);
-    // 다른 화면으로 옮기면 그 화면의 보기로
+    expect(chips()).toEqual([]); // 단계 화면에는 보기 고르기가 없다
+    // 전체 화면에서 다른 보기를 골랐다 — 메뉴가 다시 맞춰도(apply) 그대로
     await openScreen('partner-projects');
     expect(chips()[0]).toBe('전체 3*');
+    chip('[data-pick="unassigned"]').click();
+    window.SeganMe.apply();
+    await flush();
+    expect(titles()).toEqual(['싱크대', '신발장']);
+    // 다른 화면으로 옮기면 그 화면의 보기로
     await openScreen('p-design');
     expect(titles()).toEqual(['싱크대']);
+    await openScreen('partner-projects');
+    expect(chips()[0]).toBe('전체 3*');
   });
 
   // ── 단계 띠 · 다음 할 일 (2026-11-21 대표님 「프로젝트 한 길」 — 서버가 준 step · next 를 그린다) ──
@@ -1224,7 +1230,7 @@ describe('프로젝트 관리 — 단계로 거른 보기 (segan/me.js 가 setVi
     expect(stripOf(P1)).toEqual(['●', '○', '○', '○', '○', '○', '○', '○']);
     expect(stripOf(P3).slice(0, 3)).toEqual(['✓', '●', '○']);
     expect(stepOf(P3)).toBe('실측');
-    expect(chips().slice(0, 3)).toEqual(['전체 4*', '상담 1', '실측 3']);
+    expect(chips().some((c) => /^(상담|실측) /.test(c))).toBe(false); // 단계는 책갈피가 고른다 — 단계 단추가 없다 (2026-12-08)
     // 실측 전 — 줄의 다음 할 일 단추가 실측 칸을 여는 단추다
     expect(
       [...rowOf(P1).querySelectorAll('[data-act="visit"]')].map((b) => [b.textContent, b.getAttribute('data-next'), b.getAttribute('aria-expanded')])
@@ -1247,7 +1253,8 @@ describe('프로젝트 관리 — 단계로 거른 보기 (segan/me.js 가 setVi
     await openScreen('p-measure');
     expect(titles()).toEqual(['실측 예정', '실측 날', '실측 끝']);
     expect($('partnerProjectsTitle').textContent).toBe('프로젝트');
-    expect(chips().filter((c) => c.endsWith('*'))).toEqual(['실측 3*']);
+    expect(chips()).toEqual([]); // 단계 화면에는 보기 고르기가 없다 (단계는 책갈피가 고른다)
+    expect(window.SeganPartnerProjects.state.view.stage).toBe('measure');
   });
 
   test('실측 일정 잡기 — 단추로 펼친 칸에 날짜 · 시각 · 갈 사람 · 메모, 한국 시각으로 보내고 목록을 다시 읽는다. 잡힌 뒤에는 고치기 · 완료 처리 · 취소 (같은 단추로 접는다)', async () => {

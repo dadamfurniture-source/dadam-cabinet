@@ -418,8 +418,7 @@ describe('자리 · 이름 — 워커와 같은 값', () => {
       li.getAttribute('data-me-item')
     );
     expect(keys).toEqual([
-      'pj-consult',
-      'pj-measure', // 실측 — 상담 다음 · 설계 앞 (2026-11-21 뒤 공정 2차, 서버가 실측 단계를 쓸 때만 보인다)
+      'pj-consult', // 상담 요청 — 실측은 이 장 안의 작은 책갈피 (2026-12-08 책갈피)
       'pj-design',
       'pj-planner',
       'pj-deal',

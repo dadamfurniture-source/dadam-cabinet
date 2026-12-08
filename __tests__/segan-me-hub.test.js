@@ -203,6 +203,12 @@ async function load(options = {}) {
     if (!src.startsWith('../js/') || src.startsWith('../js/config.js')) continue;
     (0, eval)(read(src.slice(3).split('?')[0]));
   }
+  // 책갈피 막대 · 넘김 — 고른 시험만 싣는다 (opts.bookmarks). 나머지는 그 파일 없이 돈다 (막대 없이 지금 그대로)
+  delete window.SeganBookmarks;
+  if (opts.bookmarks) {
+    (0, eval)(read('segan/motion.js'));
+    (0, eval)(read('segan/bookmarks.js'));
+  }
   for (const f of [
     'segan/regions.js',
     'segan/partner.js',
@@ -267,8 +273,10 @@ const opened = () =>
   [...$('meHub').querySelectorAll('[data-menu].is-open')].map((m) => m.getAttribute('data-menu'));
 
 // 2026-11-21 대표님 「설계 먼저」 — 일 차례대로 여섯 줄 (옛 「영업」 = 「상담」 + 「견적 · 계약」)
-const PJ = ['상담', '설계', '견적 · 계약', '생산', '설치', 'A/S'];
-const PJ_CUSTOMER = ['상담', '설계', '견적 · 계약', '제작', '설치', 'A/S'];
+// 2026-12-08 책갈피 — 이 줄들은 메뉴에 보이지 않고(shell.css .me-menu-bm) 책갈피 막대가 읽는 자리다. 「상담」 → 「상담 요청」(실측을 그 안으로).
+//   책갈피 파일(segan/bookmarks.js)은 맨 아래 「책갈피」 시험만 싣는다 — 나머지는 막대 없이 돈다
+const PJ = ['상담 요청', '설계', '견적 · 계약', '생산', '설치', 'A/S'];
+const PJ_CUSTOMER = ['상담 요청', '설계', '견적 · 계약', '제작', '설치', 'A/S'];
 // 11-23 「AI 상담 기록」(연출컷 상담 정리본, #consult-notes) 은 좋아요 다음
 const BASIC = ['내 연출컷', '좋아요', 'AI 상담 기록', '크레딧 · 구독없음', '내 활동', '설정'];
 const basic = (factory) => [...BASIC.slice(0, 4), factory, ...BASIC.slice(4)];
@@ -359,11 +367,11 @@ describe('메뉴 — B안 큰 메뉴 · 하위 줄, 쓸 수 있는 줄만', () =
     expect($('meCredits').textContent).toBe('1,200 크레딧 · 생성 60회');
     expect($('meCompany').hidden).toBe(true);
     expect(menus()).toEqual([
-      ['프로젝트 관리', ['상담']],
+      ['프로젝트 관리', ['상담 요청']],
       ['내 계정', basic('팩토리로 시작하기')],
     ]);
     expect(groups()).toEqual(['', '']); // 고객은 「업무」 머리글 없이, 관리 묶음은 없다
-    expect(row('상담').getAttribute('href')).toBe('#p-consult');
+    expect(row('상담 요청').getAttribute('href')).toBe('#p-consult');
     expect(row('팩토리로 시작하기').getAttribute('href')).toBe('#partner');
     expect($('meWork').hidden).toBe(true);
     expect($('meHub').lastElementChild.contains($('sgLogout'))).toBe(true);
@@ -721,7 +729,7 @@ describe('대시보드 — #dash-이름 (하위 줄마다 칸, 아래에 그 메
     expect(tiles()).toEqual([]);
     expect($('meDashBody').hidden).toBe(true);
     expect(counts()).toEqual([
-      ['상담', '1'],
+      ['상담 요청', '1'],
       ['설계', '1'],
       ['견적 · 계약', '1'],
       ['생산', '1'],
@@ -739,7 +747,7 @@ describe('대시보드 — #dash-이름 (하위 줄마다 칸, 아래에 그 메
     expect(lit()).toEqual(['견적 · 계약']);
   });
 
-  test('프로젝트 관리 — 「실측」 줄은 서버가 실측 단계를 쓸 때만(visit_ready · DB 0079): 상담 다음 · 설계 앞, 실측 단계 프로젝트 수', async () => {
+  test('프로젝트 관리 — 실측은 「상담 요청」 장 안의 작은 책갈피 (2026-12-08): 서버가 실측 단계를 쓸 때만(visit_ready · DB 0079), 수는 상담 요청에 더한다', async () => {
     const items = [
       projectOf(1, { step: 'consult' }),
       projectOf(2, { step: 'measure' }),
@@ -747,34 +755,43 @@ describe('대시보드 — #dash-이름 (하위 줄마다 칸, 아래에 그 메
       projectOf(4, { stage: 'design', step: 'design' }),
       projectOf(5, { step: 'measure', status: 'on_hold' }), // 보류는 세지 않는다
     ];
-    // 아직 쓰지 않는 서버 — 줄이 없다 (지금 그대로 여섯 줄)
+    // 아직 쓰지 않는 서버 — 실측 책갈피가 없다 (상담 요청 장은 화면 하나)
     await load({
-      url: '/segan/me.html#dash-project',
+      url: '/segan/me.html#p-consult',
       partner: member(),
       companyProjects: ok({ company: { id: CO }, can_manage: false, items: items.slice(0, 1) }),
     });
-    expect(counts().map((c) => c[0])).toEqual(['상담', '설계', '견적 · 계약', '생산', '설치', 'A/S']);
+    expect(counts().map((c) => c[0])).toEqual(['상담 요청', '설계', '견적 · 계약', '생산', '설치', 'A/S']);
+    expect(chips()).toEqual([]);
     await load({
-      url: '/segan/me.html#dash-project',
+      url: '/segan/me.html#p-consult',
       partner: member(),
       companyProjects: ok({ company: { id: CO }, can_manage: false, visit_ready: true, items }),
     });
+    // 「실측」 줄은 따로 없다 — 상담 1 + 실측 2
     expect(counts()).toEqual([
-      ['상담', '1'],
-      ['실측', '2'],
+      ['상담 요청', '3'],
       ['설계', '1'],
       ['견적 · 계약', '0'],
       ['생산', '0'],
       ['설치', '0'],
       ['A/S', '0'],
     ]);
-    expect(row('실측').getAttribute('href')).toBe('#p-measure');
-    row('실측').click();
+    expect(row('실측')).toBeUndefined();
+    // 팩토리의 상담 화면은 「홈페이지 요청」 — 작은 책갈피마다 색 · 수
+    expect(chips()).toEqual(['홈페이지 요청', '실측']);
+    expect(chip('홈페이지 요청').getAttribute('data-tone')).toBe('sales');
+    expect(chip('홈페이지 요청').getAttribute('data-n')).toBe('1');
+    expect(chip('실측').getAttribute('data-tone')).toBe('install');
+    expect(chip('실측').getAttribute('data-n')).toBe('2');
+    expect(chip('실측').getAttribute('href')).toBe('#p-measure');
+    chip('실측').click();
     expect(screen()).toBe('p-measure');
     expect($('meTitle').textContent).toBe('실측');
     expect(partnerParts()).toEqual(['partnerProjects']);
     expect($('partnerProjects').querySelectorAll('[data-project]')).toHaveLength(2); // 실측 단계 · 진행 중만 (보류는 아래 묶음)
-    expect(lit()).toEqual(['실측']);
+    expect(chipOn()).toBe('실측');
+    expect(lit()).toEqual(['상담 요청']);
   });
 
   test('프로젝트 관리 — 끝난 프로젝트는 세지 않고, 서버가 정한 지금 단계(step)가 있으면 그것으로 센다', async () => {
@@ -792,7 +809,7 @@ describe('대시보드 — #dash-이름 (하위 줄마다 칸, 아래에 그 메
       }),
     });
     expect(counts()).toEqual([
-      ['상담', '0'],
+      ['상담 요청', '0'],
       ['설계', '0'],
       ['견적 · 계약', '0'],
       ['생산', '1'],
@@ -813,7 +830,7 @@ describe('대시보드 — #dash-이름 (하위 줄마다 칸, 아래에 그 메
       ]),
     });
     expect(counts()).toEqual([
-      ['상담', '0'],
+      ['상담 요청', '0'],
       ['설계', '0'],
       ['견적 · 계약', '0'],
       ['제작', '1'],
@@ -895,8 +912,8 @@ describe('구역 — 프로젝트 관리 하위 줄이 묶은 화면 (같은 기
 
   test('옛 주소(#partner-consults)는 그 화면의 줄을 밝힌다 · 화면 하나뿐이면 구역이 없다', async () => {
     await load({ url: '/segan/me.html#partner-consults', partner: member({ plan: 'expert' }) });
-    expect(lit()).toEqual(['상담']);
-    expect(chips()).toEqual([]); // 상담 줄은 화면이 하나다
+    expect(lit()).toEqual(['상담 요청']);
+    expect(chips()).toEqual([]); // 실측 단계를 쓰지 않는 서버 — 상담 요청 장은 화면이 하나다
     await load({ url: '/segan/me.html#p-install', partner: member({ plan: 'expert' }) });
     expect(chips()).toEqual([]);
   });
@@ -921,12 +938,12 @@ describe('하위 화면 — 주소 #이름', () => {
       '내 팩토리',
       '내 팩토리다담 협력 주방',
     ],
-    ['#partner-consults', 'partner-consults', ['partner-consults'], '상담', '상담'],
+    ['#partner-consults', 'partner-consults', ['partner-consults'], '상담', '상담 요청'],
     ['#partner-projects', 'partner-projects', ['partnerProjects'], '프로젝트', null],
     ['#as', 'as', ['as'], 'A/S함', 'A/S'],
     // 단계 화면은 그 단계의 도구만 — 프로젝트 목록은 프로젝트 관리 한 곳에 (2026-11-23 대표님 「반복 목록 뺌」).
-    //   생산만 예외 — 의뢰함 + 생산 단계 프로젝트 (2026-12-08, 아래 시험)
-    ['#p-consult', 'p-consult', ['partner-consults'], '상담', '상담'],
+    //   생산만 예외 — 우리 생산 단계 프로젝트 (2026-12-08, 아래 시험. 제작 의뢰함은 옆 작은 책갈피)
+    ['#p-consult', 'p-consult', ['partner-consults'], '상담', '상담 요청'],
     ['#p-design', 'p-design', ['partnerProjects'], '설계', '설계'],
     ['#p-make', 'p-make', ['partnerProjects'], '제작', '생산'],
     ['#p-as', 'p-as', ['as'], 'A/S', 'A/S'],
@@ -946,26 +963,43 @@ describe('하위 화면 — 주소 #이름', () => {
     }
   );
 
-  test('생산 화면 — 제작 의뢰함이 있어도 우리 생산 단계 프로젝트 목록을 같이 보인다 (2026-12-08 대표님 「생산메뉴에 프로젝트가 없음」)', async () => {
-    await load({ partner: member({ plan: 'expert' }) });
+  test('생산 장 — 우리 생산 단계 프로젝트가 먼저, 제작 의뢰함은 옆 작은 책갈피 (2026-12-08 대표님 「생산메뉴에 프로젝트가 없음」 → 책갈피로 나눔)', async () => {
+    await load({ partner: member({ plan: 'expert' }), companyProjects: PROJECTS });
     // 의뢰함 모듈이 칸을 연 모습 (segan/factory-requests.js 가 읽은 뒤 hidden 을 푼다)
     $('factory-requests').hidden = false;
     window.history.replaceState(null, '', '/segan/me.html#p-make');
     window.dispatchEvent(new window.HashChangeEvent('hashchange'));
     await flush();
     expect(screen()).toBe('p-make');
-    expect(partnerParts()).toEqual(['factory-requests', 'partnerProjects']);
-    const on = [...$('partnerProjects').querySelectorAll('.pj-chip[aria-pressed="true"]')].map((b) => b.getAttribute('data-stage'));
-    expect(on).toEqual(['make']);
-    expect($('main').getAttribute('data-me-screen')).toBe('p-make'); // shell.css 가 이 화면에서만 목록을 의뢰함 위로 올린다
+    expect(partnerParts()).toEqual(['partnerProjects']);
+    expect($('partnerProjects').querySelectorAll('[data-project]')).toHaveLength(1); // 생산 단계만
+    expect(chips()).toEqual(['프로젝트', '제작 의뢰함']);
+    expect(chip('프로젝트').getAttribute('data-tone')).toBe('make');
+    expect(chip('프로젝트').getAttribute('data-n')).toBe('1');
+    expect(chip('제작 의뢰함').getAttribute('data-tone')).toBe('sales');
+    const before = window.history.length;
+    chip('제작 의뢰함').click();
+    expect(window.history.length).toBe(before); // 같은 기록 안에서
+    expect(screen()).toBe('p-requests');
+    expect(partnerParts()).toEqual(['factory-requests']);
+    expect($('meTitle').textContent).toBe('제작 의뢰함');
+    expect(lit()).toEqual(['생산']);
+    // 알림이 여는 옛 주소 — 그 칸 그대로, 생산 책갈피 · 제작 의뢰함을 밝힌다
+    window.history.replaceState(null, '', '/segan/me.html#factory-requests');
+    window.dispatchEvent(new window.HashChangeEvent('hashchange'));
+    await flush();
+    expect(screen()).toBe('factory-requests');
+    expect(partnerParts()).toEqual(['factory-requests']);
+    expect(chipOn()).toBe('제작 의뢰함');
+    expect(lit()).toEqual(['생산']);
   });
 
-  test('설계 화면 — 도구가 없는 단계는 프로젝트 목록을 그 단계로 고른다 (머리글은 「프로젝트」, 보기 고르기에 「설계」가 켜진다)', async () => {
+  test('단계 화면 — 도구가 없는 단계는 프로젝트 목록을 그 단계로 고른다 (머리글은 「프로젝트」). 단계는 책갈피가 고르므로 목록 위에 단계 단추가 없다', async () => {
     await load({ url: '/segan/me.html#p-design', partner: member({ plan: 'expert' }) });
     const list = $('partnerProjects');
     expect(list.querySelector('.me-pt-sub').textContent).toBe('프로젝트');
-    const on = [...list.querySelectorAll('.pj-chip[aria-pressed="true"]')].map((b) => b.getAttribute('data-stage'));
-    expect(on).toEqual(['design']);
+    expect(list.querySelectorAll('.pj-chip')).toHaveLength(0);
+    expect(window.SeganPartnerProjects.state.view.stage).toBe('design');
   });
 
   test('준비 중 — 구매 · 재고 · 근무 일정 · Manager 의 A/S: 칸 없이 안내 한 줄', async () => {
@@ -1045,7 +1079,7 @@ describe('하위 화면 — 주소 #이름', () => {
   test('메뉴에서 누르면 기록을 넣고, 「‹ 마이페이지」 는 뒤로 가기로 메뉴에 돌아온다', async () => {
     await load({ partner: member({ plan: 'expert' }) });
     const before = window.history.length;
-    row('상담').click();
+    row('상담 요청').click();
     expect(window.location.hash).toBe('#p-consult');
     expect(window.history.length).toBe(before + 1);
     expect(screen()).toBe('p-consult');
@@ -1081,14 +1115,14 @@ describe('하위 화면 — 주소 #이름', () => {
     window.addEventListener('segan-me-screen', onScreen);
     window.addEventListener('hashchange', onHash);
     try {
-      row('상담').click();
+      row('상담 요청').click();
       await flush();
       expect(window.location.hash).toBe('#p-consult');
       expect(onHash).not.toHaveBeenCalled(); // 기록만 넣는다 (pushState)
       expect(heard).toEqual(['p-consult']);
       // 같은 화면을 다시 맞춰도 (목록이 바뀜 · 같은 줄을 또 누름 · 같은 주소의 hashchange) 알리지 않는다
       window.SeganPartnerProjects.onChange();
-      row('상담').click();
+      row('상담 요청').click();
       window.dispatchEvent(new Event('hashchange'));
       await flush();
       expect(heard).toEqual(['p-consult']);
@@ -1149,7 +1183,7 @@ describe('움직임 — 들어온 쪽으로 (segan/motion.js · CLAUDE.md 「SEG
     await load({ partner: member({ plan: 'expert' }) });
     const enter = jest.fn();
     window.SeganMotion = { enter };
-    row('상담').click();
+    row('상담 요청').click();
     expect(enter).toHaveBeenCalledWith($('mePane'), {
       transform: 'translateX(28px)',
       opacity: 0.3,
@@ -1200,7 +1234,7 @@ describe('움직임 — 들어온 쪽으로 (segan/motion.js · CLAUDE.md 「SEG
       partner: member(),
       companyProjects: PROJECTS,
     });
-    expect(counts()[0]).toEqual(['상담', '1']);
+    expect(counts()[0]).toEqual(['상담 요청', '1']);
     // 실제 움직임 파일 — 화면 주기는 손으로 돌린다 (16ms 씩)
     const raf = window.requestAnimationFrame;
     const caf = window.cancelAnimationFrame;
@@ -1238,11 +1272,11 @@ describe('움직임 — 들어온 쪽으로 (segan/motion.js · CLAUDE.md 「SEG
       const sync = jest.spyOn(window.SeganPartnerProjects, 'onChange');
       expect(await window.SeganPartnerProjects.reload()).toBe(true);
       expect(sync.mock.results.map((r) => r.type)).toEqual(['return']); // 던지지 않는다
-      expect(counts()[0]).toEqual(['상담', '1']); // 처음은 지난 수 — 여기서 굴러간다
+      expect(counts()[0]).toEqual(['상담 요청', '1']); // 처음은 지난 수 — 여기서 굴러간다
       await flush(); // 미룬 시작
       step(200);
       expect(counts()).toEqual([
-        ['상담', '3'],
+        ['상담 요청', '3'],
         ['설계', '1'],
         ['견적 · 계약', '1'],
         ['생산', '1'],
@@ -1258,7 +1292,7 @@ describe('움직임 — 들어온 쪽으로 (segan/motion.js · CLAUDE.md 「SEG
 
   test('움직임 파일이 없으면 그대로 (화면만 바뀐다)', async () => {
     await load({ partner: member({ plan: 'expert' }) });
-    row('상담').click();
+    row('상담 요청').click();
     expect(screen()).toBe('p-consult');
   });
 });
@@ -1339,5 +1373,335 @@ describe('플래너 · PC 관리자 화면 — PC 브라우저에서만 새 탭'
     for (const label of ['한눈에', '오늘 현황', '상담 배정'])
       expect([label, row(label).getAttribute('target')]).toEqual([label, null]);
     expect(row('관리자 계정').getAttribute('target')).toBe('_blank');
+  });
+});
+
+describe('책갈피 — 프로젝트 관리 (segan/bookmarks.js · segan/motion.js pager, 2026-12-08 대표님 「프로젝트 메뉴를 책갈피 형식으로」)', () => {
+  /** 보이는 책갈피 — [[이름, 수], …] (감췄으면 []) */
+  const tabs = () =>
+    $('meTabs').hidden
+      ? []
+      : [...$('meTabs').querySelectorAll('.bm-tab')].map((a) => [
+          a.querySelector('.bm-label').textContent,
+          a.querySelector('.bm-n') ? a.querySelector('.bm-n').textContent : null,
+        ]);
+  const tab = (label) =>
+    [...$('meTabs').querySelectorAll('.bm-tab')].find((a) => a.querySelector('.bm-label').textContent === label);
+  const tabOn = () => {
+    const a = $('meTabs').querySelector('.bm-tab[aria-current="page"]');
+    return a ? a.querySelector('.bm-label').textContent : null;
+  };
+  const FACTORY = { bookmarks: true, partner: member(), companyProjects: PROJECTS };
+
+  // 화면 주기는 손으로 돌린다 (16ms 씩) — 실제 segan/motion.js 의 스프링
+  let t = 0;
+  let queue = [];
+  let raf;
+  let caf;
+  const step = (n) => {
+    for (let i = 0; i < n; i++) {
+      t += 16;
+      const q = queue;
+      queue = [];
+      q.forEach((fn) => fn(t));
+    }
+  };
+  /** 손가락 하나 — 폰 화면 너비 390 */
+  const point = (type, x, y, extra = {}) => {
+    const ev = new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y });
+    for (const [k, v] of Object.entries({ pointerId: 1, pointerType: 'touch', isPrimary: true, timeStamp: t, ...extra }))
+      Object.defineProperty(ev, k, { value: v });
+    (extra.target || $('partnerProjects')).dispatchEvent(ev);
+    return ev;
+  };
+  const moved = () => $('mePane').style.getPropertyValue('--bm-x');
+  const phone = () => Object.defineProperty($('mePane'), 'clientWidth', { value: 390, configurable: true });
+
+  /** 화면을 연 다음에 화면 주기를 손에 쥔다 (여는 동안은 실제 주기 — 메뉴 맞추기가 그것을 기다린다) */
+  const open = async (o) => {
+    window.requestAnimationFrame = raf;
+    window.cancelAnimationFrame = caf;
+    await load(o);
+    queue = [];
+    window.requestAnimationFrame = (fn) => {
+      queue.push(fn);
+      return queue.length;
+    };
+    window.cancelAnimationFrame = () => {};
+  };
+
+  beforeEach(() => {
+    t = 0;
+    queue = [];
+    raf = window.requestAnimationFrame;
+    caf = window.cancelAnimationFrame;
+    jest.spyOn(window.performance, 'now').mockImplementation(() => t);
+  });
+  afterEach(() => {
+    window.requestAnimationFrame = raf;
+    window.cancelAnimationFrame = caf;
+    delete window.SeganMotion;
+    delete window.SeganBookmarks;
+  });
+
+  test('막대 — 전체 + 메뉴의 하위 줄 차례대로, 책갈피마다 수. 메뉴에는 이름 한 줄만 (하위 줄 · ▾ 는 보이지 않는다)', async () => {
+    await open({ ...FACTORY, url: '/segan/me.html#dash-project' });
+    expect(tabs()).toEqual([
+      ['전체', '5'],
+      ['상담 요청', '1'],
+      ['설계', '1'],
+      ['견적 · 계약', '1'],
+      ['생산', '1'],
+      ['설치', '1'],
+      ['A/S', '0'],
+    ]);
+    expect(tabOn()).toBe('전체');
+    expect($('meTabs').previousElementSibling).toBeNull(); // 하위 화면의 맨 위
+    expect($('mePane').classList.contains('me-pane-bm')).toBe(true);
+    expect($('meTitle').textContent).toBe('프로젝트 관리');
+    expect(tab('전체').getAttribute('href')).toBe('#dash-project');
+    expect(tab('견적 · 계약').getAttribute('href')).toBe('#p-quote');
+    // 메뉴 — 프로젝트 관리는 이름 한 줄 (하위 줄은 책갈피가 읽는 자리로만 남는다)
+    expect($('meHub').querySelector('[data-menu="project"]').classList.contains('me-menu-bm')).toBe(true);
+    const css = read('segan/shell.css');
+    expect(css).toMatch(/\.me-menu\.me-menu-bm \.me-chev,\s*\.me-menu\.me-menu-bm > \.me-subs \{\s*display: none;/);
+    // 책갈피 파일을 싣지 않으면 막대가 없다 (화면은 그대로)
+    delete window.SeganBookmarks;
+    await open({ partner: member(), companyProjects: PROJECTS, url: '/segan/me.html#dash-project' });
+    expect($('meTabs').hidden).toBe(true);
+    expect($('mePane').classList.contains('me-pane-bm')).toBe(false);
+  });
+
+  test('책갈피를 누르면 그 장으로 — 기록을 늘리지 않는다. 제목은 「프로젝트 관리」 그대로, 장마다 마지막에 본 작은 책갈피를 기억한다', async () => {
+    await open({ ...FACTORY, url: '/segan/me.html#dash-project' });
+    phone();
+    const before = window.history.length;
+    tab('견적 · 계약').click();
+    step(200);
+    expect(screen()).toBe('p-quote');
+    expect(window.history.length).toBe(before);
+    expect(tabOn()).toBe('견적 · 계약');
+    expect($('meTitle').textContent).toBe('프로젝트 관리');
+    expect(document.title).toBe('견적 · 마이페이지 · SEGAN');
+    expect(chips()).toEqual(['견적', '계약', '수금', '고객']);
+    expect(moved()).toBe(''); // 멈추면 아무것도 남기지 않는다
+    expect($('mePane').classList.contains('is-paging')).toBe(false);
+    chip('계약').click();
+    expect(screen()).toBe('p-contract');
+    expect(tabOn()).toBe('견적 · 계약');
+    tab('설계').click();
+    step(200);
+    expect(screen()).toBe('p-design');
+    expect(tab('견적 · 계약').getAttribute('href')).toBe('#p-contract');
+    tab('견적 · 계약').click();
+    step(200);
+    expect(screen()).toBe('p-contract');
+    // 「‹ 마이페이지」 — 바로 온 기록이라 메뉴로 바꾼다 (책갈피마다 뒤로 가지 않는다)
+    $('meBack').click();
+    expect(screen()).toBe('');
+    expect(tabs()).toEqual([]);
+  });
+
+  test('프로젝트 관리 밖의 화면에는 막대가 없다 · 고객에게는 「제작」', async () => {
+    await open({ bookmarks: true, url: '/segan/me.html#partner', partner: member({ plan: 'expert' }) });
+    expect(screen()).toBe('partner');
+    expect(tabs()).toEqual([]);
+    expect($('mePane').classList.contains('me-pane-bm')).toBe(false);
+    expect($('meTitle').textContent).toBe('내 팩토리');
+    await open({ bookmarks: true, url: '/segan/me.html#p-design', projects: ok([]) });
+    expect(tabs().map((x) => x[0])).toEqual(['전체', '상담 요청', '설계', '견적 · 계약', '제작', '설치', 'A/S']);
+    expect(tabOn()).toBe('설계');
+  });
+
+  test('넘기기 — 손가락을 1:1 로 따라가고, 반을 넘겨 놓으면 다음 장으로 (기록은 그대로). 조금 끌다 놓으면 제자리', async () => {
+    await open({ ...FACTORY, url: '/segan/me.html#dash-project' });
+    phone();
+    const before = window.history.length;
+    point('pointerdown', 300, 200);
+    point('pointermove', 295, 201); // 방향을 정하기 전 — 움직이지 않는다
+    expect(moved()).toBe('');
+    point('pointermove', 280, 202); // 여기서부터 따라간다 (정하느라 움직인 만큼 튀지 않는다)
+    point('pointermove', 180, 204);
+    expect(moved()).toBe('-100.0px');
+    expect($('mePane').classList.contains('is-paging')).toBe(true);
+    expect(screen()).toBe('dash-project'); // 놓기 전에는 바꾸지 않는다
+    point('pointermove', 60, 204);
+    expect(moved()).toBe('-220.0px');
+    expect(tabOn()).toBe('상담 요청'); // 표시는 넘기는 만큼 옮겨 간다
+    t += 300; // 멈췄다 놓는다 — 속도 0, 반(195)을 넘겼으므로 넘긴다
+    point('pointerup', 60, 204);
+    step(1);
+    expect(screen()).toBe('p-consult'); // 반쯤 나갔을 때 내용을 바꾼다
+    expect(parseFloat(moved())).toBeGreaterThan(0); // 새 장은 반대쪽(오른쪽)에서 들어온다
+    step(200);
+    expect(moved()).toBe('');
+    expect($('mePane').classList.contains('is-paging')).toBe(false);
+    expect(tabOn()).toBe('상담 요청');
+    expect(window.history.length).toBe(before);
+    // 조금 끌다 놓는다 — 제자리
+    point('pointerdown', 300, 200);
+    point('pointermove', 280, 200);
+    point('pointermove', 230, 200);
+    expect(moved()).toBe('-50.0px');
+    t += 300;
+    point('pointerup', 230, 200);
+    step(200);
+    expect(screen()).toBe('p-consult');
+    expect(moved()).toBe('');
+  });
+
+  test('넘기기 — 빠르게 튕기면 조금만 끌어도 넘어간다 · 첫 장에서 앞으로는 고무줄 (넘어가지 않는다)', async () => {
+    await open({ ...FACTORY, url: '/segan/me.html#p-design' });
+    phone();
+    point('pointerdown', 300, 200);
+    t += 16;
+    point('pointermove', 280, 200);
+    t += 16;
+    point('pointermove', 250, 200);
+    t += 16;
+    point('pointermove', 220, 200);
+    expect(moved()).toBe('-60.0px');
+    point('pointerup', 220, 200); // 0.05초에 80px — 놓은 속도로 멈출 곳이 반을 넘는다
+    step(200);
+    expect(screen()).toBe('p-quote');
+    // 앞으로도 같다
+    point('pointerdown', 100, 200);
+    t += 16;
+    point('pointermove', 120, 200);
+    t += 16;
+    point('pointermove', 160, 200);
+    t += 16;
+    point('pointermove', 200, 200);
+    point('pointerup', 200, 200);
+    step(200);
+    expect(screen()).toBe('p-design');
+    // 첫 장(전체)에서 앞으로 — 끌수록 버틴다, 놓으면 제자리
+    await new Promise((r) => setTimeout(r, 100)); // 끌다 놓은 바로 뒤의 누름(0.08초)은 끌기의 끝으로 보고 넘긴다
+    tab('전체').click();
+    step(200);
+    expect(screen()).toBe('dash-project');
+    point('pointerdown', 100, 200, { target: $('meDash') });
+    point('pointermove', 120, 200, { target: $('meDash') });
+    point('pointermove', 220, 200, { target: $('meDash') });
+    const x = parseFloat(moved());
+    expect(x).toBeGreaterThan(30);
+    expect(x).toBeLessThan(60); // 100px 끌었지만 반쯤만 따라온다 (고무줄 0.55)
+    t += 300;
+    point('pointerup', 220, 200, { target: $('meDash') });
+    step(200);
+    expect(screen()).toBe('dash-project');
+    expect(moved()).toBe('');
+  });
+
+  test('넘기지 않는 것 — 마우스 · 세로 끌기 · 글 칸 · 지도 · 따로 표시한 칸 · 화면 끝 · 프로젝트 관리 밖', async () => {
+    await open({ ...FACTORY, url: '/segan/me.html#p-design' });
+    phone();
+    const idle = () => {
+      expect(moved()).toBe('');
+      point('pointerup', 0, 0);
+      step(50);
+      expect(screen()).toBe('p-design');
+    };
+    // 마우스는 책갈피를 누른다
+    point('pointerdown', 300, 200, { pointerType: 'mouse' });
+    point('pointermove', 100, 200, { pointerType: 'mouse' });
+    idle();
+    // 세로로 먼저 움직였다 — 스크롤에 맡긴다 (그 뒤 옆으로 가도 그대로)
+    point('pointerdown', 300, 200);
+    point('pointermove', 302, 240);
+    point('pointermove', 100, 260);
+    idle();
+    // 글 칸 · 지도 · 따로 표시한 칸
+    const box = $('partnerProjects');
+    box.insertAdjacentHTML(
+      'beforeend',
+      '<input id="tIn"><div class="sm-map" id="tMap"></div><div data-no-swipe><b id="tNo">x</b></div>'
+    );
+    for (const id of ['tIn', 'tMap', 'tNo']) {
+      point('pointerdown', 300, 200, { target: $(id) });
+      point('pointermove', 100, 200, { target: $(id) });
+      idle();
+    }
+    // 화면 끝 24px — 기기의 뒤로 가기 끌기
+    point('pointerdown', 10, 200);
+    point('pointermove', 200, 200);
+    idle();
+    // 프로젝트 관리 밖 (막대가 없는 화면)
+    window.history.replaceState(null, '', '/segan/me.html#partner');
+    window.dispatchEvent(new window.HashChangeEvent('hashchange'));
+    await flush();
+    step(2);
+    expect(tabs()).toEqual([]);
+    point('pointerdown', 300, 200, { target: $('partner') });
+    point('pointermove', 100, 200, { target: $('partner') });
+    expect(moved()).toBe('');
+    point('pointerup', 100, 200, { target: $('partner') });
+    step(50);
+    expect(screen()).toBe('partner');
+  });
+
+  test('동작 줄이기 — 움직임 없이 바로 바꾼다 · PC 는 흐려지기 (넘김 움직임 없이)', async () => {
+    await open({ ...FACTORY, url: '/segan/me.html#dash-project' });
+    phone();
+    const reduce = (q) => ({
+      matches: /prefers-reduced-motion/.test(q),
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
+    });
+    window.matchMedia = reduce;
+    tab('설계').click();
+    expect(screen()).toBe('p-design'); // 화면 주기를 돌리지 않아도
+    expect(moved()).toBe('');
+    // 끌다 놓아도 바로
+    point('pointerdown', 300, 200);
+    point('pointermove', 280, 200);
+    point('pointermove', 60, 200);
+    t += 300;
+    point('pointerup', 60, 200);
+    expect(screen()).toBe('p-quote');
+    expect(moved()).toBe('');
+    // PC — 책갈피를 누르면 바로 바꾸고 아래 칸만 흐려진다
+    await open({ ...FACTORY, wide: true, url: '/segan/me.html#dash-project' });
+    const enter = jest.spyOn(window.SeganMotion, 'enter');
+    tab('설치').click();
+    expect(screen()).toBe('p-install');
+    expect(tabOn()).toBe('설치');
+    expect(enter.mock.calls.length).toBeGreaterThan(0);
+    for (const c of enter.mock.calls) {
+      expect(c[0].id).not.toBe('meTabs'); // 막대는 제자리
+      expect(c[1]).toEqual({ opacity: 0.4 });
+    }
+  });
+
+  test('모양 (segan/shell.css) — 막대는 위 막대 아래에 붙는 불투명 띠 · 표시는 transform 만 · 넘기는 동안 막대는 제자리', () => {
+    const css = read('segan/shell.css');
+    const rule = (sel) => {
+      const i = css.indexOf('\n' + sel + ' {');
+      expect(i).toBeGreaterThan(-1);
+      return css.slice(i, css.indexOf('}', i));
+    };
+    expect(rule('.bm-bar')).toContain('position: sticky;');
+    expect(rule('.bm-bar')).toContain('background: var(--v5-well);');
+    expect(rule('.bm-bar')).not.toMatch(/backdrop-filter|box-shadow|border-radius/); // 유리 · 그림자 · 둥근 모서리 없음
+    expect(rule('.bm-mark')).toContain('background: var(--v5-invert);'); // 지금 장의 책갈피만 화면 바탕과 이어진다
+    expect(rule('.bm-mark')).toContain('transform-origin: 0 50%;');
+    expect(css).not.toMatch(/\.bm-[\w-]+[^{]*\{[^}]*transition:/); // 표시 · 책갈피는 CSS 로 움직이지 않는다 (넘김이 옮긴다)
+    expect(rule('.me-pane.is-paging > :not(.bm-bar)')).toContain('transform: translate3d(var(--bm-x, 0), 0, 0);');
+    expect(rule('.me-pane.me-pane-bm')).toContain('touch-action: pan-y pinch-zoom;');
+    // 작은 색 책갈피 — 종류 색 다섯 + 회색 (값을 따로 적지 않는다)
+    for (const [tone, v] of [
+      ['sales', '--cal-sales'],
+      ['design', '--cal-design'],
+      ['make', '--cal-make'],
+      ['install', '--cal-install'],
+      ['as', '--cal-as'],
+    ])
+      expect(rule(".me-part[data-tone='" + tone + "']")).toContain('--tone: var(' + v + ');');
+    expect(read('segan/sw.js')).toContain("versioned(SCOPE + 'bookmarks.js')");
+    const html = read('segan/me.html');
+    expect(html.indexOf('src="bookmarks.js')).toBeGreaterThan(-1);
+    expect(html.indexOf('src="bookmarks.js')).toBeLessThan(html.indexOf('src="me.js'));
   });
 });

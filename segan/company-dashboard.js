@@ -652,7 +652,10 @@
     C.animate(b);
   }
 
-  /** 그래프 ① 의 단계 줄을 눌렀다 — 아래 프로젝트 목록을 그 단계로 고르고 그리로 옮긴다 (segan/partner-projects.js) */
+  /**
+   * 그래프 ① 의 단계 줄을 눌렀다 — 그 단계의 책갈피로 넘어간다 (2026-12-08 책갈피 — 단계는 책갈피가 고른다, segan/me.js).
+   * 그 화면을 열 수 없으면 예전처럼 아래 프로젝트 목록을 그 단계로 고르고 그리로 옮긴다 (segan/partner-projects.js)
+   */
   function onStep(e) {
     var a = e.target && e.target.closest ? e.target.closest('[data-cd="steps"] a.ch-row') : null;
     var PP = window.SeganPartnerProjects;
@@ -660,7 +663,14 @@
     if (e.button > 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     e.stopPropagation();
-    PP.setView({ stage: a.getAttribute('data-ch-key') || '' });
+    var key = a.getAttribute('data-ch-key') || '';
+    var Me = window.SeganMe;
+    var screen = 'p-' + key;
+    if (key && Me && typeof Me.go === 'function' && Me.SCREENS && Me.SCREENS[screen] && Me.available(screen)) {
+      Me.go(screen, true); // 같은 기록 안에서 — 뒤로 가기는 메뉴로
+      return;
+    }
+    PP.setView({ stage: key });
     if (typeof PP.focusList === 'function') PP.focusList();
   }
 

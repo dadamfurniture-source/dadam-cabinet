@@ -585,20 +585,24 @@ describe('화면', () => {
       ['생산', '3건'],
       ['설치', '2건'],
     ]);
-    // 단계 줄은 링크다 — 누르면 아래 프로젝트 목록을 그 단계로 고른다 (주소는 그대로)
+    // 단계 줄은 링크다 — 누르면 그 단계의 책갈피로 넘어간다 (2026-12-08 책갈피 — 단계는 책갈피가 고른다. 같은 기록 안에서)
     expect(
       [...part('steps').querySelectorAll('a.ch-row')].map((a) => a.getAttribute('data-ch-key'))
     ).toEqual(['consult', 'measure', 'design', 'quote', 'contract', 'make', 'install']);
     const PP = window.SeganPartnerProjects;
-    const before = window.location.hash;
+    const entries = window.history.length;
     part('steps').querySelector('a.ch-row[data-ch-key="quote"]').click();
+    expect(window.location.hash).toBe('#p-quote');
+    expect(window.history.length).toBe(entries);
+    expect($('main').getAttribute('data-me-screen')).toBe('p-quote');
     expect(PP.state.view).toEqual({ stage: 'quote', pick: '' });
-    expect(window.location.hash).toBe(before);
-    expect(
-      [...$('partnerProjects').querySelectorAll('.pj-chip[aria-pressed="true"]')].map((b) =>
-        b.getAttribute('data-stage')
-      )
-    ).toEqual(['quote']);
+    // 단계 화면의 목록에는 보기 고르기가 없다 (책갈피가 고른 단계 그대로)
+    expect($('partnerProjects').querySelectorAll('.pj-chip')).toHaveLength(0);
+    // 전체로 돌아온다
+    window.history.replaceState(null, '', '/segan/me.html#dash-project');
+    window.dispatchEvent(new window.HashChangeEvent('hashchange'));
+    await flush();
+    expect(PP.state.view).toEqual({ stage: '', pick: '' });
     const quote = part('steps').querySelector('[data-ch-key="quote"]');
     expect([...quote.querySelectorAll('.ch-seg')].map((s) => s.title)).toEqual([
       '여유 1',
