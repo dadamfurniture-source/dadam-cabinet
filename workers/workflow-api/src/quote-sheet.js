@@ -79,31 +79,54 @@ export const HARDWARE_PRICE_KEYS = Object.freeze({
   손잡이: 'handle', 양념망: 'spiceBasket', 리프트업: 'liftUp', 가스쇼바: 'gasStay', 걸레받이카바: 'kickCover', '벤치 받침': 'benchPipe',
 });
 /** 0 을 「아직 안 적음」으로 읽는 철물 키 (예전 다섯은 0 도 값이다 — 이미 나간 셈이 바뀌지 않게) */
-export const ZERO_IS_EMPTY_HW_KEYS = Object.freeze(['handle', 'spiceBasket', 'liftUp', 'gasStay', 'kickCover', 'slidingRail', 'slidingFitting', 'benchPipe', 'cChannelBar']);
+export const ZERO_IS_EMPTY_HW_KEYS = Object.freeze(['handle', 'spiceBasket', 'liftUp', 'gasStay', 'kickCover', 'slidingRail', 'slidingFitting', 'benchPipe',
+  'cChannelBar', 'cChannelBarBlackNickel', 'cChannelBarGold', 'cChannelBarWhite', 'cChannelBracket', 'cChannelCap']);
 
 /**
- * C찬넬 (2026-12-08 대표님 「막대 1개 단가 칸을 생산 설정에 만들어 붙임」) — 엔진 철물 분류 'C찬넬' 에 두 모양의 줄이 있다:
- *   조각 줄 「C찬넬 | C찬넬」 · 「C찬넬 | C찬넬(중간)」 (규격 = 조각 길이 mm — extractors.js extractCChannelPieces)
- *   막대 줄 「C찬넬 | C찬넬 막대」 · 「C찬넬 | C찬넬(중간) 막대」 (규격 = 막대 길이 — bom-site-bar-rules.js cChannelBarsOf, 조각을 막대에 채운 수)
- *   값은 막대 줄만 — 수량 × 생산 설정 cChannelBar. 조각 줄은 값을 매기지 않는다 (막대로 한 번만 센다 — 목찬넬도 조각이 아니라 막대가 원장에 들어 값이 된다).
+ * C찬넬 (2026-12-08 대표님 「막대 1개 단가 칸을 생산 설정에 만들어 붙임」 · 2026-12-09 대표님 「3000mm 당 실버색상 29000원, 흑니켈, 골드, 화이트 33000원,
+ *   꺽쇠 1개 200원, 마감캡 2개 500원」 — 값은 팩토리가 생산 설정에 적는다, 기본 0 = 단가 없음). 엔진 철물 분류 'C찬넬' 의 줄:
+ *   조각  「C찬넬 | C찬넬」 · 「C찬넬 | C찬넬(중간)」     규격 '<길이>mm · <색>' — 값을 매기지 않는다 (막대로 한 번만 센다)
+ *   막대  「C찬넬 | C찬넬 막대」 · 「C찬넬 | C찬넬(중간) 막대」 규격 '3000mm · <색>' (옛 줄 '2420mm' — 색 없음) → 그 색 칸 × 수량
+ *   꺽쇠  「C찬넬 | C찬넬 꺽쇠」 규격 '<색>' → cChannelBracket × 수량 · 마감캡 「C찬넬 | C찬넬 마감캡」 → cChannelCap × 수량 (색과 상관없이 한 칸)
+ *   색은 규격의 맨 끝 「· <색>」 — C_CHANNEL_COLORS 밖의 색 · 색 없음은 실버 칸.
+ *   품목 손잡이 수 줄 「손잡이 | C찬넬」 은 0원 (price-resolve.js C_CHANNEL_HANDLE — 값은 막대 · 꺽쇠 · 마감캡으로 받는다, 2026-12-09 대표님).
  */
 export const C_CHANNEL_CATEGORY = 'C찬넬';
+/** C찬넬 색 (엔진 기본 실버) → 막대 단가 칸 */
+export const C_CHANNEL_COLORS = Object.freeze(['실버', '흑니켈', '골드', '화이트']);
+export const C_CHANNEL_DEFAULT_COLOR = '실버';
+export const C_CHANNEL_BAR_KEYS = Object.freeze({ 실버: 'cChannelBar', 흑니켈: 'cChannelBarBlackNickel', 골드: 'cChannelBarGold', 화이트: 'cChannelBarWhite' });
+/** C찬넬 부속 줄 → 단가 칸 (색과 상관없이 한 칸) */
+export const C_CHANNEL_PART_KEYS = Object.freeze({ 'C찬넬 꺽쇠': 'cChannelBracket', 'C찬넬 마감캡': 'cChannelCap' });
 const C_CHANNEL_BAR_RE = /막대$/;
+const isCChannelCat = (category) => String(category || '').trim() === C_CHANNEL_CATEGORY;
 /** C찬넬 막대 줄인가 */
 export function isCChannelBar(category, item) {
-  return String(category || '').trim() === C_CHANNEL_CATEGORY && C_CHANNEL_BAR_RE.test(String(item || '').trim());
+  return isCChannelCat(category) && C_CHANNEL_BAR_RE.test(String(item || '').trim());
 }
-/** C찬넬 조각 줄인가 (막대가 아닌 C찬넬 줄) */
+/** C찬넬 부속 줄 (꺽쇠 · 마감캡) 인가 */
+export function isCChannelPart(category, item) {
+  return isCChannelCat(category) && Object.prototype.hasOwnProperty.call(C_CHANNEL_PART_KEYS, String(item || '').trim());
+}
+/** C찬넬 조각 줄인가 (막대 · 부속이 아닌 C찬넬 줄) */
 export function isCChannelPiece(category, item) {
-  return String(category || '').trim() === C_CHANNEL_CATEGORY && !C_CHANNEL_BAR_RE.test(String(item || '').trim());
+  return isCChannelCat(category) && !isCChannelBar(category, item) && !isCChannelPart(category, item);
+}
+/** 규격(또는 색 이름) → C찬넬 색 — 맨 끝 「· 」 뒤 글. 모르는 색 · 색 없음은 실버 */
+export function cChannelColorOf(spec) {
+  const last = String(spec || '').split('·').pop().trim();
+  return C_CHANNEL_COLORS.includes(last) ? last : C_CHANNEL_DEFAULT_COLOR;
 }
 
 /** 철물 한 줄 → 생산 설정 단가 키 (없으면 null). 슬라이딩: 엔진 「SDR-2 상·하레일」(조) → slidingRail, 상부속 · 하부속(EA) → slidingFitting.
- *   C찬넬: 막대 줄만 cChannelBar, 조각 줄은 null (값을 매기지 않는다 — isCChannelPiece) */
-export function hardwarePriceKeyOf(category, item) {
+ *   C찬넬: 막대 줄은 색(spec 끝 — cChannelColorOf)마다 C_CHANNEL_BAR_KEYS, 꺽쇠 · 마감캡은 C_CHANNEL_PART_KEYS, 조각 줄은 null (값을 매기지 않는다) */
+export function hardwarePriceKeyOf(category, item, spec) {
   const cat = String(category || '').trim();
   if (cat === '슬라이딩') return /레일/.test(String(item || '')) ? 'slidingRail' : 'slidingFitting';
-  if (cat === C_CHANNEL_CATEGORY) return isCChannelBar(cat, item) ? 'cChannelBar' : null;
+  if (cat === C_CHANNEL_CATEGORY) {
+    if (isCChannelBar(cat, item)) return C_CHANNEL_BAR_KEYS[cChannelColorOf(spec)];
+    return C_CHANNEL_PART_KEYS[String(item || '').trim()] || null;
+  }
   return HARDWARE_PRICE_KEYS[cat] || null;
 }
 
@@ -210,12 +233,23 @@ export function hardwareLinesOf(bom) {
 }
 
 /**
- * 값을 매기는 철물 줄 — hardwareLinesOf 에서 C찬넬 막대 줄이 있으면 C찬넬 조각 줄을 뺀다 (막대로 한 번만 센다, 2026-12-08).
+ * 값을 매기는 철물 줄 — hardwareLinesOf 와 같은 묶음(C찬넬 막대만 색마다 — color), C찬넬 막대 줄이 있으면 C찬넬 조각 줄을 뺀다 (막대로 한 번만 센다, 2026-12-08).
  *   막대 줄이 없는 BOM(조각만 실린 BOM)은 그대로 — 조각 줄은 예전처럼 「단가 없음」에 남아 막대로 바꾸지 않은 것이 보인다.
  *   견적 단가 박기(price-resolve.js quotePricesOf)와 셈(pricedCabinet)이 같이 쓴다. 제작의뢰서 등 수량 목록은 hardwareLinesOf 그대로.
  */
 export function pricedHardwareLinesOf(bom) {
-  const lines = hardwareLinesOf(bom);
+  // C찬넬 막대 줄은 색마다 따로 (2026-12-09 — 색마다 단가 칸이 다르다, 색 = spec 끝 · 모르면 실버). 그 밖의 줄은 hardwareLinesOf 와 같은 묶음
+  const by = new Map();
+  for (const h of (bom && bom.hardware) || []) {
+    if (!h || !h.category) continue;
+    const category = String(h.category).trim();
+    const item = String(h.item || '').trim();
+    const color = isCChannelBar(category, item) ? cChannelColorOf(h.spec) : null;
+    const key = `${category}|${item}|${color || ''}`;
+    if (!by.has(key)) by.set(key, { category, item, ...(color ? { color } : {}), qty: 0 });
+    by.get(key).qty += num(h.qty);
+  }
+  const lines = [...by.values()].filter((h) => h.qty > 0);
   if (!lines.some((h) => isCChannelBar(h.category, h.item))) return lines;
   return lines.filter((h) => !isCChannelPiece(h.category, h.item));
 }
@@ -600,7 +634,8 @@ const EXTRA_SOURCE = Object.freeze({ countertop: 'settings', demolition: 'settin
 
 /** price-resolve 출처 → 견적 줄 출처 이름 */
 //   self = 공장에서 직접 만드는 철물 (손잡이 목찬넬 — 값 0, price-resolve.js SELF_MADE_HARDWARE)
-const SOURCE_NAME = Object.freeze({ list: 'price_list', stock: 'stock', catalog: 'catalog', settings: 'settings', self: 'self' });
+//   included = 다른 줄 값에 든 철물 (손잡이 C찬넬 — 값 0, 막대 · 꺽쇠 · 마감캡으로 받는다 — price-resolve.js C_CHANNEL_HANDLE, 2026-12-09)
+const SOURCE_NAME = Object.freeze({ list: 'price_list', stock: 'stock', catalog: 'catalog', settings: 'settings', self: 'self', included: 'included' });
 const hasPrice = (p) => Boolean(p) && typeof p.unit_price === 'number' && Number.isFinite(p.unit_price) && p.unit_price >= 0;
 const sourceName = (p) => SOURCE_NAME[p.source] || 'settings';
 /** 여러 묶음의 출처를 줄 하나로 — 같으면 그 값, 섞이면 mixed (묶음마다는 cost.boards) */
@@ -637,14 +672,15 @@ export function pricedCabinet(bom, cutPlan, prices) {
     boards.push({ material: g.material, thickness: g.thickness, kind: g.kind, color: g.color || null, sheets: g.sheets,
       unit_price: ok ? p.unit_price : null, price_source: ok ? sourceName(p) : null, amount: ok ? Math.round(g.sheets * p.unit_price) : null });
   }
-  const hwPrice = new Map((prices.hardware || []).map((h) => [`${h.category}|${h.item}`, h]));
+  // 철물 단가 — 분류 · 품목 (· C찬넬 막대는 색). 색 없이 박힌 동결본(12-09 전)의 C찬넬 막대는 색 없는 줄로 찾는다
+  const hwPrice = new Map((prices.hardware || []).map((h) => [`${h.category}|${h.item}|${h.color || ''}`, h]));
   let hardwareCost = 0;
   const hardware = pricedHardwareLinesOf(bom).map((h) => {
-    const p = hwPrice.get(`${h.category}|${h.item}`) || null;
+    const p = hwPrice.get(`${h.category}|${h.item}|${h.color || ''}`) || (h.color ? hwPrice.get(`${h.category}|${h.item}|`) : null) || null;
     const ok = hasPrice(p);
     if (ok) hardwareCost += h.qty * p.unit_price;
-    else missing.push({ kind: 'hardware', name: `${h.category} ${h.item}`.trim(), qty: h.qty, unit: '개' });
-    return { category: h.category, item: h.item, qty: h.qty, unit_price: ok ? p.unit_price : null, price_source: ok ? sourceName(p) : null,
+    else missing.push({ kind: 'hardware', name: `${h.category} ${h.item}${h.color ? ` ${h.color}` : ''}`.trim(), qty: h.qty, unit: '개' });
+    return { category: h.category, item: h.item, ...(h.color ? { color: h.color } : {}), qty: h.qty, unit_price: ok ? p.unit_price : null, price_source: ok ? sourceName(p) : null,
       ...(ok && p.part_id ? { part_id: p.part_id, part_name: p.part_name || null } : {}) };
   });
   const lines = edgeLinesOf(bom);
