@@ -378,6 +378,44 @@ describe('맵 — house-map.js 를 연출컷 화면에', () => {
     expect(M.state.choices.kind).toBe('sink');
   });
 
+  test('사진은 가운데 원에서만 (12-09 「밑에 따로 사진 올리는 영역 두지 마」) — 누르면 앨범 · PC 는 끌어다 놓기 · 아래 올리기 칸은 숨김', async () => {
+    const rooms = ROOMS();
+    const { M } = await boot({ admin: true, rooms });
+    const node = document.querySelector(`[data-room="${rooms[0].id}"]`);
+    expect(node.querySelector('.sm-empty').textContent).toMatch(/눌러서 현장 사진 넣기/);
+    // 맵 모드에서는 ① 의 제목 · 올리기 칸 · 파일 줄을 숨긴다 (make.css)
+    const css = read('segan/make.css');
+    const rule = css.match(/\.mk--map \.mk-steps,[^{]*\{/)[0];
+    for (const sel of [".mk--map [data-step='photo'] .mk-head", '.mk--map .mk-drop', '.mk--map .mk-file']) {
+      expect(rule).toContain(sel);
+    }
+    // 누르면 앨범
+    const album = jest.fn();
+    $('mkAlbumInput').addEventListener('click', album);
+    node.click();
+    expect(album).toHaveBeenCalledTimes(1);
+    // 끌어다 놓기 — 위에 오면 표시, 놓으면 그 사진
+    const file = new window.File(['x'], 'k.jpg', { type: 'image/jpeg' });
+    const drag = (type) => {
+      const e = new window.Event(type, { bubbles: true, cancelable: true });
+      e.dataTransfer = { files: [file] };
+      node.querySelector('.sm-disc').dispatchEvent(e);
+      return e;
+    };
+    expect(drag('dragover').defaultPrevented).toBe(true);
+    expect(node.classList.contains('is-over')).toBe(true);
+    const spy = jest.spyOn(M, 'setPhoto');
+    drag('drop');
+    expect(node.classList.contains('is-over')).toBe(false);
+    expect(spy).toHaveBeenCalledWith(file, false);
+    await flush();
+    // 바깥 공간에는 놓지 않는다
+    const other = document.querySelector(`[data-room="${rooms[1].id}"] .sm-disc`);
+    const e = new window.Event('dragover', { bubbles: true, cancelable: true });
+    other.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(false);
+  });
+
   test('만드는 중에는 다른 공간으로 옮기지 않는다', async () => {
     const rooms = ROOMS();
     const { M, Map } = await boot({ admin: true, rooms });
