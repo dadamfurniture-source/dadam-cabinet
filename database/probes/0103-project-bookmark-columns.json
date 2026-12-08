@@ -1,0 +1,328 @@
+{
+  "title": "0103 프로젝트 책갈피 개편 칸 — projects.color · consultations.intake · created_by · project_measures.marks · orders.vat_included (scripts/rls-probe.mjs --migration database/migrations/0103_project_bookmark_columns.sql --probe database/probes/0103-project-bookmark-columns.json)",
+  "ids": [
+    "company_x",
+    "customer_x",
+    "project_a",
+    "project_b",
+    "measure_a"
+  ],
+  "users": [
+    "x_owner_user",
+    "cust_user"
+  ],
+  "setup": [
+    "INSERT INTO public.companies (id, kind, name, plan, status) VALUES ({{company_x}}, 'partner', 'probe X', 'agent', 'active')",
+    "INSERT INTO public.company_members (company_id, user_id, role, status) VALUES ({{company_x}}, {{x_owner_user}}, 'owner', 'active')",
+    "INSERT INTO public.customers (id, company_id, name) VALUES ({{customer_x}}, {{company_x}}, 'probe')",
+    "INSERT INTO public.projects (id, company_id, customer_id, title) VALUES ({{project_a}}, {{company_x}}, {{customer_x}}, 'probe A'), ({{project_b}}, {{company_x}}, {{customer_x}}, 'probe B')",
+    "INSERT INTO public.project_measures (id, company_id, project_id) VALUES ({{measure_a}}, {{company_x}}, {{project_a}})",
+    "UPDATE public.projects SET color = 7 WHERE id = {{project_b}}"
+  ],
+  "roles": {
+    "anon": {
+      "role": "anon"
+    },
+    "cust": {
+      "role": "authenticated",
+      "user": "cust_user"
+    },
+    "service_role": {
+      "role": "service_role"
+    }
+  },
+  "checks": [
+    {
+      "name": "프로젝트 색 칸 — smallint · 비어도 된다",
+      "sql": "select (data_type = 'smallint' and is_nullable = 'YES')::text from information_schema.columns where table_schema = 'public' and table_name = 'projects' and column_name = 'color'",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "true"
+      }
+    },
+    {
+      "name": "있던 프로젝트는 모두 색이 찼다 — 비어 있는 것은 방금 만든 확인용 한 줄뿐",
+      "sql": "select count(*) from public.projects where color is null and id <> {{project_a}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "0"
+      }
+    },
+    {
+      "name": "채운 색은 0 ~ 11 안",
+      "sql": "select count(*) from public.projects where color is not null and (color < 0 or color > 11)",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "0"
+      }
+    },
+    {
+      "name": "고친 때 트리거는 다시 켜져 있다",
+      "sql": "select tgenabled::text from pg_trigger where tgname = 'trg_projects_touch' and tgrelid = 'public.projects'::regclass",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "O"
+      }
+    },
+    {
+      "name": "새 프로젝트는 색 없이 생긴다 (서버가 고른다)",
+      "sql": "select count(*) from public.projects where id = {{project_a}} and color is null",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "1"
+      }
+    },
+    {
+      "name": "준비에서 바꾼 색이 그대로",
+      "sql": "select color::text from public.projects where id = {{project_b}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "7"
+      }
+    },
+    {
+      "name": "색 바꾸기 — 서버",
+      "sql": "update public.projects set color = 11 where id = {{project_a}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "rows:1"
+      }
+    },
+    {
+      "name": "색 12 는 막는다",
+      "sql": "update public.projects set color = 12 where id = {{project_a}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "색 -1 은 막는다",
+      "sql": "update public.projects set color = -1 where id = {{project_a}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "색 바꾸기 — 고객 · 익명은 못 한다 (줄이 안 보인다)",
+      "sql": "update public.projects set color = 3 where id = {{project_a}}",
+      "roles": [
+        "anon",
+        "cust"
+      ],
+      "expect": {
+        "anon": "deny",
+        "cust": "rows:0"
+      }
+    },
+    {
+      "name": "받은 경로 칸 — text · 비어도 된다",
+      "sql": "select (data_type = 'text' and is_nullable = 'YES')::text from information_schema.columns where table_schema = 'public' and table_name = 'consultations' and column_name = 'intake'",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "true"
+      }
+    },
+    {
+      "name": "적은 사람 칸 — uuid · 비어도 된다",
+      "sql": "select (data_type = 'uuid' and is_nullable = 'YES')::text from information_schema.columns where table_schema = 'public' and table_name = 'consultations' and column_name = 'created_by'",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "true"
+      }
+    },
+    {
+      "name": "직접 받은 상담 — 서버가 팩토리 프로젝트에 이어 넣는다",
+      "sql": "insert into public.consultations (name, email, title, company_id, customer_id, project_id, intake, created_by) values ('probe', '', 'probe', {{company_x}}, {{customer_x}}, {{project_a}}, 'phone', {{x_owner_user}})",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "ok"
+      }
+    },
+    {
+      "name": "받은 경로 — 방문 · 소개도 된다",
+      "sql": "insert into public.consultations (name, email, title, company_id, intake) values ('probe', '', 'probe', {{company_x}}, 'visit'), ('probe', '', 'probe', {{company_x}}, 'referral')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "ok"
+      }
+    },
+    {
+      "name": "모르는 경로는 막는다",
+      "sql": "insert into public.consultations (name, email, title, company_id, intake) values ('probe', '', 'probe', {{company_x}}, 'web')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "홈페이지 상담 신청은 그대로 된다 (익명 · 회원)",
+      "sql": "insert into public.consultations (name, email, title) values ('probe', 'probe@example.invalid', 'probe')",
+      "roles": [
+        "anon",
+        "cust"
+      ],
+      "expect": {
+        "anon": "ok",
+        "cust": "ok"
+      }
+    },
+    {
+      "name": "홈페이지에서 받은 경로를 적어 넣지는 못한다",
+      "sql": "insert into public.consultations (name, email, title, intake) values ('probe', 'probe@example.invalid', 'probe', 'phone')",
+      "roles": [
+        "anon",
+        "cust"
+      ],
+      "expect": {
+        "anon": "deny",
+        "cust": "deny"
+      }
+    },
+    {
+      "name": "홈페이지에서 적은 사람을 적어 넣지는 못한다",
+      "sql": "insert into public.consultations (name, email, title, created_by) values ('probe', 'probe@example.invalid', 'probe', {{cust_user}})",
+      "roles": [
+        "anon",
+        "cust"
+      ],
+      "expect": {
+        "anon": "deny",
+        "cust": "deny"
+      }
+    },
+    {
+      "name": "넣기 정책 — 0019 의 조건(본사 행 · 고객 · 프로젝트 · 사본 칸 비움)이 그대로 있다",
+      "sql": "select (with_check like '%platform_company_id%' and with_check like '%customer_id IS NULL%' and with_check like '%project_id IS NULL%' and with_check like '%origin_consultation_id IS NULL%' and with_check like '%consultation_generation_ok%' and with_check like '%notified_at IS NULL%' and with_check like '%intake IS NULL%' and with_check like '%created_by IS NULL%')::text from pg_policies where schemaname = 'public' and tablename = 'consultations' and policyname = 'Users can insert consultations'",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "true"
+      }
+    },
+    {
+      "name": "실측 선 칸 — jsonb · 기본 빈 목록",
+      "sql": "select (data_type = 'jsonb' and is_nullable = 'NO' and column_default like '%[]%')::text from information_schema.columns where table_schema = 'public' and table_name = 'project_measures' and column_name = 'marks'",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "true"
+      }
+    },
+    {
+      "name": "있던 실측 줄은 빈 목록으로",
+      "sql": "select count(*) from public.project_measures where id = {{measure_a}} and marks = '[]'::jsonb",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "1"
+      }
+    },
+    {
+      "name": "실측 선 적기 — 사진 한 장 · 선 둘 (벽 A · B)",
+      "sql": "update public.project_measures set marks = '[{\"path\":\"x/y.jpg\",\"lines\":[{\"group\":\"A\",\"kind\":\"wall\",\"mm\":2400,\"a\":[0.1,0.2],\"b\":[0.6,0.2]},{\"group\":\"B\",\"kind\":\"demo_lower\",\"mm\":1800,\"a\":[0.7,0.3],\"b\":[0.9,0.3]}]}]'::jsonb where id = {{measure_a}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "rows:1"
+      }
+    },
+    {
+      "name": "실측 선 — 목록이 아니면 막는다",
+      "sql": "update public.project_measures set marks = '{}'::jsonb where id = {{measure_a}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "실측 선 — 사진 31장은 막는다",
+      "sql": "update public.project_measures set marks = (select jsonb_agg(jsonb_build_object('path', i::text)) from generate_series(1, 31) i) where id = {{measure_a}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "실측 선 — 200KB 를 넘으면 막는다",
+      "sql": "update public.project_measures set marks = jsonb_build_array(jsonb_build_object('path', repeat('a', 200001))) where id = {{measure_a}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "실측 읽기 — 여전히 서버만",
+      "sql": "select count(*) from public.project_measures where id = {{measure_a}}",
+      "roles": [
+        "anon",
+        "cust",
+        "service_role"
+      ],
+      "expect": {
+        "anon": "deny",
+        "cust": "deny",
+        "service_role": "1"
+      }
+    },
+    {
+      "name": "부가세 칸 — boolean · 기본 포함(true) · 비울 수 없다",
+      "sql": "select (data_type = 'boolean' and is_nullable = 'NO' and column_default = 'true')::text from information_schema.columns where table_schema = 'public' and table_name = 'orders' and column_name = 'vat_included'",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "true"
+      }
+    },
+    {
+      "name": "있던 수주는 모두 부가세 포함",
+      "sql": "select count(*) from public.orders where vat_included is not true",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "0"
+      }
+    }
+  ]
+}
