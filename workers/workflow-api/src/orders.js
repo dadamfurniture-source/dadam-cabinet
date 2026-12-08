@@ -31,6 +31,7 @@ import { assertBalanceFor } from './order-balance.js';
 import { assertNotFactoryLed, factoryLeadOf } from './order-factory.js';
 import { isMissingRelation } from './work-order-data.js';
 import { createSchedules } from './schedules.js';
+import { DRAFT_ID_RE } from './planner-drafts.js';
 import { EVIDENCE_TYPES, idempotencyKeyOf } from './ledger/checks.js';
 import { planStatusChange, requestStatusChange, applyStatusChange, statusPatch, statusClears, assertNoPendingEvent, staleError } from './order-events.js';
 
@@ -119,10 +120,34 @@ async function installOfDesign(env, designId) {
   }
 }
 
-function installError(message, code) {
-  const e = code === 'not_manager' ? new ForbiddenError(message, code) : new ConflictError(message);
+function installError(message, code, details = null) {
+  const e = code === 'not_manager' ? new ForbiddenError(message, code) : new ConflictError(message, details);
   e.code = code;
   return e;
+}
+
+/**
+ * 그 설계로 낸 제작 의뢰에 적힌 설치일 'YYYY-MM-DD' | null (2026-12-08 — 의뢰 전에 설치일을 정한다).
+ * 앱 설계로 낸 의뢰 · 그 플래너 설계로 낸 의뢰 가운데 거두지 않은 가장 최근 것. 못 읽으면 null (설치일 창이 비어 뜰 뿐이다)
+ */
+async function requestInstallDay(env, design) {
+  const or = [`design_id.eq.${design.id}`];
+  if (design.source === 'planner-lite' && DRAFT_ID_RE.test(String(design.source_ref || '')))
+    or.push(`draft_id.eq.${design.source_ref}`);
+  try {
+    const row = await selectOne(env, 'production_requests', {
+      or: `(${or.join(',')})`,
+      company_id: `eq.${design.company_id}`,
+      status: 'neq.cancelled',
+      wanted_done_date: 'not.is.null',
+      select: 'wanted_done_date',
+      order: 'created_at.desc',
+    });
+    return (row && row.wanted_done_date) || null;
+  } catch (e) {
+    if (isMissingRelation(e)) return null;
+    throw e;
+  }
 }
 
 /**
@@ -164,7 +189,15 @@ export async function createOrderFromDocument(env, { documentId, user, installAt
 
   let install = null;
   if ((await installOfDesign(env, doc.design_id)) === null) {
-    if (!installAt) throw installError('설치일을 먼저 정해 주세요 — 계약을 만들 때 설치일이 필요합니다', 'install_date_required');
+    if (!installAt) {
+      // 제작 의뢰에 적은 설치일이 있으면 창에 미리 채우게 실어 준다 (details.install_date)
+      const day = await requestInstallDay(env, design);
+      throw installError(
+        '설치일을 먼저 정해 주세요 — 계약을 만들 때 설치일이 필요합니다',
+        'install_date_required',
+        day ? { install_date: day } : null
+      );
+    }
     if (!money) throw installError('설치일은 팩토리 대표 · 실장이 정합니다', 'not_manager');
     const item = { type: 'installation', scheduled_at: installAt };
     if (typeof installNotes === 'string' && installNotes.trim()) item.notes = installNotes.trim();

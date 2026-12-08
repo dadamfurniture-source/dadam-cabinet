@@ -12,6 +12,8 @@ import { clearAdminCache } from '../src/reports/admin.js';
 import { makeOrderNo } from '../src/production-requests/order.js';
 import { materialRows, bodyTextOf } from '../src/templates/make-order.js';
 import { createFake, callWorker, ENV } from './helpers/distribution-fake.js';
+// 설치일 먼저 (2026-12-08) — 제작 의뢰는 설치일(wanted_done_date)이 필수, 앱 설계에 설치 일정이 없으면 시각도
+const INSTALL = { wanted_done_date: '2027-01-20', install_time: '10:00' };
 
 beforeEach(() => {
   clearHqCompanyCache();
@@ -90,6 +92,8 @@ function tables() {
   return {
     companies: [
       { id: PLATFORM, kind: 'platform', name: '다담 본사', status: 'active' },
+      // 다담 공장 — 설치 일정 넣기(schedules.js)가 본사 설계인지 본다 (2026-12-08 설치일 먼저)
+      { id: 'c0000000-0000-4000-8000-0000000000f0', kind: 'hq', name: '다담 공장', status: 'active' },
       partner(M, '가나 인테리어', { plan: 'manager' }),
       partner(M2, '다라 인테리어', { plan: 'manager' }),
       partner(E, '마바 가구'),
@@ -157,7 +161,7 @@ const draftOf = (fake, companyId, id) =>
 
 /** 의뢰 내기 → 추천(ids) → 고르기(E) — 의뢰 id */
 async function chosen(fake, { draft = 'd-kitchen-01', ids = [E, A], pick = E } = {}) {
-  const made = await post(fake, '/production-requests', M_OWNER, {
+  const made = await post(fake, '/production-requests', M_OWNER, { ...INSTALL, 
     draft_id: draft,
     note: '상판은 따로 발주합니다',
     sido: '서울특별시',

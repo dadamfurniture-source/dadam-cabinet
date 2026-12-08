@@ -2,7 +2,11 @@
  * Manager 업체 쪽 제작 의뢰 (DB 0050).
  *
  *   POST /production-requests                 의뢰 내기 (Manager 등급 업체의 대표 · 실장)
- *        { draft_id? | design_id?, project_id?, note?, sido?, gugun?, wanted_done_date? } → 201 의뢰 한 줄
+ *        { draft_id? | design_id?, project_id?, note?, sido?, gugun?, wanted_done_date, install_time? } → 201 의뢰 한 줄
+ *        설치일 먼저 (2026-12-08 대표님 「설치일에 따라 팩토리 상황에 대한 제작의뢰 승인 여부 달라질 수 있으니 제작의뢰 전 설치일 확정」):
+ *          wanted_done_date = 설치일(필수, 422 install_date_required) — 팩토리는 이 날을 보고 미리 받기 · 못 받음을 고르고, 본사 추천 점수도 이 날로 센다.
+ *          앱 설계가 이어지면 그 설계의 설치 일정과 맞춘다 — 없으면 이 날 + install_time(HH:MM, 그때 필수)으로 설치 일정을 넣고,
+ *          있으면 같은 날이어야 한다(409 install_date_mismatch { install_date }).
  *        설계는 간편 플래너 설계(draft_id) · 앱 설계(design_id) 중 하나 이상 — 둘 다 이 업체 것만.
  *        앱 설계가 플래너에서 온 것이면 그 플래너 설계를, 플래너 설계에 앱 설계가 있으면 그 앱 설계 · 프로젝트를 같이 잇는다.
  *        같은 설계로 열린 의뢰(받음 · 거둠 전)는 하나뿐 (409 open_request). 본사에 Slack 알림.
@@ -70,8 +74,18 @@ import {
   stageView,
 } from './common.js';
 import { discardPreview, startHeldRequest } from './factory.js';
+import { createSchedules } from '../schedules.js';
+import { isMissingRelation } from '../work-order-data.js';
+import { notifyCustomer } from '../push/customer-hooks.js';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const KST_MS = 9 * 3600 * 1000;
+/** 일정 시각 → 한국 날짜 'YYYY-MM-DD' */
+const kstDayOf = (at) => {
+  const ms = Date.parse(at);
+  return Number.isFinite(ms) ? new Date(ms + KST_MS).toISOString().slice(0, 10) : null;
+};
 const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 function optText(value, max, field, label) {
@@ -84,7 +98,7 @@ function optText(value, max, field, label) {
   return s;
 }
 
-/** 의뢰 본문 검사 (순수) → { draft_id, design_id, project_id, note, sido, gugun, wanted_done_date } */
+/** 의뢰 본문 검사 (순수) → { draft_id, design_id, project_id, note, sido, gugun, wanted_done_date(설치일), install_time } */
 export function parseRequest(body) {
   const b = isPlain(body) ? body : {};
   const draftId =
@@ -115,22 +129,29 @@ export function parseRequest(body) {
     throw new ValidationError('시/도 이름이 목록에 없습니다', { field: 'sido' });
   if (gugun && !sido)
     throw new ValidationError('시/군/구는 시/도와 같이 적어 주세요', { field: 'gugun' });
-  let wanted = null;
+  // 설치일 — 필수 (2026-12-08). 칸 이름은 예전 그대로 wanted_done_date
+  const v = b.wanted_done_date;
+  if (v === undefined || v === null || v === '') {
+    const err = new ValidationError('설치일을 골라 주세요 — 제작 의뢰 전에 설치일을 정합니다', {
+      field: 'wanted_done_date',
+    });
+    err.code = 'install_date_required';
+    throw err;
+  }
   if (
-    b.wanted_done_date !== undefined &&
-    b.wanted_done_date !== null &&
-    b.wanted_done_date !== ''
-  ) {
-    const v = b.wanted_done_date;
-    if (
-      typeof v !== 'string' ||
-      !DATE_RE.test(v) ||
-      new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) !== v
-    )
-      throw new ValidationError('wanted_done_date 는 YYYY-MM-DD 날짜입니다', {
-        field: 'wanted_done_date',
-      });
-    wanted = v;
+    typeof v !== 'string' ||
+    !DATE_RE.test(v) ||
+    new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) !== v
+  )
+    throw new ValidationError('wanted_done_date 는 YYYY-MM-DD 날짜입니다', {
+      field: 'wanted_done_date',
+    });
+  const wanted = v;
+  let installTime = null;
+  if (b.install_time !== undefined && b.install_time !== null && b.install_time !== '') {
+    if (typeof b.install_time !== 'string' || !TIME_RE.test(b.install_time))
+      throw new ValidationError('install_time 은 HH:MM 시각입니다', { field: 'install_time' });
+    installTime = b.install_time;
   }
   return {
     draft_id: draftId,
@@ -140,7 +161,29 @@ export function parseRequest(body) {
     sido,
     gugun,
     wanted_done_date: wanted,
+    install_time: installTime,
   };
+}
+
+/**
+ * 앱 설계의 설치 일정 — 취소하지 않은 설치 일정 가운데 가장 늦은 것 | null. 일정 표가 없으면(옛 DB) undefined.
+ * (orders.js installOfDesign 과 같은 질의)
+ */
+async function installOf(env, designId) {
+  try {
+    return (
+      (await selectOne(env, 'design_schedules', {
+        design_id: `eq.${designId}`,
+        type: 'eq.installation',
+        status: 'neq.cancelled',
+        select: 'id,scheduled_at',
+        order: 'scheduled_at.desc',
+      })) || null
+    );
+  } catch (e) {
+    if (isMissingRelation(e)) return undefined;
+    throw e;
+  }
 }
 
 /** 의뢰를 낼 수 있는 사람 — Manager 등급 업체의 대표 · 실장 */
@@ -319,6 +362,42 @@ export async function createRequest(env, { user, body, ctx }) {
           ? '계약금 입금을 적어야 제작 의뢰를 낼 수 있습니다 — 수주 창 수금에서 계약금 받은 날을 적어 주세요'
           : '계약금을 받은 수주가 있어야 제작 의뢰를 낼 수 있습니다 — 확인서 승인 뒤 계약을 만들고 계약금 받은 날을 적어 주세요'
       );
+    // 설치일 — 앱 설계가 이어지면 그 설계의 설치 일정과 맞춘다 (2026-12-08). 의뢰를 넣기 전에 다 본다
+    const install = design ? await installOf(env, design.id) : undefined;
+    if (install) {
+      const day = kstDayOf(install.scheduled_at);
+      if (day && day !== input.wanted_done_date)
+        throw conflict(
+          `설치일이 앱의 설치 일정(${day})과 다릅니다 — 같은 날을 고르거나 앱 수주 창에서 설치일을 바꿔 주세요`,
+          'install_date_mismatch',
+          { install_date: day }
+        );
+    }
+    const makeInstall = install === null;
+    if (makeInstall && !input.install_time)
+      throw new ValidationError('설치 시각을 골라 주세요', { field: 'install_time' });
+    // 앱 설계에 설치 일정이 없다 — 의뢰보다 먼저 그 날로 넣는다 (업무 달력 「설치」, 고객 앱 알림).
+    //   일정은 영업 사원이 고른 날 그대로라 의뢰가 막혀도(열린 의뢰 409 등) 남겨 둔다 — 다음 의뢰는 그 날과 맞춘다
+    if (makeInstall) {
+      const made = await createSchedules(env, ctx, {
+        designId: design.id,
+        user,
+        body: {
+          items: [
+            {
+              type: 'installation',
+              scheduled_at: `${input.wanted_done_date}T${input.install_time}:00+09:00`,
+            },
+          ],
+        },
+      });
+      const s = made && made.schedules && made.schedules[0];
+      if (s && s.id)
+        await later(
+          ctx,
+          notifyCustomer(env, { designId: design.id, change: 'install', at: s.scheduled_at, refId: s.id, dedupeSuffix: 'set' })
+        );
+    }
     let row;
     try {
       row = await insertOne(env, 'production_requests', {
