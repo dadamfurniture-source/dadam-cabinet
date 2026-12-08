@@ -36,7 +36,7 @@
       "count_by_door_h": null,
       "width_condition": {"extra_hinge_if_door_w_over": 600},
       "boring_positions": {"edge": 110, "middle": "even (3:H/2, 4:H/3·2H/3)", "middle_2026_12_08": "3:H/2 · 4:[A, H-A] · 5:[A, H/2, H-A] (대표님 — 위아래 같은 치수, middle 을 이것으로 바꿈)", "inner_a": 700, "fallback": "A 가 맞지 않으면 4:H/3 · 5:끝 110 사이 균등"},
-      "hinge_place": {"avoid": ["단 이음", "몸통 이음", "선반", "칸막이"], "move": "A 를 위아래 같이 · 3·5구 가운데는 따로 · 끝 110 고정", "clear": 30, "step": 10, "range": 300, "_status": "clear · step · range 대표님 확인 전 기본값"},
+      "hinge_place": {"avoid": ["단 이음", "몸통 이음", "선반", "칸막이"], "move": "A 를 위아래 같이 · 3·5구 가운데는 따로 · 끝 110 고정", "clear": 30, "step": 10, "range": 300, "_status": "clear · step · range 2026-12-08 대표님 확인 (① 그대로)"},
       "door_h_basis": null,
       "default_type": { "item": "H052W-5 105도 저압 경첩", "manufacturer": "문주", "note": "슬라이드온 · 2026-10-13 거래명세서 확인" },
       "overlay_inset": { "overlay": "full", "model_by_body_t": { "15": "H052W-5", "18": "H052W-3" } },
@@ -89,7 +89,8 @@
     "handle_channel": {
       "handle_qty_basis": null,
       "handle_tall_push": {"item": "푸쉬", "when": "찬넬 품목(목찬넬 · C찬넬) 키큰장의 찬넬 없는 도어 — 가운데 · 위 단, 합친 도어", "qty_per_door": 1},
-      "c_channel_pieces": {"category": "C찬넬", "items": ["C찬넬", "C찬넬(중간)"], "same_as": "목찬넬 전면 조각 (자리 · 길이 · 수량)", "nesting": false, "bar": "목찬넬 막대와 같은 셈", "_status": "C찬넬 재고 길이는 대표님 확인 전"},
+      "c_channel_pieces": {"category": "C찬넬", "items": ["C찬넬", "C찬넬(중간)"], "same_as": "목찬넬 전면 조각 (자리 · 길이 · 수량)", "nesting": false, "bar": "목찬넬 막대와 같은 셈", "_status": "C찬넬 막대 길이 2026-12-08 목찬넬과 같게 (2420)"},
+      "c_channel_notch": {"h": 65, "d": 28, "read_as": "목찬넬 70×40 과 같은 차례 (높이 × 깊이)", "decided": "2026-12-08 대표님 Q7 ②", "_status": "엔진 적용 대기 — 앞 밴드 · 처짐방지목 셈 여쭘"},
       "smartbar_width": null,
       "channel_ep_size": null,
       "channel_min_count": null,

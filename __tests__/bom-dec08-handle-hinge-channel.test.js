@@ -187,7 +187,7 @@ const mergeNotes = (r) => r.notices.filter((n) => n.code === 'door-merge-hinge')
 const panel = (p0, p1, what) => ({ p0, p1, what: what || '선반' });
 
 describe('(나) 경첩 자리 — 위아래 같은 치수 · 고정 판 피하기', () => {
-  test('상수 — 끝 110 · A 700 (대표님 예시 = 기본값) · 겹침 30 · 걸음 10 · 범위 300 (대표님 확인 전)', () => {
+  test('상수 — 끝 110 · A 700 (대표님 예시 = 기본값) · 겹침 30 · 걸음 10 · 범위 300 (2026-12-08 대표님 확인)', () => {
     expect(P).toEqual({ END: 110, INNER: 700, CLEAR: 30, STEP: 10, RANGE: 300 });
     expect(X.BOM_HINGE_MIN_GAP).toBe(100);
   });
@@ -362,7 +362,7 @@ describe('(다) C찬넬 — 목찬넬과 같은 자리 · 조각, 철물 행 (�
     expect(C.CATEGORY).toBe('C찬넬');
     expect([C.TOP, C.MID]).toEqual(['C찬넬', 'C찬넬(중간)']);
     expect(X.bomChannelHandleOf({ handle: C.AS_WOOD })).toBe('wood');
-    expect(SB.C_CHANNEL_BAR.NOTE).toContain('C찬넬 재고 길이는 대표님 확인 전');
+    expect(SB.C_CHANNEL_BAR.NOTE).toContain('C찬넬 막대 길이 = 2026-12-08 목찬넬과 같게');
   });
 
   test.each(['sink15', 'sinkCorner', 'warehouse'])('%s — C찬넬 조각 = 목찬넬 전면 조각 (길이 · 수량 · 모듈 키)', (name) => {
@@ -423,7 +423,7 @@ describe('(다) C찬넬 — 목찬넬과 같은 자리 · 조각, 철물 행 (�
       expect(qtyOf(cb.bars, (b) => b.item === 'C찬넬 막대')).toBe(qtyOf(woodBars, (b) => b.part === '목찬넬 막대'));
       expect(qtyOf(cb.bars, (b) => b.item === 'C찬넬(중간) 막대')).toBe(qtyOf(woodBars, (b) => b.part === '중간 목찬넬 막대'));
       expect(cb.rows.filter((h) => h.category !== C.CATEGORY)).toEqual(c.hardware.filter((h) => h.category !== C.CATEGORY));
-      cb.bars.forEach((b) => { expect(b.spec).toBe('2420mm'); expect(b.note).toContain('C찬넬 재고 길이는 대표님 확인 전'); });
+      cb.bars.forEach((b) => { expect(b.spec).toBe('2420mm'); expect(b.note).toContain('C찬넬 막대 길이 = 2026-12-08 목찬넬과 같게'); });
     });
     // sink15 — 줄 1800 + 1700 → 막대 2 · 중간 800 → 막대 1
     const s = SB.cChannelBarsOf(fixtureBom('sink15', 'C찬넬').hardware, { barLen: 2420 }).bars;
@@ -437,5 +437,20 @@ describe('(다) C찬넬 — 목찬넬과 같은 자리 · 조각, 철물 행 (�
     expect(r.bars[0].qty).toBe(2);   // 1000 + 1000 한 막대 · 2500 은 넘침 하나
     expect(r.bars[0].note).toContain('[확인 필요] 2420 보다 긴 조각 2500');
     expect(SB.cChannelBarsOf([{ category: '경첩', qty: 2 }]).bars).toEqual([]);
+  });
+});
+
+describe('(다) C찬넬 측판 따내기 — 2026-12-08 대표님 Q7 ② 「65,28」 (엔진 적용 대기)', () => {
+  test('상수 — 목찬넬 70 × 40 과 같은 차례 (높이 65 · 깊이 28)', () => {
+    expect(X.BOM_C_CHANNEL_NOTCH).toEqual({ H: 65, D: 28 });
+    const DR = require('../js/detaildesign/bom-drawer-rules.js').DRAWER_RULES;
+    expect([DR.CHANNEL_TOP_NOTCH_H, DR.CHANNEL_BASE_W]).toEqual([70, 40]);
+  });
+
+  test('아직 C찬넬 품목엔 따내기를 내지 않는다 — 측판 비고 · 처짐방지목 길이 그대로 (앞 밴드 · 처짐방지목 셈 답 대기)', () => {
+    const c = fixtureBom('sink15', 'C찬넬');
+    const sides = c.materials.filter((r) => r.part === '측판' && r.moduleKey === '0-l1');
+    expect(sides.length).toBeGreaterThan(0);
+    sides.forEach((r) => expect(String(r.note || '')).not.toMatch(/따내기/));
   });
 });
