@@ -33,6 +33,7 @@
                POST  /order-events/:id/decide     { decision: 'approved' | 'rejected' }
                POST  /orders/:id/payments         { stage, amount, due_on }
                PATCH /orders/:id/payments/:pid    { paid_on: 'YYYY-MM-DD' | null } · { due_on } 아직 안 받은 줄의 받기로 한 날 바꾸기
+                                                    → { payment, received, production_started? } — 계약금이 처음 들어와 서버가 생산을 시작했으면 true (2026-12-08)
                                                     (2026-12-08 대표님 — 저절로 만든 잔금 줄은 설치일이 기본, 따로 고칠 수 있게)
                DELETE /orders/:id/payments/:pid
                GET   /company/schedules?from&to   items 중 source 'payment' = 아직 안 받은 수금 일정 (대표 · 실장만 실린다)
@@ -194,6 +195,8 @@
     payAdded: '수금 일정을 넣었습니다.',
     payPaid: '받은 것으로 적었습니다.',
     payUnpaid: '받음을 되돌렸습니다.',
+    // 계약금이 들어와 서버가 생산을 시작했다 (workflow-api deposit-produce.js — 2026-12-08 대표님 「고객 확인하고 계약금 받았으면 생산단계로」)
+    payStarted: '계약금을 적었습니다 — 생산을 시작했습니다.',
     payDueEdit: '날짜 바꾸기',
     payDueSaved: '받기로 한 날을 바꿨습니다.',
     saving: '적는 중',
@@ -1939,7 +1942,10 @@
         var r = await call('PATCH', sub(O, 'payments', id), body);
         if (J.open !== O) return;
         if (!r.ok) return fail(errText(r));
-        await reload(O, a === 'pay' ? TEXT.payPaid : TEXT.payUnpaid);
+        // 계약금이 들어와 생산이 시작됐다 (응답 production_started) — 「생산 시작」 뒤처럼 프로젝트 목록 · 왼쪽 수를 다시 읽는다
+        var started = a === 'pay' && !!(r.body && r.body.data && r.body.data.production_started === true);
+        await reload(O, started ? TEXT.payStarted : a === 'pay' ? TEXT.payPaid : TEXT.payUnpaid);
+        if (started) pipelineChanged();
       }, btn);
     } else if (a === 'cost-paid') {
       act(O, async function () {

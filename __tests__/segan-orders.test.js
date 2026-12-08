@@ -1354,6 +1354,27 @@ describe('상세 — 수금 일정', () => {
     expect(note()).toBe('받음을 되돌렸습니다.');
   });
 
+  test('받음 — 계약금이 들어와 서버가 생산을 시작했으면(production_started) 알림에 생산 시작 · 프로젝트 목록 · 달력을 다시 읽는다 (2026-12-08 대표님)', async () => {
+    const pay = jest.fn(() => ok({ payment: { id: P2, paid_on: '2026-11-10' }, received: 600000, production_started: true }));
+    await load({ pay });
+    await open(O1);
+    window.SeganPartnerProjects = window.SeganPartnerProjects || {};
+    window.SeganPartnerProjects.reload = jest.fn(async () => true);
+    window.SeganCalendar = { reload: jest.fn() };
+    part('pay').querySelector(`[data-act="pay"][data-id="${P2}"]`).click();
+    await flush();
+    expect(note()).toBe('계약금을 적었습니다 — 생산을 시작했습니다.');
+    expect(window.SeganPartnerProjects.reload).toHaveBeenCalledTimes(1);
+    expect(window.SeganCalendar.reload).toHaveBeenCalledTimes(1);
+    // 생산 시작이 없는 받음 · 되돌리기는 예전 그대로 — 다시 읽지 않는다
+    pay.mockImplementation(() => ok({ payment: { id: P1, paid_on: null }, received: 0 }));
+    part('pay').querySelector(`[data-act="unpay"][data-id="${P1}"]`).click();
+    await flush();
+    expect(note()).toBe('받음을 되돌렸습니다.');
+    expect(window.SeganPartnerProjects.reload).toHaveBeenCalledTimes(1);
+    delete window.SeganCalendar;
+  });
+
   test('날짜 바꾸기 — 아직 안 받은 줄만, 지금 날이 채워진 칸 → PATCH { due_on, expect_unpaid } · 「그대로」면 접는다 (2026-12-08 대표님 — 잔금 줄 날짜)', async () => {
     const pay = jest.fn(() => ok({ id: P2 }));
     await load({ pay });
