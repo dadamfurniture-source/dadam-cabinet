@@ -79,11 +79,31 @@ export const HARDWARE_PRICE_KEYS = Object.freeze({
   손잡이: 'handle', 양념망: 'spiceBasket', 리프트업: 'liftUp', 가스쇼바: 'gasStay', 걸레받이카바: 'kickCover', '벤치 받침': 'benchPipe',
 });
 /** 0 을 「아직 안 적음」으로 읽는 철물 키 (예전 다섯은 0 도 값이다 — 이미 나간 셈이 바뀌지 않게) */
-export const ZERO_IS_EMPTY_HW_KEYS = Object.freeze(['handle', 'spiceBasket', 'liftUp', 'gasStay', 'kickCover', 'slidingRail', 'slidingFitting', 'benchPipe']);
-/** 철물 한 줄 → 생산 설정 단가 키 (없으면 null). 슬라이딩: 엔진 「SDR-2 상·하레일」(조) → slidingRail, 상부속 · 하부속(EA) → slidingFitting */
+export const ZERO_IS_EMPTY_HW_KEYS = Object.freeze(['handle', 'spiceBasket', 'liftUp', 'gasStay', 'kickCover', 'slidingRail', 'slidingFitting', 'benchPipe', 'cChannelBar']);
+
+/**
+ * C찬넬 (2026-12-08 대표님 「막대 1개 단가 칸을 생산 설정에 만들어 붙임」) — 엔진 철물 분류 'C찬넬' 에 두 모양의 줄이 있다:
+ *   조각 줄 「C찬넬 | C찬넬」 · 「C찬넬 | C찬넬(중간)」 (규격 = 조각 길이 mm — extractors.js extractCChannelPieces)
+ *   막대 줄 「C찬넬 | C찬넬 막대」 · 「C찬넬 | C찬넬(중간) 막대」 (규격 = 막대 길이 — bom-site-bar-rules.js cChannelBarsOf, 조각을 막대에 채운 수)
+ *   값은 막대 줄만 — 수량 × 생산 설정 cChannelBar. 조각 줄은 값을 매기지 않는다 (막대로 한 번만 센다 — 목찬넬도 조각이 아니라 막대가 원장에 들어 값이 된다).
+ */
+export const C_CHANNEL_CATEGORY = 'C찬넬';
+const C_CHANNEL_BAR_RE = /막대$/;
+/** C찬넬 막대 줄인가 */
+export function isCChannelBar(category, item) {
+  return String(category || '').trim() === C_CHANNEL_CATEGORY && C_CHANNEL_BAR_RE.test(String(item || '').trim());
+}
+/** C찬넬 조각 줄인가 (막대가 아닌 C찬넬 줄) */
+export function isCChannelPiece(category, item) {
+  return String(category || '').trim() === C_CHANNEL_CATEGORY && !C_CHANNEL_BAR_RE.test(String(item || '').trim());
+}
+
+/** 철물 한 줄 → 생산 설정 단가 키 (없으면 null). 슬라이딩: 엔진 「SDR-2 상·하레일」(조) → slidingRail, 상부속 · 하부속(EA) → slidingFitting.
+ *   C찬넬: 막대 줄만 cChannelBar, 조각 줄은 null (값을 매기지 않는다 — isCChannelPiece) */
 export function hardwarePriceKeyOf(category, item) {
   const cat = String(category || '').trim();
   if (cat === '슬라이딩') return /레일/.test(String(item || '')) ? 'slidingRail' : 'slidingFitting';
+  if (cat === C_CHANNEL_CATEGORY) return isCChannelBar(cat, item) ? 'cChannelBar' : null;
   return HARDWARE_PRICE_KEYS[cat] || null;
 }
 
@@ -187,6 +207,17 @@ export function hardwareLinesOf(bom) {
     by.get(key).qty += num(h.qty);
   }
   return [...by.values()].filter((h) => h.qty > 0);
+}
+
+/**
+ * 값을 매기는 철물 줄 — hardwareLinesOf 에서 C찬넬 막대 줄이 있으면 C찬넬 조각 줄을 뺀다 (막대로 한 번만 센다, 2026-12-08).
+ *   막대 줄이 없는 BOM(조각만 실린 BOM)은 그대로 — 조각 줄은 예전처럼 「단가 없음」에 남아 막대로 바꾸지 않은 것이 보인다.
+ *   견적 단가 박기(price-resolve.js quotePricesOf)와 셈(pricedCabinet)이 같이 쓴다. 제작의뢰서 등 수량 목록은 hardwareLinesOf 그대로.
+ */
+export function pricedHardwareLinesOf(bom) {
+  const lines = hardwareLinesOf(bom);
+  if (!lines.some((h) => isCChannelBar(h.category, h.item))) return lines;
+  return lines.filter((h) => !isCChannelPiece(h.category, h.item));
 }
 
 /**
@@ -608,7 +639,7 @@ export function pricedCabinet(bom, cutPlan, prices) {
   }
   const hwPrice = new Map((prices.hardware || []).map((h) => [`${h.category}|${h.item}`, h]));
   let hardwareCost = 0;
-  const hardware = hardwareLinesOf(bom).map((h) => {
+  const hardware = pricedHardwareLinesOf(bom).map((h) => {
     const p = hwPrice.get(`${h.category}|${h.item}`) || null;
     const ok = hasPrice(p);
     if (ok) hardwareCost += h.qty * p.unit_price;

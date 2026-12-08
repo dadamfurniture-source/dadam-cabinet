@@ -133,10 +133,12 @@
       slidingRail: '슬라이딩 상·하레일 1조 (0 = 단가 없음)',
       slidingFitting: '슬라이딩 상부속 · 하부속 1개 (0 = 단가 없음)',
       benchPipe: '벤치 받침 각파이프 1개 (0 = 단가 없음)',
+      // C찬넬 막대 (2026-12-08 대표님 「막대 1개 단가 칸을 생산 설정에 만들어 붙임」) — 엔진 「C찬넬 막대」 줄 수량 × 이 값 (조각 줄은 값 없음)
+      cChannelBar: 'C찬넬 막대 1개 (0 = 단가 없음)',
     },
   };
   // 「견적」 묶음 안에서 「철물 기본 단가」 칸으로 따로 그리는 키 (2026-12-03 대표님 「견적에 쓸 철물은 모두 쓸거고, 생산 설정에 기본값 입력」)
-  var HW_KEYS = ['hinge', 'rail', 'leg', 'shelfPin', 'rod', 'handle', 'spiceBasket', 'liftUp', 'gasStay', 'kickCover', 'slidingRail', 'slidingFitting', 'benchPipe'];
+  var HW_KEYS = ['hinge', 'rail', 'leg', 'shelfPin', 'rod', 'handle', 'spiceBasket', 'liftUp', 'gasStay', 'kickCover', 'slidingRail', 'slidingFitting', 'benchPipe', 'cChannelBar'];
   var SHEET_BASIS = ['area', 'nested']; // quote.sheetBasis — 이 화면에 칸이 없다 (저장된 값을 지킨다)
   var FIELD_RE = /(standards|crew|costs|leads|quote|vendors|countertop)\.([A-Za-z]+)/;
   var MONEY_ROLES = ['owner', 'manager']; // 원가 설정 — 대표 · 실장 (서버 settingsCompanyOf 와 같다)
