@@ -23,7 +23,7 @@ import { materialsOf, hardwareOf, isOutsourcedTopRow } from '../work-order-data.
 import { unitNameOf } from '../hardware-units.js';
 import { checkListOfDoc, itemsFor, itemApplies } from '../work/check-items.js';
 import { SITE_NOTE } from '../work/reveal.js';
-import { moduleDoorCount } from '../module-doors.js';
+import { moduleDoorCount, isDoorRow, mergedDoorTiersOf, hasMergedDoorNote, mergedHingeOf, hingeEndsText } from '../module-doors.js';
 import { fixturePartsOfItem, fixturePartText, designAppliancesOf } from '../fixture-parts.js';
 
 const CATEGORY_NAMES = {
@@ -134,6 +134,48 @@ export function siteCutBlock(snapshot) {
 }
 
 /**
+ * 합친 도어 (2026-12-08 대표님 — 합쳐져 도어가 없는 단 이야기는 「설치 작업지시서에 넣으면 좋겠네」) — 키큰장 단의 이웃 단을 도어 한 장으로 덮는 모듈.
+ *   동결 BOM 에서 읽는다 (손으로 적지 않는다): 도어 행 비고 「합친 도어 (N단) · 푸쉬」(엔진 extractors.js — module-doors.js mergedDoorTiersOf),
+ *   이미 낸 지시서의 동결본은 그 모듈 경첩 행 비고의 확인 글로도 (hasMergedDoorNote). 경첩 자리는 엔진 보링 값을 위 · 아래 끝 치수로 적는다 (mergedHingeOf).
+ *   모듈 이름 — 설계 모듈과 짝지어지면(앱 설계 길: moduleKey = 품목 차례-모듈 id) 설치 모듈 명세의 번호 · 이름, 아니면(간편 플래너) 자재 행의 모듈 글 「#n 이름」.
+ * @returns {Array<{label:string, door:object, tiers:number|null, hinges:Array<{row:object, at:object|null}>}>}
+ */
+export function mergedDoorsOf(snapshot) {
+  const design = (snapshot && snapshot.design_payload) || {};
+  const items = Array.isArray(design.items) ? design.items : [];
+  const many = items.length > 1;
+  const byKey = new Map();
+  items.forEach((item, i) => (Array.isArray(item && item.modules) ? item.modules : []).forEach((m, mi) => {
+    if (m && m.id !== undefined && m.id !== null && String(m.id) !== '') byKey.set(`${i}-${m.id}`, `${many ? `${itemLabel(item, i)} ` : ''}${mi + 1} ${m.name || '-'}`);
+  }));
+  const hinges = hardwareOf(snapshot).filter((h) => h.category === '경첩' && h.moduleKey);
+  const out = [];
+  for (const door of materialsOf(snapshot)) {
+    if (!isDoorRow(door)) continue;
+    const mine = door.moduleKey ? hinges.filter((h) => h.moduleKey === door.moduleKey) : [];
+    const tiers = mergedDoorTiersOf(door);
+    if (tiers === null && !hasMergedDoorNote(mine)) continue;
+    const label = byKey.get(door.moduleKey) || `${many && door.itemLabel ? `${door.itemLabel} ` : ''}${String(door.module || '-').replace(/^#(\d+)\s+/, '$1 ')}`;
+    out.push({ label, door, tiers, hinges: mine.map((row) => ({ row, at: mergedHingeOf(row, door.h) })) });
+  }
+  return out;
+}
+
+/** 합친 도어 칸 — 합친 도어가 없는 설계(예전 설계 · 옛 스냅샷)는 칸째 없다 */
+export function mergedDoorBlock(snapshot) {
+  const list = mergedDoorsOf(snapshot);
+  if (!list.length) return '';
+  const lines = list.map(({ label, door, tiers, hinges }) => [
+    `${esc(label)} — 도어 ${num(door.w)}×${num(door.h)} × ${num(door.qty)}장${tiers ? ` (${num(tiers)}단을 한 장으로 덮음)` : ''}`,
+    ...hinges.map(({ row, at }) => `경첩 ${row.spec ? `${esc(row.spec)} × ` : ''}${num(row.qty)}${esc(unitNameOf(row.unit))}${at ? ` — ${esc(hingeEndsText(at.ends, num))}` : ''}`),
+  ].join(' · '));
+  return `
+  <h2>합친 도어</h2>
+  <div class="freetext">${lines.join('\n')}</div>
+  <p class="hint">단을 쌓아 고정한 뒤 도어를 답니다. 도어가 덮는 위 단에는 도어를 따로 달지 않습니다.</p>`;
+}
+
+/**
  * 가전 — 설계에 들어갈 가전 (간편 플래너 배치 단계 「가전」 → design.appliances, 2026-11-20 사장님).
  * 설계 가전이 없으면 칸째 없다 (옛 설계 · 고르지 않은 설계의 지시서는 그대로다).
  */
@@ -189,7 +231,7 @@ function coverSheet(doc, snapshot, site, worker) {
   <table>
     ${thead(['품목', '분류', 'W × H × D (mm)', '모듈 수'])}
     <tbody>${summaryRows || tr(['-', '-', '-', '-'])}</tbody>
-  </table>${packBlock(doc, snapshot)}${fixturePartsBlock(items)}${designAppliancesBlock(design)}${siteCutBlock(snapshot)}
+  </table>${packBlock(doc, snapshot)}${fixturePartsBlock(items)}${designAppliancesBlock(design)}${siteCutBlock(snapshot)}${mergedDoorBlock(snapshot)}
 
   ${layout2(doc) ? '' : installChecks(doc, snapshot)}<table class="sign">
     <tbody>
