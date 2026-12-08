@@ -1574,8 +1574,8 @@
   stroke-width: 1;
 }
 
-/* 만드는 중 — 가운데 네모 둘레를 도는 연한 선 (transform 만).
-   둥근 네모 테(1.5px)만 남기고 안을 가린 뒤(mask), 그 안에서 큰 원뿔 그러데이션이 돈다 — 모서리 반지름은 house-map.js */
+/* 만드는 중 — 가운데 원 둘레를 도는 연한 선 (transform 만).
+   테(1.5px)만 남기고 안을 가린 뒤(mask), 그 안에서 큰 원뿔 그러데이션이 돈다 — 반지름은 house-map.js */
 .sm-orbit {
   position: absolute;
   top: 0;
@@ -1675,7 +1675,7 @@
   place-items: center;
   overflow: hidden;
   border: 1px solid var(--v5-line-25);
-  border-radius: 50%; /* 바깥 공간 = 원, 가운데 = 둥근 모서리 네모 — 그때그때 반지름은 house-map.js (대표님 12-08) */
+  border-radius: 50%; /* 공간 원 — 원형 요소만 예외 (가운데도 원, 2026-12-08 대표님 「다시 둥글게」) */
   background: var(--v5-well);
   transition: transform 0.1s ease-out;
 }
