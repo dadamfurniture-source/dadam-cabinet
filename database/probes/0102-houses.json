@@ -63,7 +63,8 @@
         "owner_a": "1",
         "owner_b": "1",
         "anon": "deny",
-        "service_role": "2"
+        "service_role": "2",
+        "owner_c": "0"
       }
     },
     {
@@ -73,7 +74,8 @@
         "owner_a": "1",
         "owner_b": "1",
         "anon": "deny",
-        "service_role": "2"
+        "service_role": "2",
+        "owner_c": "0"
       }
     },
     {
