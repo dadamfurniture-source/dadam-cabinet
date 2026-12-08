@@ -310,7 +310,7 @@ async function load(options = {}) {
       // 같은 주소의 PATCH — status 가 있으면 상태 바꾸기, 없으면 수주 정보 저장
       return reply(await (body && 'status' in body ? opts.move(body, id) : opts.info(body, id)));
     }
-    if (url.startsWith(WORK + '/documents/')) return reply(await opts.makeOrder(url, method));
+    if (url.startsWith(WORK + '/documents/')) return reply(await opts.makeOrder(url, method, body));
     if (url.startsWith(WORK + '/designs/')) return reply(await opts.designSchedules(url, method));
     if (url === WORK + '/counterparties') return reply(await opts.counterparties());
     if (url.startsWith(WORK + '/company/schedules')) return reply(await opts.schedules(url));
@@ -1164,6 +1164,55 @@ describe('다른 칸이 부른다 (프로젝트 줄의 다음 할 일 · 견적 
       ok: false,
       error: '고객이 승인한 확인서만 수주로 전환할 수 있습니다',
     });
+  });
+});
+
+describe('설치일 먼저 (2026-12-08 대표님 「설치일은 수주, 계약금 받기 전에 정해야함」)', () => {
+  const NEED = () => fail(409, 'install_date_required', '설치일을 먼저 정해 주세요 — 계약을 만들 때 설치일이 필요합니다');
+  const posts = (calls) => calls.fetch.filter((c) => c.url === WORK + '/documents/doc-1/order');
+
+  test('설계에 설치 일정이 없으면 설치일 창 — 날짜를 안 고르면 보내지 않고, 고르면 그 날과 함께 다시 보내 계약을 만든다', async () => {
+    const calls = await load({
+      makeOrder: (url, method, body) =>
+        body && body.install_at ? ok({ id: O1, status: 'confirmed', reused: false }, 201) : NEED(),
+    });
+    const pending = window.SeganOrders.createFromDocument('doc-1');
+    await flush();
+    expect(sheetTitle()).toBe('설치일 먼저 정하기');
+    expect(text(sheet().querySelector('.mk-note'))).toContain('계약을 만들려면 설치일이 필요합니다');
+    const form = sheet().querySelector('form.mk-confirm');
+    expect(form.elements.time.value).toBe('09:00');
+    form.requestSubmit();
+    await flush();
+    expect(text(sheet().querySelector('[data-err]'))).toBe('설치 날짜를 골라 주세요.');
+    expect(posts(calls)).toHaveLength(1);
+    form.elements.date.value = '2026-12-20';
+    form.elements.notes.value = ' 엘리베이터 있음 ';
+    form.requestSubmit();
+    await flush();
+    expect(posts(calls).map((c) => c.body)).toEqual([
+      undefined,
+      { install_at: '2026-12-20T09:00:00+09:00', install_notes: '엘리베이터 있음' },
+    ]);
+    expect(await pending).toEqual({ ok: true, order: { id: O1, status: 'confirmed' }, reused: false, dead: false });
+  });
+
+  test('설치일 창에서 서버가 거절하면 그 글을 창에 · 「그만두기」면 cancelled (계약을 만들지 않는다)', async () => {
+    const calls = await load({
+      makeOrder: (url, method, body) =>
+        body && body.install_at ? fail(403, 'not_manager', '설치일은 팩토리 대표 · 실장이 정합니다') : NEED(),
+    });
+    const pending = window.SeganOrders.createFromDocument('doc-1');
+    await flush();
+    const form = sheet().querySelector('form.mk-confirm');
+    form.elements.date.value = '2026-12-20';
+    form.requestSubmit();
+    await flush();
+    expect(text(sheet().querySelector('[data-err]'))).toBe('설치일은 팩토리 대표 · 실장이 정합니다');
+    sheet().querySelector('[data-confirm="no"]').click();
+    await flush();
+    expect(await pending).toEqual({ ok: false, cancelled: true, error: '' });
+    expect(posts(calls)).toHaveLength(2);
   });
 });
 

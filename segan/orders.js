@@ -250,6 +250,11 @@
     installTimeBad: '시각을 골라 주세요.',
     installNotesLong: '메모는 ' + INSTALL_NOTES_MAX + '자까지 적을 수 있습니다.',
     installSaved: '설치일을 정했습니다.',
+    // 설치일 먼저 (2026-12-08 대표님 「설치일은 수주, 계약금 받기 전에 정해야함」) — 설계에 설치 일정이 없으면 계약 만들기 전에
+    orderInstallTitle: '설치일 먼저 정하기',
+    orderInstallLead: '계약을 만들려면 설치일이 필요합니다. 정한 날은 업무 달력에 「설치」로 들어가고, 고객에게도 알립니다.',
+    orderInstallYes: '설치일 정하고 계약 만들기',
+    orderInstallNo: '그만두기',
     eventsTitle: '상태 기록',
     eventsEmpty: '상태가 바뀐 기록이 아직 없습니다.',
     eventsFail: '상태 기록을 불러오지 못했습니다.',
@@ -2292,9 +2297,14 @@
    * @returns {Promise<{ ok: boolean, order?: { id, status }, reused?: boolean, dead?: boolean, error?: string }>}
    *   dead = 그 문서의 수주가 이미 있고 취소됐다 (문서 하나에 수주 하나 — 다시 만들 수 없다)
    */
-  async function createFromDocument(documentId) {
+  async function createFromDocument(documentId, install) {
     if (!J.base) return { ok: false, error: TEXT.generic };
-    var r = await call('POST', '/documents/' + encodeURIComponent(documentId) + '/order');
+    var r = await call('POST', '/documents/' + encodeURIComponent(documentId) + '/order', install || null);
+    // 설계에 설치 일정이 없다 — 설치일부터 (서버 orders.js createOrderFromDocument, 2026-12-08)
+    if (!r.ok && r.status === 409 && r.body && r.body.code === 'install_date_required') {
+      if (install) return { ok: false, error: errText(r) };
+      return askInstallThenCreate(documentId);
+    }
     if (!r.ok) return { ok: false, error: errText(r) };
     var d = r.body && r.body.data && typeof r.body.data === 'object' ? r.body.data : {};
     if (typeof d.id !== 'string' || !d.id) return { ok: false, error: TEXT.generic };
@@ -2305,6 +2315,93 @@
       reused: d.reused === true,
       dead: d.status === 'cancelled',
     };
+  }
+
+  /**
+   * 설치일을 묻고 그 날과 함께 계약을 만든다 — 가운데 작은 창 (날짜 · 시각 · 메모).
+   * 끝나면 createFromDocument 와 같은 결과, 그만두면 { ok: false, cancelled: true, error: '' }.
+   * 창을 못 열면(셸 없음) 서버 글 그대로.
+   */
+  function askInstallThenCreate(documentId) {
+    var sheet = window.SeganShell && window.SeganShell.sheet;
+    if (!sheet || typeof sheet.open !== 'function')
+      return Promise.resolve({ ok: false, error: TEXT.orderInstallLead });
+    return new Promise(function (resolve) {
+      var done = false;
+      function finish(v) {
+        if (done) return;
+        done = true;
+        resolve(v);
+      }
+      var form = document.createElement('form');
+      form.className = 'mk-confirm';
+      form.setAttribute('novalidate', '');
+      form.innerHTML =
+        '<p class="mk-note">' +
+        esc(TEXT.orderInstallLead) +
+        '</p>' +
+        '<div class="cal-form-row">' +
+        fieldHtml('날짜', '<input type="date" name="date" required />') +
+        fieldHtml('시각', '<input type="time" name="time" value="' + INSTALL_TIME + '" />') +
+        '</div>' +
+        fieldHtml(
+          '메모',
+          '<input type="text" name="notes" maxlength="' +
+            INSTALL_NOTES_MAX +
+            '" placeholder="없어도 됩니다" autocomplete="off" />'
+        ) +
+        '<p class="mk-error" role="alert" data-err hidden></p>' +
+        '<div class="mk-acts"><button type="submit" class="mk-btn mk-btn--solid" data-confirm="yes">' +
+        esc(TEXT.orderInstallYes) +
+        '</button><button type="button" class="mk-btn" data-confirm="no">' +
+        esc(TEXT.orderInstallNo) +
+        '</button></div>';
+      var date = form.querySelector('input[name="date"]');
+      var yes = form.querySelector('[data-confirm="yes"]');
+      var no = form.querySelector('[data-confirm="no"]');
+      var err = form.querySelector('[data-err]');
+      var h = sheet.open({
+        title: TEXT.orderInstallTitle,
+        body: form,
+        kind: 'dialog',
+        initialFocus: date,
+        onClose: function () {
+          finish({ ok: false, cancelled: true, error: '' });
+        },
+      });
+      no.addEventListener('click', function () {
+        h.close();
+      });
+      form.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        var got = installBodyOf({
+          date: form.elements.date.value,
+          time: form.elements.time.value,
+          notes: form.elements.notes.value,
+        });
+        if (got.error) {
+          err.textContent = got.error;
+          err.hidden = false;
+          return;
+        }
+        var item = got.body.items[0];
+        yes.disabled = true;
+        no.disabled = true;
+        var r = await createFromDocument(
+          documentId,
+          item.notes ? { install_at: item.scheduled_at, install_notes: item.notes } : { install_at: item.scheduled_at }
+        );
+        if (!r.ok) {
+          err.textContent = r.error || TEXT.generic;
+          err.hidden = false;
+          yes.disabled = false;
+          no.disabled = false;
+          return;
+        }
+        finish(r);
+        h.close();
+      });
+    });
   }
 
   window.SeganOrders = {
