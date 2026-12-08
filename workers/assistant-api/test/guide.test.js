@@ -604,6 +604,16 @@ test('시스템 글 — 가격은 정한 넷만, 주소는 정한 화면만, 지
     assert.match(link, /if \(!DAY_RE\.test\(day\)\) return null;/); // 아직 안 받은 잔금 → 기한 없음
     assert.match(link, /return last \? asUntilOf\(kstDayEnd\(last\)\) : null;/); // 가장 늦은 받은 날 + 1년
   }
+  // 계약금이 들어오면 생산 시작 (2026-12-08 대표님 — workflow-api deposit-produce.js) — 스스로 생산하는 업체 · 승인된 확인서 수주만
+  assert.match(sys, /계약금 받은 날을 수주 창 수금에 적으면 그때 저절로 생산 중이 된다/);
+  assert.match(sys, /계약금이 들어와 생산을 시작했습니다/);
+  assert.match(sys, /영업 사원\(Manager\) 업체의 수주와 제작 의뢰로 받은 프로젝트는 예전 그대로다/);
+  {
+    const dp = src('workers/workflow-api/src/deposit-produce.js');
+    assert.match(dp, /if \(!isFactory\(company\)\) return false;/);
+    assert.match(dp, /doc\.doc_type !== 'customer_confirmation' \|\| doc\.decision !== 'approved'/);
+    assert.match(src('workers/workflow-api/src/project-history.js'), /order_started_deposit: '계약금이 들어와 생산을 시작했습니다'/);
+  }
   // AI 학습 — 결과 화면에 단추 없음 · 설정 한 곳 (2026-12-07 대표님 — segan/make.html · settings.html · settings.js)
   assert.match(sys, /결과 화면에는 「AI 학습」 단추가 없다/);
   assert.match(sys, /설정\(settings\.html\)의 「사진 AI 학습 · 품질 검증」 한 곳에서 켜고 끈다/);

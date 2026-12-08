@@ -35,6 +35,8 @@ export const EVENT_LABEL = Object.freeze({
   document_issued: '지시서를 냈습니다',
   document_revoked: '지시서를 거뒀습니다',
   order_started: '생산을 시작했습니다',
+  // 계약금이 들어와 저절로 생산을 시작했다 (2026-12-08 대표님 — src/deposit-produce.js, 일지 payload.by 'deposit')
+  order_started_deposit: '계약금이 들어와 생산을 시작했습니다',
   order_cancelled: '계약(수주)을 취소했습니다',
   order_reverted: '수주를 접수로 되돌렸습니다',
   order_requested: '수주 상태 바꾸기를 요청했습니다',
@@ -118,7 +120,8 @@ export function eventKind(ev) {
       return { kind: e.type, ref: subject, go: 'p-contract' };
     case 'order_status': {
       const to = e.to_status;
-      if (to === 'in_production') return { kind: 'order_started', ref: subject, go: 'p-make' };
+      if (to === 'in_production')
+        return { kind: payload.by === 'deposit' ? 'order_started_deposit' : 'order_started', ref: subject, go: 'p-make' };
       if (to === 'delivered') return { kind: 'order_delivered', ref: subject, go: 'p-install' };
       if (to === 'completed') return { kind: 'order_completed', ref: subject, go: 'p-install' };
       if (to === 'cancelled') return { kind: 'order_cancelled', ref: subject, go: 'p-contract' };

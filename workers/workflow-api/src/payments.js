@@ -13,7 +13,7 @@
  */
 import { selectOne, selectMany, insertOne, updateById, restDelete, asActor, ValidationError, NotFoundError, ForbiddenError, ConflictError } from './supabase.js';
 import { loadOwnedOrder } from './orders.js';
-import { staleError } from './order-events.js';
+import { staleError, depositPaidIn } from './order-events.js';
 import { idempotencyKeyOf } from './ledger/checks.js';
 import { isAdmin } from './reports/admin.js';
 import { isMissingRelation } from './work-order-data.js';
@@ -122,7 +122,19 @@ function paymentByKey(env, orderId, key) {
   return write(() => selectOne(env, 'order_payments', { order_id: `eq.${orderId}`, idempotency_key: `eq.${key}`, select: '*' }));
 }
 
-/** 수금 줄 넣기 → { payment, received, reused } — X-Idempotency-Key 가 같으면 먼저 넣은 줄을 그대로 돌려준다 */
+/**
+ * 이번 저장으로 그 수주의 계약금이 처음 들어오나 — 계약금 줄에 받은 날을 적는데, 그전에는 받은 계약금 줄이 하나도 없었다.
+ * 계약금 자동 생산 시작(src/deposit-produce.js)이 쓴다. 이미 들어온 수주(날짜만 고침 · 되돌린 수주)는 false.
+ */
+async function firstDepositOf(env, orderId, stage, paidOn) {
+  if (stage !== 'deposit' || !paidOn) return false;
+  return !(await depositPaidIn(env, [orderId]));
+}
+
+/**
+ * 수금 줄 넣기 → { payment, received, reused, first_deposit? } — X-Idempotency-Key 가 같으면 먼저 넣은 줄을 그대로 돌려준다.
+ * first_deposit true — 이 줄로 그 수주의 계약금이 처음 들어왔다 (응답에 싣지 않는다 — worker.js 가 떼어 쓴다)
+ */
 export async function addPayment(env, { orderId, user, body, idempotencyKey }) {
   await loadOwnedOrder(env, orderId, user, { money: true });
   const key = idempotencyKeyOf(idempotencyKey);
@@ -132,6 +144,7 @@ export async function addPayment(env, { orderId, user, body, idempotencyKey }) {
   }
   const input = { ...validatePayment(body), order_id: orderId, created_by: user.id };
   if (key) input.idempotency_key = key;
+  const firstDeposit = await firstDepositOf(env, orderId, input.stage, input.paid_on);
   let row;
   try {
     row = await write(() => insertOne(asActor(env, user), 'order_payments', input));
@@ -142,7 +155,7 @@ export async function addPayment(env, { orderId, user, body, idempotencyKey }) {
     return { payment: prev, received: await syncReceived(env, orderId), reused: true };
   }
   const received = await syncReceived(env, orderId);
-  return { payment: row, received, reused: false };
+  return { payment: row, received, reused: false, ...(firstDeposit ? { first_deposit: true } : {}) };
 }
 
 async function ownedPayment(env, orderId, paymentId) {
@@ -168,9 +181,13 @@ export async function updatePayment(env, { orderId, paymentId, user, body }) {
     throw staleError('그 사이 이 수금 일정이 받음으로 바뀌었습니다 — 새로 불러온 뒤 다시 해 주세요');
   }
   if (!Object.keys(patch).length) throw new ValidationError('바꿀 칸이 없습니다');
+  // 안 받은 줄에 받은 날을 처음 적을 때만 (이미 받은 줄의 날짜 고치기는 아니다)
+  const firstDeposit = current.paid_on
+    ? false
+    : await firstDepositOf(env, orderId, patch.stage || current.stage, patch.paid_on);
   const row = await write(() => updateById(asActor(env, user), 'order_payments', paymentId, patch));
   const received = await syncReceived(env, orderId);
-  return { payment: row, received };
+  return { payment: row, received, ...(firstDeposit ? { first_deposit: true } : {}) };
 }
 
 export async function deletePayment(env, { orderId, paymentId, user }) {
