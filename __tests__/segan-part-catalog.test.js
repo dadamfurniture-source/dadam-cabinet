@@ -437,7 +437,9 @@ describe('철물 · 부속 카탈로그 — 마이페이지에 이어진 곳', (
     expect(me).toContain("label: 'partCatalogTitle',");
     expect(me).toMatch(/case 'part-catalog':\s+return \(v\.factory \|\| v\.platform \|\| CATALOG_PLANS\.indexOf\(v\.plan\) >= 0\) && available\(key\);/);
     expect(me).toMatch(/var CATALOG_PLANS = \['manager', 'expert', 'agent'\];/);
-    expect(me).toContain('synced(Parts && Parts.load ? Parts.load(auth.sb, auth.session, me) : null),');
+    // 나중 읽는 차례 — 그 화면을 먼저 열면 그때 바로 읽는다 (2026-12-08 두 차례로 나눠 읽기)
+    expect(me).toMatch(/var later = \[[\s\S]*?\[Parts\],[\s\S]*?\];/);
+    expect(me).not.toMatch(/var first = \[[\s\S]*?\[Parts\],[\s\S]*?\];\s+\/\/ 나중/);
     expect(read('segan/sw.js')).toContain("versioned(SCOPE + 'part-catalog.js'),");
     expect(read('segan/shell.css')).toContain('.pc-row {');
   });

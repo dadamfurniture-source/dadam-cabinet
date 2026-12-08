@@ -242,9 +242,8 @@ describe('자리 · 이름', () => {
     expect(me).toContain("var MENU_PARTS = { today: ['meCalendar', 'meInbox'] };");
     expect(me).not.toContain("'today-inbox'");
     expect(read('segan/me.html')).not.toContain('data-me-item="today-inbox"');
-    expect(me).toMatch(
-      /synced\(Inbox && Inbox\.load \? Inbox\.load\(auth\.sb, auth\.session, me\) : null\)/
-    );
+    // 먼저 읽는 차례에 든다 — TODAY WORK 가 첫 화면이다 (2026-12-08 두 차례로 나눠 읽기)
+    expect(me).toMatch(/var first = \[[\s\S]*?\[Inbox\],[\s\S]*?\];\s+\/\/ 나중/);
     expect(me).toMatch(/window\.SeganInbox\.render\(\);/);
   });
 

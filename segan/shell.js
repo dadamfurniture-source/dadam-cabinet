@@ -545,6 +545,8 @@
             if (k && (k.indexOf(ASSISTANT_MEMO) === 0 || k.indexOf(GUIDE_MEMO) === 0))
               window.sessionStorage.removeItem(k);
           }
+          // 마이페이지가 적어 둔 지난번 메뉴 줄 · 수 — 다음 사람에게 보이지 않게 (segan/me.js HUB_KEY)
+          window.localStorage.removeItem('segan.me.hub.v1');
         } catch {
           /* noop */
         }

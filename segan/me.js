@@ -104,7 +104,7 @@
                 상태 이름은 billing.html STATUS_KO 와 같다. 바꾸기는 앱 안 구독 관리(segan/billing.html)에서.
                 업체 실장 · 직원은 구독 칸 없이 company 만 온다 — 「팩토리 구독은 대표가 관리합니다」
    ============================================================ */
-/* global window, document, fetch, location, history, MutationObserver, sessionStorage */
+/* global window, document, fetch, location, history, MutationObserver, sessionStorage, setTimeout, clearTimeout */
 (function () {
   'use strict';
 
@@ -919,6 +919,31 @@
   var CATALOG_PLANS = ['manager', 'expert', 'agent']; // 철물 · 부속 카탈로그 (+ 다담 공장) — 서버 part-catalog.js canHoldCatalog
   var MONEY_ROLES = ['owner', 'manager']; // 대표 · 실장
   var OPEN_KEY = 'segan.me.open'; // 펼친 큰 메뉴 (sessionStorage)
+  var HUB_KEY = 'segan.me.hub.v1'; // 지난번 메뉴 줄 · 수 (localStorage — 로그아웃 때 지운다: segan/shell.js)
+  // 먼저 읽는 화면 — 메뉴 · TODAY WORK · 프로젝트 관리(목록 · 단계 · 수금 · 고객). 그 밖의 화면을 열면 나머지 모듈도 바로 읽는다
+  var FIRST_SCREENS = [
+    'dash-today',
+    'dash-project',
+    'p-consult',
+    'p-measure',
+    'p-design',
+    'p-quote',
+    'p-contract',
+    'p-make',
+    'p-install',
+    'p-as',
+    'p-collect',
+    'p-customers',
+    'assign',
+    'partner-consults',
+    'partner-projects',
+    'production-requests',
+    'factory-requests',
+    'as',
+    'consults',
+    'projects-mine',
+    'as-mine',
+  ];
   var WIDE = '(min-width: 1100px)'; // shell.css 두 칸 — 시트가 옆 패널이 되는 폭과 같다
   var HUB_TITLE = '마이페이지';
   var TEXT = {
@@ -961,6 +986,9 @@
     touched: false, // 사람이 큰 메뉴를 골랐다 (전에는 지금 화면이 든 · 처음 보이는 큰 메뉴를 펼친다)
     shown: null, // 지난번에 보인 화면 (# — '' = 메뉴, null = 아직 안 그림)
     viewFor: '', // 프로젝트 목록의 보기를 맞춘 화면 (showStage — 화면을 옮겼을 때만 다시 맞춘다)
+    kept: null, // 지난번 메뉴 줄 · 수 (localStorage — 다 읽기 전까지 그 모습부터 보인다)
+    syncId: null, // 미뤄 둔 메뉴 맞추기 (syncSoon)
+    loadRest: null, // 나중 차례 모듈을 지금 읽는다 (start — 프로젝트 관리 밖의 화면을 열면)
   };
 
   /** 움직임 — segan/motion.js 를 실은 화면만 (없으면 움직이지 않는다) */
@@ -1322,11 +1350,14 @@
   }
 
   /** 프로젝트 관리 하위 줄마다 수를 적는다 — 모르면 비운다 (값이 바뀌면 굴린다 — segan/motion.js) */
-  function paintCounts(v) {
+  function paintCounts(v, kept) {
     var M = motion();
     document.querySelectorAll('#meHub li[data-me-item] [data-me-count]').forEach(function (el) {
       var li = el.closest ? el.closest('li[data-me-item]') : null;
-      var n = li ? countOf(li.getAttribute('data-me-item'), v) : null;
+      var key = li ? li.getAttribute('data-me-item') : '';
+      var n = li ? countOf(key, v) : null;
+      // 아직 못 읽었다 — 지난번 수를 두었다가, 읽으면 그 값에서 새 값으로 굴린다
+      if (n === null && kept && own(kept.counts, key)) n = kept.counts[key];
       var text = n === null ? '' : String(n);
       if (el.getAttribute('data-n') === text) return;
       var from = el.getAttribute('data-n');
@@ -1397,6 +1428,8 @@
     var asked = askedScreen();
     var wide = isWide();
     var name = asked || (wide && H.partnerKnown ? defaultScreen() : '');
+    // 나중 차례 모듈의 화면을 열었다 — 기다리지 않고 지금 읽는다 (start)
+    if (name && H.loadRest && FIRST_SCREENS.indexOf(name) < 0) H.loadRest();
     var s = name ? defOf(name) : null;
     var open = !!s && !s.soon && available(name); // 못 여는 화면 · 준비 중이면 칸 없이 안내만
     // 아래에 붙일 칸 (대시보드) — 그 모듈이 연 때만
@@ -1813,15 +1846,22 @@
 
   /** 메뉴 줄 · 큰 메뉴 · 묶음을 지금 칸 상태에 맞춘다 (모듈이 칸을 열고 닫을 때마다) */
   function sync() {
+    dropSoon();
     if (!H.on) return;
     var v = viewer();
     var roles = H.roles || {};
     var B = window.SeganBooks;
     var ledger = B && B.state ? B.state.ledgerKind : '';
+    // 다 읽기 전 — 지난번에 보이던 줄 · 큰 메뉴 · 수는 그대로 둔다 (모듈이 하나씩 끝날 때마다 줄이 띄엄띄엄 나오지 않게).
+    //   업체 판정이 지난번과 다르면 버린다 (다른 업체 · 직책으로 바뀐 계정)
+    if (H.kept && (H.loaded || (H.partnerKnown && !keptFits(v)))) H.kept = null;
+    var kept = H.kept;
+    var staff = v.member || v.platform || (!H.partnerKnown && !!kept && kept.staff === true);
     document.querySelectorAll('#meHub li[data-me-item]').forEach(function (li) {
       var need = li.getAttribute('data-need');
       var key = li.getAttribute('data-me-item');
-      li.hidden = !(need ? needOn(need, roles) : rowOn(key, v, roles, ledger));
+      var on = need ? needOn(need, roles) : rowOn(key, v, roles, ledger);
+      li.hidden = !(on || (!need && !!kept && kept.rows.indexOf(key) >= 0));
       // 재고 줄 — 화면이 열렸으면 「준비 중」 흐림을 뗀다 (segan/stock.js)
       if (own(STOCK_PARTS, key)) {
         var link = li.querySelector('a.sg-row');
@@ -1832,9 +1872,9 @@
     document.querySelectorAll('#meHub a[data-customer]').forEach(function (a) {
       var name = a.querySelector('[data-row-label]') || a;
       if (!a.hasAttribute('data-label')) a.setAttribute('data-label', name.textContent);
-      name.textContent = a.getAttribute(v.member || v.platform ? 'data-label' : 'data-customer');
+      name.textContent = a.getAttribute(staff ? 'data-label' : 'data-customer');
     });
-    paintCounts(v);
+    paintCounts(v, kept);
     // 새로 생긴 일 — 프로젝트 목록이 바뀌면 할 일 표도 맞춘다 (글이 바뀔 때만 다시 그린다 — segan/inbox.js)
     if (window.SeganInbox && typeof window.SeganInbox.render === 'function')
       window.SeganInbox.render();
@@ -1865,9 +1905,10 @@
     // 큰 메뉴 — 보이는 하위 줄이 없으면 감춘다 (하위 줄 없는 메뉴는 그 칸을 모듈이 하나라도 열었을 때만), 묶음도 같게
     document.querySelectorAll('#meHub [data-menu]').forEach(function (m) {
       var key = m.getAttribute('data-menu');
-      m.hidden = own(MENU_PARTS, key)
+      var none = own(MENU_PARTS, key)
         ? !MENU_PARTS[key].some(shown)
         : !m.querySelector('li[data-me-item]:not([hidden])');
+      m.hidden = none && !(!!kept && kept.menus.indexOf(key) >= 0);
     });
     GROUPS.forEach(function (id) {
       var g = $(id);
@@ -1875,7 +1916,7 @@
     });
     // 업무 머리글 — 업체 · 본사 구성원에게만 (고객은 프로젝트 관리 하나라 머리글 없이)
     var wt = $('meGroupWorkTitle');
-    if (wt) wt.hidden = !v.member && !v.platform;
+    if (wt) wt.hidden = !staff;
     // 펼칠 큰 메뉴 — 사람이 고르기 전에는 지금 화면이 든 큰 메뉴(없으면 처음 보이는 것), 고른 메뉴가 사라졌으면 처음 것
     var first = document.querySelector('#meHub .me-group:not([hidden]) [data-menu]:not([hidden])');
     var cur = menuEl(H.open);
@@ -1890,6 +1931,106 @@
     }
     setOpen(H.open, false);
     apply();
+  }
+
+  /** 미뤄 둔 메뉴 맞추기를 거둔다 — 지금 맞추니까 */
+  function dropSoon() {
+    var t = H.syncId;
+    if (!t) return;
+    H.syncId = null;
+    if (t.raf && typeof window.cancelAnimationFrame === 'function') window.cancelAnimationFrame(t.id);
+    else clearTimeout(t.id);
+  }
+
+  /**
+   * 메뉴를 곧 맞춘다 — 다음 그림 한 번에 모아서. 모듈 서른여 개가 따로 끝나도 한 프레임에 한 번만 맞춘다
+   * (2026-12-08 대표님 「마이페이지 들어오면 버벅거림」 — 끝날 때마다 메뉴 전체를 다시 맞추던 것).
+   */
+  function syncSoon() {
+    if (H.syncId) return;
+    var run = function () {
+      H.syncId = null;
+      sync();
+    };
+    var raf = !document.hidden && typeof window.requestAnimationFrame === 'function';
+    H.syncId = raf
+      ? { raf: true, id: window.requestAnimationFrame(run) }
+      : { raf: false, id: setTimeout(run, 0) };
+  }
+
+  /** 화면을 한 번 그린 뒤에 — 쉴 때를 아는 브라우저는 쉴 때, 아니면 다음 그림 뒤 */
+  function afterPaint(fn) {
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(fn, { timeout: 1500 });
+      return;
+    }
+    if (!document.hidden && typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(function () {
+        setTimeout(fn, 0);
+      });
+      return;
+    }
+    setTimeout(fn, 0);
+  }
+
+  /** 지금 보는 사람의 업체 — 지난번 메뉴가 같은 업체 · 직책 것인지 가린다 */
+  function coKey(v) {
+    return v.company ? String(v.company.id || v.company.name || 'co') : v.hq ? 'hq' : v.platform ? 'platform' : '';
+  }
+
+  function keptFits(v) {
+    var k = H.kept;
+    return !!k && k.co === coKey(v) && k.role === (v.role || '');
+  }
+
+  /** 지난번 메뉴 줄 · 수 — 같은 사람 것만 (모양이 틀리면 없는 것으로) */
+  function readHub(session) {
+    try {
+      var k = JSON.parse(window.localStorage.getItem(HUB_KEY) || 'null');
+      var uid = session && session.user ? session.user.id : '';
+      if (!k || typeof k !== 'object' || !uid || k.uid !== uid) return null;
+      if (!Array.isArray(k.rows) || !Array.isArray(k.menus)) return null;
+      if (!k.counts || typeof k.counts !== 'object') k.counts = {};
+      return k;
+    } catch {
+      return null;
+    }
+  }
+
+  /** 다 읽은 메뉴 모습을 적어 둔다 — 줄 이름 · 수뿐이다 (고객 이름 · 금액은 적지 않는다) */
+  function saveHub() {
+    if (!H.loaded || !H.session || !H.session.user) return;
+    var v = viewer();
+    var rows = [];
+    var menus = [];
+    var counts = {};
+    document.querySelectorAll('#meHub li[data-me-item]').forEach(function (li) {
+      if (li.hidden) return;
+      var key = li.getAttribute('data-me-item');
+      rows.push(key);
+      var c = li.querySelector('[data-me-count]');
+      var n = c ? c.getAttribute('data-n') : '';
+      if (n) counts[key] = Number(n);
+    });
+    document.querySelectorAll('#meHub [data-menu]').forEach(function (m) {
+      if (!m.hidden) menus.push(m.getAttribute('data-menu'));
+    });
+    try {
+      window.localStorage.setItem(
+        HUB_KEY,
+        JSON.stringify({
+          uid: H.session.user.id,
+          co: coKey(v),
+          role: v.role || '',
+          staff: !!(v.member || v.platform),
+          rows: rows,
+          menus: menus,
+          counts: counts,
+        })
+      );
+    } catch {
+      /* 적지 못해도 화면은 그대로 */
+    }
   }
 
   /** 모듈이 칸을 열고 닫으면(hidden) · 업체 내용을 다시 그리면 메뉴를 맞춘다 */
@@ -1920,6 +2061,7 @@
       kept = null;
     }
     H.touched = kept !== null; // 이 탭에서 전에 고른 큰 메뉴 ('' = 모두 접음)
+    H.kept = readHub(auth.session);
     H.open = kept || '';
     var hub = $('meHub');
     if (hub && !hub.getAttribute('data-bound')) {
@@ -1949,13 +2091,19 @@
       setOpen(H.open, false);
       apply();
     };
+    // 화면을 떠날 때 — 그동안 바뀐 줄 · 수를 적어 둔다 (다음에 들어올 때 그 모습부터)
+    var onHide = function () {
+      if (document.hidden) saveHub();
+    };
     window.addEventListener('popstate', onPop);
     window.addEventListener('hashchange', apply);
+    document.addEventListener('visibilitychange', onHide);
     if (mq && mq.addEventListener) mq.addEventListener('change', onWide);
     else if (mq && mq.addListener) mq.addListener(onWide);
     window.__seganMeOff = function () {
       window.removeEventListener('popstate', onPop);
       window.removeEventListener('hashchange', apply);
+      document.removeEventListener('visibilitychange', onHide);
       if (mq && mq.removeEventListener) mq.removeEventListener('change', onWide);
       else if (mq && mq.removeListener) mq.removeListener(onWide);
     };
@@ -1963,10 +2111,10 @@
     sync();
   }
 
-  /** 모듈 하나를 다 읽으면 메뉴를 맞춘다 (상태만 바뀌는 것 — 회계 자격 · 업체 판정) */
+  /** 모듈 하나를 다 읽으면 메뉴를 맞춘다 (상태만 바뀌는 것 — 회계 자격 · 업체 판정). 여럿이 잇달아 끝나면 한 번에 */
   function synced(p) {
     return Promise.resolve(p).then(function (v) {
-      sync();
+      syncSoon();
       return v;
     });
   }
@@ -2041,131 +2189,124 @@
         H.partnerKnown = true;
         sync();
         var me = Partner && Partner.state ? Partner.state.me : null;
-        return Promise.all([
-          synced(Consults && Consults.load ? Consults.load(auth.sb, auth.session, me) : null),
-          synced(Books && Books.load ? Books.load(auth.sb, auth.session, me) : null),
-          synced(Projects && Projects.load ? Projects.load(auth.sb, auth.session, me) : null),
+        var admin = { admin: !!(auth.roles && auth.roles.admin) };
+        var run = function (job) {
+          var mod = job[0];
+          if (!mod || !mod.load) return synced(null);
+          return synced(
+            job.length > 1
+              ? mod.load(auth.sb, auth.session, me, job[1])
+              : mod.load(auth.sb, auth.session, me)
+          );
+        };
+        // 먼저 — 메뉴 줄의 수 · TODAY WORK · 프로젝트 관리 화면이 쓰는 것 (FIRST_SCREENS)
+        var first = [
+          // 상담 = Expert · Agent 업체 · 다담 공장 구성원 (segan/partner-consults.js)
+          [Consults],
+          // 프로젝트 = 다담 공장 · Manager · Expert · Agent 업체 구성원 (segan/partner-projects.js)
+          [Projects],
           // 수주 · 수금 = 프로젝트를 보는 사람과 같다, 금액은 대표 · 실장 (segan/orders.js — 계약 · 수금 화면)
-          synced(Orders && Orders.load ? Orders.load(auth.sb, auth.session, me) : null),
+          [Orders],
           // 견적서 = 프로젝트를 가지는 업체 구성원 (segan/quotes.js — 영업 › 견적 화면)
-          synced(Quotes && Quotes.load ? Quotes.load(auth.sb, auth.session, me) : null),
+          [Quotes],
           // 고객 = 프로젝트를 가지는 업체 구성원, 고치기는 대표 · 실장 (segan/customers.js — 영업 › 고객 화면)
-          synced(Customers && Customers.load ? Customers.load(auth.sb, auth.session, me) : null),
+          [Customers],
           // 진행 현황 = 프로젝트를 가지는 업체의 대표 · 실장 (segan/company-dashboard.js — 프로젝트 관리 대시보드)
-          synced(Numbers && Numbers.load ? Numbers.load(auth.sb, auth.session, me) : null),
+          [Numbers],
           // 새로 생긴 일 = 프로젝트를 가지는 업체 구성원 (segan/inbox.js — TODAY WORK: 할 일 · 소식)
-          synced(Inbox && Inbox.load ? Inbox.load(auth.sb, auth.session, me) : null),
-          // 생산 계획 = 다담 공장 구성원 (segan/production-plan.js — 생산 › 생산 계획 화면)
-          synced(Plan && Plan.load ? Plan.load(auth.sb, auth.session, me) : null),
-          // 작업자 = 다담 공장 대표 · 실장 · 관리자 (segan/production-workers.js — 인사 › 작업자 화면)
-          synced(Workers && Workers.load ? Workers.load(auth.sb, auth.session, me) : null),
-          // 작업자 연결 · 초대 = 다담 공장 · Agent 업체 구성원, 바꾸기는 대표 · 실장 (segan/company-workers.js — 인사 › 작업자)
-          synced(CoWorkers && CoWorkers.load ? CoWorkers.load(auth.sb, auth.session, me) : null),
-          // 외주 발주 = 다담 공장 · Expert · Agent 업체 구성원 (segan/outsource-orders.js — 생산 › 외주 발주 화면)
-          synced(Outsource && Outsource.load ? Outsource.load(auth.sb, auth.session, me) : null),
-          // 휴지통 = 프로젝트 목록을 보는 업체 구성원 (segan/trash.js — 프로젝트 관리 › 휴지통 화면)
-          synced(Trash && Trash.load ? Trash.load(auth.sb, auth.session, me) : null),
-          // 거래처 · 공급처 = 다담 공장 · Expert · Agent 업체의 대표 · 실장 (segan/counterparties.js — 구매 · 재고 › 거래처 · 공급처 화면)
-          synced(Vendors && Vendors.load ? Vendors.load(auth.sb, auth.session, me) : null),
-          // 재고(기본 자재 · 철물) = 다담 공장 · Expert · Agent 업체 구성원 (segan/stock.js — 구매 · 재고 › 기본 자재 · 철물 화면)
-          synced(Stock && Stock.load ? Stock.load(auth.sb, auth.session, me) : null),
-          // 자투리 자재 = 재고와 같은 사람 (segan/stock-offcuts.js — 구매 · 재고 › 자투리 자재 화면)
-          synced(Offcuts && Offcuts.load ? Offcuts.load(auth.sb, auth.session, me) : null),
-          // 입출고 · 재고 한눈에 = 재고와 같은 사람, 읽기만 (segan/stock-moves.js — 구매 · 재고 › 입출고 · 대시보드)
-          synced(Moves && Moves.load ? Moves.load(auth.sb, auth.session, me) : null),
-          // 근무 일정 = 다담 공장 · Agent 업체 구성원, 적는 것은 대표 · 실장 (segan/work-shifts.js — 인사 › 근무 일정)
-          synced(Shifts && Shifts.load ? Shifts.load(auth.sb, auth.session, me) : null),
-          // 구매 발주 = 재고와 같은 사람, 적기 · 취소는 대표 · 실장 (segan/stock-orders.js — 구매 · 재고 › 발주)
-          synced(POrders && POrders.load ? POrders.load(auth.sb, auth.session, me) : null),
-          // 작업 자재 = 재고와 같은 사람, 짝 정하기는 대표 · 실장 (segan/stock-needs.js — 구매 · 재고 › 작업 자재)
-          synced(Needs && Needs.load ? Needs.load(auth.sb, auth.session, me) : null),
-          // 철물 · 부속 카탈로그 = 다담 공장 · Manager 이상 팩토리 · 본사 구성원, 고치기는 대표 · 실장 (segan/part-catalog.js — 카탈로그 › 철물 · 부속 카탈로그)
-          synced(Parts && Parts.load ? Parts.load(auth.sb, auth.session, me) : null),
-          // 생산 설정 = 다담 공장 · 협력업체의 대표 · 실장 (segan/production-settings.js — 생산 › 생산 설정 화면)
-          synced(Settings && Settings.load ? Settings.load(auth.sb, auth.session, me) : null),
+          [Inbox],
           // 업무 달력 = 프로젝트를 보는 사람과 같다 (segan/calendar.js — TODAY WORK)
-          synced(Cal && Cal.load ? Cal.load(auth.sb, auth.session, me) : null),
+          [Cal],
           // 설치 · A/S 지도 + 표 = 업무 달력 · A/S함을 보는 사람 (segan/site-map.js — 설치 · A/S 화면)
-          synced(SiteMap && SiteMap.load ? SiteMap.load(auth.sb, auth.session, me) : null),
+          [SiteMap],
           // A/S함 = 다담 공장 · Expert · Agent 구성원 (segan/as-requests.js)
-          synced(As && As.load ? As.load(auth.sb, auth.session, me) : null),
+          [As],
           // 제작 의뢰 = Manager 등급 업체 구성원 (segan/production-requests.js),
           // 제작 의뢰함 = 다담 공장 · Expert · Agent 구성원 (segan/factory-requests.js)
-          synced(Production && Production.load ? Production.load(auth.sb, auth.session, me) : null),
-          synced(Factory && Factory.load ? Factory.load(auth.sb, auth.session, me) : null),
+          [Production],
+          [Factory],
+        ];
+        // 나중 — 첫 화면을 그린 뒤 쉴 때 (그 화면을 먼저 열면 그때 바로 — apply)
+        var later = [
+          // 회계 = 대표 · 실장 (segan/books.js)
+          [Books],
+          // 생산 계획 = 다담 공장 구성원 (segan/production-plan.js — 생산 › 생산 계획 화면)
+          [Plan],
+          // 작업자 = 다담 공장 대표 · 실장 · 관리자 (segan/production-workers.js — 인사 › 작업자 화면)
+          [Workers],
+          // 작업자 연결 · 초대 = 다담 공장 · Agent 업체 구성원, 바꾸기는 대표 · 실장 (segan/company-workers.js — 인사 › 작업자)
+          [CoWorkers],
+          // 외주 발주 = 다담 공장 · Expert · Agent 업체 구성원 (segan/outsource-orders.js — 생산 › 외주 발주 화면)
+          [Outsource],
+          // 휴지통 = 프로젝트 목록을 보는 업체 구성원 (segan/trash.js — 프로젝트 관리 › 휴지통 화면)
+          [Trash],
+          // 거래처 · 공급처 = 다담 공장 · Expert · Agent 업체의 대표 · 실장 (segan/counterparties.js — 구매 · 재고 › 거래처 · 공급처 화면)
+          [Vendors],
+          // 재고(기본 자재 · 철물) = 다담 공장 · Expert · Agent 업체 구성원 (segan/stock.js — 구매 · 재고 › 기본 자재 · 철물 화면)
+          [Stock],
+          // 자투리 자재 = 재고와 같은 사람 (segan/stock-offcuts.js — 구매 · 재고 › 자투리 자재 화면)
+          [Offcuts],
+          // 입출고 · 재고 한눈에 = 재고와 같은 사람, 읽기만 (segan/stock-moves.js — 구매 · 재고 › 입출고 · 대시보드)
+          [Moves],
+          // 근무 일정 = 다담 공장 · Agent 업체 구성원, 적는 것은 대표 · 실장 (segan/work-shifts.js — 인사 › 근무 일정)
+          [Shifts],
+          // 구매 발주 = 재고와 같은 사람, 적기 · 취소는 대표 · 실장 (segan/stock-orders.js — 구매 · 재고 › 발주)
+          [POrders],
+          // 작업 자재 = 재고와 같은 사람, 짝 정하기는 대표 · 실장 (segan/stock-needs.js — 구매 · 재고 › 작업 자재)
+          [Needs],
+          // 철물 · 부속 카탈로그 = 다담 공장 · Manager 이상 팩토리 · 본사 구성원, 고치기는 대표 · 실장 (segan/part-catalog.js — 카탈로그 › 철물 · 부속 카탈로그)
+          [Parts],
+          // 생산 설정 = 다담 공장 · 협력업체의 대표 · 실장 (segan/production-settings.js — 생산 › 생산 설정 화면)
+          [Settings],
           // 등록 업체 = 다담 본사 구성원 (segan/hq-companies.js — 서버가 대표 · 실장만)
-          synced(HqCo && HqCo.load ? HqCo.load(auth.sb, auth.session, me) : null),
+          [HqCo],
           // 설계 · 학습 점검 = 다담 본사 구성원 (segan/hq-design-check.js — 서버가 대표 · 실장만)
-          synced(HqCheck && HqCheck.load ? HqCheck.load(auth.sb, auth.session, me) : null),
+          [HqCheck],
           // 시공사례 고르기 = 다담 본사 구성원 · 사이트 관리자 (segan/hq-collection.js — 서버가 대표 · 실장 · 관리자만)
-          synced(
-            HqColl && HqColl.load
-              ? HqColl.load(auth.sb, auth.session, me, {
-                  admin: !!(auth.roles && auth.roles.admin),
-                })
-              : null
-          ),
+          [HqColl, admin],
           // 사업자등록증 확인 = 다담 본사 구성원 · 사이트 관리자 (segan/hq-biz-cert.js — 서버가 대표 · 실장 · 관리자만)
-          synced(
-            HqCert && HqCert.load
-              ? HqCert.load(auth.sb, auth.session, me, {
-                  admin: !!(auth.roles && auth.roles.admin),
-                })
-              : null
-          ),
+          [HqCert, admin],
           // 팩토리 평가 = 사이트 관리자 (segan/partner-eval.js — 플랫폼 › 팩토리 평가 화면)
-          synced(
-            Eval && Eval.load
-              ? Eval.load(auth.sb, auth.session, me, { admin: !!(auth.roles && auth.roles.admin) })
-              : null
-          ),
+          [Eval, admin],
           // 완료 보고 = 사이트 관리자 (segan/done-reports.js — 플랫폼 › 완료 보고 화면)
-          synced(
-            Done && Done.load
-              ? Done.load(auth.sb, auth.session, me, { admin: !!(auth.roles && auth.roles.admin) })
-              : null
-          ),
+          [Done, admin],
           // A/S 현황 = 사이트 관리자 (segan/as-status.js — 플랫폼 › A/S 현황 화면)
-          synced(
-            AsStat && AsStat.load
-              ? AsStat.load(auth.sb, auth.session, me, {
-                  admin: !!(auth.roles && auth.roles.admin),
-                })
-              : null
-          ),
+          [AsStat, admin],
           // 가전 카탈로그 = 팩토리 · 본사 구성원 · 사이트 관리자 (segan/appliance-list.js — 카탈로그 › 가전 카탈로그 화면, 열었을 때 읽는다)
-          synced(
-            Appl && Appl.load
-              ? Appl.load(auth.sb, auth.session, me, {
-                  admin: !!(auth.roles && auth.roles.admin),
-                  member: !!(
-                    me &&
-                    (me.company || me.hq_member === true || me.platform_member === true)
-                  ),
-                })
-              : null
-          ),
+          [
+            Appl,
+            {
+              admin: admin.admin,
+              member: !!(me && (me.company || me.hq_member === true || me.platform_member === true)),
+            },
+          ],
           // 시공사례 = 사이트 관리자 (segan/gallery-view.js — 기준정보 › 시공사례 화면, 열었을 때 읽는다)
-          synced(
-            Gal && Gal.load
-              ? Gal.load(auth.sb, auth.session, me, { admin: !!(auth.roles && auth.roles.admin) })
-              : null
-          ),
+          [Gal, admin],
           // 참고 이미지 = 사이트 관리자 (segan/theme-images-view.js — 기준정보 › 참고 이미지 화면, 열었을 때 읽는다)
-          synced(
-            Refs && Refs.load
-              ? Refs.load(auth.sb, auth.session, me, { admin: !!(auth.roles && auth.roles.admin) })
-              : null
-          ),
-          // 작업자도 알림 칸 — 셸의 작업 탭 판정을 그대로 넘긴다
-          synced(
-            Push && Push.load
-              ? Push.load(auth.sb, auth.session, me, {
-                  worker: !!(auth.roles && auth.roles.worker),
-                })
-              : null
-          ),
-        ]);
+          [Refs, admin],
+          // 알림 = 업체 구성원 · 본사 · 신청 중 — 작업자도 알림 칸, 셸의 작업 탭 판정을 그대로 넘긴다 (segan/push.js)
+          [Push, { worker: !!(auth.roles && auth.roles.worker) }],
+        ];
+        var firstDone = Promise.all(first.map(run));
+        var laterDone = new Promise(function (resolve) {
+          var started = false;
+          H.loadRest = function () {
+            if (started) return;
+            started = true;
+            H.loadRest = null;
+            resolve(Promise.all(later.map(run)));
+          };
+        });
+        // 프로젝트 관리 밖의 화면으로 들어왔다 — 나누지 않고 함께 읽는다. 아니면 먼저 것이 끝나고 화면을 그린 뒤에
+        var asked = askedScreen();
+        if (asked && FIRST_SCREENS.indexOf(asked) < 0) H.loadRest();
+        var rest = function () {
+          afterPaint(function () {
+            if (H.loadRest) H.loadRest();
+          });
+        };
+        firstDone.then(rest, rest);
+        return Promise.all([firstDone, laterDone]);
       }),
       loadConsults(auth.sb, auth.session),
       loadPlan(auth.sb, auth.session, wallet),
@@ -2173,6 +2314,7 @@
     H.loaded = true;
     H.partnerKnown = true;
     sync();
+    saveHub();
   }
 
   var api = {
