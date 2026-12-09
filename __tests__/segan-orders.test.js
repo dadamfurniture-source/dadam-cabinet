@@ -621,14 +621,10 @@ describe('수주 창 — 설치일 정하기 · 완료 보고로 옮기기 (2026
     Element.prototype.scrollIntoView.mockClear();
     await window.SeganOrders.open(O1, { focus: 'report' });
     await flush();
-    expect(part('report').querySelector('details').open).toBe(true);
-    expect(document.activeElement).toBe(form('report').elements.kind);
+    // 남기는 칸은 없앴다 (2026-12-08) — 줄 자리로만 옮긴다
+    expect(part('report').querySelector('details')).toBeNull();
+    expect(form('report')).toBeNull();
     expect(Element.prototype.scrollIntoView.mock.instances).toEqual([part('report')]);
-    // 처음 여는 창 · 완료 보고 칸 (보고 칸을 읽은 뒤)
-    await load({ reports: () => ok({ ready: true, can_report: true, items: [] }) });
-    await window.SeganOrders.open(O1, { focus: 'report' });
-    await flush();
-    expect(part('report').querySelector('details').open).toBe(true);
     // 칸이 없으면(설치 일정을 못 읽음) 옮기지 않는다 · 모르는 칸은 무시
     await load({ detail: withDesign({ status: 'in_production' }) });
     Element.prototype.scrollIntoView.mockClear();
@@ -642,16 +638,55 @@ describe('수주 창 — 설치일 정하기 · 완료 보고로 옮기기 (2026
     expect(part('report').querySelector('details') && part('report').querySelector('details').open).toBeFalsy();
   }, 30000);
 
-  test('완료 보고를 남기면 프로젝트 목록도 다시 읽는다 (다음 할 일이 넘어가게)', async () => {
-    await load({
-      reports: (method) => (method === 'POST' ? ok({ id: 'rep-1' }, 201) : ok({ ready: true, can_report: true, items: [] })),
-    });
-    await open(O1);
+  test('sendReport — 설치 완료 보고를 보내면 수주 표 · 프로젝트 목록도 다시 읽는다 (다음 할 일이 넘어가게), 서버가 옮긴 상태를 돌려준다', async () => {
+    const reports = jest.fn((method) =>
+      method === 'POST' ? ok({ id: 'rep-1', kind: 'install_done', order_status: 'completed' }, 201) : ok({ ready: true, can_report: true, items: [] })
+    );
+    const photo = jest.fn(() => ok({ photo_path: 'reports/1.jpg' }));
+    const calls = await load({ reports, photo });
     window.SeganPartnerProjects.reload = jest.fn(async () => true);
-    Object.defineProperty(form('report').elements.photos, 'files', { value: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })], configurable: true });
-    await submit(form('report'));
-    expect(note()).toBe('설치 완료 보고를 남겼습니다.');
+    expect(await window.SeganOrders.canReport(O1)).toBe(true);
+    const said = [];
+    const a = new File(['x'], 'a.jpg', { type: 'image/jpeg' });
+    const r = await window.SeganOrders.sendReport(O1, { note: '  문 조정 끝  ', files: [a] }, (t) => said.push(t));
+    expect(r).toEqual({ ok: true, order_status: 'completed' });
+    const ups = calls.fetch.filter((c) => c.url.endsWith('/reports/photo'));
+    expect(ups.map((c) => [c.method, c.type, c.raw, c.auth])).toEqual([['POST', 'image/jpeg', a, 'Bearer tok-1']]);
+    expect(reports).toHaveBeenCalledWith(
+      'POST',
+      { kind: 'install_done', note: '문 조정 끝', photo_paths: ['reports/1.jpg'] },
+      WORK + '/orders/' + O1 + '/reports'
+    );
+    expect(said[0]).toContain('(1/1)');
+    expect(said[said.length - 1]).toBe('');
     expect(window.SeganPartnerProjects.reload).toHaveBeenCalledTimes(1);
+  });
+
+  test('sendReport — 사진이 없으면 · 10장을 넘으면 보내지 않는다, 사진을 못 올리면 보고도 보내지 않는다 · 남길 수 없는 사람은 canReport false', async () => {
+    const posted = (reports) => reports.mock.calls.filter((c) => c[0] === 'POST');
+    const file = (n) => new File(['x'], n + '.jpg', { type: 'image/jpeg' });
+    let reports = jest.fn((method) => (method === 'POST' ? ok({ id: 'rep-1' }, 201) : ok({ ready: true, can_report: false, items: [] })));
+    const photo = jest.fn(() => ok({ photo_path: 'reports/1.jpg' }));
+    await load({ reports, photo });
+    expect(await window.SeganOrders.canReport(O1)).toBe(false);
+    expect(await window.SeganOrders.sendReport(O1, { note: '메모만', files: [] })).toEqual({ ok: false, error: '사진을 한 장 이상 붙여 주세요.' });
+    expect(await window.SeganOrders.sendReport(O1, { files: Array.from({ length: 11 }, (_, i) => file(i)) })).toEqual({
+      ok: false,
+      error: '사진은 10장까지입니다.',
+    });
+    expect(photo).not.toHaveBeenCalled();
+    expect(posted(reports)).toHaveLength(0);
+
+    reports = jest.fn(() => ok({ id: 'rep-1' }, 201));
+    await load({ reports, photo: () => fail(413, 'too_large', '사진이 너무 큽니다.') });
+    expect(await window.SeganOrders.sendReport(O1, { files: [file('a')] })).toEqual({ ok: false, error: '사진이 너무 큽니다.' });
+    await load({ reports, photo: () => fail(500, 'x') });
+    expect((await window.SeganOrders.sendReport(O1, { files: [file('a')] })).error).toBe('사진을 올리지 못했습니다 (500)');
+    expect(posted(reports)).toHaveLength(0);
+    // 서버가 막으면 그 글
+    await load({ reports: (method) => (method === 'POST' ? fail(403, 'not_reporter', '완료 보고는 담당자나 대표 · 실장이 합니다') : ok({ ready: false })), photo });
+    expect(await window.SeganOrders.canReport(O1)).toBe(false);
+    expect((await window.SeganOrders.sendReport(O1, { files: [file('a')] })).error).toBe('완료 보고는 담당자나 대표 · 실장이 합니다');
   });
 });
 
@@ -1054,9 +1089,7 @@ describe('상세 시트', () => {
     expect(text(part('status').querySelector('.od-now'))).toBe('지금 접수');
     expect([...part('status').querySelectorAll('option')].map((o) => o.textContent)).toEqual([
       '고르기',
-      '생산 중',
       '취소',
-      '완료 — 대표 승인 요청',
     ]);
     expect(lines(part('pay'))).toEqual([
       '계약금 1,000,000원받기로 한 날 2026.11.02 · 받은 날 2026.11.02되돌리기삭제',
@@ -1250,38 +1283,49 @@ describe('설치일 먼저 (2026-12-08 대표님 「설치일은 수주, 계약�
   });
 });
 
-describe('상세 — 상태 바꾸기', () => {
-  test('고르지 않으면 보내지 않는다 · 바꾸면 PATCH, 목록과 상세를 다시 읽는다', async () => {
+describe('상세 — 상태 고치기 (2026-12-08 대표님 「계약보기에서 상태는 선택하게 하지말고 자동으로」)', () => {
+  const fix = () => part('status').querySelector('[data-od="fix"]');
+
+  test('앞으로 가는 상태는 고르기에 없다 — 저절로 넘어간다는 안내 · 「상태 고치기」는 접어 둔다 · 고르지 않으면 보내지 않는다', async () => {
+    const move = jest.fn(() => ok({ id: O1, status: 'cancelled', state: 'done' }));
+    const calls = await load({ move });
+    await open(O1);
+    expect(text(part('status').querySelector('[data-od="auto"]'))).toBe(
+      '상태는 일어난 일로 저절로 넘어갑니다 — 계약금 받음 → 생산 중 · 설치 날 → 설치 중 · 설치 완료 보고 + 잔금 받음 → 완료.'
+    );
+    expect(text(fix().querySelector('summary'))).toBe('상태 고치기');
+    expect(fix().open).toBe(false);
+    expect([...part('status').querySelectorAll('option')].map((o) => o.value)).toEqual(['', 'cancelled']);
+    await submit(part('status').querySelector('form'));
+    expect(err()).toBe('바꿀 상태를 골라 주세요.');
+    expect(sent(calls, 'PATCH')).toHaveLength(0);
+    // 고르면 펼친 채로 다시 그린다
+    await pick('cancelled');
+    expect(fix().open).toBe(true);
+    expect(text(part('status').querySelector('button[type="submit"]'))).toBe('상태 바꾸기');
+  });
+
+  test('고칠 것이 하나도 없으면 「상태 고치기」가 없다 (안내 글만)', async () => {
+    await load({
+      events: () => ok(events1({ status: 'in_production', moves: [{ to: 'delivered', label: '설치 중', kind: 'status', reason_required: false, request: false }] })),
+    });
+    await open(O1);
+    expect(fix()).toBeNull();
+    expect(part('status').querySelector('[data-od="auto"]')).not.toBeNull();
+    expect(text(part('status').querySelector('.od-now'))).toBe('지금 생산 중');
+  });
+
+  test('사유가 필요한 상태 — 사유 칸이 생기고, 비면 보내지 않는다 · 바꾸면 PATCH, 목록과 상세를 다시 읽는다', async () => {
     let status = 'confirmed';
     const move = jest.fn((body) => {
       status = body.status;
       return ok({ id: O1, status, state: 'done' });
     });
-    const calls = await load({
+    await load({
       move,
       orders: () => ok({ items: ORDERS.map((o) => (o.id === O1 ? { ...o, status } : o)) }),
       events: () => ok(events1({ status })),
     });
-    await open(O1);
-    await submit(part('status').querySelector('form'));
-    expect(err()).toBe('바꿀 상태를 골라 주세요.');
-    expect(sent(calls, 'PATCH')).toHaveLength(0);
-    await pick('in_production');
-    expect(part('status').querySelector('input[name="reason"]')).toBeNull();
-    expect(text(part('status').querySelector('button[type="submit"]'))).toBe('상태 바꾸기');
-    await submit(part('status').querySelector('form'));
-    expect(move).toHaveBeenCalledWith({ status: 'in_production' }, O1);
-    expect(note()).toBe('상태를 생산 중(으)로 바꿨습니다.');
-    expect(err()).toBe('');
-    expect(text(part('status').querySelector('.od-now'))).toBe('지금 생산 중');
-    expect(rows('orders')[0]).toBe(
-      'DD-1 | 가람 고객 | 생산 중 | 2026.11.02 | 5,000,000원 | 4,000,000원 ←'
-    );
-  });
-
-  test('사유가 필요한 상태 — 사유 칸이 생기고, 비면 보내지 않는다', async () => {
-    const move = jest.fn(() => ok({ id: O1, status: 'cancelled', state: 'done' }));
-    await load({ move });
     await open(O1);
     await pick('cancelled');
     const form = () => part('status').querySelector('form');
@@ -1294,46 +1338,45 @@ describe('상세 — 상태 바꾸기', () => {
     await submit(form());
     expect(move).toHaveBeenCalledWith({ status: 'cancelled', reason: '고객 변심' }, O1);
     expect(note()).toBe('상태를 취소(으)로 바꿨습니다.');
+    expect(err()).toBe('');
+    expect(text(part('status').querySelector('.od-now'))).toBe('지금 취소');
+    expect(rows('orders')[0]).toContain('| 취소 |');
   });
 
-  test('대표 승인이 필요한 상태 — 「대표 승인 요청」, 서버가 pending 이면 요청을 보냈다고 알린다', async () => {
-    const move = jest.fn(() => ok({ id: O1, status: 'confirmed', state: 'pending' }));
-    await load({ move });
+  test('완료 되돌리기 — 가는 곳이 「설치 중」이어도 고를 수 있다 · 「대표 승인 요청」, 서버가 pending 이면 요청을 보냈다고 알린다', async () => {
+    const move = jest.fn(() => ok({ id: O1, status: 'completed', state: 'pending' }));
+    await load({
+      move,
+      events: () =>
+        ok(events1({ status: 'completed', moves: [{ to: 'delivered', label: '설치 중', kind: 'revert', reason_required: true, request: true }] })),
+    });
     await open(O1);
-    await pick('completed');
+    expect([...part('status').querySelectorAll('option')].map((o) => o.textContent)).toEqual(['고르기', '설치 중 — 대표 승인 요청']);
+    await pick('delivered');
     expect(text(part('status').querySelector('button[type="submit"]'))).toBe('대표 승인 요청');
     expect(text(part('status'))).toContain('대표가 승인하면 바뀝니다.');
+    part('status').querySelector('input[name="reason"]').value = '하자 보수';
     await submit(part('status').querySelector('form'));
-    expect(move).toHaveBeenCalledWith({ status: 'completed' }, O1);
-    expect(note()).toBe('대표 승인 요청을 보냈습니다. 승인되면 완료(으)로 바뀝니다.');
+    expect(move).toHaveBeenCalledWith({ status: 'delivered', reason: '하자 보수' }, O1);
+    expect(note()).toBe('대표 승인 요청을 보냈습니다. 승인되면 설치 중(으)로 바뀝니다.');
   });
 
-  test('계약금 입금 전 — 앞으로 가는 상태는 「계약금 입금 뒤」, 고르면 단추가 잠기고 보내지 않는다 (대표님 2026-11-23)', async () => {
-    const move = jest.fn(() => ok({ id: O1, status: 'in_production', state: 'done' }));
+  test('계약금 입금 전 — 「계약금을 적어야 넘어갑니다」 안내, 취소는 그대로 된다 (대표님 2026-11-23)', async () => {
     const waiting = events1();
     waiting.moves = waiting.moves.map((m) =>
       m.to === 'in_production' || m.to === 'completed' ? { ...m, needs_deposit: true } : m
     );
-    await load({ move, events: () => ok(waiting) });
+    await load({ events: () => ok(waiting) });
     await open(O1);
     const box = () => part('status');
-    expect(box().querySelector('[data-od="deposit-wait"]')).not.toBeNull();
-    const opt = box().querySelector('option[value="in_production"]');
-    expect(text(opt)).toBe('생산 중 — 계약금 입금 뒤');
-    expect(opt.getAttribute('data-wait')).toBe('deposit');
+    expect(text(box().querySelector('[data-od="deposit-wait"]'))).toContain('계약금 입금을 적어야 생산 · 설치 · 완료로 넘어갑니다');
+    expect(box().querySelector('option[value="in_production"]')).toBeNull();
     expect(text(box().querySelector('option[value="cancelled"]'))).toBe('취소');
-    await pick('in_production');
-    expect(box().querySelector('button[type="submit"]').disabled).toBe(true);
-    expect(text(box())).toContain('계약금 입금을 적어야 생산 · 설치 · 완료로 넘어갑니다');
-    expect(box().querySelector('[data-od="deposit-wait"]')).toBeNull();
-    await submit(box().querySelector('form'));
-    expect(move).not.toHaveBeenCalled();
-    // 취소는 그대로 된다
     await pick('cancelled');
     expect(box().querySelector('button[type="submit"]').disabled).toBe(false);
   });
 
-  test('잔금이 남아 막히면(balance_due) 상세를 다시 읽어 서버가 넣은 잔금 줄을 바로 보인다 (2026-12-07 6차 리허설 F19)', async () => {
+  test('받은 팩토리가 설치를 마친 수주의 「완료」 — 잔금이 남아 막히면(balance_due) 상세를 다시 읽어 서버가 넣은 잔금 줄을 바로 보인다 (2026-12-07 6차 리허설 F19)', async () => {
     const P3 = '44444444-4444-4444-8444-444444444443';
     let added = false;
     const detail = jest.fn(() =>
@@ -1349,22 +1392,35 @@ describe('상세 — 상태 바꾸기', () => {
       added = true;
       return fail(409, 'balance_due', '잔금 777,000원이 남아 완료로 바꾸지 않았습니다');
     });
-    await load({ move, detail });
+    await load({
+      move,
+      detail,
+      events: () =>
+        ok(
+          events1({
+            status: 'delivered',
+            moves: [{ to: 'completed', label: '완료', kind: 'status', reason_required: false, request: false }],
+            factory_led: { name: '다담 공장', work_stage: 'installed' },
+          })
+        ),
+    });
     await open(O1);
     const before = detail.mock.calls.length;
-    await pick('in_production');
+    await pick('completed');
     await submit(part('status').querySelector('form'));
+    expect(move).toHaveBeenCalledWith({ status: 'completed' }, O1);
     expect(detail.mock.calls.length).toBeGreaterThan(before);
     expect(err()).toBe('잔금 777,000원이 남아 완료로 바꾸지 않았습니다');
     expect(part('pay').querySelector(`[data-id="${P3}"]`)).not.toBeNull();
   });
 
   test('서버가 막으면 그 글을 그 자리에', async () => {
-    await load({ move: () => fail(409, 'conflict', '수금이 남아 완료할 수 없습니다.') });
+    await load({ move: () => fail(409, 'conflict', '승인을 기다리는 요청이 있습니다.') });
     await open(O1);
-    await pick('in_production');
+    await pick('cancelled');
+    part('status').querySelector('input[name="reason"]').value = '고객 변심';
     await submit(part('status').querySelector('form'));
-    expect(err()).toBe('수금이 남아 완료할 수 없습니다.');
+    expect(err()).toBe('승인을 기다리는 요청이 있습니다.');
     expect(note()).toBe('');
   });
 });
@@ -1684,13 +1740,12 @@ describe('상세 — 수주 정보', () => {
 });
 
 describe('상세 — 실적 원가', () => {
-  test('줄 — 분류 · 공급가 · 부가세 · 증빙 · 낸 날, 없으면 없다고', async () => {
+  test('줄 — 분류 · 공급가 · 부가세 · 증빙 · 낸 날, 넣는 칸은 없다 (2026-12-08 「원가 넣기는 빼셈」)', async () => {
     await load();
     await open(O1);
-    expect(text(part('cost').querySelector('h3'))).toBe('실적 원가');
-    expect(text(part('cost').querySelector('[data-od-list]'))).toBe('입력된 원가가 없습니다.');
-    expect(text(part('cost').querySelector('summary'))).toBe('원가 넣기');
-    expect(part('cost').querySelector('details').open).toBe(false);
+    // 원가 넣기는 뺐다 (2026-12-08 대표님) — 줄이 없으면 칸도 없다
+    expect(part('cost').hidden).toBe(true);
+    expect(part('cost').querySelector('h3')).toBeNull();
 
     await load({ detail: () => ok(detail1({ costs: COSTS })) });
     await open(O1);
@@ -1700,94 +1755,13 @@ describe('상세 — 실적 원가', () => {
     ]);
   });
 
-  test('넣기 — 공급가 · 부가세를 살피고 POST, 칸을 비우고 상세만 다시 읽는다', async () => {
-    const list = [];
-    const costs = jest.fn((method, body) => {
-      list.push({ id: C1, ...body });
-      return ok({ id: C1 });
-    });
-    const calls = await load({ costs, detail: () => ok(detail1({ costs: list })) });
-    await open(O1);
-    part('cost').querySelector('details').open = true;
-    const f = () => form('cost');
-    expect(f().elements.supplier).toBeUndefined();
-    await submit(f());
-    expect(err()).toBe('공급가를 입력해 주세요.');
-    f().elements.amount.value = '500000';
-    f().elements.vat.value = '-1';
-    await submit(f());
-    expect(err()).toBe('부가세는 0 이상으로 입력해 주세요.');
-    expect(costs).not.toHaveBeenCalled();
-    f().elements.vat.value = '';
-    f().elements.category.value = 'hardware';
-    f().elements.vendor.value = '  다온 철물  ';
-    f().elements.description.value = '경첩';
-    f().elements.evidence.value = 'card';
-    f().elements.spent_on.value = '2026-11-09';
-    const before = listReads(calls);
-    await submit(f());
-    expect(costs).toHaveBeenCalledWith(
-      'POST',
-      {
-        category: 'hardware',
-        description: '경첩',
-        vendor_name: '다온 철물',
-        counterparty_id: null,
-        due_on: null,
-        amount: 500000,
-        vat_amount: null,
-        evidence_type: 'card',
-        spent_on: '2026-11-09',
-      },
-      WORK + '/orders/' + O1 + '/costs'
-    );
-    expect(note()).toBe('원가를 추가했습니다.');
-    expect(err()).toBe('');
-    expect(lines(part('cost'))).toEqual([
-      '부자재 500,000원경첩 · 다온 철물 · 부가세 미기재 · 카드 · 낸 날 2026.11.09삭제',
-    ]);
-    // 넣은 뒤 — 칸은 비고, 펼친 채로 남는다. 목록(수주 표)은 다시 읽지 않는다
-    expect(f().elements.amount.value).toBe('');
-    expect(f().elements.description.value).toBe('');
-    expect(part('cost').querySelector('details').open).toBe(true);
-    expect(listReads(calls)).toBe(before);
-  });
-
-  test('공급처를 고르면 거래처 적는 칸을 감추고 공급처 번호를 보낸다', async () => {
-    const costs = jest.fn(() => ok({ id: C1 }));
-    await load({ costs, counterparties: () => ok({ items: CPS }) });
-    await open(O1);
-    const f = () => form('cost');
-    const vendor = () => f().querySelector('[data-od="vendor"]');
-    expect(options(f().elements.supplier)).toEqual(['직접 적기', '새봄 목재']);
-    f().elements.vendor.value = '손으로 적은 곳';
-    await change(f().elements.supplier, S2);
-    expect(vendor().hidden).toBe(true);
-    f().elements.amount.value = '80000';
-    f().elements.vat.value = '8000';
-    f().elements.due_on.value = '2026-11-30';
-    await submit(f());
-    expect(costs.mock.calls[0][1]).toEqual({
-      category: 'material',
-      description: '',
-      vendor_name: '',
-      counterparty_id: S2,
-      due_on: '2026-11-30',
-      amount: 80000,
-      vat_amount: 8000,
-      evidence_type: null,
-      spent_on: null,
-    });
-    expect(vendor().hidden).toBe(false);
-    expect(f().elements.supplier.value).toBe('');
-  });
-
-  test('냈음 = 오늘 날짜로 PATCH · 삭제는 한 번 더 묻는다 — 적던 칸은 그대로 남는다', async () => {
+  test('냈음 = 오늘 날짜로 PATCH · 삭제는 한 번 더 묻는다 (이미 적힌 줄)', async () => {
     const costs = jest.fn(() => ok({ id: C2 }));
     const calls = await load({ costs, detail: () => ok(detail1({ costs: COSTS })) });
     await open(O1);
-    part('cost').querySelector('details').open = true;
-    form('cost').elements.description.value = '적던 글';
+    expect(text(part('cost').querySelector('h3'))).toBe('실적 원가');
+    expect(part('cost').querySelector('details')).toBeNull();
+    expect(form('cost')).toBeNull();
     const before = listReads(calls);
     await press(part('cost').querySelector(`[data-act="cost-paid"][data-id="${C2}"]`));
     expect(costs).toHaveBeenLastCalledWith(
@@ -1809,27 +1783,16 @@ describe('상세 — 실적 원가', () => {
       WORK + '/orders/' + O1 + '/costs/' + C1
     );
     expect(note()).toBe('원가를 지웠습니다.');
-    expect(form('cost').elements.description.value).toBe('적던 글');
-    expect(part('cost').querySelector('details').open).toBe(true);
     expect(listReads(calls)).toBe(before);
   });
 
-  test('서버가 막으면 그 글을 그 자리에 — 적은 것은 지우지 않는다', async () => {
-    await load({ costs: () => fail(400, 'bad_request', '낸 날이 수주일보다 앞섭니다.') });
-    await open(O1);
-    form('cost').elements.amount.value = '1000';
-    await submit(form('cost'));
-    expect(err()).toBe('낸 날이 수주일보다 앞섭니다.');
-    expect(form('cost').elements.amount.value).toBe('1000');
-  });
 });
 
 describe('상세 — 재작업 · A/S', () => {
-  test('줄 · 적기 · 지우기', async () => {
+  test('줄 · 지우기 — 적는 칸은 없다 (2026-12-08 「재작업, A/S 적기 … 는 빼라」), 줄이 없으면 칸도 없다', async () => {
     const list = [REWORK];
-    const reworks = jest.fn((method, body) => {
-      if (method === 'POST') list.push({ id: 'r-2', ...body });
-      else list.shift();
+    const reworks = jest.fn(() => {
+      list.shift();
       return ok({ id: R1 });
     });
     const calls = await load({ reworks, detail: () => ok(detail1({ reworks: list })) });
@@ -1838,56 +1801,24 @@ describe('상세 — 재작업 · A/S', () => {
     expect(lines(part('rework'))).toEqual([
       'A/S (설치 뒤) · 설치2026.11.08 · 90분 · 비용 50,000원 · 상부장 도어 1장 · 경첩 다시삭제',
     ]);
-    expect(text(part('rework').querySelector('summary'))).toBe('재작업 · A/S 적기');
-    const f = () => form('rework');
-    f().elements.cause.value = 'cutting';
-    f().elements.minutes.value = '120';
+    expect(part('rework').querySelector('summary')).toBeNull();
+    expect(form('rework')).toBeNull();
     const before = listReads(calls);
-    await submit(f());
-    expect(reworks).toHaveBeenCalledWith(
-      'POST',
-      {
-        kind: 'rework',
-        cause: 'cutting',
-        occurred_on: null,
-        minutes: 120,
-        cost: null,
-        parts: '',
-        memo: '',
-      },
-      WORK + '/orders/' + O1 + '/reworks'
-    );
-    expect(note()).toBe('재작업 · A/S 를 기록했습니다.');
-    expect(lines(part('rework'))[1]).toBe('재작업 (공장) · 재단120분삭제');
-    expect(f().elements.minutes.value).toBe('');
-
     const row = () => part('rework').querySelectorAll('.me-pt-row')[0];
     await press(row().querySelector('[data-act="del"]'));
     expect(text(row().querySelector('.rd-acts'))).toBe('이 기록을 지울까요?삭제그만');
     await press(row().querySelector('[data-act="del-yes"]'));
-    expect(reworks).toHaveBeenLastCalledWith(
-      'DELETE',
-      undefined,
-      WORK + '/orders/' + O1 + '/reworks/' + R1
-    );
+    expect(reworks).toHaveBeenLastCalledWith('DELETE', undefined, WORK + '/orders/' + O1 + '/reworks/' + R1);
     expect(note()).toBe('기록을 지웠습니다.');
-    expect(lines(part('rework'))).toEqual(['재작업 (공장) · 재단120분삭제']);
+    // 마지막 줄을 지우면 칸도 없어진다
+    expect(part('rework').hidden).toBe(true);
     expect(listReads(calls)).toBe(before);
-  });
 
-  test('기록 칸이 없는 서버 — 「준비되지 않았습니다」 · 적은 것이 없으면 없다고', async () => {
-    await load({ detail: () => ok(detail1({ reworks: null })) });
-    await open(O1);
-    expect(text(part('rework'))).toBe(
-      '재작업 · A/S재작업 · A/S 기록 칸이 아직 준비되지 않았습니다.'
-    );
-    expect(form('rework')).toBeNull();
-
-    await load();
-    await open(O1);
-    expect(text(part('rework').querySelector('[data-od-list]'))).toBe(
-      '적은 재작업 · A/S 가 없습니다.'
-    );
+    for (const reworks2 of [null, []]) {
+      await load({ detail: () => ok(detail1({ reworks: reworks2 })) });
+      await open(O1);
+      expect(part('rework').hidden).toBe(true);
+    }
   });
 
   test('직원 — 재작업 줄만 본다 (적기 · 지우기 없음), 원가 · 수주 정보 · 거래처 목록은 없다', async () => {
@@ -2024,100 +1955,6 @@ describe('상세 — 설치 · A/S 완료 보고', () => {
     expect(lines(part('pay'))).toHaveLength(2);
   });
 
-  test('남기기 — 사진을 한 장씩 올린 다음 보고를 보낸다', async () => {
-    let n = 0;
-    const photo = jest.fn(() => ok({ photo_path: 'reports/' + ++n + '.jpg' }));
-    const items = [];
-    const reports = jest.fn((method, body) => {
-      if (method !== 'POST') return ok({ ready: true, can_report: true, items });
-      items.push({ created_at: '2026-11-10T03:00:00Z', kind: body.kind, note: body.note });
-      return ok({ id: 'rep-1' }, 201);
-    });
-    const calls = await load({ photo, reports });
-    await open(O1);
-    expect(text(part('report').querySelector('summary'))).toBe('완료 보고 남기기');
-    expect(text(form('report').querySelector('.mk-note'))).toBe(
-      '설치 · A/S 를 마치면 사진과 함께 남깁니다. 본사에는 기록으로 갑니다 (검수 없음).'
-    );
-    const a = photoFile('a.jpg', 'image/jpeg');
-    const b = photoFile('b.png', 'image/png');
-    attach([a, b]);
-    form('report').elements.kind.value = 'as_done';
-    form('report').elements.note.value = '  실리콘 다시  ';
-    const before = listReads(calls);
-    await submit(form('report'));
-    const ups = calls.fetch.filter((c) => c.url.endsWith('/reports/photo'));
-    expect(ups.map((c) => [c.method, c.type, c.raw])).toEqual([
-      ['POST', 'image/jpeg', a],
-      ['POST', 'image/png', b],
-    ]);
-    expect(ups.every((c) => c.auth === 'Bearer tok-1')).toBe(true);
-    expect(reports).toHaveBeenCalledWith(
-      'POST',
-      { kind: 'as_done', note: '실리콘 다시', photo_paths: ['reports/1.jpg', 'reports/2.jpg'] },
-      WORK + '/orders/' + O1 + '/reports'
-    );
-    expect(note()).toBe('A/S 완료 보고를 남겼습니다.');
-    expect(lines(part('report'))).toEqual(['A/S 완료2026.11.10 12:00 · 실리콘 다시']);
-    expect(form('report').elements.note.value).toBe('');
-    expect(form('report').querySelector('button[type="submit"]').disabled).toBe(false);
-    expect(form('report').querySelector('[data-od="report-msg"]').hidden).toBe(true);
-    expect(listReads(calls)).toBe(before);
-
-    // 사진이 없으면 보내지 않는다 — 설치 완료(12-07 D4) · A/S 완료(12-08) 모두. 메모는 없어도 된다
-    const posts = () => reports.mock.calls.filter((c) => c[0] === 'POST').length;
-    const sentBefore = posts();
-    attach([]);
-    form('report').elements.note.value = '메모만';
-    await submit(form('report'));
-    expect(posts()).toBe(sentBefore);
-    expect(err()).toBe('사진을 한 장 이상 붙여 주세요.');
-    attach([photoFile('c.jpg', 'image/jpeg')]);
-    form('report').elements.note.value = '';
-    await submit(form('report'));
-    expect(reports).toHaveBeenCalledWith(
-      'POST',
-      { kind: 'install_done', note: null, photo_paths: ['reports/3.jpg'] },
-      WORK + '/orders/' + O1 + '/reports'
-    );
-    expect(note()).toBe('설치 완료 보고를 남겼습니다.');
-  });
-
-  test('사진이 10장을 넘으면 보내지 않는다 · 사진을 못 올리면 보고도 보내지 않는다', async () => {
-    const posted = (reports) => reports.mock.calls.filter((c) => c[0] === 'POST');
-    const reportsOk = () =>
-      jest.fn((method) =>
-        method === 'POST' ? ok({ id: 'rep-1' }) : ok({ ready: true, can_report: true, items: [] })
-      );
-    let reports = reportsOk();
-    const photo = jest.fn(() => ok({ photo_path: 'reports/1.jpg' }));
-    await load({ reports, photo });
-    await open(O1);
-    attach(Array.from({ length: 11 }, (_, i) => photoFile(i + '.jpg', 'image/jpeg')));
-    await submit(form('report'));
-    expect(err()).toBe('사진은 10장까지입니다.');
-    expect(photo).not.toHaveBeenCalled();
-    expect(posted(reports)).toHaveLength(0);
-
-    reports = reportsOk();
-    await load({ reports, photo: () => fail(413, 'too_large', '사진이 너무 큽니다.') });
-    await open(O1);
-    attach([photoFile('a.jpg', 'image/jpeg')]);
-    form('report').elements.note.value = '적던 메모';
-    await submit(form('report'));
-    expect(err()).toBe('사진이 너무 큽니다.');
-    expect(posted(reports)).toHaveLength(0);
-    expect(form('report').elements.note.value).toBe('적던 메모');
-    expect(form('report').querySelector('button[type="submit"]').disabled).toBe(false);
-
-    reports = reportsOk();
-    await load({ reports, photo: () => fail(500, 'x') });
-    await open(O1);
-    attach([photoFile('a.jpg', 'image/jpeg')]);
-    await submit(form('report'));
-    expect(err()).toBe('사진을 올리지 못했습니다 (500)');
-    expect(posted(reports)).toHaveLength(0);
-  });
 });
 
 describe('상세 — 설치 후 한 문항', () => {
@@ -2237,12 +2074,13 @@ describe('상태 칸 — 뒤로 감춤 · 받은 팩토리가 이끄는 수주 (
             moves: [
               { to: 'confirmed', label: '접수', kind: 'normal', reason_required: true, request: false, back: true },
               { to: 'delivered', label: '설치 중', kind: 'normal', reason_required: false, request: false },
+              { to: 'cancelled', label: '취소', kind: 'normal', reason_required: true, request: false },
             ],
           })
         ),
     });
     await open(O1);
-    expect([...part('status').querySelectorAll('option')].map((o) => o.textContent)).toEqual(['고르기', '설치 중']);
+    expect([...part('status').querySelectorAll('option')].map((o) => o.textContent)).toEqual(['고르기', '취소']);
   });
 
   test('받은 팩토리가 이끈다 — 바꿀 것이 없으면 읽기만 (고르기 · 단추 없음), 설치 뒤 「완료」만 있으면 그 안내와 함께', async () => {

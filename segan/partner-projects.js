@@ -232,6 +232,12 @@
     askRequested: '대표 승인 요청을 보냈습니다.',
     askOrder: '승인된 확인서로 계약(수주)을 만들까요?',
     askOrderYes: '계약 만들기',
+    // 2026-12-08 대표님 「수주금액 기본값, 견적값과 동일하게 · 계약금은 50%, 잔금은 50%」
+    askOrderAmount: '계약 금액 (원)',
+    askOrderTotal: '확인서 합계 ',
+    askOrderFixed: ' — 금액을 고쳐 적기는 대표 · 실장이 합니다.',
+    askOrderSplit: '수금 일정에 계약금 {d} · 잔금 {b} 이 저절로 들어갑니다. 날짜 · 금액은 수금 칸에서 고칠 수 있습니다.',
+    askOrderBad: '계약 금액을 숫자로 넣어 주세요.',
     askStart: '계약금이 들어왔습니다. 팩토리에 제작을 시작하라고 보낼까요? 보내면 팩토리가 생산을 시작합니다.',
     askStartYes: '제작 시작',
     started: '제작을 시작했습니다 — 팩토리가 생산 단계를 옮깁니다.',
@@ -1090,21 +1096,92 @@
     if (!h) nextSheet(orderId);
   }
 
-  /** 계약 만들기 — 금액 · 고객을 보여 주고 한 번 묻는다 (D7 「잘못 누르면 취소해야 했다」) */
+  /** 계약 금액을 계약금 · 잔금으로 — 계약금 = 절반(원 아래 버림), 잔금 = 나머지 (서버 orders.js seedPayments 와 같다) */
+  function splitOf(amount) {
+    var n = Math.max(0, Math.round(Number(amount) || 0));
+    var deposit = Math.floor(n / 2);
+    return { deposit: deposit, balance: n - deposit };
+  }
+  function won(n) {
+    return Math.round(n).toLocaleString('ko-KR') + '원';
+  }
+  /**
+   * 계약 만들기 — 금액 · 고객을 보여 주고 한 번 묻는다 (D7 「잘못 누르면 취소해야 했다」).
+   * 2026-12-08 대표님 「수주금액 기본값, 견적값과 동일하게 · 계약금은 50%, 잔금은 50%」 — 계약 금액 칸(기본 = 확인서 합계,
+   * 고쳐 적기는 대표 · 실장만 — 서버가 다시 본다)과 계약금 · 잔금으로 나뉘는 금액을 그 자리에서 보인다.
+   * 합계를 모르면(옛 서버) 금액 칸 없이 예전처럼 묻는다.
+   */
   function askOrder(documentId, projectId, totalText) {
     var p = projectOf(projectId);
     var who = p && p.customer && p.customer.name ? p.customer.name : '';
     var total = /^[0-9]+$/.test(String(totalText || '')) ? Number(totalText) : null;
-    var text =
-      TEXT.askOrder +
-      (who ? ' 고객 ' + who + '.' : '') +
-      (total !== null ? ' 금액 ' + Math.round(total).toLocaleString('ko-KR') + '원.' : '');
-    var h = askDialog((p && p.title) || TEXT.askTitle, text, TEXT.askOrderYes, async function (dialog) {
-      dialog.close();
-      await nextOrder(documentId);
-      return '';
+    var sheet = window.SeganShell && window.SeganShell.sheet;
+    if (total === null || !(total > 0) || !sheet || typeof sheet.open !== 'function') {
+      var text = TEXT.askOrder + (who ? ' 고객 ' + who + '.' : '') + (total !== null ? ' 금액 ' + won(total) + '.' : '');
+      var h0 = askDialog((p && p.title) || TEXT.askTitle, text, TEXT.askOrderYes, async function (dialog) {
+        dialog.close();
+        await nextOrder(documentId);
+        return '';
+      });
+      if (!h0) nextOrder(documentId);
+      return;
+    }
+    var canEdit = !!(J.data && J.data.manage === true);
+    var form = document.createElement('form');
+    form.className = 'mk-confirm';
+    form.setAttribute('novalidate', '');
+    form.setAttribute('data-pj', 'order-ask');
+    form.innerHTML =
+      '<p class="mk-note">' +
+      esc(TEXT.askOrder + (who ? ' 고객 ' + who + '.' : '')) +
+      '</p><label class="mk-input"><span>' +
+      esc(TEXT.askOrderAmount) +
+      '</span><input type="number" name="amount" min="1" step="1000" inputmode="numeric" autocomplete="off" value="' +
+      total +
+      '"' +
+      (canEdit ? '' : ' readonly') +
+      ' /></label><p class="mk-note" data-pj="order-total">' +
+      esc(TEXT.askOrderTotal + won(total) + (canEdit ? '' : TEXT.askOrderFixed)) +
+      '</p><p class="mk-note" data-pj="order-split"></p>' +
+      '<p class="mk-error" role="alert" data-err hidden></p>' +
+      '<div class="mk-acts"><button type="submit" class="mk-btn mk-btn--solid" data-confirm="yes">' +
+      esc(TEXT.askOrderYes) +
+      '</button><button type="button" class="mk-btn" data-confirm="no">' +
+      esc(TEXT.askKeep) +
+      '</button></div>';
+    var input = form.querySelector('input[name="amount"]');
+    var split = form.querySelector('[data-pj="order-split"]');
+    var err = form.querySelector('[data-err]');
+    var yes = form.querySelector('[data-confirm="yes"]');
+    var no = form.querySelector('[data-confirm="no"]');
+    var amountOf = function () {
+      var n = Number(input.value);
+      return /^[0-9]+$/.test(String(input.value).trim()) && n > 0 ? n : null;
+    };
+    var paintSplit = function () {
+      var n = amountOf();
+      var sp = splitOf(n || 0);
+      split.textContent = n ? TEXT.askOrderSplit.replace('{d}', won(sp.deposit)).replace('{b}', won(sp.balance)) : '';
+    };
+    paintSplit();
+    input.addEventListener('input', paintSplit);
+    var h = sheet.open({ title: (p && p.title) || TEXT.askTitle, body: form, kind: 'dialog', initialFocus: no });
+    no.addEventListener('click', function () {
+      h.close();
     });
-    if (!h) nextOrder(documentId);
+    form.addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var n = amountOf();
+      if (!n) {
+        err.textContent = TEXT.askOrderBad;
+        err.hidden = false;
+        return;
+      }
+      yes.disabled = true;
+      no.disabled = true;
+      h.close();
+      await nextOrder(documentId, n !== total ? { contract_amount: n } : null);
+    });
   }
 
   /** 제작 시작(계약금 완료) — 할 일 줄에서 바로 묻고 보낸다 (F34) */
@@ -1120,13 +1197,14 @@
   }
 
   /** 다음 할 일 — 승인된 견적으로 계약(수주) 만들기. 만든 뒤 목록 · 왼쪽 수를 맞추고 그 수주 창을 연다 */
-  async function nextOrder(documentId) {
+  async function nextOrder(documentId, extra) {
     var O = window.SeganOrders;
     if (J.busy || !O || typeof O.createFromDocument !== 'function') return;
     J.busy = true;
     J.msg = '';
     render();
-    var r = await O.createFromDocument(documentId);
+    // extra — 「계약 만들기」 창에서 고쳐 적은 계약 금액 { contract_amount } (합계 그대로면 보내지 않는다)
+    var r = extra ? await O.createFromDocument(documentId, extra) : await O.createFromDocument(documentId);
     var list = r.ok ? await fetchList() : null;
     J.busy = false;
     // 설치일 창에서 그만뒀다 — 글 없이 (2026-12-08 설치일 먼저)

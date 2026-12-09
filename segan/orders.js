@@ -176,6 +176,10 @@
     detailFail: '수주를 불러오지 못했습니다. 닫았다가 다시 열어 주세요.',
     noCustomer: '고객 미기재',
     statusTitle: '상태',
+    // 2026-12-08 대표님 「상태는 선택하게 하지말고 자동으로」
+    statusAuto: '상태는 일어난 일로 저절로 넘어갑니다 — 계약금 받음 → 생산 중 · 설치 날 → 설치 중 · 설치 완료 보고 + 잔금 받음 → 완료.',
+    statusFix: '상태 고치기',
+    payDone: '받은 것으로 적었습니다 — 설치 완료 보고와 잔금이 모두 끝나 수주를 완료로 바꿨습니다.',
     factoryLedNone: '제작 의뢰',
     factoryLed: ' — 받은 팩토리가 제작 · 설치 단계를 옮깁니다. 진행은 프로젝트 줄에서 볼 수 있고, 설치가 끝나면 여기서 「완료」로 바꿉니다.',
     factoryLedDone: ' — 받은 팩토리가 설치를 마쳤습니다. 잔금을 받았으면 「완료」로 바꿔 주세요.',
@@ -206,15 +210,11 @@
     infoSaved: '수주 정보를 저장했습니다.',
     costTitle: '실적 원가',
     costEmpty: '입력된 원가가 없습니다.',
-    costAmount: '공급가를 입력해 주세요.',
-    costVat: '부가세는 0 이상으로 입력해 주세요.',
-    costAdded: '원가를 추가했습니다.',
     costPaid: '낸 것으로 적었습니다.',
     costDeleted: '원가를 지웠습니다.',
     reworkTitle: '재작업 · A/S',
     reworkMissing: '재작업 · A/S 기록 칸이 아직 준비되지 않았습니다.',
     reworkEmpty: '적은 재작업 · A/S 가 없습니다.',
-    reworkAdded: '재작업 · A/S 를 기록했습니다.',
     reworkDeleted: '기록을 지웠습니다.',
     reportTitle: '설치 · A/S 완료 보고',
     reportLead: '설치 · A/S 를 마치면 사진과 함께 남깁니다. 본사에는 기록으로 갑니다 (검수 없음).',
@@ -839,13 +839,27 @@
    * 고를 수 있는 상태 — 한 단계 뒤로(생산 중 → 접수 · 설치 중 → 생산 중)는 감춘다 (서버 back 표시,
    * 2026-12-05 리허설 F20). 완료 되돌리기 · 되살리기 · 취소는 그대로
    */
-  function movesOf(O) {
+  function allMovesOf(O) {
     var ev = O.events;
     return ev && !ev.pending && Array.isArray(ev.moves)
       ? ev.moves.filter(function (m) {
           return m && typeof m === 'object' && STATUS[m.to] && m.back !== true;
         })
       : [];
+  }
+  /**
+   * 손으로 고칠 수 있는 상태 — 취소 · 완료 되돌리기 · 되살리기만 (2026-12-08 대표님 「계약보기에서 상태는 선택하게 하지말고
+   * 자동으로」). 앞으로 가는 상태(생산 중 · 설치 중 · 완료)는 일어난 일로 저절로 넘어간다 — 계약금 받음 · 설치 날 ·
+   * 설치 완료 보고 + 잔금 (워커 deposit-produce.js · order-auto.js). 받은 팩토리가 설치를 마친 수주의 「완료」는 남긴다
+   */
+  var FORWARD = ['in_production', 'delivered', 'completed'];
+  function movesOf(O) {
+    var led = !!factoryLedOf(O);
+    return allMovesOf(O).filter(function (m) {
+      // 완료 되돌리기(→ 설치 중) · 되살리기(→ 접수)는 가는 곳이 같아도 앞으로 가는 것이 아니다 (서버 kind)
+      if (m.kind === 'revert' || m.kind === 'revive') return true;
+      return FORWARD.indexOf(m.to) < 0 || (led && m.to === 'completed');
+    });
   }
   /** 받은 팩토리가 이끄는 수주 { name, work_stage } | null (서버 events · 상세의 factory_led — F30) */
   function factoryLedOf(O) {
@@ -863,7 +877,7 @@
       return x.to === O.to;
     })[0];
     var hint = '';
-    var waitDeposit = moves.some(function (x) {
+    var waitDeposit = allMovesOf(O).some(function (x) {
       return x.needs_deposit === true;
     });
     if (O.eventsFailed) hint = TEXT.movesFail;
@@ -905,6 +919,11 @@
           ) +
           '</p>'
         : '') +
+      '<p class="mk-note" data-od="auto">' +
+      esc(TEXT.statusAuto) +
+      '</p>' +
+      // 손으로 고치기 — 취소 · 되돌리기 · 되살리기 (고를 것이 있을 때만, 접어 둔다)
+      (moves.length || pending ? '<details class="od-add od-fix" data-od="fix"' + (O.to ? ' open' : '') + '><summary>' + esc(TEXT.statusFix) + '</summary>' : '<div hidden>') +
       '<form class="od-form" data-form="move" novalidate><label class="mk-input"><span>바꿀 상태</span>' +
       '<select name="to" data-fk="to"' +
       (moves.length ? '' : ' disabled') +
@@ -943,7 +962,8 @@
       (moves.length && !(m && m.needs_deposit === true) ? '' : ' disabled') +
       '>' +
       (m && m.request ? '대표 승인 요청' : '상태 바꾸기') +
-      '</button></div></form>'
+      '</button></div></form>' +
+      (moves.length || pending ? '</details>' : '</div>')
     );
   }
   // ── 상세의 조각 — 줄 · 고르기 · 넣는 칸 ─────────────
@@ -1144,50 +1164,16 @@
       '</ul>'
     );
   }
+  /**
+   * 실적 원가 — 넣는 칸은 없앴다 (2026-12-08 대표님 「원가 넣기는 빼셈」). 이미 적힌 줄(장부에서 붙인 것 포함)이 있을 때만
+   * 줄을 보이고 「냈음」 · 지우기를 둔다. 줄이 없으면 칸도 없다
+   */
   function costHtml(O) {
-    if (!hasMoney(O.detail)) return '';
-    var suppliers = cpOf('supplier');
-    return (
-      headHtml(TEXT.costTitle) +
-      '<div data-od-list="cost"></div>' +
-      addHtml(
-        '원가 넣기',
-        'cost',
-        fieldHtml('분류', '<select name="category">' + optionsHtml(COST) + '</select>') +
-          (suppliers.length
-            ? fieldHtml(
-                '공급처',
-                '<select name="supplier" data-fk="supplier"><option value="">직접 적기</option>' +
-                  cpOptionsHtml(suppliers, '') +
-                  '</select>'
-              )
-            : '') +
-          fieldHtml(
-            '거래처',
-            '<input type="text" name="vendor" maxlength="100" autocomplete="off" />',
-            ' data-od="vendor"'
-          ) +
-          fieldHtml('내용', '<input type="text" name="description" autocomplete="off" />') +
-          fieldHtml(
-            '공급가 (부가세 뺌, 원)',
-            '<input type="number" name="amount" min="0" step="1000" inputmode="numeric" autocomplete="off" />'
-          ) +
-          fieldHtml(
-            '부가세 (비우면 미기재)',
-            '<input type="number" name="vat" min="0" step="100" inputmode="numeric" autocomplete="off" />'
-          ) +
-          fieldHtml(
-            '증빙',
-            '<select name="evidence">' + optionsHtml(EVIDENCE, '', '고르지 않음') + '</select>'
-          ) +
-          fieldHtml('낸 날', '<input type="date" name="spent_on" />') +
-          fieldHtml('낼 날 (아직 안 냈으면)', '<input type="date" name="due_on" />'),
-        '추가'
-      )
-    );
+    if (!hasMoney(O.detail) || !costsOf(O.detail).length) return '';
+    return headHtml(TEXT.costTitle) + '<div data-od-list="cost"></div>';
   }
 
-  /** 재작업 · A/S — 줄은 모두 보고, 적기 · 지우기는 금액을 보는 사람만 */
+  /** 재작업 · A/S — 줄은 모두 보고, 지우기는 금액을 보는 사람만 */
   function reworksOf(d) {
     return Array.isArray(d && d.reworks) ? d.reworks.filter(idOf) : null;
   }
@@ -1217,39 +1203,17 @@
       '</ul>'
     );
   }
+  /** 재작업 · A/S — 적는 칸은 없앴다 (2026-12-08 대표님 「재작업, A/S 적기 … 는 빼라」). 이미 적힌 줄이 있을 때만 보인다 */
   function reworkHtml(O) {
-    var head = headHtml(TEXT.reworkTitle);
-    if (!reworksOf(O.detail)) return head + emptyHtml(TEXT.reworkMissing);
-    return (
-      head +
-      '<div data-od-list="rework"></div>' +
-      (hasMoney(O.detail)
-        ? addHtml(
-            '재작업 · A/S 적기',
-            'rework',
-            fieldHtml('종류', '<select name="kind">' + optionsHtml(REWORK_KIND) + '</select>') +
-              fieldHtml('원인', '<select name="cause">' + optionsHtml(REWORK_CAUSE) + '</select>') +
-              fieldHtml('날짜', '<input type="date" name="occurred_on" />') +
-              fieldHtml(
-                '다시 한 시간 (분)',
-                '<input type="number" name="minutes" min="0" step="10" inputmode="numeric" autocomplete="off" />'
-              ) +
-              fieldHtml(
-                '비용 (부재 · 외주, 원)',
-                '<input type="number" name="cost" min="0" step="1000" inputmode="numeric" autocomplete="off" />'
-              ) +
-              fieldHtml(
-                '다시 만든 부재',
-                '<input type="text" name="parts" placeholder="예: 상부장 도어 2장" autocomplete="off" />'
-              ) +
-              fieldHtml('메모', '<input type="text" name="memo" autocomplete="off" />'),
-            '기록'
-          )
-        : '')
-    );
+    var list = reworksOf(O.detail);
+    if (!list || !list.length) return '';
+    return headHtml(TEXT.reworkTitle) + '<div data-od-list="rework"></div>';
   }
 
-  /** 설치 · A/S 완료 보고 — 남길 수 있는 사람(can_report)에게만 넣는 칸 */
+  /**
+   * 설치 · A/S 완료 보고 — 줄만 보인다. 남기는 칸은 없앴다 (2026-12-08 대표님 「완료보고 남기기는 빼라」) —
+   * 설치 완료 보고는 프로젝트 한 건 화면의 「설치」 칸에서, A/S 완료 보고는 A/S 화면의 「보고하고 끝내기」에서 남긴다
+   */
   function reportListHtml(O) {
     var R = O.reports || {};
     var items = Array.isArray(R.items)
@@ -1306,28 +1270,6 @@
     return (
       head +
       '<div data-od-list="report"></div>' +
-      (R.can_report
-        ? addHtml(
-            '완료 보고 남기기',
-            'report',
-            '<p class="mk-note">' +
-              esc(TEXT.reportLead) +
-              '</p>' +
-              fieldHtml('종류', '<select name="kind">' + optionsHtml(REPORT_KIND) + '</select>') +
-              fieldHtml(
-                '메모',
-                '<input type="text" name="note" maxlength="' +
-                  NOTE_MAX +
-                  '" placeholder="없어도 됩니다" autocomplete="off" />'
-              ) +
-              fieldHtml(
-                '사진 (' + PHOTOS_MAX + '장까지)',
-                '<input type="file" name="photos" accept="image/jpeg,image/png" multiple />'
-              ) +
-              '<p class="mk-note" role="status" data-od="report-msg" hidden></p>',
-            '보고'
-          )
-        : '') +
       link
     );
   }
@@ -1958,8 +1900,11 @@
         if (!r.ok) return fail(errText(r));
         // 계약금이 들어와 생산이 시작됐다 (응답 production_started) — 「생산 시작」 뒤처럼 프로젝트 목록 · 왼쪽 수를 다시 읽는다
         var started = a === 'pay' && !!(r.body && r.body.data && r.body.data.production_started === true);
-        await reload(O, started ? TEXT.payStarted : a === 'pay' ? TEXT.payPaid : TEXT.payUnpaid);
-        if (started) pipelineChanged();
+        // 설치 완료 보고 + 잔금이 끝나 서버가 완료로 옮겼다 (응답 order_status — 워커 order-auto.js)
+        var moved = a === 'pay' && !!(r.body && r.body.data && str(r.body.data.order_status));
+        var finished = moved && r.body.data.order_status === 'completed';
+        await reload(O, finished ? TEXT.payDone : started ? TEXT.payStarted : a === 'pay' ? TEXT.payPaid : TEXT.payUnpaid);
+        if (started || moved) pipelineChanged();
       }, btn);
     } else if (a === 'cost-paid') {
       act(O, async function () {
@@ -1990,22 +1935,16 @@
       paintOne(O, 'status');
       var sel = part('status') && part('status').querySelector('[data-fk="to"]');
       if (sel) sel.focus();
-    } else if (fk === 'tier' || fk === 'supplier') {
-      // 구분이 거래처일 때만 거래처 고르기 · 공급처를 고르면 거래처 적는 칸은 감춘다
-      var box = t.form
-        ? t.form.querySelector('[data-od="' + (fk === 'tier' ? 'partner' : 'vendor') + '"]')
-        : null;
-      if (box) box.hidden = fk === 'tier' ? t.value !== 'partner' : !!t.value;
+    } else if (fk === 'tier') {
+      // 구분이 거래처일 때만 거래처 고르기
+      var box = t.form ? t.form.querySelector('[data-od="partner"]') : null;
+      if (box) box.hidden = t.value !== 'partner';
     }
   }
   /** 칸에 적은 글 (없는 칸은 빈 글) */
   function val(form, name) {
     var el = form.elements[name];
     return el ? String(el.value || '').trim() : '';
-  }
-  function numOrNull(form, name) {
-    var v = val(form, name);
-    return v === '' ? null : Number(v);
   }
   function submitInfo(O, form) {
     var patch = {};
@@ -2021,100 +1960,41 @@
       await reload(O, TEXT.infoSaved);
     });
   }
-  function submitCost(O, form) {
-    var amount = numOrNull(form, 'amount');
-    if (amount === null || !(amount >= 0)) return fail(TEXT.costAmount);
-    var vat = numOrNull(form, 'vat');
-    if (vat !== null && !(vat >= 0)) return fail(TEXT.costVat);
-    var supplier = val(form, 'supplier');
-    var body = {
-      category: val(form, 'category'),
-      description: val(form, 'description'),
-      // 공급처를 고르면 서버가 이름을 그 공급처로 맞춘다
-      vendor_name: supplier ? '' : val(form, 'vendor'),
-      counterparty_id: supplier || null,
-      due_on: val(form, 'due_on') || null,
-      amount: amount,
-      vat_amount: vat,
-      evidence_type: val(form, 'evidence') || null,
-      spent_on: val(form, 'spent_on') || null,
-    };
-    act(O, async function () {
-      var r = await call('POST', sub(O, 'costs'), body);
-      if (J.open !== O) return;
-      if (!r.ok) return fail(errText(r));
-      form.reset();
-      var box = form.querySelector('[data-od="vendor"]');
-      if (box) box.hidden = false;
-      await reload(O, TEXT.costAdded, true);
-    });
-  }
-  function submitRework(O, form) {
-    var body = {
-      kind: val(form, 'kind'),
-      cause: val(form, 'cause'),
-      occurred_on: val(form, 'occurred_on') || null,
-      minutes: numOrNull(form, 'minutes'),
-      cost: numOrNull(form, 'cost'),
-      parts: val(form, 'parts'),
-      memo: val(form, 'memo'),
-    };
-    act(O, async function () {
-      var r = await call('POST', sub(O, 'reworks'), body);
-      if (J.open !== O) return;
-      if (!r.ok) return fail(errText(r));
-      form.reset();
-      await reload(O, TEXT.reworkAdded, true);
-    });
-  }
   /** 완료 보고 — 사진을 한 장씩 줄여 올린 다음 보고를 남긴다 */
-  function submitReport(O, form) {
-    var input = form.elements.photos;
-    var files = input && input.files ? Array.prototype.slice.call(input.files) : [];
-    if (files.length > PHOTOS_MAX) return fail(TEXT.reportMany);
-    if (!files.length) return fail(TEXT.reportNoPhoto);
-    var kind = val(form, 'kind');
-    var memo = val(form, 'note');
-    var msg = form.querySelector('[data-od="report-msg"]');
-    var btn = form.querySelector('button[type="submit"]');
-    var tell = function (text) {
-      if (!msg) return;
-      msg.textContent = text;
-      msg.hidden = !text;
-    };
-    act(O, async function () {
-      if (btn) btn.disabled = true;
-      try {
-        var paths = [];
-        for (var i = 0; i < files.length; i++) {
-          tell(TEXT.reportUploading + ' (' + (i + 1) + '/' + files.length + ')');
-          var blob = await shrinkPhoto(files[i]);
-          var up = await send('POST', sub(O, 'reports') + '/photo', {
-            type: blob.type || 'image/jpeg',
-            body: blob,
-          });
-          if (J.open !== O) return;
-          var path = up.ok && up.body.data ? str(up.body.data.photo_path) : '';
-          if (!path)
-            return fail(str(up.body.message) || TEXT.reportPhotoFail + ' (' + up.status + ')');
-          paths.push(path);
-        }
-        tell(TEXT.reportSending);
-        var r = await call('POST', sub(O, 'reports'), {
-          kind: kind,
-          note: memo || null,
-          photo_paths: paths,
-        });
-        if (J.open !== O) return;
-        if (!r.ok) return fail(errText(r));
-        form.reset();
-        await reload(O, (REPORT_KIND[kind] || '완료') + ' 보고를 남겼습니다.', true);
-        pipelineChanged();
-      } finally {
-        tell('');
-        if (btn) btn.disabled = false;
-      }
-    });
+  /**
+   * 설치 완료 보고 보내기 — 프로젝트 한 건 화면의 「설치」 칸이 쓴다 (segan/project-sheet.js).
+   * o = { note, files } · tell(글) = 진행 글. → { ok, error?, order_status? }
+   *   order_status — 서버가 그 자리에서 수주를 옮겼다 ('completed' 잔금까지 끝나 완료 · 'delivered' 설치 중)
+   */
+  async function sendReport(orderId, o, tell) {
+    var files = Array.prototype.slice.call((o && o.files) || []);
+    var say2 = typeof tell === 'function' ? tell : function () {};
+    if (files.length > PHOTOS_MAX) return { ok: false, error: TEXT.reportMany };
+    if (!files.length) return { ok: false, error: TEXT.reportNoPhoto };
+    var base = '/orders/' + encodeURIComponent(orderId) + '/reports';
+    var paths = [];
+    for (var i = 0; i < files.length; i++) {
+      say2(TEXT.reportUploading + ' (' + (i + 1) + '/' + files.length + ')');
+      var blob = await shrinkPhoto(files[i]);
+      var up = await send('POST', base + '/photo', { type: blob.type || 'image/jpeg', body: blob });
+      var path = up.ok && up.body.data ? str(up.body.data.photo_path) : '';
+      if (!path) return { ok: false, error: str(up.body.message) || TEXT.reportPhotoFail + ' (' + up.status + ')' };
+      paths.push(path);
+    }
+    say2(TEXT.reportSending);
+    var memo = str(o && o.note).trim();
+    var r = await call('POST', base, { kind: 'install_done', note: memo || null, photo_paths: paths });
+    say2('');
+    if (!r.ok) return { ok: false, error: errText(r) };
+    if (await refresh()) render();
+    pipelineChanged();
+    return { ok: true, order_status: str(r.body.data && r.body.data.order_status) };
+  }
+  /** 그 수주에 완료 보고를 남길 수 있나 (GET /orders/:id/reports 의 can_report) — 못 읽으면 false */
+  async function canReport(orderId) {
+    if (!J.base || !orderId) return false;
+    var r = await call('GET', '/orders/' + encodeURIComponent(orderId) + '/reports');
+    return !!(r.ok && r.body.data && r.body.data.ready !== false && r.body.data.can_report === true);
   }
   /** 설치일 정하기 — 그 수주 설계에 설치 일정 하나 (POST /designs/:id/schedules) → 설치 칸 · 목록을 다시 읽는다 */
   function submitInstall(O, form) {
@@ -2139,9 +2019,6 @@
     e.preventDefault();
     if (!O.detail) return;
     if (kind === 'info') submitInfo(O, form);
-    else if (kind === 'cost') submitCost(O, form);
-    else if (kind === 'rework') submitRework(O, form);
-    else if (kind === 'report') submitReport(O, form);
     else if (kind === 'install') submitInstall(O, form);
     else if (kind === 'move') {
       var m = movesOf(O).filter(function (x) {
@@ -2311,10 +2188,11 @@
     var r = await call('POST', '/documents/' + encodeURIComponent(documentId) + '/order', install || null);
     // 설계에 설치 일정이 없다 — 설치일부터 (서버 orders.js createOrderFromDocument, 2026-12-08)
     if (!r.ok && r.status === 409 && r.body && r.body.code === 'install_date_required') {
-      if (install) return { ok: false, error: errText(r) };
+      if (install && install.install_at) return { ok: false, error: errText(r) };
       // 제작 의뢰에 적은 설치일이 있으면 그 날을 미리 채운다 (서버 details.install_date)
       var d = r.body.details && r.body.details.install_date;
-      return askInstallThenCreate(documentId, typeof d === 'string' && DAY_RE.test(d) ? d : '');
+      // 「계약 만들기」 창에서 적은 계약 금액은 설치일 창을 지나서도 같이 보낸다
+      return askInstallThenCreate(documentId, typeof d === 'string' && DAY_RE.test(d) ? d : '', install || null);
     }
     if (!r.ok) return { ok: false, error: errText(r) };
     var d = r.body && r.body.data && typeof r.body.data === 'object' ? r.body.data : {};
@@ -2333,7 +2211,7 @@
    * 끝나면 createFromDocument 와 같은 결과, 그만두면 { ok: false, cancelled: true, error: '' }.
    * 창을 못 열면(셸 없음) 서버 글 그대로.
    */
-  function askInstallThenCreate(documentId, day) {
+  function askInstallThenCreate(documentId, day, extra) {
     var sheet = window.SeganShell && window.SeganShell.sheet;
     if (!sheet || typeof sheet.open !== 'function')
       return Promise.resolve({ ok: false, error: TEXT.orderInstallLead });
@@ -2398,10 +2276,9 @@
         var item = got.body.items[0];
         yes.disabled = true;
         no.disabled = true;
-        var r = await createFromDocument(
-          documentId,
-          item.notes ? { install_at: item.scheduled_at, install_notes: item.notes } : { install_at: item.scheduled_at }
-        );
+        var body = item.notes ? { install_at: item.scheduled_at, install_notes: item.notes } : { install_at: item.scheduled_at };
+        if (extra && extra.contract_amount !== undefined) body.contract_amount = extra.contract_amount;
+        var r = await createFromDocument(documentId, body);
         if (!r.ok) {
           err.textContent = r.error || TEXT.generic;
           err.hidden = false;
@@ -2437,5 +2314,10 @@
     open: open,
     installBodyOf: installBodyOf,
     createFromDocument: createFromDocument,
+    // 설치 완료 보고 — 프로젝트 한 건 화면의 「설치」 칸이 쓴다 (2026-12-08)
+    sendReport: sendReport,
+    canReport: canReport,
+    REPORT_NOTE_MAX: NOTE_MAX,
+    REPORT_PHOTOS_MAX: PHOTOS_MAX,
   };
 })();
