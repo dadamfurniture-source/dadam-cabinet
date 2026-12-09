@@ -53,6 +53,7 @@
  *   POST /company/projects/:id/stages/:key/photos · DELETE /company/projects/:id/photos/:fileId — 단계 칸에 사진 올리기 · 지우기 (src/company-project-files.js, DB 0083)
  *   POST /company/projects/:id/renders — 내 연출컷의 완성 컷 · 방 사진을 상담 단계 사진으로 잇기 (src/project-renders.js)
  *   PATCH /company/projects/:id/status — 보류 · 그만둠 · 다시 진행. 계약금을 받은 프로젝트는 보류 · 그만둠 불가 (src/company-project-status.js, DB 0078)
+ *   PATCH /company/projects/:id/color — 프로젝트 색 0 ~ 11 바꾸기, 대표 · 실장 (src/project-color.js, DB 0103)
  *   PUT · PATCH /company/projects/:id/visit — 실측 일정 잡기 · 고치기 / 완료 처리 · 취소. 대표 · 실장 · 담당자 (src/company-project-visits.js, DB 0079)
  *   GET /company/customers · PATCH /company/customers/:id — 업체 고객 목록 · 이름 · 전화 고치기 (src/company-customers.js)
  *   GET /company/summary — 업체 숫자(견적 흐름 · 리드타임), 대표 · 실장, 읽기만 (src/company-summary.js)
@@ -321,6 +322,7 @@ import { listCompanyQuotes } from './company-quotes.js';
 import { getCompanyInbox, markInboxSeen } from './company-inbox.js';
 import { getCompanyProject } from './company-project.js';
 import { setProjectStatus } from './company-project-status.js';
+import { setProjectColor } from './project-color.js';
 import { listTrash, trashProject, restoreProject, restoreDesign, runTrashPurge } from './company-trash.js';
 import { changeProjectVisit, setProjectVisit, runMeasureReminder, isMeasureRemindTime } from './company-project-visits.js';
 import { getProjectMeasure, putProjectMeasure } from './company-project-measure.js';
@@ -2073,6 +2075,7 @@ const router = createRouter([
   { method: 'POST', path: '/company/projects/:id/renders',        auth: 'jwt', handler: workRoute((env, a) => attachProjectRenders(env, a)) },
   // 프로젝트 상태 — 보류 · 그만둠 · 다시 진행 (src/company-project-status.js, DB 0078)
   { method: 'PATCH', path: '/company/projects/:id/status',        auth: 'jwt', handler: workRoute((env, a) => setProjectStatus(env, a)) },
+  { method: 'PATCH', path: '/company/projects/:id/color',         auth: 'jwt', handler: workRoute((env, a) => setProjectColor(env, a)) },
   // 휴지통 — 지우면 30일 보관 뒤 지움 (src/company-trash.js, DB 0096)
   { method: 'POST', path: '/company/projects/:id/trash',          auth: 'jwt', handler: workRoute((env, a) => trashProject(env, a)) },
   { method: 'GET',  path: '/company/trash',                       auth: 'jwt', handler: workRoute((env, a) => listTrash(env, a)) },

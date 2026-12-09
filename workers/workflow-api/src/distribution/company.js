@@ -45,6 +45,7 @@ import {
   upsertOne,
 } from '../supabase.js';
 import { ASSIGNMENT_TTL_HOURS } from './rules.js';
+import { withColor } from '../project-color.js';
 import { companyMetrics } from './score.js';
 import { loadStats, SETTINGS_COLUMNS } from './data.js';
 import { emptySettings, parseServiceSettings } from './catalog.js';
@@ -328,12 +329,16 @@ export async function acceptCompanyConsult(env, { user, consultationId, nowMs = 
   };
   let projectId = copy.project_id;
   if (!projectId) {
-    const row = await insertOne(env, 'projects', {
-      company_id: companyId,
-      customer_id: customer.id,
-      title: copy.title,
-      status: 'active',
-    }).catch(async (err) => {
+    const row = await insertOne(
+      env,
+      'projects',
+      await withColor(env, companyId, {
+        company_id: companyId,
+        customer_id: customer.id,
+        title: copy.title,
+        status: 'active',
+      })
+    ).catch(async (err) => {
       await undo();
       throw err;
     });
