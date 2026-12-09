@@ -2063,6 +2063,36 @@ describe('설치 칸 — 설치 완료 보고 남기기', () => {
     }
   });
 
+  // 2026-12-10 결정 r11 — 완료된 수주인데 설치 완료 보고가 없으면 다음 할 일 「완료 보고」가 뜬다. 그 수주에도 양식을 낸다
+  test('완료된 수주 — 다음 할 일이 그 수주의 「완료 보고」면 양식이 나오고(완료 안내 글) 그 수주로 보낸다, 아니면 없다', async () => {
+    Element.prototype.scrollIntoView = jest.fn();
+    const doneData = (next) => {
+      const data = { ...DATA(), stages: STAGES() };
+      data.orders = data.orders.map((x) => (x.id === O2 ? { ...x, status: 'completed', completed_at: '2026-11-20T00:00:00Z' } : x));
+      data.project = { ...data.project, next };
+      return { project: () => ({ ok: true, status: 200, data }) };
+    };
+    const reportNext = { key: 'report', label: '완료 보고', go: 'order:' + O2, wait: false, since: '2026-11-20T00:00:00Z', allowed: true };
+    const { sendReport, canReport } = await setup({ load: doneData(reportNext), open: { stage: 'install', focus: 'report', order: O2 } });
+    await flush();
+    expect(canReport).toHaveBeenCalledWith(O2);
+    expect([text(box().querySelector('summary')), box().open]).toEqual(['설치 완료 보고 남기기', true]);
+    expect(text(form().querySelector('.mk-note'))).toBe('이미 완료된 수주입니다. 설치 사진과 함께 보고를 남기면 고객에게 알림이 갑니다.');
+    const files = [new File(['x'], 'a.jpg', { type: 'image/jpeg' })];
+    Object.defineProperty(form().elements.photos, 'files', { value: files, configurable: true });
+    await send();
+    expect(sendReport).toHaveBeenCalledWith(O2, { note: '', files }, expect.any(Function));
+    expect(text(node().querySelector('[data-ps="note"]'))).toBe('설치 완료 보고를 남겼습니다.');
+    // 다음 할 일이 다른 것(잔금)이거나 다른 수주의 「완료 보고」면 이 완료된 수주에는 양식이 없다 — 이미 보고가 있다
+    for (const next of [{ ...reportNext, key: 'balance', label: '잔금 입금 적기' }, { ...reportNext, go: 'order:' + O1 }]) {
+      const r = await setup({ load: doneData(next), open: { stage: 'install' } });
+      await flush();
+      expect(box()).toBeNull();
+      expect(r.canReport).not.toHaveBeenCalled();
+    }
+    delete Element.prototype.scrollIntoView;
+  });
+
   // 2026-12-09 점검 — 품목이 여럿인 프로젝트에서 「설치 완료 보고」가 다른 품목 수주(가장 최근 수주)로 들어갔다.
   //   줄에서 누른 수주에 남기고, 남길 수 있는 수주가 둘 이상이면 저절로 고르지 않는다 (품목 이름으로 고르게 한다)
   describe('품목이 여럿 — 누른 줄의 수주에 남긴다 · 둘 이상이면 고르게 한다', () => {

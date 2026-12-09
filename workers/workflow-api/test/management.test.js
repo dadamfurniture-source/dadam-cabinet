@@ -229,6 +229,22 @@ test('AI 플랫폼: 연출컷을 못 읽었으면 null — 0 으로 지어내지
   assert.equal(p.consultedPeople, null);
 });
 
+test('상담 수 = 들어온 신청 전체 (결정 r4) — 원본 줄(본사 줄 · 직접 적은 상담)을 받으면 그 달 건수, 신청자도 같은 줄에서 (전환율은 확인서로만)', () => {
+  // 원본 줄만 — 본사(platform) 줄의 고객 신청(회원 id) · 업체가 직접 적은 상담(회원 id 없음)
+  const all = [
+    { created_at: '2026-10-02T01:00:00Z', user_id: 'u1' },
+    { created_at: '2026-10-03T01:00:00Z', user_id: null },
+    { created_at: '2026-10-20T01:00:00Z', user_id: 'u9' },
+    { created_at: '2026-09-30T14:59:00Z', user_id: null }, // 한국 날짜로 9월 30일 — 9월
+  ];
+  const s = buildManagementSummary({ orders: [], snapshotsById: new Map(), documents: DOCS, consultations: all, generations: GENS, designs: GEN_DESIGNS, settings: SETTINGS, month: '2026-10' });
+  assert.deepEqual([s.tree.leads.value, s.tree.leads.prev, s.funnel.leads], [3, 1, 3]);
+  // 전환율 = 승인 ÷ 발행 — 상담 수가 커져도 그대로
+  const before = buildManagementSummary({ orders: [], snapshotsById: new Map(), documents: DOCS, consultations: [], settings: SETTINGS, month: '2026-10' });
+  assert.equal(s.tree.conversion.value, before.tree.conversion.value);
+  assert.equal(s.platform.value.consultedPeople, platformOf({ generations: GENS, designs: GEN_DESIGNS, documents: DOCS, orders: [], consultations: all }, '2026-10').consultedPeople);
+});
+
 test('AI 플랫폼: 상담 신청한 사람 — 다담 본사(platform) 줄의 신청자도 같이 본다 (공장 줄 사본에는 회원 id 가 없다, DB 0017)', () => {
   const base = { generations: GENS, designs: GEN_DESIGNS, documents: DOCS, orders: DESIGN_ORDERS };
   // 공장 줄: 배정 사본 · 직접 넣은 상담뿐 (회원 id 없음) → 공장 줄만 보면 0명

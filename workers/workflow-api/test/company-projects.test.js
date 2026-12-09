@@ -755,6 +755,57 @@ test('품목 줄 — 싱크대는 생산 중 · 붙박이장은 아직 설계: �
   assert.deepEqual(itemBrief(q)[1], ['붙박이장 안방', 'done', 'report', `order:${O_WARD}`]);
 });
 
+test('품목 줄 — 계약금은 프로젝트 기준: 다른 품목이 계약금을 받았으면 이 품목 줄에 「계약금 입금 적기」가 뜨지 않는다 (2026-12-10 결정 r2)', async () => {
+  const fake = fakeOf();
+  const D_SINK = rid(191);
+  const D_WARD = rid(192);
+  const O_SINK = rid(193);
+  const O_WARD = rid(194);
+  fake.db.planner_drafts.push(
+    draftRow(FACTORY, 'd-sink', { item: 'sink', name: '예시 주방 · 싱크대', created_by: FACTORY_OWNER, created_at: at(10), updated_at: at(12), summary: { projectId: PRJ_F1 } }),
+    draftRow(FACTORY, 'd-ward', { item: 'wardrobe', name: '예시 주방 · 붙박이장 안방', created_by: FACTORY_OWNER, created_at: at(15), updated_at: at(16), summary: { projectId: PRJ_F1 } })
+  );
+  fake.db.designs.push(
+    { id: D_SINK, company_id: FACTORY, user_id: FACTORY_OWNER, project_id: PRJ_F1, name: '예시 주방 · 싱크대', source: 'planner-lite', source_ref: 'd-sink', created_at: at(12) },
+    { id: D_WARD, company_id: FACTORY, user_id: FACTORY_OWNER, project_id: PRJ_F1, name: '예시 주방 · 붙박이장 안방', source: 'planner-lite', source_ref: 'd-ward', created_at: at(17) }
+  );
+  fake.db.design_documents.push(
+    quoteDoc(rid(195), D_SINK, { created_at: at(13), decision: 'approved', decided_at: at(14) }),
+    quoteDoc(rid(196), D_WARD, { created_at: at(18), decision: 'approved', decided_at: at(19) })
+  );
+  fake.db.orders.push(
+    { id: O_SINK, company_id: FACTORY, project_id: PRJ_F1, design_id: D_SINK, document_id: rid(195), order_no: 'SO-1', status: 'confirmed', ordered_at: at(14), created_at: at(14) },
+    { id: O_WARD, company_id: FACTORY, project_id: PRJ_F1, design_id: D_WARD, document_id: rid(196), order_no: 'SO-2', status: 'confirmed', ordered_at: at(20), created_at: at(20) }
+  );
+  // 계약금 줄이 둘 다 아직 — 두 품목 모두 「계약금 입금 적기」
+  fake.db.order_payments.push(
+    { id: rid(197), order_id: O_SINK, stage: 'deposit', paid_on: null },
+    { id: rid(198), order_id: O_WARD, stage: 'deposit', paid_on: null }
+  );
+  let q = await rowOf(fake, FACTORY_OWNER, PRJ_F1);
+  assert.deepEqual(itemBrief(q), [
+    ['싱크대', 'contract', 'deposit', `order:${O_SINK}`],
+    ['붙박이장 안방', 'contract', 'deposit', `order:${O_WARD}`],
+  ]);
+  // 싱크대에만 계약금이 들어왔다 — 프로젝트 기준이라 붙박이장 줄도 「생산 시작」 (예전에는 붙박이장 줄에 「계약금 입금 적기」가 남았다)
+  fake.db.order_payments.find((p) => p.order_id === O_SINK).paid_on = '2026-10-11';
+  q = await rowOf(fake, FACTORY_OWNER, PRJ_F1);
+  assert.deepEqual(itemBrief(q), [
+    ['싱크대', 'contract', 'produce', `order:${O_SINK}`],
+    ['붙박이장 안방', 'contract', 'produce', `order:${O_WARD}`],
+  ]);
+  assert.equal(q.next.key, 'produce');
+  assert.equal(q.deposit_paid, true);
+  // 싱크대가 생산 중으로 넘어가도 (계약금 줄은 접수 수주만 묻는 첫 물음에서 빠진다) 붙박이장은 그대로 「생산 시작」
+  fake.db.orders.find((o) => o.id === O_SINK).status = 'in_production';
+  q = await rowOf(fake, FACTORY_OWNER, PRJ_F1);
+  assert.deepEqual(itemBrief(q)[1], ['붙박이장 안방', 'contract', 'produce', `order:${O_WARD}`]);
+  // 계약금을 받은 수주가 취소되면 프로젝트 기준에서도 빠진다 — 붙박이장은 다시 「계약금 입금 적기」
+  fake.db.orders.find((o) => o.id === O_SINK).status = 'cancelled';
+  q = await rowOf(fake, FACTORY_OWNER, PRJ_F1);
+  assert.deepEqual(itemBrief(q)[1], ['붙박이장 안방', 'contract', 'deposit', `order:${O_WARD}`]);
+});
+
 test('품목 줄 — 같은 품목이 둘이면 이름으로 가르고(없으면 번호), 대표 승인이 걸린 품목이 있으면 그것부터', async () => {
   const fake = fakeOf();
   fake.db.planner_drafts.push(

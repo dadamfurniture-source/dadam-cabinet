@@ -21,7 +21,8 @@
  *     → { id, visit }
  *     그 접수의 방문 일정(design_schedules, type as_visit) 한 줄을 만들거나 고친다 → 업무 달력의 「A/S 방문」과 같은 줄.
  *     우리가 받아 처리하는 접수(from_manager)도 잡는다 — 일정은 우리 쪽 프로젝트의 설계에 건다 (일정은 설계의 업체 것이라
- *     우리 달력 · 작업자 배정에 뜬다). 우리 쪽 프로젝트에 설계가 없으면 409 no_design
+ *     우리 달력 · 작업자 배정에 뜬다). 우리 쪽 프로젝트에 설계가 없으면 409 no_design.
+ *     팩토리에 넘긴 접수(handled_by factory)는 받은 팩토리만 넣는다 — 수주한 업체는 403 factory_handles (2026-12-10 결정 r5)
  *   설치 줄 · A/S 방문에는 그 일정에 배정된 작업자 workers [{ name, status, label }] 를 싣는다 (2026-11-13 작업자 한 길 —
  *     배정은 GET|POST /company/schedules/:id/workers, src/work/schedule-link.js. 납품 줄은 늘 빈 배열)
  *
@@ -37,6 +38,7 @@
 
 import {
   ConflictError,
+  ForbiddenError,
   NotFoundError,
   ValidationError,
   insertOne,
@@ -502,6 +504,10 @@ export async function setAsVisit(env, { user, params, body, ctx }) {
   // 우리 수주에 들어온 접수이거나 우리가 받아 처리하는 접수 (A/S함과 같은 기준) — 아니면 없는 것으로
   const taken = handledByUs(row, company.id);
   if (!row || (row.company_id !== company.id && !taken)) throw new NotFoundError('접수를 찾을 수 없습니다');
+  // 팩토리에 넘긴 A/S 는 받은 팩토리만 방문일을 넣는다 — 수주한 업체는 보기만 (2026-12-10 대표님 결정 r5.
+  //   먼저 넣은 쪽 일정으로 걸려, 수주한 업체가 넣으면 팩토리 달력 · 작업자 배정에 뜨지 않았다). A/S함 받기 · 끝과 같은 403 factory_handles
+  if (row.handler_company_id && row.handler_company_id !== company.id)
+    throw new ForbiddenError('팩토리에 넘긴 A/S 는 받은 팩토리가 방문일을 넣습니다', 'factory_handles');
   if (row.state !== 'requested' && row.state !== 'received')
     throw conflict('끝났거나 거둔 접수에는 방문일을 잡을 수 없습니다', 'closed');
 

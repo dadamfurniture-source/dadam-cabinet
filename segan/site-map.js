@@ -13,7 +13,8 @@
                        설치 줄 { key, schedule_id, type, label, day, time, status, assignee_name, design { id, name } | null,
                                  project_id, project_title, order_no, address, address_detail, sido, gugun, lat, lng, needs_geo }
                        A/S 줄  { key, as_id, state, label, day, body, visit { schedule_id, day, time, assignee_name, status } | null,
-                                 design, project_id, project_title, order_no, address …, needs_geo }
+                                 design, project_id, project_title, order_no, address …, needs_geo, handled_by }
+                                 handled_by 'factory' = 팩토리에 넘긴 접수 — 방문일은 받은 팩토리만 넣는다 (보기만, 2026-12-10 결정 r5)
                        ready = false 면 DB 0058 을 아직 안 넣은 것 — 좌표 · 방문 일정 칸이 없다 (표는 그대로 쓴다)
                PUT   /company/sites/geo             { items: [{ design_id, address, lat, lng, sido?, gugun? }] }  (구성원 · 한 번에 20곳)
                PATCH /schedules/:id                 { scheduled_at?, assignee_name?, status? }                     (대표 · 실장)
@@ -181,6 +182,8 @@
     needTime: '시각을 골라 주세요.',
     teamLong: '이름은 ' + TEAM_MAX + '자까지 적을 수 있습니다.',
     visitSoon: '방문일 넣기는 준비 중입니다.',
+    // 팩토리에 넘긴 A/S — 받은 팩토리만 방문일을 넣는다 (2026-12-10 결정 r5, 워커 403 factory_handles)
+    visitByFactory: '팩토리에 넘긴 A/S 라 방문일은 받은 팩토리가 넣습니다.',
     unset: '미정',
     noName: '(이름 없음)',
     wkTitle: '작업자',
@@ -422,6 +425,8 @@
     it.day = isDay(raw.day) ? raw.day : '';
     it.body = str(raw.body);
     it.visit = visitOfRaw(raw.visit);
+    // 처리하는 곳 (워커 handled_by) — factory: 팩토리에 넘긴 접수 (방문일은 받은 팩토리가 넣는다 — 보기만)
+    it.handled_by = str(raw.handled_by);
     return it;
   }
   /** GET /company/sites 본문 → { manage, today, ready, truncated, range, items } | null (모양이 맞는 줄만) */
@@ -1338,6 +1343,11 @@
     var note = '';
     if (canEdit && !install && !v.data.ready) {
       note = '<p class="mk-note">' + esc(TEXT.visitSoon) + '</p>';
+      canEdit = false;
+    }
+    // 팩토리에 넘긴 A/S — 받은 팩토리만 방문일을 넣는다. 수주한 업체는 보기만 (2026-12-10 결정 r5)
+    if (!install && it.handled_by === 'factory') {
+      if (v.data.manage && it.state !== 'done') note = '<p class="mk-note" data-sm="by-factory">' + esc(TEXT.visitByFactory) + '</p>';
       canEdit = false;
     }
     // 작업자 — 배정은 인사를 쓰는 팩토리의 대표 · 실장, 그 밖의 사람은 배정된 사람이 있을 때 보기만

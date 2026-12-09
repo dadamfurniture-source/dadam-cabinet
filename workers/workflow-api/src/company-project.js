@@ -13,6 +13,8 @@
  *       orders   [{ id, order_no, status, ordered_at, delivered_at, completed_at, deposit, balance }]
  *                                                              수주(취소 포함), 새 것부터. deposit · balance = 'paid' | 'unpaid' | null
  *                                                              (계약금 줄 · 잔금 줄이 입금됐나 — 줄이 없으면 null, 금액은 싣지 않는다)
+ *                                                              계약금은 프로젝트 기준 — 취소 아닌 수주 가운데 하나라도 받았으면
+ *                                                              취소 아닌 수주 모두 'paid' (2026-12-10 결정 r2, order-events.js orderDepositPaid)
  *       requests [{ id, status, status_at }]                     영업 사원 업체가 낸 제작 의뢰 (거둔 것 뺌)
  *       as       [{ id, state, created_at, received_at, done_at }]  팩토리의 A/S 접수
  *       history  [{ kind, at, label, go, who? }]                 일어난 일 — 오래된 것부터 (처음 → 지금).
@@ -333,11 +335,12 @@ export async function getCompanyProject(env, { user, projectId, nowMs = Date.now
 
   // 보류 · 그만둠을 할 수 있나 — 취소 아닌 수주와 그 계약금으로 (서버가 거절하는 조건과 같은 함수)
   const liveOrders = orderList.filter((o) => o.status !== 'cancelled');
+  const projectPaid = liveOrders.some((o) => !!depositOf.get(o.id));
   const actions = holdReady
     ? statusActions(
         project,
         { role, user_id: user.id },
-        { live: liveOrders.length, deposit: liveOrders.some((o) => !!depositOf.get(o.id)) }
+        { live: liveOrders.length, deposit: projectPaid }
       )
     : { hold: false, cancel: false, resume: false, blocked: null };
   // 단계 띠 — 단계마다 들어간 때 · 나간 때 · 걸린 날. 때는 각 표의 시각 칸에서 뽑는다 (가장 이른 것)
@@ -395,12 +398,14 @@ export async function getCompanyProject(env, { user, projectId, nowMs = Date.now
     })),
     orders: orderList.map((o) => ({
       id: o.id,
+      // 계약금 — 프로젝트 기준 (취소 아닌 수주 가운데 하나라도 받았으면 받음). 취소된 수주는 그 수주의 줄 그대로
       order_no: o.order_no || null,
       status: o.status,
       ordered_at: o.ordered_at || null,
       delivered_at: o.delivered_at || null,
       completed_at: o.completed_at || null,
-      deposit: depositOf.has(o.id) ? (depositOf.get(o.id) ? 'paid' : 'unpaid') : null,
+      deposit:
+        o.status !== 'cancelled' && projectPaid ? 'paid' : depositOf.has(o.id) ? (depositOf.get(o.id) ? 'paid' : 'unpaid') : null,
       balance: balanceOf.has(o.id) ? (balanceOf.get(o.id).unpaid ? 'unpaid' : 'paid') : null,
     })),
     requests: (requests || []).map((r) => ({

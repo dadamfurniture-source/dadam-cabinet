@@ -163,6 +163,19 @@ test('대표 — 사진을 올리고 붙여 「설치 완료」 보고, 목록�
   });
 });
 
+test('완료된 수주에도 설치 완료 보고를 남긴다 — 남길 수 있다(can_report) · 보고가 남고 수주는 완료 그대로 (2026-12-10 결정 r11)', async () => {
+  const db = makeDb();
+  Object.assign(db.orders[0], { status: 'completed', completed_at: '2026-12-08T00:00:00Z' });
+  await withDb(db, async () => {
+    assert.equal((await listOrderReports(ENV, { user: u(OWNER), params: p })).can_report, true);
+    const { photo_path } = await addReportPhoto(ENV, { user: u(OWNER), params: p, request: photoRequest(png()) });
+    const r = await addOrderReport(ENV, { user: u(STAFF), params: p, body: { kind: 'install_done', photo_paths: [photo_path] } });
+    assert.deepEqual([r.kind, r.photo_count], ['install_done', 1]);
+    assert.deepEqual(db.order_reports.map((x) => [x.order_id, x.kind]), [[O1, 'install_done']]);
+    assert.equal(db.orders[0].status, 'completed');
+  });
+});
+
 test('누가 — 담당자인 직원은 된다, 담당자가 아닌 직원은 403 not_reporter, 남의 팩토리는 수주부터 못 본다', async () => {
   const db = makeDb();
   await withDb(db, async () => {

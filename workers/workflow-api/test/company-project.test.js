@@ -613,3 +613,29 @@ test('옆 길을 가리지 않는다 — /company/projects/:id/assignee-candidat
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.equal('history' in r.json.data, false);
 });
+
+test('수주 목록의 계약금 — 프로젝트 기준: 같은 프로젝트의 취소 아닌 수주가 계약금을 받았으면 다른 품목 수주도 「받음」 (2026-12-10 결정 r2)', async () => {
+  const fake = fakeOf();
+  const O_NEXT = rid(58);
+  fake.db.orders.push({
+    id: O_NEXT,
+    company_id: A,
+    project_id: P1,
+    document_id: null,
+    order_no: 'A-003',
+    status: 'confirmed',
+    ordered_at: at(9),
+    delivered_at: null,
+    completed_at: null,
+    contract_amount: 1200000,
+  });
+  fake.db.order_payments.push({ id: rid(57), order_id: O_NEXT, stage: 'deposit', amount: 600000, paid_on: null });
+  let d = await dataOf(fake, P1, OWNER_A);
+  const depositOf = (data) => Object.fromEntries(data.orders.map((o) => [o.id, o.deposit]));
+  // O_LIVE 가 계약금을 받았다 — 새 품목 수주도 받음, 취소된 수주는 그 수주의 줄 그대로
+  assert.deepEqual(depositOf(d), { [O_LIVE]: 'paid', [O_NEXT]: 'paid', [O_DEAD]: 'unpaid' });
+  // 받은 줄이 없어지면 다시 수주마다
+  fake.db.order_payments = fake.db.order_payments.filter((p) => !(p.order_id === O_LIVE && p.stage === 'deposit'));
+  d = await dataOf(fake, P1, OWNER_A);
+  assert.deepEqual(depositOf(d), { [O_LIVE]: null, [O_NEXT]: 'unpaid', [O_DEAD]: 'unpaid' });
+});

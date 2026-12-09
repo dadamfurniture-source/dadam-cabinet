@@ -34,6 +34,7 @@
                POST  /orders/:id/payments         { stage, amount, due_on }
                PATCH /orders/:id/payments/:pid    { paid_on: 'YYYY-MM-DD' | null } · { due_on } 아직 안 받은 줄의 받기로 한 날 바꾸기
                                                     → { payment, received, production_started? } — 계약금이 처음 들어와 서버가 생산을 시작했으면 true (2026-12-08)
+                                                    production_started_others? — 같은 프로젝트의 다른 품목 수주도 같이 생산을 시작했으면 그 수 (2026-12-10 결정 r2)
                                                     (2026-12-08 대표님 — 저절로 만든 잔금 줄은 설치일이 기본, 따로 고칠 수 있게)
                DELETE /orders/:id/payments/:pid
                GET   /company/schedules?from&to   items 중 source 'payment' = 아직 안 받은 수금 일정 (대표 · 실장만 실린다)
@@ -201,6 +202,9 @@
     payUnpaid: '받음을 되돌렸습니다.',
     // 계약금이 들어와 서버가 생산을 시작했다 (workflow-api deposit-produce.js — 2026-12-08 대표님 「고객 확인하고 계약금 받았으면 생산단계로」)
     payStarted: '계약금을 적었습니다 — 생산을 시작했습니다.',
+    // 계약금은 프로젝트 기준 (2026-12-10 결정 r2) — 같은 프로젝트의 다른 품목 수주도 같이 생산으로 넘어갔다
+    payStartedWith: '계약금을 적었습니다 — 같은 프로젝트의 품목 {n}개와 함께 생산을 시작했습니다.',
+    payStartedOthers: '계약금을 적었습니다 — 같은 프로젝트의 다른 품목 {n}개가 생산을 시작했습니다.',
     payDueEdit: '날짜 바꾸기',
     payDueSaved: '받기로 한 날을 바꿨습니다.',
     saving: '적는 중',
@@ -1901,11 +1905,14 @@
         if (!r.ok) return fail(errText(r));
         // 계약금이 들어와 생산이 시작됐다 (응답 production_started) — 「생산 시작」 뒤처럼 프로젝트 목록 · 왼쪽 수를 다시 읽는다
         var started = a === 'pay' && !!(r.body && r.body.data && r.body.data.production_started === true);
+        // 같은 프로젝트의 다른 품목 수주도 같이 넘어갔다 (프로젝트 기준 — 2026-12-10 결정 r2)
+        var others = a === 'pay' && r.body && r.body.data ? Number(r.body.data.production_started_others) || 0 : 0;
         // 설치 완료 보고 + 잔금이 끝나 서버가 완료로 옮겼다 (응답 order_status — 워커 order-auto.js)
         var moved = a === 'pay' && !!(r.body && r.body.data && str(r.body.data.order_status));
         var finished = moved && r.body.data.order_status === 'completed';
-        await reload(O, finished ? TEXT.payDone : started ? TEXT.payStarted : a === 'pay' ? TEXT.payPaid : TEXT.payUnpaid);
-        if (started || moved) pipelineChanged();
+        var paidText = others > 0 ? (started ? TEXT.payStartedWith : TEXT.payStartedOthers).replace('{n}', String(others)) : started ? TEXT.payStarted : TEXT.payPaid;
+        await reload(O, finished ? TEXT.payDone : a === 'pay' ? paidText : TEXT.payUnpaid);
+        if (started || others > 0 || moved) pipelineChanged();
       }, btn);
     } else if (a === 'cost-paid') {
       act(O, async function () {
