@@ -7008,6 +7008,242 @@ a.ch-row:focus-visible .ch-label {
   color: var(--v5-ink);
 }
 
+/* ── 실측 사진 위 선 (segan/measure-marks.js, 2026-12-08) ─────────────────
+   사진 위에 선을 긋고 선마다 종류 · 치수. 그룹(벽 A · B …)마다 달력 색 네 가지를 돌려 쓴다 —
+   색만으로 알리지 않는다: 선마다 번호, 줄마다 「벽 A · 종류」 글. 움직임 없음 (긋는 선은 손가락을 1:1 로 따라간다) */
+.mm [data-gc='0'],
+.mm-fig [data-gc='0'] {
+  --mm-g: var(--cal-sales);
+}
+
+.mm [data-gc='1'],
+.mm-fig [data-gc='1'] {
+  --mm-g: var(--cal-make);
+}
+
+.mm [data-gc='2'],
+.mm-fig [data-gc='2'] {
+  --mm-g: var(--cal-install);
+}
+
+.mm [data-gc='3'],
+.mm-fig [data-gc='3'] {
+  --mm-g: var(--cal-design);
+}
+
+.mm-photos {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0 0 4px;
+  overflow-x: auto;
+  list-style: none;
+}
+
+.mm-photos button {
+  position: relative;
+  display: block;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  background: var(--v5-well);
+  border: 1px solid var(--v5-line);
+  cursor: pointer;
+}
+
+.mm-photos button[aria-pressed='true'] {
+  border: 2px solid var(--v5-ink);
+}
+
+.mm-photos img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.mm-n {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  min-width: 18px;
+  padding: 0 4px;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  color: var(--v5-paper);
+  background: var(--v5-ink);
+}
+
+.mm-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0;
+}
+
+.mm-chip {
+  min-height: 44px;
+  padding: 4px 14px;
+}
+
+.mm-chip[data-gc] {
+  border-left: 5px solid var(--mm-g);
+}
+
+.mm-chip[aria-pressed='true'] {
+  color: var(--v5-ink);
+  border-color: var(--v5-ink);
+  border-left-color: var(--mm-g, var(--v5-ink));
+}
+
+.mm-shot {
+  position: relative;
+  margin: 0;
+  overflow: hidden;
+  background: var(--v5-well);
+  border: 1px solid var(--v5-line);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* 긋는 칸 — 이 위의 끌기는 선이다 (화면이 따라 밀리지 않게) */
+.mm-shot.is-live {
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.mm-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  pointer-events: none;
+}
+
+.mm-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.mm-svg line {
+  stroke: var(--mm-g, var(--v5-ink));
+  stroke-width: 3px;
+  stroke-linecap: square;
+  vector-effect: non-scaling-stroke;
+}
+
+.mm-svg .mm-tmp {
+  stroke-dasharray: 6 5;
+}
+
+.mm-pin {
+  position: absolute;
+  min-width: 20px;
+  padding: 0 4px;
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
+  color: #fff;
+  background: var(--mm-g, var(--v5-ink));
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.mm-lines {
+  margin: 8px 0 0;
+}
+
+.mm-ln {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) 96px 44px;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 0 4px 8px;
+  border-left: 5px solid var(--mm-g, var(--v5-line));
+}
+
+.mm-ln + .mm-ln {
+  margin-top: 4px;
+}
+
+.mm-ln b {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.mm-ln select,
+.mm-ln input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 16px; /* 아이폰이 칸을 누를 때 화면을 키우지 않게 */
+  color: var(--v5-ink);
+  background: var(--v5-paper);
+  border: 1px solid var(--v5-line);
+  border-radius: 0;
+}
+
+.mm-ln input {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.mm-x {
+  min-width: 44px;
+  min-height: 44px;
+  text-decoration: none;
+}
+
+.mm-sum {
+  margin: 12px 0;
+  padding: 10px 12px;
+  background: var(--v5-well);
+  border: 1px solid var(--v5-line);
+}
+
+.mm-sum-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mm-sum-list li {
+  padding-left: 8px;
+  border-left: 5px solid var(--mm-g, transparent);
+}
+
+.mm-sum-list li + li {
+  margin-top: 4px;
+}
+
+.mm-sum-list b {
+  font-weight: 400;
+  color: var(--v5-ink-60);
+}
+
+.mm-fig {
+  margin: 10px 0 0;
+}
+
+.mm-fig ol {
+  margin: 6px 0 0;
+  padding: 0 0 0 22px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mm-fig li::marker {
+  color: var(--mm-g, var(--v5-ink));
+}
+
 .pg-file {
   position: relative;
   cursor: pointer;
