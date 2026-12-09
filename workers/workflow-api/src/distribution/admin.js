@@ -42,6 +42,7 @@ import {
 import { isAdmin } from '../reports/admin.js';
 import { IMAGE_KINDS, imageKindOf, readStorageImage, renderRef, roomRef } from './consult-images.js';
 import { FURNITURE_LABELS } from '../consult-notify.js';
+import { isMissingRelation } from '../work-order-data.js';
 import { buildMessage } from '../push/messages.js';
 import { notifyRoles } from '../push/outbox.js';
 import {
@@ -219,7 +220,12 @@ export async function consultInbox(env, { user, query = {} }) {
     limit: String(INBOX_LIMIT),
   };
   if (INBOX_STATES[state]) q.status = `eq.${INBOX_STATES[state]}`;
-  const rows = (await selectMany(env, 'consultations', q)) || [];
+  // 다담 공장이 직접 적은 상담(intake — consult-direct.js)은 나눠 줄 것이 아니다. 칸이 없으면(DB 0103 전) 거르지 않는다
+  const rows =
+    (await selectMany(env, 'consultations', { ...q, intake: 'is.null' }).catch((e) => {
+      if (!isMissingRelation(e)) throw e;
+      return selectMany(env, 'consultations', q);
+    })) || [];
   if (!rows.length) return { items: [] };
 
   const assignments =
