@@ -49,6 +49,7 @@ import {
 import { isAdmin } from './reports/admin.js';
 import { isMissingRelation } from './work-order-data.js';
 import { liveProjects } from './project-live.js';
+import { withColor } from './project-color.js';
 import { signPhotos } from './order-reports.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -89,7 +90,11 @@ async function resolveCustomer(env, consultation, hq) {
 
 async function resolveProject(env, consultation, hq, customerId) {
   if (consultation.project_id) return { id: consultation.project_id, created: false };
-  const row = await insertOne(env, 'projects', { company_id: hq, customer_id: customerId, title: consultation.title, status: 'active' });
+  const row = await insertOne(
+    env,
+    'projects',
+    await withColor(env, hq, { company_id: hq, customer_id: customerId, title: consultation.title, status: 'active' })
+  );
   if (!row || !row.id) throw new DbError('프로젝트를 만들지 못했습니다');
   return { id: row.id, created: true };
 }

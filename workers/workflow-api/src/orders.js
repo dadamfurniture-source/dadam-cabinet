@@ -257,8 +257,9 @@ export function orderForViewer(order, money, { partner = false } = {}) {
   return out;
 }
 
+// project_id — 화면이 그 프로젝트의 색 띠를 줄에 그린다 (2026-12-08 책갈피 개편)
 const ORDER_LIST_SELECT =
-  'id,order_no,design_id,document_id,snapshot_id,customer_name,contract_amount,received_amount,status,ordered_at,delivered_at,completed_at,note,created_at';
+  'id,order_no,design_id,project_id,document_id,snapshot_id,customer_name,contract_amount,received_amount,status,ordered_at,delivered_at,completed_at,note,created_at';
 
 function orderListQuery() {
   return { select: ORDER_LIST_SELECT, order: 'ordered_at.desc', limit: '200' };

@@ -42,6 +42,7 @@ import {
 } from '../supabase.js';
 import { companyOf } from '../distribution/company.js';
 import { logProject } from '../project-log.js';
+import { withColor } from '../project-color.js';
 import {
   LIST_LIMIT,
   REASON_MAX,
@@ -376,12 +377,16 @@ async function acceptInto(env, { req, factoryId, from, author }) {
       await restDelete(env, 'customers', { id: `eq.${customer.id}` }).catch(() => null);
   };
   try {
-    const p = await insertOne(env, 'projects', {
-      company_id: factoryId,
-      customer_id: customer.id,
-      title: factoryProjectTitle(manager ? manager.name : '', req.item),
-      status: 'active',
-    });
+    const p = await insertOne(
+      env,
+      'projects',
+      await withColor(env, factoryId, {
+        company_id: factoryId,
+        customer_id: customer.id,
+        title: factoryProjectTitle(manager ? manager.name : '', req.item),
+        status: 'active',
+      })
+    );
     if (!p || !p.id) throw new DbError('프로젝트를 만들지 못했습니다');
     projectId = p.id;
   } catch (e) {

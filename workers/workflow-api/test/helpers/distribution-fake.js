@@ -95,8 +95,9 @@ export const fakeId = () => {
  *   stage    받은 팩토리의 진행 단계(DB 0097)가 적용됐나 — false 면 production_requests 의 work_stage · stage_at · installed_at · done_at,
  *            order_reports 의 production_request_id · factory_company_id 칸이 없다 (읽거나 쓰면 42703).
  *            true 면 지킴이 흉내 — 받은 의뢰에서 앞으로만, 때를 찍는다
+ *   color    프로젝트 색(DB 0103)이 적용됐나 — false 면 projects.color 칸이 없다 (읽거나 쓰거나 거르면 42703)
  */
-export function createFake({ tables = {}, admins = [], nowMs = Date.now(), before = null, objects = {}, buckets = null, hold = true, stage = true } = {}) {
+export function createFake({ tables = {}, admins = [], nowMs = Date.now(), before = null, objects = {}, buckets = null, hold = true, stage = true, color = true } = {}) {
   let now = nowMs;
   const db = {
     companies: [],
@@ -536,6 +537,13 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
     // 0088 전 — 없는 칸을 읽으면 PostgREST 처럼 42703 (production-requests/common.js holdReady 가 이것으로 안다)
     if (!hold && table === 'production_requests' && /(^|,)preview_draft_id(,|$)/.test(params.get('select') || ''))
       return json({ code: '42703', message: 'column production_requests.preview_draft_id does not exist' }, 400);
+
+    // 0103 전 — 프로젝트 색 칸이 없다
+    if (!color && table === 'projects') {
+      const keys = [...params.keys(), ...(body && typeof body === 'object' ? Object.keys(Array.isArray(body) ? body[0] || {} : body) : [])];
+      if (/(^|,)color(,|$)/.test(params.get('select') || '') || keys.includes('color'))
+        return json({ code: '42703', message: 'column projects.color does not exist' }, 400);
+    }
 
     // 0097 전 — 진행 단계 · 팩토리 보고 칸이 없다
     if (!stage) {

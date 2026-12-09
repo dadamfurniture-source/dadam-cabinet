@@ -32,6 +32,7 @@
 import { NotFoundError, ValidationError, selectMany, selectOne } from './supabase.js';
 import {
   PROJECT_COLUMNS,
+  PROJECT_COLUMNS_COLOR,
   PROJECT_COLUMNS_HOLD,
   projectCompanyOf,
   projectRow,
@@ -89,15 +90,21 @@ export async function getCompanyProject(env, { user, projectId, nowMs = Date.now
   let project;
   let holdReady = true;
   try {
-    project = await one(PROJECT_COLUMNS_HOLD);
-  } catch (e) {
-    if (!isMissingRelation(e)) throw e;
-    holdReady = false;
+    project = await one(PROJECT_COLUMNS_COLOR);
+  } catch (e0) {
+    if (!isMissingRelation(e0)) throw e0;
+    // 색 칸(DB 0103) 전 — 색 없이 예전 차례대로
     try {
-      project = await one(PROJECT_COLUMNS);
-    } catch (e2) {
-      if (!isMissingRelation(e2)) throw e2;
-      project = await one('id,customer_id,title,status,created_at,closed_at');
+      project = await one(PROJECT_COLUMNS_HOLD);
+    } catch (e) {
+      if (!isMissingRelation(e)) throw e;
+      holdReady = false;
+      try {
+        project = await one(PROJECT_COLUMNS);
+      } catch (e2) {
+        if (!isMissingRelation(e2)) throw e2;
+        project = await one('id,customer_id,title,status,created_at,closed_at');
+      }
     }
   }
   if (!project) throw new NotFoundError('프로젝트를 찾을 수 없습니다');

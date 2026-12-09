@@ -354,7 +354,7 @@ test('수주 목록 — 협력업체 owner 는 그 업체 수주 전부 + 내가
     const designs = calls.find((c) => c.url.includes('/designs?select=id')).url;
     assert.ok(designs.includes(`user_id=eq.${P_OWNER}`) && designs.includes(`company_id=eq.${HQ}`));
     // 업체 칸은 줄마다 권한을 보는 데만 읽고 응답에서는 뺀다 — 응답 칸은 예전 그대로 (+ 구분)
-    assert.equal(q.get('select'), 'id,order_no,design_id,document_id,snapshot_id,customer_name,contract_amount,received_amount,status,ordered_at,delivered_at,completed_at,note,created_at,company_id,price_tier');
+    assert.equal(q.get('select'), 'id,order_no,design_id,project_id,document_id,snapshot_id,customer_name,contract_amount,received_amount,status,ordered_at,delivered_at,completed_at,note,created_at,company_id,price_tier');
     assert.equal(q.get('order'), 'ordered_at.desc');
     assert.equal(q.get('limit'), '200');
     assert.deepEqual(items.map((o) => [o.id, o.received_amount, 'company_id' in o]), [['O1', 500000, false], ['O2', 500000, false]]);
