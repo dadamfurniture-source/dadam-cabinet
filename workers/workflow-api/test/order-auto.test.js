@@ -137,6 +137,36 @@ test('계약 만들기 — 직원이 합계 그대로 보내면 된다 · 설치
 
 // ── 3) 설치 완료 보고 + 잔금 → 완료 ─────────────────────────────
 
+// 2026-12-08 대표님 「계약금액 적을 때 부가세 포함, 미포함 체크박스」 · 답 「미포함 = 계약 금액이 합계 ÷ 1.1 (부가세 안 받는 계약)」
+test('계약 만들기 — 부가세 미포함: 계약 금액 = 확인서 합계 ÷ 1.1 (반올림), 수주에 vat_included false · 줄도 그 금액으로 · 대표 · 실장만', async () => {
+  // 직원은 못 한다 (금액이 달라진다)
+  const fake0 = fakeOf();
+  const no = await call(fake0, 'POST', `/documents/${DOC}/order`, STAFF, { vat_included: false });
+  assert.equal(no.status, 403, JSON.stringify(no.json));
+  assert.equal(no.json.code, 'not_manager');
+  assert.equal(fake0.db.orders.length, 0);
+  // 대표 — 1,100,001 ÷ 1.1 = 1,000,000.9… → 1,000,001
+  const fake = fakeOf();
+  const r = await call(fake, 'POST', `/documents/${DOC}/order`, OWNER, { vat_included: false });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  assert.equal(r.json.data.contract_amount, 1000001);
+  assert.equal(fake.db.orders[0].vat_included, false);
+  assert.deepEqual(fake.db.order_payments.map((p) => [p.stage, p.amount]), [['deposit', 500000], ['balance', 500001]]);
+  // 미포함 + 고쳐 적은 금액 — 그 금액 그대로
+  const fake2 = fakeOf();
+  const r2 = await call(fake2, 'POST', `/documents/${DOC}/order`, OWNER, { vat_included: false, contract_amount: 950000 });
+  assert.equal(r2.status, 201, JSON.stringify(r2.json));
+  assert.deepEqual([fake2.db.orders[0].contract_amount, fake2.db.orders[0].vat_included], [950000, false]);
+  // 포함(기본 · true · 그 밖의 값) — 칸을 싣지 않는다 (DB 기본값)
+  for (const body of [{}, { vat_included: true }, { vat_included: 'no' }]) {
+    const f = fakeOf();
+    const ok = await call(f, 'POST', `/documents/${DOC}/order`, OWNER, body);
+    assert.equal(ok.status, 201, JSON.stringify(ok.json));
+    assert.equal(f.db.orders[0].contract_amount, 1100001);
+    assert.equal('vat_included' in f.db.orders[0], false);
+  }
+});
+
 test('완료 — 설치 중 · 설치 완료 보고가 있는 수주에 잔금 받은 날을 적으면 저절로 완료 (기록 · 일지 by done)', async () => {
   const fake = fakeOf({
     order: { status: 'delivered', delivered_at: '2026-12-08T00:00:00Z' },

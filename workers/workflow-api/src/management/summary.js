@@ -6,7 +6,7 @@
  *
  * 숫자의 바탕은 월 생산 마감과 같다 (production/service.js summarizeMonth). 두 화면이
  * 같은 달을 다르게 말하면 안 되므로 그 함수를 그대로 부르고 그 위에 얹는다.
- *   매출      = 계약금 ÷ 1.1 (VAT 제외)
+ *   매출      = 계약금 ÷ 1.1 (VAT 제외) — 부가세 미포함 계약(orders.vat_included = false)은 계약금 그대로 (order-vat.js)
  *   변동원가  = 확인서 견적 원가 − 고정비 회수분 (회수분은 지출이 아니라 고정비를 덮는 매출 몫)
  *   공헌이익  = 매출 − 변동원가   (견적 원가가 있는 수주만)
  *   순이익    = 공헌이익 − 월 고정비
@@ -16,6 +16,7 @@ import { COST_LABELS, tierOf } from '../orders.js';
 import { calibrate, EDGE_FACE_SINCE } from '../production/calibration.js';
 import { REWORK_CAUSE_LABEL } from '../rework.js';
 import { OKR_METRICS, quarterOf } from '../okrs.js';
+import { supplyOf, supplyRawOf } from '../order-vat.js';
 
 const TIER_LABEL = Object.freeze({ customer: '직판', partner: '거래처' });
 
@@ -465,7 +466,7 @@ export function throughputOf(orders, snapshotsById, month, role) {
     const est = estimateByCategory(q);
     const sec = q && q.cost && q.cost.seconds ? num(q.cost.seconds[role]) : 0;
     if (!est || !(sec > 0)) continue;
-    const revenue = Math.round(num(o.contract_amount) / 1.1);
+    const revenue = supplyOf(o);
     const tvc = MONEY_CATEGORIES.reduce((s, c) => s + num(est[c]), 0);
     const t = revenue - tvc;
     const min = sec / 60;
@@ -492,7 +493,7 @@ export function scenarioBase(orders, snapshotsById, settings, month) {
   const b = { orders: 0, revenueCustomer: 0, revenuePartner: 0, revenueUnknown: 0, material: 0, hardware: 0, door: 0, doorSheets: 0, outsourcing: 0, labor: 0, overheadAlloc: 0 };
   for (const o of liveIn(orders, month)) {
     b.orders += 1;
-    const revenue = Math.round(num(o.contract_amount) / 1.1);
+    const revenue = supplyOf(o);
     const q = quoteOf(o, snapshotsById);
     const c = q && q.cost;
     if (!c || !Number.isFinite(Number(c.total))) { b.revenueUnknown += revenue; continue; }
@@ -651,7 +652,7 @@ export function partnersOf({ partnerOrders, snapshotsById, counterparties }, mon
     if (!o.partner_id) { if (o.price_tier === 'partner') unassigned += 1; continue; }
     if (!acc.has(o.partner_id)) acc.set(o.partner_id, { orders: 0, revenue: 0, known: 0, cost: 0 });
     const a = acc.get(o.partner_id);
-    const revenue = Math.round(num(o.contract_amount) / 1.1);
+    const revenue = supplyOf(o);
     a.orders += 1; a.revenue += revenue;
     const q = quoteOf(o, snapshotsById);
     if (q && q.cost && Number.isFinite(Number(q.cost.total))) {
@@ -978,7 +979,7 @@ export function forecastOf({ history, sysOrders, documents }, today) {
     if (o.status === 'cancelled' || !o.ordered_at) continue;
     const k = kstDate(o.ordered_at).slice(0, 7);
     if (!sys.has(k)) sys.set(k, { revenue: 0, orders: 0 });
-    const a = sys.get(k); a.revenue += Math.round(num(o.contract_amount) / 1.1); a.orders += 1;
+    const a = sys.get(k); a.revenue += supplyOf(o); a.orders += 1;
   }
   const manual = new Map((history || []).map((h) => [String(h.month).slice(0, 7), h]));
   const valueOf = (k) => {
@@ -1022,7 +1023,7 @@ export function forecastOf({ history, sysOrders, documents }, today) {
     if (!last.decision && !['revoked', 'superseded'].includes(last.status) && kstDate(last.created_at) >= since60) pending += 1;
   }
   const recent = (sysOrders || []).filter((o) => o.status !== 'cancelled' && o.ordered_at && kstDate(o.ordered_at).slice(0, 7) >= half);
-  const avgContract = recent.length ? Math.round(recent.reduce((s, o) => s + num(o.contract_amount) / 1.1, 0) / recent.length) : null;
+  const avgContract = recent.length ? Math.round(recent.reduce((s, o) => s + supplyRawOf(o), 0) / recent.length) : null;
   const conversion = issued ? approved / issued : null;
   return {
     needSql: history === null,

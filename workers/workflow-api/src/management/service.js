@@ -74,7 +74,7 @@ export async function getManagementSummary(env, { user, month }) {
   const [orders, documents, consultations, generations, designs, settings] = await Promise.all([
     // 구분(price_tier) 칸까지 — 칸이 아직 없으면 빼고 읽는다
     selectOrders(env, {
-      select: 'id,order_no,design_id,snapshot_id,customer_name,contract_amount,status,ordered_at',
+      select: 'id,order_no,design_id,snapshot_id,customer_name,contract_amount,vat_included,status,ordered_at',
       company_id: HQ,
       ordered_at: `gte.${since}`,
       order: 'ordered_at.desc',
@@ -152,7 +152,7 @@ export async function getManagementSummary(env, { user, month }) {
   if (counterparties) {
     [partnerOrders, supplierCosts, outsource] = await Promise.all([
       selectMany(env, 'orders', {
-        select: 'id,partner_id,price_tier,contract_amount,snapshot_id,status,ordered_at',
+        select: 'id,partner_id,price_tier,contract_amount,vat_included,snapshot_id,status,ordered_at',
         company_id: HQ,
         or: '(partner_id.not.is.null,price_tier.eq.partner)',
         ordered_at: `gte.${yearFrom}T00:00:00+09:00`,
@@ -248,7 +248,7 @@ export async function getManagementSummary(env, { user, month }) {
   const threeYears = new Date(Date.now() - 3 * 365 * 86400000).toISOString().slice(0, 10);
   const [history, sysOrders] = await Promise.all([
     selectMany(env, 'sales_history', { select: 'month,revenue,orders', order: 'month.asc', limit: '240' }).catch(() => null),
-    selectMany(env, 'orders', { select: 'contract_amount,status,ordered_at', company_id: HQ, ordered_at: `gte.${threeYears}`, limit: '10000' }).catch(() => []),
+    selectMany(env, 'orders', { select: 'contract_amount,vat_included,status,ordered_at', company_id: HQ, ordered_at: `gte.${threeYears}`, limit: '10000' }).catch(() => []),
   ]);
   // 분기 목표 — 표가 아직 없으면 null
   const okrs = await selectMany(env, 'okrs', { quarter: `eq.${quarterOf(m)}`, select: 'id,objective,metric,target,direction,manual_value,sort', order: 'sort.asc', limit: '20' }).catch(() => null);

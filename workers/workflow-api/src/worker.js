@@ -730,6 +730,8 @@ async function handleCreateOrder(request, env, { params, user, ctx }) {
     installNotes: typeof body.install_notes === 'string' ? body.install_notes : null,
     // 계약 금액 (2026-12-08 「계약 만들기」 창) — 보내지 않으면 확인서 합계. 다른 금액은 대표 · 실장만 (orders.js)
     contractAmount: body.contract_amount === undefined ? null : body.contract_amount,
+    // 부가세 미포함 계약 — false 일 때만 (그 밖은 포함)
+    vatIncluded: body.vat_included !== false,
     ctx,
   });
   // 이번에 넣은 설치 일정 — 일정 넣기와 같은 뒤 일 (다시 계획 · 받은 팩토리 · 고객 알림)
