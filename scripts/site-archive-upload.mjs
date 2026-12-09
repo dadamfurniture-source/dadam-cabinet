@@ -126,9 +126,17 @@ function storageConfig() {
   const fileEnv = readEnvFile(path.join(ROOT, 'mcp-server', '.env'));
   const get = (k) => process.env[k] || fileEnv[k] || '';
   const url = get('SUPABASE_URL');
-  const key = get('SUPABASE_SERVICE_ROLE_KEY');
-  if (!url || !key) throw new Error('SUPABASE_URL · SUPABASE_SERVICE_ROLE_KEY 가 없다 (환경 변수 또는 mcp-server/.env)');
+  // 2026-10-23 부터 예전 JWT 키(service_role)는 막혔다 — 새 비밀 키 SUPABASE_SECRET_KEY 를 먼저 쓴다
+  const key = get('SUPABASE_SECRET_KEY') || get('SUPABASE_SERVICE_ROLE_KEY');
+  if (!url || !key) throw new Error('SUPABASE_URL · SUPABASE_SECRET_KEY 가 없다 (환경 변수 또는 mcp-server/.env)');
   return { url, key };
+}
+
+/** 새 비밀 키(sb_…)는 apikey 머리에만, 옛 JWT 키는 Authorization 에도 */
+export function authHeaders(key) {
+  const h = { apikey: key };
+  if (!key.startsWith('sb_')) h.Authorization = `Bearer ${key}`;
+  return h;
 }
 
 /** 버킷 안 폴더의 파일 이름 모두 (1,000개씩) */
@@ -137,7 +145,7 @@ async function listNames(cfg, prefix) {
   for (let offset = 0; ; offset += 1000) {
     const res = await fetch(`${cfg.url}/storage/v1/object/list/${BUCKET}`, {
       method: 'POST',
-      headers: { apikey: cfg.key, Authorization: `Bearer ${cfg.key}`, 'Content-Type': 'application/json' },
+      headers: { ...authHeaders(cfg.key), 'Content-Type': 'application/json' },
       body: JSON.stringify({ prefix, limit: 1000, offset, sortBy: { column: 'name', order: 'asc' } }),
     });
     if (!res.ok) throw new Error(`버킷 목록 ${res.status}: ${(await res.text()).slice(0, 160)}`);
@@ -151,8 +159,7 @@ async function uploadOne(cfg, rel, file) {
   const res = await fetch(`${cfg.url}/storage/v1/object/${BUCKET}/${rel}`, {
     method: 'POST',
     headers: {
-      apikey: cfg.key,
-      Authorization: `Bearer ${cfg.key}`,
+      ...authHeaders(cfg.key),
       'Content-Type': 'image/jpeg',
       'x-upsert': 'true',
       'Cache-Control': 'private, max-age=3600',
@@ -249,6 +256,7 @@ const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPat
 if (isMain) {
   main(process.argv.slice(2)).catch((e) => {
     console.error(`멈춤: ${e.message}`);
-    process.exit(1);
+    // process.exit 는 열린 요청이 남은 윈도에서 libuv 단언 실패를 낸다 — 코드만 적고 스스로 끝나게 둔다
+    process.exitCode = 1;
   });
 }
