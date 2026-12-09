@@ -103,6 +103,8 @@ async function load(options = {}) {
         customer_confirmed_at: what === 'confirm' ? '2026-12-04T02:00:00Z' : null,
         customer_change_requested_at: what === 'change' ? '2026-12-04T02:00:00Z' : null,
       }),
+    pending: () => ok({ items: [], pin_skipped: 0, max: 8 }),
+    decideAll: (body) => ok({ results: body.ids.map((id) => ({ id, ok: true, decided_at: '2026-12-09T02:00:00Z' })) }),
     keepStorage: false,
     ...options,
   };
@@ -123,6 +125,8 @@ async function load(options = {}) {
     };
     const path = url.slice(WORK.length);
     if (path === '/public/project') return reply(await opts.project(body));
+    if (path === '/public/project/confirmations/pending') return reply(await opts.pending(body));
+    if (path === '/public/project/confirmations/decide-all') return reply(await opts.decideAll(body));
     let m = /^\/public\/project\/confirmations\/([^/]+)\/decide$/.exec(path);
     if (m) return reply(await opts.decide(m[1], body));
     m = /^\/public\/project\/confirmations\/([^/]+)$/.exec(path);
@@ -473,5 +477,93 @@ describe('순수 판정', () => {
     expect(C.canDecide({ decision: 'rejected' }, 0)).toBe(false);
     expect(C.kstText('2026-12-09T15:30:00Z')).toBe('12.10 (목) 00:30');
     expect(C.kstDay('2026-12-09T15:30:00Z')).toBe('2026.12.10');
+  });
+});
+
+// ── 모두 확인 (2026-12-09 대표님 「여러 설계가 같이 발행」 → 질문 창 「한 번에 여러 장」) ─────────
+describe('모두 확인', () => {
+  const DOC3 = '11111111-1111-4111-8111-111111111113';
+  const DOC4 = '11111111-1111-4111-8111-111111111114';
+  const two = () =>
+    view({
+      confirmations: [
+        { id: DOC1, title: '싱크대 확인서', sent_at: '2026-12-03T05:00:00Z', expires_at: '2099-12-17T05:00:00Z', status: 'sent', decided_at: null, pin_required: false },
+        { id: DOC3, title: '붙박이장 확인서', sent_at: '2026-12-03T05:00:00Z', expires_at: '2099-12-17T05:00:00Z', status: 'sent', decided_at: null, pin_required: false },
+        { id: DOC4, title: '신발장 확인서', sent_at: '2026-12-03T05:00:00Z', expires_at: '2099-12-17T05:00:00Z', status: 'sent', decided_at: null, pin_required: true },
+      ],
+    });
+
+  test('답 안 한 · 번호 없는 확인서가 하나면 단추가 없다 (지금 화면 그대로)', async () => {
+    await load({});
+    expect($('[data-cu-act="all-open"]')).toBeNull();
+  });
+
+  test('둘 이상이면 「모두 확인 (n장)」 → 금액 · 합계 · 번호 확인서 안내, 이름 없이는 보내지 않는다, 보내면 장마다 결과 · 돌아가면 다시 읽는다', async () => {
+    const sent = [];
+    let n = 0;
+    const calls = await load({
+      project: () => {
+        n++;
+        return ok(two());
+      },
+      pending: () =>
+        ok({
+          items: [
+            { id: DOC1, title: '싱크대 확인서', total: 2200000, expires_at: '2099-12-17T05:00:00Z' },
+            { id: DOC3, title: '붙박이장 확인서', total: 1100000, expires_at: '2099-12-17T05:00:00Z' },
+          ],
+          pin_skipped: 1,
+          max: 8,
+        }),
+      decideAll: (body) => {
+        sent.push(body);
+        return ok({ results: [{ id: DOC1, ok: true }, { id: DOC3, ok: false, code: 'not_pending', message: '이미 답했거나 새 판이 나온 확인서입니다' }] });
+      },
+    });
+    const btn = $('[data-cu-act="all-open"]');
+    expect(btn.textContent).toBe('모두 확인 (2장)');
+    await click(btn);
+    expect($('[data-cu="head"]')).toBeNull();
+    const rows = $$('[data-cu="all-list"] li').map((li) => li.textContent);
+    expect(rows[0]).toContain('싱크대 확인서');
+    expect(rows[0]).toContain('2,200,000원');
+    expect($('[data-cu="all-sum"]').textContent).toBe('3,300,000원');
+    expect(document.body.textContent).toContain('접근 번호가 걸린 확인서 1장은 목록에서 한 장씩 열어 확인해 주세요.');
+    await click($('[data-cu-act="all-go"]'));
+    expect(sent).toHaveLength(0);
+    expect($('[data-cu="all-err"]').textContent).toBe('성함을 적어 주세요.');
+    $('[data-cu-form="all"] [name="signer_name"]').value = ' 김고객 ';
+    await click($('[data-cu-act="all-go"]'));
+    expect(sent).toEqual([{ ids: [DOC1, DOC3], signer_name: '김고객', token: TOKEN }]);
+    expect($('[data-cu="all-done"] h2').textContent).toBe('1장 확인이 끝났습니다');
+    expect($('[data-cu="all-done"]').textContent).toContain('붙박이장 확인서');
+    expect($('[data-cu="all-done"]').textContent).toContain('이미 답했거나 새 판이 나온 확인서입니다');
+    await click($('[data-cu-act="all-back"]'));
+    expect($('[data-cu="head"]')).not.toBeNull();
+    expect(n).toBe(2);
+    expect(calls.fetch.every((f) => !f.url.includes(TOKEN))).toBe(true);
+  });
+
+  test('금액이 없는 확인서는 「금액 없음」 · 합계에 「+ 금액 없음」, 서버가 막으면 그 글', async () => {
+    await load({
+      project: () => ok(two()),
+      pending: () =>
+        ok({
+          items: [
+            { id: DOC1, title: '싱크대 확인서', total: 2200000, expires_at: null },
+            { id: DOC3, title: '붙박이장 확인서', total: null, expires_at: null },
+          ],
+          pin_skipped: 0,
+          max: 8,
+        }),
+      decideAll: () => fail(404, 'not_found', '링크가 없습니다. 업체에 새 링크를 요청해 주세요.'),
+    });
+    await click($('[data-cu-act="all-open"]'));
+    expect($$('[data-cu="all-list"] li')[1].textContent).toContain('금액 없음');
+    expect($('[data-cu="all-sum"]').textContent).toBe('2,200,000원 + 금액 없음');
+    $('[data-cu-form="all"] [name="signer_name"]').value = '김고객';
+    await click($('[data-cu-act="all-go"]'));
+    expect($('[data-cu="all-err"]').textContent).toContain('링크가 없습니다');
+    expect($('[data-cu-act="all-go"]').disabled).toBe(false);
   });
 });
