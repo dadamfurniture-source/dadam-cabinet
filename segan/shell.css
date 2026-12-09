@@ -57,6 +57,21 @@
   --cal-make: #c96a2b;
   --cal-install: #1f9a86;
   --cal-as: #9b3b3b;
+  /* 프로젝트 색 열두 가지 (2026-12-08 책갈피 개편 — 프로젝트마다 색 띠, 서버 projects.color 0 ~ 11).
+     바탕(#f5f2ed · 흰 종이)과 명암 3:1 이상이고, 적록 색각에서도 서로 가려지게 밝기를 달리했다.
+     색만으로 가리지 않는다 — 줄에는 늘 프로젝트 이름이 함께 있다. 값은 여기 한 곳에만 적는다 */
+  --pj-c0: #226dba;
+  --pj-c1: #8f542d;
+  --pj-c2: #187767;
+  --pj-c3: #6559df;
+  --pj-c4: #954646;
+  --pj-c5: #b2820b;
+  --pj-c6: #429a42;
+  --pj-c7: #c2528b;
+  --pj-c8: #4a5a8c;
+  --pj-c9: #5b4125;
+  --pj-c10: #2a8fb3;
+  --pj-c11: #4a4e54;
 }
 
 /* 폰 · 태블릿 — 기기 글꼴 (2026-12-08 대표님 「기기 기본 글꼴로」). 한글 웹폰트를 기다리지 않아 들어올 때 글자 모양이
@@ -6597,6 +6612,140 @@ a.ch-row:focus-visible .ch-label {
 /* 한 건 화면의 「관리」 칸 — 실측 일정 · 담당자 · 작업 배정 · 보류/그만둠 */
 .pj-manage {
   margin-top: 12px;
+}
+
+/* ── 프로젝트 색 띠 (2026-12-08) — 번호(data-pj-c)를 색으로. 색을 쓰는 서버면 색이 없는 줄도 같은 자리에서 글이 시작한다 ── */
+[data-pj-c='0'] {
+  --pj: var(--pj-c0);
+}
+
+[data-pj-c='1'] {
+  --pj: var(--pj-c1);
+}
+
+[data-pj-c='2'] {
+  --pj: var(--pj-c2);
+}
+
+[data-pj-c='3'] {
+  --pj: var(--pj-c3);
+}
+
+[data-pj-c='4'] {
+  --pj: var(--pj-c4);
+}
+
+[data-pj-c='5'] {
+  --pj: var(--pj-c5);
+}
+
+[data-pj-c='6'] {
+  --pj: var(--pj-c6);
+}
+
+[data-pj-c='7'] {
+  --pj: var(--pj-c7);
+}
+
+[data-pj-c='8'] {
+  --pj: var(--pj-c8);
+}
+
+[data-pj-c='9'] {
+  --pj: var(--pj-c9);
+}
+
+[data-pj-c='10'] {
+  --pj: var(--pj-c10);
+}
+
+[data-pj-c='11'] {
+  --pj: var(--pj-c11);
+}
+
+/* 프로젝트 줄 — 왼쪽 색 띠 */
+.pj-row[data-pj-c] {
+  position: relative;
+  padding-left: 14px;
+}
+
+.pj-row[data-pj-c]::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 5px;
+  background: var(--pj, transparent);
+}
+
+/* 견적 줄(칸) — 그 프로젝트의 색을 왼쪽 선으로 */
+.qt-item[data-pj-c]:not([data-pj-c='']) {
+  border-left: 5px solid var(--pj);
+}
+
+/* 계약 표 — 줄 첫 칸 앞에 */
+.od-row[data-pj-c] > td:first-child {
+  padding-left: 9px;
+  border-left: 5px solid var(--pj, transparent);
+}
+
+.od-table:has(.od-row[data-pj-c]) th:first-child {
+  padding-left: 14px;
+}
+
+/* 한 건 화면 — 창 맨 위에 그 프로젝트의 색 띠 */
+.ps[data-pj-c] {
+  border-top: 5px solid var(--pj, transparent);
+  padding-top: 12px;
+}
+
+/* 색 고르기 (「관리」 칸 맨 위, 대표 · 실장) — 누르는 자리는 44px, 보이는 색 칸은 26px */
+.pj-color {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 0 0 12px;
+}
+
+.pj-color-k {
+  font-size: 13px;
+  color: var(--v5-ink-2);
+}
+
+.pj-sws {
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: -9px;
+}
+
+.pj-sw {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.pj-sw::before {
+  content: '';
+  width: 26px;
+  height: 26px;
+  background: var(--pj);
+}
+
+.pj-sw[aria-pressed='true']::before {
+  outline: 2px solid var(--v5-ink);
+  outline-offset: 2px;
+}
+
+.pj-sw:focus-visible {
+  outline: 2px solid var(--v5-ink);
+  outline-offset: -4px;
 }
 
 /* 프로젝트 줄의 이름 — 누르면 한 건 화면 (글처럼 보이는 단추) */

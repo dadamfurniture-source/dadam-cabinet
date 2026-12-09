@@ -493,6 +493,23 @@ describe('화면', () => {
     );
   });
 
+  test('프로젝트 색 띠 — 줄에 그 견적의 프로젝트 색 번호 (프로젝트 목록이 색을 알 때만 · 2026-12-08 책갈피 개편)', async () => {
+    const items = ITEMS().filter((x) => x.id !== 'q-4');
+    await load({ list: () => ok({ items }) });
+    // 색을 모르면(옛 서버 · 목록 전) 속성이 없다
+    expect(rows().some((li) => li.hasAttribute('data-pj-c'))).toBe(false);
+    const mine = items.find((x) => x.id === 'q-1').project.id;
+    const asked = [];
+    window.SeganPartnerProjects.colorAttr = (id) => {
+      asked.push(id);
+      return id === mine ? ' data-pj-c="4"' : ' data-pj-c=""';
+    };
+    await press(chip('waiting')); // 다시 그린다
+    expect(ids()).toEqual(['q-1']);
+    expect(q('[data-qt-row="q-1"]').getAttribute('data-pj-c')).toBe('4');
+    expect(asked).toEqual([mine]);
+  });
+
   test('견적서가 없으면 — 안내 글만 (거르기 단추 없음)', async () => {
     await load({ list: () => ok({ items: [] }) });
     expect(seen('quotes')).toBe(true);
