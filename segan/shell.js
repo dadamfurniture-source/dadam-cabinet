@@ -258,7 +258,7 @@
   function headerHTML(current) {
     return (
       '<header class="sg-header">' +
-      '<a class="sg-brand" href="./"><img src="icons/wordmark.svg?v=2026120923" alt="SEGAN" width="477" height="75" /></a>' +
+      '<a class="sg-brand" href="./"><img src="icons/wordmark.svg?v=2026120924" alt="SEGAN" width="477" height="75" /></a>' +
       '<nav class="sg-nav" aria-label="주 메뉴">' +
       links(current, 'pc') +
       '</nav>' +
@@ -558,25 +558,34 @@
     return detectRoles(sb, session);
   }
 
+  /**
+   * 로그인 상태 — SeganShell.ready 에 싣는 { sb, session, roles, gated }.
+   * 로그인 칸([data-auth-view])이 없는 화면(홈 · 연출컷 · 상담 신청 · 시공사례 · 매거진 · 소개 · 구독 · 작업 · 결제 · 초대)도
+   * 세션은 읽는다 — 보여 줄 칸이 없으니 칸 바꾸기만 건너뛴다 (gated: false). 읽지 않으면 그 화면에서는 늘
+   * 「로그인 안 함」이 되어 가입 동의 창(consent)과 종 · 알림함(notifications.js)이 실리지 않는다 (2026-12-09 점검).
+   * 역할 판정(마이페이지 메뉴 — applyMe)은 로그인 칸이 있는 마이페이지 화면에서만 묻는다 (결제 · 초대는 묻지 않는다).
+   * 클라이언트가 없거나(라이브러리를 못 받음) 세션을 못 읽으면 로그인 안 한 것으로 본다.
+   */
   async function applyAuth(current) {
-    if (!document.querySelector('[data-auth-view]')) return { session: null };
+    var gated = !!document.querySelector('[data-auth-view]');
     var sb = client();
     var session = await sessionOf(sb);
     if (!session) {
-      showView('signed-out');
+      if (gated) showView('signed-out');
       return { session: null };
     }
-    showView('signed-in');
-    var roles = current === 'me' ? await applyMe(sb, session) : null;
+    if (gated) showView('signed-in');
+    var roles = gated && current === 'me' ? await applyMe(sb, session) : null;
     window.dispatchEvent(new CustomEvent('segan:auth', { detail: { sb: sb, session: session } }));
     // 탭 페이지 스크립트(renders.js 등)가 같은 클라이언트 · 세션을 쓴다 — SeganShell.ready 로 받는다
-    return { sb: sb, session: session, roles: roles };
+    return { sb: sb, session: session, roles: roles, gated: gated };
   }
 
   /**
    * 역할 판정 (SeganShell.ready 의 admin · worker · assistant) — 막대에는 더 이상 역할 탭이 없다.
    * 마이페이지는 역할 메뉴 판정(roles)을 그대로 싣는다. 다른 화면은 관리 화면(admin.js)이 쓰는
    * 관리자 판정만 — 로그인 칸이 있는 화면에서 AdminAccess.isAdmin(sb) (참만 1분 기억 — js/admin-access.js).
+   * 로그인 칸이 없는 화면(gated: false)은 세션만 싣고 관리자를 묻지 않는다 — 그 값을 쓰는 화면이 없다.
    * 작업 · 비서는 마이페이지에서만 묻는다. 모르면(로그인 전 · 모듈 없음 · 실패) 거짓.
    */
   async function roleFlags(r) {
@@ -586,7 +595,7 @@
         on.admin = r.roles.admin === true;
         on.work = r.roles.worker === true;
         on.assistant = r.roles.assistant === true;
-      } else if (r && r.sb && r.session && window.AdminAccess) {
+      } else if (r && r.gated && r.sb && r.session && window.AdminAccess) {
         on.admin = (await window.AdminAccess.isAdmin(r.sb)) === true;
       }
     } catch {
