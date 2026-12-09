@@ -10,7 +10,8 @@ import assert from 'node:assert/strict';
 import worker from '../src/worker.js';
 import { clearHqCompanyCache } from '../src/supabase.js';
 import { clearAdminCache } from '../src/reports/admin.js';
-import { projectStage, PROJECT_STAGES, customerStepOf, customerStepsOf } from '../src/projects.js';
+import { projectStage, PROJECT_STAGES, customerItemsOf, customerStepOf, customerStepsOf } from '../src/projects.js';
+import { itemsOf } from '../src/pipeline-items.js';
 import { HQ, PARTNER } from './fixtures/company.js';
 
 const ENV = { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 's' };
@@ -676,8 +677,119 @@ test('고객 단계 띠 — 상담 · 실측 · 설계 · 확인서 · 계약 ·
   assert.equal(step({ hasDesign: true, hasQuote: true }), 'quote');
   assert.equal(step({ orders: [{ status: 'confirmed' }] }), 'contract');
   assert.equal(step({ orders: [{ status: 'in_production' }, { status: 'cancelled' }] }), 'make');
-  assert.equal(step({ orders: [{ status: 'delivered' }, { status: 'confirmed' }] }), 'install');
+  assert.equal(step({ orders: [{ status: 'delivered' }] }), 'install');
   assert.equal(step({ orders: [{ status: 'completed' }, { status: 'cancelled' }] }), 'done');
   assert.equal(step({ orders: [{ status: 'cancelled' }], hasQuote: true }), 'quote', '취소 수주는 세지 않는다');
   assert.deepEqual(customerStepsOf('make').map((s) => [s.label, s.done, s.current]).slice(4, 7), [['계약', true, false], ['제작', true, true], ['설치', false, false]]);
+});
+
+// ── 가장 늦은 품목 기준 (2026-12-09 대표님 — 업체 화면의 단계 띠와 같게) ───────────────
+// 전에는 품목이 여럿이면 하나라도 앞선 품목을 따라갔다 — 싱크대가 설치 중이면 붙박이장이 계약만 한 채여도 고객 띠는 「설치」였다
+
+test('고객 단계 띠 — 수주가 여럿이면 가장 늦은 수주를 따라간다 (모두 끝나야 완료 · 취소 수주는 세지 않는다)', () => {
+  const step = (...statuses) => customerStepOf({ orders: statuses.map((status) => ({ status })), hasQuote: true, hasDesign: true });
+  assert.equal(step('delivered', 'confirmed'), 'contract', '하나가 설치 중이어도 다른 하나가 계약만 했으면 계약');
+  assert.equal(step('completed', 'in_production'), 'make');
+  assert.equal(step('completed', 'delivered'), 'install');
+  assert.equal(step('in_production', 'delivered', 'confirmed'), 'contract');
+  assert.equal(step('completed', 'completed'), 'done');
+  assert.equal(step('completed', 'cancelled'), 'done');
+  assert.equal(step('delivered', 'cancelled'), 'install');
+});
+
+test('고객 단계 띠 — 플래너 품목이 둘 이상이면 품목마다 본다: 수주가 없는 품목(확인서 · 설계)이 띠를 붙든다', () => {
+  const planner = (id) => ({ id, source: 'planner-lite' });
+  const of = (o) => customerStepOf({ orders: o.orders, hasQuote: true, hasDesign: true, items: customerItemsOf(o) });
+  // 싱크대는 생산 중 · 붙박이장은 확인서만 보냈다 → 확인서
+  assert.equal(of({ designs: [planner('d1'), planner('d2')], orders: [{ design_id: 'd1', status: 'in_production' }], quoted: new Set(['d1', 'd2']) }), 'quote');
+  // 붙박이장은 설계만 → 설계
+  assert.equal(of({ designs: [planner('d1'), planner('d2')], orders: [{ design_id: 'd1', status: 'completed' }], quoted: new Set(['d1']) }), 'design');
+  // 둘 다 수주 — 늦은 쪽
+  assert.equal(
+    of({ designs: [planner('d1'), planner('d2')], orders: [{ design_id: 'd1', status: 'delivered' }, { design_id: 'd2', status: 'in_production' }], quoted: new Set(['d1', 'd2']) }),
+    'make'
+  );
+  // 모두 끝나야 완료
+  assert.equal(
+    of({ designs: [planner('d1'), planner('d2')], orders: [{ design_id: 'd1', status: 'completed' }, { design_id: 'd2', status: 'completed' }], quoted: new Set(['d1', 'd2']) }),
+    'done'
+  );
+  // 설계마다 가장 새 취소 아닌 수주 (새 것부터 받는다) — 취소한 옛 수주 · 같은 설계의 옛 수주는 세지 않는다
+  assert.equal(
+    of({
+      designs: [planner('d1'), planner('d2')],
+      orders: [{ design_id: 'd1', status: 'cancelled' }, { design_id: 'd1', status: 'completed' }, { design_id: 'd2', status: 'completed' }, { design_id: 'd2', status: 'confirmed' }],
+      quoted: new Set(['d1', 'd2']),
+    }),
+    'done'
+  );
+});
+
+test('고객 단계 띠 — 플래너 품목이 하나뿐이거나 없으면 품목 줄을 만들지 않는다 (수주만으로 — 옛 설계가 남아 있어도 띠가 뒤로 가지 않는다)', () => {
+  assert.equal(customerItemsOf({ designs: [{ id: 'd1', source: 'planner-lite' }, { id: 'd-old', source: null }], orders: [], quoted: new Set() }), null);
+  assert.equal(customerItemsOf({ designs: [{ id: 'd-a' }, { id: 'd-b' }], orders: [], quoted: new Set() }), null);
+  assert.equal(customerItemsOf({}), null);
+  // 플래너 품목 하나 + 손으로 만든 옛 설계 하나, 수주는 완료 → 완료 (옛 설계가 「설계」로 끌어내리지 않는다)
+  const designs = [{ id: 'd1', source: 'planner-lite' }, { id: 'd-old', source: null }];
+  const orders = [{ design_id: 'd1', status: 'completed' }];
+  assert.equal(customerStepOf({ orders, hasQuote: true, hasDesign: true, items: customerItemsOf({ designs, orders, quoted: new Set(['d1']) }) }), 'done');
+  // 설계를 모르는 수주는 수주가 줄 하나
+  const items = customerItemsOf({ designs: [{ id: 'd1', source: 'planner-lite' }, { id: 'd2', source: 'planner-lite' }], orders: [{ design_id: 'd-gone', status: 'confirmed' }], quoted: new Set() });
+  assert.deepEqual(items.map((t) => [t.order ? t.order.status : null, t.quote]), [[null, false], [null, false], ['confirmed', false]]);
+});
+
+test('고객 단계 띠 — 업체 화면(pipeline-items.js itemsOf)과 같은 단계를 낸다: 같은 품목 줄이면 두 띠가 같다', () => {
+  const cases = [
+    [{ status: 'delivered' }, { status: 'confirmed' }],
+    [{ status: 'completed' }, { status: 'in_production' }],
+    [{ status: 'completed' }, null],
+    [{ status: 'completed' }, { status: 'completed' }],
+    [null, null],
+  ];
+  for (const [a, b] of cases) {
+    const tracks = [
+      { key: 'a', label: '싱크대', design: true, quote: { id: 'q1' }, order: a },
+      { key: 'b', label: '붙박이장', design: true, quote: null, order: b },
+    ];
+    const company = itemsOf({ factory: true }, tracks, { role: 'owner', user_id: 'u' }, Date.parse('2026-12-09T03:00:00Z')).step;
+    const customer = customerStepOf({
+      orders: [a, b].filter(Boolean),
+      hasQuote: true,
+      hasDesign: true,
+      items: [{ order: a, quote: true }, { order: b, quote: false }],
+    });
+    assert.equal(customer, company, JSON.stringify([a, b]));
+  }
+});
+
+test('me/projects — 품목이 둘인 프로젝트의 단계 띠는 가장 늦은 품목 (싱크대 설치 중 · 붙박이장 계약만 → 「계약」)', async () => {
+  const fake = fakeDb({
+    customers: [{ id: 'cust-me-hq', company_id: HQ, user_id: MEMBER }],
+    projects: [{ id: 'p-1', company_id: HQ, customer_id: 'cust-me-hq', title: '주방 · 안방', status: 'active', created_at: '2026-12-01T00:00:00Z' }],
+    designs: [
+      { id: 'd1', project_id: 'p-1', source: 'planner-lite' },
+      { id: 'd2', project_id: 'p-1', source: 'planner-lite' },
+    ],
+    design_documents: [
+      { id: 'doc1', design_id: 'd1', doc_type: 'customer_confirmation', status: 'approved', decision: 'approved' },
+      { id: 'doc2', design_id: 'd2', doc_type: 'customer_confirmation', status: 'approved', decision: 'approved' },
+    ],
+    orders: [
+      { id: 'o1', project_id: 'p-1', design_id: 'd1', order_no: 'SO-1', status: 'delivered', contract_amount: 1, ordered_at: '2026-12-02T00:00:00Z', created_at: '2026-12-02T00:00:00Z' },
+      { id: 'o2', project_id: 'p-1', design_id: 'd2', order_no: 'SO-2', status: 'confirmed', contract_amount: 1, ordered_at: '2026-12-03T00:00:00Z', created_at: '2026-12-03T00:00:00Z' },
+    ],
+  });
+  const r = await call(fake, '/me/projects', MEMBER);
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const p = r.json.data[0];
+  assert.deepEqual(p.steps.filter((x) => x.current).map((x) => [x.key, x.label]), [['contract', '계약']]);
+  // 칸 모양은 그대로 — 화면(segan/me.js · segan/customer.js)은 key · label · done · current 만 읽는다
+  assert.deepEqual(p.steps.map((x) => x.key), ['consult', 'measure', 'design', 'quote', 'contract', 'make', 'install', 'done']);
+  assert.deepEqual(Object.keys(p.steps[0]).sort(), ['current', 'done', 'key', 'label']);
+  assert.ok(!('design_id' in p.order), '수주 칸에 설계 id 를 싣지 않는다');
+  // 붙박이장도 생산에 들어가면 「제작」, 둘 다 설치로 넘어가야 「설치」
+  fake.db.orders.find((o) => o.id === 'o2').status = 'in_production';
+  assert.equal((await call(fake, '/me/projects', MEMBER)).json.data[0].steps.find((x) => x.current).key, 'make');
+  fake.db.orders.find((o) => o.id === 'o2').status = 'delivered';
+  assert.equal((await call(fake, '/me/projects', MEMBER)).json.data[0].steps.find((x) => x.current).key, 'install');
 });
