@@ -235,6 +235,7 @@ import {
   createCustomerLink,
   getCustomerLink,
   closeCustomerLink,
+  claimCustomerLink,
   publicProjectView,
   linkConfirmation,
   linkPendingConfirmations,
@@ -2398,6 +2399,8 @@ const router = createRouter([
 
   // 공개 — 고객 전용 링크 (JWT 없음, 본문 { token } 으로 인증 — src/customer-link.js, DB 0099)
   { method: 'POST', path: '/public/project',                               auth: 'none', handler: handlePublicProject },
+  // 「앱에서 보기」 — 로그인한 고객이 그 링크의 고객 줄을 자기 계정과 잇는다 (먼저 이은 계정만 · 그 업체 구성원 계정은 거절)
+  { method: 'POST', path: '/public/project/claim',                         auth: 'jwt',  handler: workRoute((env, a) => claimCustomerLink(env, a)) },
   { method: 'POST', path: '/public/project/confirmations/pending',         auth: 'none', handler: handlePublicProjectPending },
   { method: 'POST', path: '/public/project/confirmations/decide-all',      auth: 'none', handler: handlePublicProjectDecideAll },
   { method: 'POST', path: '/public/project/confirmations/:id',             auth: 'none', handler: handlePublicProjectConfirmation },

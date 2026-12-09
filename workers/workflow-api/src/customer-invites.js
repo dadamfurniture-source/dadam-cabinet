@@ -165,27 +165,44 @@ export async function peekCustomerInvite(env, { body, nowMs = Date.now() }) {
   return { company_name: await companyNameOf(env, invite.company_id), expires_at: invite.expires_at };
 }
 
+const linkedOther = () => conflict('이 고객은 이미 다른 계정과 이어져 있습니다 — 업체에 알려 주세요', 'linked_other');
+const alreadyCustomer = () => conflict('이 업체에 이미 이 계정의 고객 정보가 있습니다 — 업체에 알려 주세요', 'already_customer');
+
+/**
+ * 그 고객 줄을 이 계정과 이어도 되나 → 고객 줄 { id, user_id } (없으면 null).
+ *   다른 계정과 이어져 있으면 409 linked_other (먼저 이은 계정만), 그 업체에 이 계정의 고객 줄이 따로 있으면 409 already_customer.
+ * 초대 링크 받기 · 고객 링크의 「앱에서 보기」(customer-link.js claimCustomerLink)가 같이 쓴다.
+ */
+export async function customerToLink(env, { companyId, customerId, userId }) {
+  const customer = await selectOne(env, 'customers', { id: `eq.${customerId}`, company_id: `eq.${companyId}`, select: 'id,user_id' });
+  if (!customer) return null;
+  if (customer.user_id && customer.user_id !== userId) throw linkedOther();
+  if (!customer.user_id) {
+    // 그 업체에 이 계정의 고객 줄이 따로 있으면 잇지 않는다 (customers_company_user 유니크 — 업체가 정리한다)
+    const mine = await selectOne(env, 'customers', { company_id: `eq.${companyId}`, user_id: `eq.${userId}`, select: 'id' });
+    if (mine) throw alreadyCustomer();
+  }
+  return customer;
+}
+
+/** 고객 줄에 계정을 적는다 — 아직 비어 있을 때만 (동시에 눌러도 한 명만). 못 이으면 409 */
+export async function linkCustomerAccount(env, { customerId, userId }) {
+  let linked;
+  try {
+    linked = await updateBy(env, 'customers', { id: `eq.${customerId}`, user_id: 'is.null' }, { user_id: userId });
+  } catch (e) {
+    if (e instanceof ConflictError) throw alreadyCustomer();
+    throw e;
+  }
+  if (!linked || !linked.length) throw linkedOther();
+}
+
 /** POST /customer-invites/accept */
 export async function acceptCustomerInvite(env, { user, body, ctx, nowMs = Date.now() }) {
   if (!user || !UUID_RE.test(String(user.id || ''))) throw new ForbiddenError('로그인이 필요합니다');
   const invite = await usableInvite(env, body && body.token, nowMs);
-  const customer = await selectOne(env, 'customers', {
-    id: `eq.${invite.customer_id}`,
-    company_id: `eq.${invite.company_id}`,
-    select: 'id,user_id',
-  });
+  const customer = await customerToLink(env, { companyId: invite.company_id, customerId: invite.customer_id, userId: user.id });
   if (!customer) throw new NotFoundError('초대 링크를 찾을 수 없습니다');
-  if (customer.user_id && customer.user_id !== user.id)
-    throw conflict('이 고객은 이미 다른 계정과 이어져 있습니다 — 업체에 알려 주세요', 'linked_other');
-  if (!customer.user_id) {
-    // 그 업체에 이 계정의 고객 줄이 따로 있으면 잇지 않는다 (customers_company_user 유니크 — 업체가 정리한다)
-    const mine = await selectOne(env, 'customers', {
-      company_id: `eq.${invite.company_id}`,
-      user_id: `eq.${user.id}`,
-      select: 'id',
-    });
-    if (mine) throw conflict('이 업체에 이미 이 계정의 고객 정보가 있습니다 — 업체에 알려 주세요', 'already_customer');
-  }
   // 1회용 — 아직 안 쓴 경우에만 찍는다 (동시에 두 사람이 눌러도 한 명만)
   const used = await updateBy(
     env,
@@ -200,18 +217,11 @@ export async function acceptCustomerInvite(env, { user, body, ctx, nowMs = Date.
       updateBy(env, 'customer_invites', { id: `eq.${invite.id}`, used_by: `eq.${user.id}` }, { used_at: null, used_by: null }).catch(
         (e) => console.error('customer invite unuse failed:', e && e.message)
       );
-    let linked;
     try {
-      linked = await updateBy(env, 'customers', { id: `eq.${customer.id}`, user_id: 'is.null' }, { user_id: user.id });
+      await linkCustomerAccount(env, { customerId: customer.id, userId: user.id });
     } catch (e) {
       await unuse();
-      if (e instanceof ConflictError)
-        throw conflict('이 업체에 이미 이 계정의 고객 정보가 있습니다 — 업체에 알려 주세요', 'already_customer');
       throw e;
-    }
-    if (!linked || !linked.length) {
-      await unuse();
-      throw conflict('이 고객은 이미 다른 계정과 이어져 있습니다 — 업체에 알려 주세요', 'linked_other');
     }
     await logProject(env, ctx, {
       companyId: invite.company_id,
