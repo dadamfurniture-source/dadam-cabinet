@@ -237,7 +237,7 @@ const colors = () =>
     chipOf(li),
   ]);
 const moreAll = async () => {
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 30; i++) {
     if ($('clMore').hidden) break;
     $('clMore').click();
     await flush();
@@ -254,12 +254,12 @@ afterEach(async () => {
 });
 
 describe('읽기 — 공개 칸만 · 최신순 24줄 키셋 · DB 뒤에 STATIC', () => {
-  test('정적 사례 = AI 연출 사진 46장 (app/portfolio/luxe-manifest.json, 첫 사진 빼고 모두) — 장소 대신 품목, 색상 = 예림 자재 이름, 맨 앞 10장 = 12-09 새 사진 · 뒤 36장 = 밝은 사진과 다양한 사진을 섞은 차례', async () => {
+  test('정적 사례 = AI 연출 사진 286장 (app/portfolio/luxe-manifest.json, 첫 사진 빼고 모두) — 장소 대신 품목, 색상 = 예림 자재 이름, 맨 앞 240장 = 12-09 큰 묶음 · 그다음 10장 = 12-09 새 사진 · 뒤 36장 = 밝은 사진과 다양한 사진을 섞은 차례', async () => {
     await load();
     const manifest = JSON.parse(read('app/portfolio/luxe-manifest.json'));
     const byFile = Object.fromEntries(manifest.photos.map((p) => [p.file, p]));
     const stat = window.SeganCollection.STATIC;
-    expect(stat).toHaveLength(46);
+    expect(stat).toHaveLength(286);
     expect(stat.map((s) => s.image_url.replace(/^.*\//, '')).sort()).toEqual(
       manifest.photos
         .map((p) => p.file)
@@ -277,15 +277,19 @@ describe('읽기 — 공개 칸만 · 최신순 24줄 키셋 · DB 뒤에 STATIC
       expect(fs.existsSync(path.join(ROOT, 'app/portfolio', file))).toBe(true);
       expect(fs.existsSync(path.join(ROOT, 'app/portfolio/display', file))).toBe(true);
     }
-    // 맨 앞 10장 = 2026-12-09 대표님 「추천대로 10장」(mix-22 ~ mix-31) — 새 사진이 탭 맨 위
+    // 맨 앞 240장 = 2026-12-09 대표님 「크레딧 최대 사용해서 시공사례 참고사진 계속」(mix-32 ~ mix-271), 파일 차례 그대로
+    expect(stat.slice(0, 240).map((s) => s.image_url.replace(/^.*\//, ''))).toEqual(
+      Array.from({ length: 240 }, (_, i) => `mix-${32 + i}.jpg`)
+    );
+    // 그다음 10장 = 2026-12-09 대표님 「추천대로 10장」(mix-22 ~ mix-31)
     expect(
       stat
-        .slice(0, 10)
+        .slice(240, 250)
         .map((s) => s.image_url.replace(/^.*\//, ''))
         .sort()
     ).toEqual(Array.from({ length: 10 }, (_, i) => `mix-${22 + i}.jpg`));
     // 밝은 사진(luxe)이 한쪽에 몰리지 않는다 — 뒤 36장의 앞 12장에 둘 다 있다
-    const head = stat.slice(10, 22).map((s) => s.image_url);
+    const head = stat.slice(250, 262).map((s) => s.image_url);
     expect(head.some((u) => u.includes('/luxe-'))).toBe(true);
     expect(head.some((u) => u.includes('/mix-'))).toBe(true);
     // 품목이 번갈아 — 네 장마다 주방 · 붙박이장 · 수납장(화장대 · 서재 포함)이 모두 있다
@@ -351,11 +355,11 @@ describe('읽기 — 공개 칸만 · 최신순 24줄 키셋 · DB 뒤에 STATIC
         ['lt', 'created_at', rows(30)[23].created_at],
       ],
     ]);
-    expect(tiles()).toHaveLength(76); // DB 30 + STATIC 46
+    expect(tiles()).toHaveLength(316); // DB 30 + STATIC 286
     expect(tiles()[29].querySelector('img').getAttribute('src')).toContain('p29.jpg');
     // 정적 사진 타일은 가벼운 사본 (app/portfolio/display/)
     expect(tiles()[30].querySelector('img').getAttribute('src')).toBe(
-      '../app/portfolio/display/mix-22.jpg'
+      '../app/portfolio/display/mix-32.jpg'
     );
     expect($('clState').textContent).toBe('마지막 사례입니다');
     expect($('clMore').hidden).toBe(true);
@@ -367,10 +371,10 @@ describe('읽기 — 공개 칸만 · 최신순 24줄 키셋 · DB 뒤에 STATIC
 
   test('못 읽으면(권한 · 오류) · 라이브러리가 없으면 정적 사례만', async () => {
     await load({ postsFail: true });
-    expect(tiles()).toHaveLength(24); // 정적 46장 가운데 첫 쪽
+    expect(tiles()).toHaveLength(24); // 정적 286장 가운데 첫 쪽
     await load({ noSupabase: true });
     expect(tiles()).toHaveLength(24);
-    expect(window.SeganCollection.state.posts).toHaveLength(46);
+    expect(window.SeganCollection.state.posts).toHaveLength(286);
   });
 });
 
@@ -815,7 +819,7 @@ describe('사진 보기 — 시트 (장소 · 좋아요 · 색상 · 업체 정�
   test('정적 사진(AI 연출) — 장소 = 품목 · 색상 = 자재 이름 · 업체 「AI 연출」(다담가구 · 지역 없음) · 큰 사진은 원본, 좋아요 없음', async () => {
     await load();
     await moreAll();
-    await openTile(40); // DB 30 + 새 10장 다음 = mix-01
+    await openTile(280); // DB 30 + 새 240장 + 10장 다음 = mix-01
     expect(place()).toBe('일자형 주방');
     // 색상은 하나씩 — 자재 색 값은 작은 색 칸으로
     expect(colors()).toEqual([
@@ -838,7 +842,7 @@ describe('사진 보기 — 시트 (장소 · 좋아요 · 색상 · 업체 정�
     await openTile(1);
     expect(make().getAttribute('href')).toBe('make.html?ref=' + uid(1));
     await moreAll();
-    await openTile(75);
+    await openTile(315);
     expect(make().getAttribute('href')).toBe('make.html?ref=mix-21');
     // AI 연출컷(다른 화면에서 여는 경우)은 단추가 없다
     expect(window.SeganPostView.refHref({ id: uid(9), source: 'ai_render' })).toBe('');
@@ -869,18 +873,19 @@ describe('사진 보기 — 시트 (장소 · 좋아요 · 색상 · 업체 정�
   });
 });
 
-describe('AI 연출 사진 46장이 DB 게시물로 (DB 0076 36장 — 2026-11-21 대표님 「하트 달아주고」 · DB 0105 10장 — 2026-12-09)', () => {
-  /** 두 파일 — 0105(12-09, 위) · 0076(11-20, 아래). 날짜는 그 파일의 created_at 기준 */
+describe('AI 연출 사진 286장이 DB 게시물로 (DB 0076 36장 — 2026-11-21 대표님 「하트 달아주고」 · DB 0105 10장 · DB 0108 240장 — 2026-12-09)', () => {
+  /** 세 파일 — 0108(12-09 05:00, 맨 위) · 0105(12-09 00:00) · 0076(11-20, 아래). 시각은 그 파일의 created_at 기준 */
   const FILES = [
-    ['0105_collection_seed_ai_photos_more.sql', '2026-12-09', Date.UTC(2026, 11, 9)],
-    ['0076_collection_seed_ai_photos.sql', '2026-11-20', Date.UTC(2026, 10, 20)],
+    ['0108_collection_seed_ai_photos_240.sql', '2026-12-09 05:00:00+00', Date.UTC(2026, 11, 9, 5)],
+    ['0105_collection_seed_ai_photos_more.sql', '2026-12-09 00:00:00+00', Date.UTC(2026, 11, 9)],
+    ['0076_collection_seed_ai_photos.sql', '2026-11-20 00:00:00+00', Date.UTC(2026, 10, 20)],
   ].map(([name, day, base]) => ({
     name,
     day,
     base,
     sql: read('database/migrations/' + name).replace(/\r\n/g, '\n'),
   }));
-  /** 두 파일이 넣는 줄 — 차례 · 주소 · 구분 · 품목 · 색상 (0105 다음 0076 = 최신순) */
+  /** 세 파일이 넣는 줄 — 차례 · 주소 · 구분 · 품목 · 색상 (0108 · 0105 · 0076 = 최신순) */
   const seeded = FILES.flatMap((f) =>
     [...f.sql.matchAll(/^\s+\(\s*(\d+), '([^']+)', '([^']+)', '([^']+)', '([^']+)'\),?$/gm)].map(
       (m) => ({
@@ -908,23 +913,26 @@ describe('AI 연출 사진 46장이 DB 게시물로 (DB 0076 36장 — 2026-11-2
       created_at: new Date(r.base - r.ord * 60000).toISOString(),
     }));
 
-  test('0105 + 0076 = 앱의 STATIC 과 같은 46장 · 같은 차례 · 같은 품목 · 색상, 구분은 목록 파일대로', async () => {
+  test('0108 + 0105 + 0076 = 앱의 STATIC 과 같은 286장 · 같은 차례 · 같은 품목 · 색상, 구분은 목록 파일대로', async () => {
     await load({ db: [] });
     const stat = window.SeganCollection.STATIC;
     const byFile = Object.fromEntries(
       JSON.parse(read('app/portfolio/luxe-manifest.json')).photos.map((p) => [p.file, p])
     );
-    expect(seeded).toHaveLength(46);
+    expect(seeded).toHaveLength(286);
+    expect(seeded.filter((r) => r.file.startsWith('0108'))).toHaveLength(240);
     expect(seeded.filter((r) => r.file.startsWith('0105'))).toHaveLength(10);
-    expect(seeded.map((r) => r.ord)).toEqual(
-      Array.from({ length: 10 }, (_, i) => i).concat(Array.from({ length: 36 }, (_, i) => i))
-    );
+    const run = (n) => Array.from({ length: n }, (_, i) => i);
+    expect(seeded.map((r) => r.ord)).toEqual(run(240).concat(run(10), run(36)));
+    // 위 파일의 맨 끝 줄도 아래 파일의 맨 앞 줄보다 늦다 — 최신순이 곧 앱 차례
+    const at = seeded.map((r) => r.base - r.ord * 60000);
+    for (let i = 1; i < at.length; i++) expect(at[i]).toBeLessThan(at[i - 1]);
     seeded.forEach((r, i) => {
       const file = stat[i].image_url.replace(/^.*\//, '');
       expect(r).toEqual({
         file: r.file,
         base: r.base,
-        ord: i < 10 ? i : i - 10,
+        ord: i < 240 ? i : i < 250 ? i - 240 : i - 250,
         image_url: 'https://dadamfurniture.com/app/portfolio/' + file,
         category: byFile[file].category,
         place_label: stat[i].place,
@@ -944,7 +952,7 @@ describe('AI 연출 사진 46장이 DB 게시물로 (DB 0076 36장 — 2026-11-2
     expect(SQL).toMatch(
       /SELECT v\.image_url, v\.category, v\.place_label, v\.door_color, 'ai_render', now\(\), false,/
     );
-    expect(SQL).toContain(`timestamptz '${day} 00:00:00+00' - make_interval(mins => v.ord)`);
+    expect(SQL).toContain(`timestamptz '${day}' - make_interval(mins => v.ord)`);
     expect(SQL).toMatch(
       /WHERE NOT EXISTS \(SELECT 1 FROM public\.collection_posts p WHERE p\.image_url = v\.image_url\)/
     );
@@ -955,13 +963,13 @@ describe('AI 연출 사진 46장이 DB 게시물로 (DB 0076 36장 — 2026-11-2
     expect(body).not.toMatch(/\b(BEGIN|COMMIT|ROLLBACK)\b/);
   });
 
-  test('DB 로 들어온 46장 — 칸마다 ♡, 가벼운 사본으로 그리고, STATIC 을 또 붙이지 않는다 (같은 사진 두 번 없음)', async () => {
+  test('DB 로 들어온 286장 — 칸마다 ♡, 가벼운 사본으로 그리고, STATIC 을 또 붙이지 않는다 (같은 사진 두 번 없음)', async () => {
     await load({ db: dbRows() });
     await moreAll();
-    expect(tiles()).toHaveLength(46);
-    expect(hearts()).toHaveLength(46);
+    expect(tiles()).toHaveLength(286);
+    expect(hearts()).toHaveLength(286);
     const srcs = tiles().map((t) => t.querySelector('img').getAttribute('src'));
-    expect(new Set(srcs).size).toBe(46);
+    expect(new Set(srcs).size).toBe(286);
     // 앱에서 보이던 차례 그대로, 칸은 앱 안의 가벼운 사본 (사이트의 원본 주소를 그대로 받지 않는다)
     expect(srcs).toEqual(
       window.SeganCollection.STATIC.map((s) =>
@@ -971,8 +979,8 @@ describe('AI 연출 사진 46장이 DB 게시물로 (DB 0076 36장 — 2026-11-2
     // 색상 영역 — 자재 색 칸도 그대로
     const first = cells()[0];
     expect([...first.querySelectorAll('.cl-colors li')].map((li) => li.textContent)).toEqual([
-      '아크 얼그레이',
-      '던 오크',
+      '웨이비 그레이',
+      '네이처 오크',
     ]);
     expect(first.querySelectorAll('.cl-chip')).toHaveLength(2);
     expect($('clState').textContent).toBe('마지막 사례입니다');
@@ -988,22 +996,22 @@ describe('AI 연출 사진 46장이 DB 게시물로 (DB 0076 36장 — 2026-11-2
     expect(hearts()[0].getAttribute('aria-pressed')).toBe('true');
     await openTile(0);
     expect(sheet().querySelector('.pv-photo img').getAttribute('src')).toBe(
-      '../app/portfolio/mix-22.jpg'
+      '../app/portfolio/mix-32.jpg'
     );
-    expect(place()).toBe('거실 TV장');
+    expect(place()).toBe('ㄱ자 주방');
     expect(facts()).toEqual([['업체', 'AI 연출']]);
     expect(likeBtn().getAttribute('aria-pressed')).toBe('true');
     expect(likeBtn().querySelector('.pv-count').textContent).toBe('3');
-    expect(sheet().querySelector('a.pv-make').getAttribute('href')).toBe('make.html?ref=mix-22');
+    expect(sheet().querySelector('a.pv-make').getAttribute('href')).toBe('make.html?ref=mix-32');
   });
 
   test('일부만 DB 에 있으면(누가 내림 · 적용 전) 없는 사진만 STATIC 에서 — 그 칸에는 ♡ 가 없다', async () => {
     await load({ db: dbRows().slice(0, 10) });
     await moreAll();
-    expect(tiles()).toHaveLength(46);
+    expect(tiles()).toHaveLength(286);
     expect(hearts()).toHaveLength(10);
     const srcs = tiles().map((t) => t.querySelector('img').getAttribute('src'));
-    expect(new Set(srcs).size).toBe(46);
+    expect(new Set(srcs).size).toBe(286);
     expect(cells()[10].querySelector('.cl-like')).toBeNull();
   });
 
