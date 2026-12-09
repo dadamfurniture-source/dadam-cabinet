@@ -497,7 +497,8 @@ describe('크레딧 안내 — 생성 버튼 위 (③ 참고 사진 단계)', ()
 
   test('로그인 — 남은 횟수 = 통장 잔액(my_credit_wallet) ÷ 단가', async () => {
     const { calls } = await kindWith({ session: SESSION, balance: 1000 });
-    expect(calls.rpc).toEqual(['my_credit_wallet']);
+    // ③ 참고 사진 줄은 좋아요(하트)도 읽는다 (12-09) — 크레딧은 통장 하나만
+    expect(calls.rpc.filter((n) => n !== 'collection_my_likes')).toEqual(['my_credit_wallet']);
     expect($('mkCost').textContent).toBe('20 크레딧 차감 · 남은 50회');
     // 옛 계산(user_credits · 등급 지급량)은 쓰지 않는다 — 기간 · 업체 통장은 DB 가 고른다
     expect(calls.from).not.toEqual(expect.arrayContaining(['user_credits']));
