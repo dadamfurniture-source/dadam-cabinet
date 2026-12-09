@@ -344,11 +344,12 @@ async function namesOf(env, rows) {
   const orderIds = [...new Set(rows.map((r) => r.order_id).filter(Boolean))];
   const [companies, orders] = await Promise.all([
     companyIds.length ? selectMany(env, 'companies', { id: `in.(${companyIds.join(',')})`, select: 'id,name' }) : [],
-    orderIds.length ? selectMany(env, 'orders', { id: `in.(${orderIds.join(',')})`, select: 'id,order_no' }) : [],
+    orderIds.length ? selectMany(env, 'orders', { id: `in.(${orderIds.join(',')})`, select: 'id,order_no,project_id' }) : [],
   ]);
   return {
     company: new Map((companies || []).map((c) => [c.id, c.name || null])),
     order: new Map((orders || []).map((o) => [o.id, o.order_no || null])),
+    project: new Map((orders || []).map((o) => [o.id, o.project_id || null])),
   };
 }
 
@@ -404,6 +405,8 @@ export async function listCompanyAsRequests(env, { user }) {
       handler_name: r.handler_company_id && r.handler_company_id !== companyId ? handlerName.get(r.handler_company_id) || null : null,
       id: r.id,
       order_no: names.order.get(r.order_id) || null,
+      // 우리 쪽 프로젝트 — 화면이 줄에 그 프로젝트의 색 띠를 그린다 (2026-12-08). 영업 사원 업체 고객의 접수를 받은 팩토리는 자기 프로젝트
+      project_id: (r.handler_company_id && r.handler_company_id === companyId ? r.handler_project_id : names.project.get(r.order_id)) || null,
       body: r.body,
       photo_urls: photosOf(r),
       state: r.state,

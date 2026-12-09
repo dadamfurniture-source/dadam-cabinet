@@ -176,6 +176,9 @@ test('팩토리 A/S함 — 보이고 받기 · 끝을 한다 (보고는 메모 �
   // 영업 사원 업체 쪽
   const [mRow] = await box(fake, M_OWNER);
   assert.deepEqual([mRow.id, mRow.handled_by, mRow.handler_name, mRow.can_handle], [id, 'factory', '다라 팩토리', false]);
+  // 줄의 프로젝트 — 영업 사원 업체는 자기 프로젝트, 받은 팩토리는 팩토리 쪽 프로젝트 (화면의 색 띠, 2026-12-08)
+  assert.equal(mRow.project_id, PM);
+  assert.equal(fRow.project_id, fake.db.as_requests[0].handler_project_id || null);
   const no = await call(fake, `/company/as-requests/${id}/receive`, M_OWNER, { method: 'POST' });
   assert.deepEqual([no.status, no.json.code], [403, 'factory_handles']);
   // 남의 업체는 있는지도 모른다
