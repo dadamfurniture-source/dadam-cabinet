@@ -17,12 +17,14 @@
  *            같이 구성원 누구나 본다. 원가 · 마진 · 견적 계산 근거(render_payload · quote_payload)는 싣지 않는다.
  * 고객 이름   프로젝트에 이은 설계면 그 프로젝트의 고객 이름(GET /company/projects 가 구성원에게 싣는 것과 같다),
  *            잇지 않은 설계면 문서에 남은 가린 이름(customer_name_masked). 전화 · 주소는 싣지 않는다.
+ * 휴지통     휴지통에 넣은 프로젝트(DB 0096)의 견적은 싣지 않는다 — 프로젝트 목록 · 달력과 같다. 되살리면 다시 나온다.
  * 읽는 범위   최근 고친 설계 COMPANY_QUOTE_DESIGNS 개의 문서만 본다 (주소 길이 — in.(…) 거르기).
  * 읽기만 한다 — 견적을 내고 거두는 일은 지금처럼 상세설계 · 플래너(POST /snapshots/:id/documents · revoke).
  */
 
 import { selectMany } from './supabase.js';
 import { projectCompanyOf } from './company-projects.js';
+import { liveProjects } from './project-live.js';
 
 /** 목록 한 번에 */
 export const COMPANY_QUOTES_LIMIT = 200;
@@ -74,6 +76,8 @@ export async function listCompanyQuotes(env, { user }) {
     ? (await selectMany(env, 'projects', {
         id: `in.(${projectIds.join(',')})`,
         company_id: `eq.${company.id}`,
+        // 휴지통 프로젝트는 빼고 (DB 0096)
+        ...(await liveProjects(env)),
         select: 'id,title,customer_id',
       })) || []
     : [];
@@ -87,8 +91,13 @@ export async function listCompanyQuotes(env, { user }) {
     : [];
   const projectOf = new Map(projects.map((p) => [p.id, p]));
   const customerOf = new Map(customers.map((c) => [c.id, c]));
+  // 휴지통 프로젝트의 견적은 뺀다 (위 읽기가 휴지통 줄을 돌려주지 않는다). 프로젝트에 잇지 않은 설계의 견적은 그대로
+  const shown = mine.filter((d) => {
+    const pid = designOf.get(d.design_id).project_id;
+    return !pid || projectOf.has(pid);
+  });
   // 문서마다 수주 — 승인된 견적이 있을 때만 묻는다. 업체로 거른다 (문서 번호 목록을 주소에 싣지 않는다). 금액은 읽지 않는다
-  const orders = mine.some((d) => d.decision === 'approved')
+  const orders = shown.some((d) => d.decision === 'approved')
     ? (await selectMany(env, 'orders', {
         company_id: `eq.${company.id}`,
         select: 'id,document_id,status',
@@ -100,7 +109,7 @@ export async function listCompanyQuotes(env, { user }) {
 
   return {
     company: head,
-    items: mine.map((d) => {
+    items: shown.map((d) => {
       const design = designOf.get(d.design_id);
       const project = design.project_id ? projectOf.get(design.project_id) || null : null;
       const customer = project ? customerOf.get(project.customer_id) || null : null;

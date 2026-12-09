@@ -4,17 +4,24 @@
  *
  *   GET /company/sites?kind=install[&from=YYYY-MM-DD&to=YYYY-MM-DD]
  *     → { company, can_manage, kind, range, today, ready, truncated, items }
- *     일정 표(design_schedules)의 납품 · 설치 줄. 기간을 안 주면 지난 7일 ~ 앞으로 60일. 취소한 일정은 뺀다
+ *     일정 표(design_schedules)의 납품 · 설치 줄. 기간을 안 주면 지난 7일 ~ 앞으로 60일. 취소한 일정은 뺀다.
+ *     휴지통에 넣은 프로젝트(DB 0096)의 일정도 뺀다 — 업무 달력과 같다
  *   GET /company/sites?kind=as
  *     → { company, can_manage, kind, today, ready, truncated, items }
- *     A/S 접수(as_requests, 거둔 것 뺌 · 새 것부터 AS_FETCH 줄) + 이어진 방문 일정(visit)
+ *     A/S 접수(as_requests, 거둔 것 뺌 · 새 것부터 AS_FETCH 줄) + 이어진 방문 일정(visit).
+ *     우리 수주에 들어온 접수 + 우리가 받아 처리하는 접수(영업 사원 업체 고객의 A/S — DB 0082 handler_company_id) —
+ *     A/S함(as-requests.js)과 같은 기준. 줄의 handled_by: mine · from_manager(우리가 받았다) · factory(만든 팩토리가 처리한다).
+ *     받은 접수(from_manager)는 프로젝트 = 우리 쪽 프로젝트(handler_project_id), 주소 = 그 수주 설계의 현장 주소
+ *     (받은 제작 의뢰의 현장 주소 — production-requests/stage.js 가 받은 팩토리에 여는 것과 같다). 설계 이름은 싣지 않는다
  *   PUT /company/sites/geo { items: [{ design_id, address, sido, gugun, lat, lng }] }   (한 번에 GEO_BATCH 줄)
  *     → { saved, skipped }
  *     주소 → 좌표는 앱이 지도 SDK 로 바꿔 보낸다 (공개 JavaScript 키 하나 — 워커에 지도 비밀 키를 두지 않는다).
  *     보낸 address 가 지금 저장된 주소 글자와 같을 때만 적는다 → 그 사이 주소가 바뀌었으면 건너뛴다(skipped)
  *   PUT /company/as-requests/:id/visit { visit_at, assignee_name? }
  *     → { id, visit }
- *     그 접수의 방문 일정(design_schedules, type as_visit) 한 줄을 만들거나 고친다 → 업무 달력의 「A/S 방문」과 같은 줄
+ *     그 접수의 방문 일정(design_schedules, type as_visit) 한 줄을 만들거나 고친다 → 업무 달력의 「A/S 방문」과 같은 줄.
+ *     우리가 받아 처리하는 접수(from_manager)도 잡는다 — 일정은 우리 쪽 프로젝트의 설계에 건다 (일정은 설계의 업체 것이라
+ *     우리 달력 · 작업자 배정에 뜬다). 우리 쪽 프로젝트에 설계가 없으면 409 no_design
  *   설치 줄 · A/S 방문에는 그 일정에 배정된 작업자 workers [{ name, status, label }] 를 싣는다 (2026-11-13 작업자 한 길 —
  *     배정은 GET|POST /company/schedules/:id/workers, src/work/schedule-link.js. 납품 줄은 늘 빈 배열)
  *
@@ -46,7 +53,8 @@ import { AS_STATE_LABEL } from './as-requests.js';
 import { isMissingRelation } from './work-order-data.js';
 import { assertUuid, optIso, optText } from './work/validate.js';
 import { keepAssigneeName, syncJobWithSchedule, workersOfSchedules } from './work/schedule-link.js';
-import { logAt } from './project-log.js';
+import { logAt, logProject } from './project-log.js';
+import { liveProjects } from './project-live.js';
 
 const KST_MS = 9 * 3600 * 1000;
 const DAY_MS = 24 * 3600 * 1000;
@@ -68,7 +76,12 @@ const IN_CHUNK = 100;
 const SITE_TYPES = Object.freeze(['delivery', 'installation']);
 const SITE_COLS = 'design_id,address,address_detail';
 const GEO_COLS = `${SITE_COLS},sido,gugun,lat,lng,geo_address`;
-const AS_COLS = 'id,order_id,body,state,created_at,received_at,done_at';
+const AS_COLS = 'id,company_id,order_id,body,state,created_at,received_at,done_at';
+/** 처리하는 업체 칸 (DB 0082) */
+const AS_HANDLER_COLS = 'handler_company_id,handler_project_id';
+
+/** 이 접수를 우리가 받아 처리하나 — 남의(영업 사원 업체) 수주에 들어온 접수이고 처리하는 팩토리가 우리다 */
+const handledByUs = (r, companyId) => !!r && !!r.handler_company_id && r.handler_company_id === companyId && r.company_id !== companyId;
 
 const kstDateOf = (ms) => new Date(ms + KST_MS).toISOString().slice(0, 10);
 const kstTimeOf = (ms) => new Date(ms + KST_MS).toISOString().slice(11, 16);
@@ -132,9 +145,10 @@ async function sitesOfDesigns(env, designIds) {
 
 const NO_SITE = Object.freeze(siteOf(null));
 
+/** 프로젝트 이름 — 내 업체 것만, 휴지통에 넣은 프로젝트(DB 0096)는 돌려주지 않는다 */
 async function projectTitles(env, co, ids) {
   if (!ids.length) return new Map();
-  const rows = await selectIn(env, 'projects', 'id', ids, { company_id: co, select: 'id,title' });
+  const rows = await selectIn(env, 'projects', 'id', ids, { company_id: co, ...(await liveProjects(env)), select: 'id,title' });
   return new Map(rows.map((p) => [p.id, p.title || null]));
 }
 
@@ -192,10 +206,15 @@ async function listInstallSites(env, { company, canAct, query }, nowMs) {
       });
     })) || [];
   const toIso = dayStartIso(range.to, 1);
-  const live = rows.filter((s) => s.scheduled_at < toIso);
+  const inRange = rows.filter((s) => s.scheduled_at < toIso);
+  const projectIdOf = (s) => (s.designs || {}).project_id || null;
+  const titleOf = await projectTitles(env, co, [...new Set(inRange.map(projectIdOf).filter(Boolean))]);
+  // 휴지통 프로젝트의 일정은 지도 · 표에서 뺀다 (DB 0096 — 업무 달력 company-schedules.js 와 같다. 위 읽기가 휴지통 줄을 돌려주지 않는다).
+  // 프로젝트에 잇지 않은 설계의 일정은 그대로
+  const live = inRange.filter((s) => !projectIdOf(s) || titleOf.has(projectIdOf(s)));
   const designIds = [...new Set(live.map((s) => s.design_id))];
 
-  const [{ ready, siteByDesign }, orders, titleOf, workersOf] = await Promise.all([
+  const [{ ready, siteByDesign }, orders, workersOf] = await Promise.all([
     sitesOfDesigns(env, designIds),
     designIds.length
       ? selectIn(env, 'orders', 'design_id', designIds, {
@@ -205,7 +224,6 @@ async function listInstallSites(env, { company, canAct, query }, nowMs) {
         order: 'created_at.desc',
       })
       : [],
-    projectTitles(env, co, [...new Set(live.map((s) => (s.designs || {}).project_id).filter(Boolean))]),
     // 납품 · 설치 줄 모두 — 납품 줄에도 작업자를 배정한다 (2026-11-14, work/schedule-link.js SCHEDULE_JOB_KIND)
     workersOfSchedules(env, company.id, live.map((s) => s.id)),
   ]);
@@ -223,7 +241,7 @@ async function listInstallSites(env, { company, canAct, query }, nowMs) {
     range,
     today: kstDateOf(nowMs),
     ready,
-    truncated: rows.length >= SITE_FETCH && live.length === rows.length,
+    truncated: rows.length >= SITE_FETCH && inRange.length === rows.length,
     items: live.map((s) => {
       const ms = Date.parse(s.scheduled_at);
       const d = s.designs || {};
@@ -256,31 +274,56 @@ async function listInstallSites(env, { company, canAct, query }, nowMs) {
 
 async function listAsSites(env, { company, canAct }, nowMs) {
   const co = `eq.${company.id}`;
-  const base = { company_id: co, state: 'neq.cancelled', order: 'created_at.desc', limit: String(AS_FETCH) };
+  const read = (key, cols) =>
+    selectMany(env, 'as_requests', { [key]: co, state: 'neq.cancelled', select: cols, order: 'created_at.desc', limit: String(AS_FETCH) });
   let ready = true;
   let rows;
   try {
-    rows = await selectMany(env, 'as_requests', { ...base, select: `${AS_COLS},visit_schedule_id` });
-  } catch (e) {
-    if (!isMissingRelation(e)) throw e;
-    ready = false;
+    // 우리 수주에 들어온 접수 + 우리가 받아 처리하는 접수 (A/S함 as-requests.js companyRows 와 같은 기준)
+    const cols = `${AS_COLS},visit_schedule_id,${AS_HANDLER_COLS}`;
+    const [own, handled] = await Promise.all([read('company_id', cols), read('handler_company_id', cols)]);
+    const seen = new Set();
+    rows = [...(own || []), ...(handled || [])]
+      .filter((r) => (seen.has(r.id) ? false : seen.add(r.id)))
+      .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  } catch (e0) {
+    if (!isMissingRelation(e0)) throw e0;
+    // 처리하는 업체 칸(DB 0082) 전 — 우리 수주의 접수만
     try {
-      rows = await selectMany(env, 'as_requests', { ...base, select: AS_COLS });
-    } catch (e2) {
-      // 표 자체가 아직 없다 (0045 전)
-      if (!isMissingRelation(e2)) throw e2;
-      rows = [];
+      rows = await read('company_id', `${AS_COLS},visit_schedule_id`);
+    } catch (e) {
+      if (!isMissingRelation(e)) throw e;
+      ready = false;
+      try {
+        rows = await read('company_id', AS_COLS);
+      } catch (e2) {
+        // 표 자체가 아직 없다 (0045 전)
+        if (!isMissingRelation(e2)) throw e2;
+        rows = [];
+      }
     }
   }
   rows = rows || [];
+  const truncated = rows.length >= AS_FETCH;
+  rows = rows.slice(0, AS_FETCH);
 
-  const orderIds = [...new Set(rows.map((r) => r.order_id).filter(Boolean))];
-  const orders = orderIds.length
-    ? await selectIn(env, 'orders', 'id', orderIds, { company_id: co, select: 'id,order_no,design_id,project_id' })
-    : [];
+  const ours = (r) => handledByUs(r, company.id);
+  const idsOf = (list) => [...new Set(list.map((r) => r.order_id).filter(Boolean))];
+  const ownOrderIds = idsOf(rows.filter((r) => !ours(r)));
+  const takenOrderIds = idsOf(rows.filter(ours));
+  const ORDER_COLS = 'id,company_id,order_no,design_id,project_id';
+  const [ownOrders, takenOrders] = await Promise.all([
+    ownOrderIds.length ? selectIn(env, 'orders', 'id', ownOrderIds, { company_id: co, select: ORDER_COLS }) : [],
+    // 받은 접수의 수주는 수주한 업체(영업 사원 업체) 것이다 — 접수 줄의 업체와 같은 수주만 잇는다
+    takenOrderIds.length ? selectIn(env, 'orders', 'id', takenOrderIds, { select: ORDER_COLS }) : [],
+  ]);
+  const takenFrom = new Map(rows.filter(ours).map((r) => [r.order_id, r.company_id]));
+  const orders = [...ownOrders, ...takenOrders.filter((o) => takenFrom.get(o.id) === o.company_id)];
   const orderOf = new Map(orders.map((o) => [o.id, o]));
   const designIds = [...new Set(orders.map((o) => o.design_id).filter(Boolean))];
   const visitIds = [...new Set(rows.map((r) => r.visit_schedule_id).filter(Boolean))];
+  // 프로젝트 — 우리 수주면 그 수주의 프로젝트, 받은 접수면 우리 쪽 프로젝트
+  const projectIdOf = (r) => (ours(r) ? r.handler_project_id : (orderOf.get(r.order_id) || {}).project_id) || null;
 
   const [sites, designs, visits, titleOf, workersOf] = await Promise.all([
     sitesOfDesigns(env, designIds),
@@ -288,7 +331,7 @@ async function listAsSites(env, { company, canAct }, nowMs) {
     visitIds.length
       ? selectIn(env, 'design_schedules', 'id', visitIds, { select: 'id,scheduled_at,assignee_name,status' })
       : [],
-    projectTitles(env, co, [...new Set(orders.map((o) => o.project_id).filter(Boolean))]),
+    projectTitles(env, co, [...new Set(rows.map(projectIdOf).filter(Boolean))]),
     workersOfSchedules(env, company.id, visitIds),
   ]);
   const designNameOf = new Map(designs.map((d) => [d.id, d.name || null]));
@@ -300,13 +343,17 @@ async function listAsSites(env, { company, canAct }, nowMs) {
     kind: 'as',
     today: kstDateOf(nowMs),
     ready: ready && sites.ready,
-    truncated: rows.length >= AS_FETCH,
+    truncated,
     items: rows.map((r) => {
       const o = orderOf.get(r.order_id) || {};
       const body = typeof r.body === 'string' ? r.body : '';
+      const projectId = projectIdOf(r);
       return {
         key: `as:${r.id}`,
         as_id: r.id,
+        // 처리하는 곳 — A/S함(as-requests.js)과 같은 이름: mine 우리가 받는다 · from_manager 영업 사원 업체 고객의 접수를 우리가 받는다 ·
+        // factory 만든 팩토리가 처리한다 (수주한 업체가 보는 줄)
+        handled_by: !r.handler_company_id ? 'mine' : ours(r) ? 'from_manager' : 'factory',
         state: r.state,
         label: AS_STATE_LABEL[r.state] || r.state,
         day: kstDateOf(Date.parse(r.created_at)),
@@ -314,8 +361,8 @@ async function listAsSites(env, { company, canAct }, nowMs) {
         body: body.length > BODY_MAX ? `${body.slice(0, BODY_MAX)}…` : body,
         visit: visitOf(r.visit_schedule_id ? visitById.get(r.visit_schedule_id) : null, workersOf),
         design: o.design_id ? { id: o.design_id, name: designNameOf.get(o.design_id) || null } : null,
-        project_id: o.project_id || null,
-        project_title: (o.project_id && titleOf.get(o.project_id)) || null,
+        project_id: projectId,
+        project_title: (projectId && titleOf.get(projectId)) || null,
         order_no: o.order_no || null,
         ...((o.design_id && sites.siteByDesign.get(o.design_id)) || NO_SITE),
       };
@@ -405,6 +452,32 @@ export async function saveSiteGeo(env, { user, body }) {
   return { saved, skipped };
 }
 
+/**
+ * 방문 일정의 일지 — 수주 쪽 프로젝트에 한 줄. 받은 팩토리가 한 일이면 수주 쪽(영업 사원 업체)에는 「누가」 없이 적고
+ * (그 업체 구성원이 아니다) 팩토리 쪽 프로젝트 일지에도 적는다 — as-requests.js 의 받기 · 끝과 같다
+ */
+async function logVisit(env, ctx, row, taken, ev) {
+  await logAt(env, ctx, { order: row.order_id }, taken ? { ...ev, actor: { kind: 'system' } } : ev);
+  if (taken && row.handler_project_id)
+    await logProject(env, ctx, { companyId: row.handler_company_id, projectId: row.handler_project_id, ...ev });
+}
+
+/**
+ * 받은 접수의 방문 일정을 걸 설계 — 우리(팩토리) 쪽 프로젝트의 설계. 작업 배정(work/project-work.js linksOfProject)과 같은 차례:
+ * 가장 새 수주(취소 뺌)의 설계, 없으면 먼저 만든 설계. 없으면 null
+ */
+async function takenDesignOf(env, co, projectId) {
+  if (!projectId) return null;
+  const [designs, orders] = await Promise.all([
+    selectMany(env, 'designs', { project_id: `eq.${projectId}`, company_id: co, select: 'id', order: 'created_at.asc', limit: '100' }),
+    selectMany(env, 'orders', { project_id: `eq.${projectId}`, company_id: co, status: 'neq.cancelled', select: 'id,design_id', order: 'created_at.desc', limit: '20' }),
+  ]);
+  const ids = (designs || []).map((d) => d.id);
+  const order = (orders || []).find((o) => o.design_id && ids.includes(o.design_id));
+  const id = order ? order.design_id : ids[0];
+  return id ? { id } : null;
+}
+
 /** PUT /company/as-requests/:id/visit */
 export async function setAsVisit(env, { user, params, body, ctx }) {
   const id = assertUuid(params.id, '접수 id');
@@ -416,12 +489,19 @@ export async function setAsVisit(env, { user, params, body, ctx }) {
 
   let row;
   try {
-    row = await selectOne(env, 'as_requests', { id: `eq.${id}`, company_id: co, select: 'id,order_id,state,visit_schedule_id' });
+    const cols = 'id,company_id,order_id,state,visit_schedule_id';
+    row = await selectOne(env, 'as_requests', { id: `eq.${id}`, select: `${cols},${AS_HANDLER_COLS}` }).catch((e) => {
+      if (!isMissingRelation(e)) throw e;
+      // 처리하는 업체 칸(DB 0082) 전 — 우리 수주의 접수만
+      return selectOne(env, 'as_requests', { id: `eq.${id}`, select: cols });
+    });
   } catch (e) {
     if (isMissingRelation(e)) throw dbPending();
     throw e;
   }
-  if (!row) throw new NotFoundError('접수를 찾을 수 없습니다');
+  // 우리 수주에 들어온 접수이거나 우리가 받아 처리하는 접수 (A/S함과 같은 기준) — 아니면 없는 것으로
+  const taken = handledByUs(row, company.id);
+  if (!row || (row.company_id !== company.id && !taken)) throw new NotFoundError('접수를 찾을 수 없습니다');
   if (row.state !== 'requested' && row.state !== 'received')
     throw conflict('끝났거나 거둔 접수에는 방문일을 잡을 수 없습니다', 'closed');
 
@@ -439,7 +519,7 @@ export async function setAsVisit(env, { user, params, body, ctx }) {
       // 프로젝트 일지 — 닫혔던 줄을 다시 잡았으면 「잡음」, 날짜가 달라졌으면 「바꿈」 (담당 글만 고친 것은 적지 않는다)
       const again = patch.status === 'scheduled';
       if (again || Date.parse(cur.scheduled_at) !== Date.parse(visitAt)) {
-        await logAt(env, ctx, { order: row.order_id }, {
+        await logVisit(env, ctx, row, taken, {
           actor: { id: user.id },
           type: again ? 'schedule_added' : 'schedule_changed',
           subject: { type: 'schedule', id: cur.id },
@@ -450,9 +530,15 @@ export async function setAsVisit(env, { user, params, body, ctx }) {
     }
   }
 
-  const order = await selectOne(env, 'orders', { id: `eq.${row.order_id}`, company_id: co, select: 'id,design_id' });
-  const design =
-    order && order.design_id ? await selectOne(env, 'designs', { id: `eq.${order.design_id}`, company_id: co, select: 'id' }) : null;
+  // 일정을 걸 설계 — 우리 수주의 접수는 그 수주의 설계. 받은 접수는 우리 쪽 프로젝트의 설계 (일정은 설계의 업체 것이다 —
+  // 업무 달력 · 작업자 배정이 designs.company_id 로 거른다. 수주한 업체의 설계에 걸면 우리 달력에 뜨지 않는다)
+  let design;
+  if (taken) design = await takenDesignOf(env, co, row.handler_project_id);
+  else {
+    const order = await selectOne(env, 'orders', { id: `eq.${row.order_id}`, company_id: co, select: 'id,design_id' });
+    design =
+      order && order.design_id ? await selectOne(env, 'designs', { id: `eq.${order.design_id}`, company_id: co, select: 'id' }) : null;
+  }
   if (!design) throw conflict('이 접수의 설계를 찾을 수 없어 일정을 넣지 못했습니다', 'no_design');
 
   const made = await insertOne(env, 'design_schedules', {
@@ -476,7 +562,7 @@ export async function setAsVisit(env, { user, params, body, ctx }) {
     await restDelete(env, 'design_schedules', { id: `eq.${made.id}` });
     throw conflict('그 사이 바뀌었습니다 — 새로 불러온 뒤 다시 해 주세요', 'stale');
   }
-  await logAt(env, ctx, { order: row.order_id }, {
+  await logVisit(env, ctx, row, taken, {
     actor: { id: user.id },
     type: 'schedule_added',
     subject: { type: 'schedule', id: made.id },

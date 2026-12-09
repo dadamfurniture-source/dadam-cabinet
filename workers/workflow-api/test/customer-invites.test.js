@@ -280,3 +280,21 @@ test('업체가 설치 날을 바꾸거나 고객 확인을 표시하면 고객�
   assert.equal(marked.status, 200, JSON.stringify(marked.json));
   assert.deepEqual([s().customer_change_requested_at, !!s().customer_confirmed_at], [null, true]);
 });
+
+test('휴지통에 넣은 프로젝트(DB 0096) — 고객 초대 링크를 만들지 못하고(404), 고객의 「이 날 좋아요」도 404 (고객 화면에서 그 프로젝트가 빠진 것과 같다). 되살리면 된다', async () => {
+  const fake = createFake({ tables: tables() });
+  fake.db.customers.find((c) => c.id === CUS).user_id = ME;
+  const p1 = fake.db.projects.find((x) => x.id === P1);
+  p1.trashed_at = '2026-11-10T00:00:00Z';
+  const no = await call(fake, `/me/schedules/${S1}/confirm`, ME, { method: 'POST' });
+  assert.equal(no.status, 404, JSON.stringify(no.json));
+  assert.equal(fake.db.design_schedules.find((x) => x.id === S1).customer_confirmed_at || null, null);
+  assert.equal(fake.db.customer_invites.length, 0);
+  fake.db.customers.find((c) => c.id === CUS).user_id = null;
+  assert.equal((await call(fake, `/company/projects/${P1}/customer-invite`, OWNER, { method: 'POST', body: {} })).status, 404);
+  assert.equal(fake.db.customer_invites.length, 0);
+  p1.trashed_at = null;
+  assert.equal((await call(fake, `/company/projects/${P1}/customer-invite`, OWNER, { method: 'POST', body: {} })).status, 201);
+  fake.db.customers.find((c) => c.id === CUS).user_id = ME;
+  assert.equal((await call(fake, `/me/schedules/${S1}/confirm`, ME, { method: 'POST' })).status, 200);
+});

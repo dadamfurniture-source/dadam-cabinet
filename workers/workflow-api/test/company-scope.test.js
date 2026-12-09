@@ -768,6 +768,9 @@ test('경영 대시보드 — 수주 · 상담 · 연출컷 · 설계와 거기 
       assert.ok(of(t).length > 0, `${t} 를 읽는다`);
       for (const r of of(t)) assert.equal(r.q.get('company_id'), `eq.${HQ}`, `${t} 는 본사만`);
     }
+    // 상담은 두 번 — 공장 줄(건수) · 다담 본사(platform) 줄의 신청자(회원 id 만, 「연출컷 만든 사람 가운데 상담 신청」). 이 픽스처는 두 업체 id 가 같다
+    assert.deepEqual(of('consultations').map((r) => [r.q.get('select'), r.q.get('user_id')]), [['created_at,user_id', null], ['created_at,user_id', 'not.is.null']]);
+    assert.ok(of('companies').some((r) => r.q.get('kind') === 'eq.platform'), '다담 본사 id 를 묻는다');
     // 연출컷 수 · 실패율 · 전환율에 퓨전 관문 행(본사가 품질 검증으로 만든 것)이 섞이지 않게 뺀다 (2026-12-02)
     for (const r of of('generations')) assert.equal(r.q.get('options->>gate'), 'is.null');
     // 작업 기록은 수주별 · 이달 · 처리능력 · 재단 실측 네 번 모두

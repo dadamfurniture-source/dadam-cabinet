@@ -15,7 +15,7 @@
     />
     <script src="../js/config.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45"></script>
-    <script src="../js/admin-access.js?v=2026120919"></script>
+    <script src="../js/admin-access.js?v=2026120920"></script>
     <!--
       상담 분배 — 고객 상담은 다담 본사로 들어온다. 본사(관리자)가 여기서 업체 풀(활동 중인 Expert · Agent 협력업체 · 다담 공장)의
       1~3순위와 점수 내역을 보고 한 업체를 골라 배정한다. 업체는 24시간 안에 받기 · 못 받음을 고르고,
@@ -514,7 +514,7 @@
         <span>관리자 패널</span>
       </div>
       <ul class="nav-menu" id="adminNav"></ul>
-      <script src="../js/admin-shell.js?v=2026120919"></script>
+      <script src="../js/admin-shell.js?v=2026120920"></script>
       <div class="sidebar-footer"><a href="../index.html">← 메인 사이트로</a></div>
     </nav>
 
@@ -801,8 +801,10 @@
           return typeof v === 'number' && Number.isFinite(v) ? `${Math.round(v).toLocaleString('ko-KR')}원` : '-';
         }
         const waiting = (c) => Boolean(c && c.assignment && c.assignment.state === 'assigned');
-        /** 배정할 수 있는 상담 — 대기이고 답을 기다리는 배정이 없을 때 (서버가 다시 확인한다) */
-        const canAssign = (c) => Boolean(c && c.status === 'pending' && !waiting(c));
+        /** 업체 제공 동의가 없는 상담 — 서버가 목록 줄 · 순위 응답에 consent: false 로 알린다 (배정하면 422 no_consent). 칸이 없으면 막지 않는다 */
+        const noConsent = (c) => Boolean((c && c.consent === false) || (state.cand && state.cand.consent === false));
+        /** 배정할 수 있는 상담 — 대기이고 답을 기다리는 배정이 없고 업체 제공 동의가 있을 때 (서버가 다시 확인한다) */
+        const canAssign = (c) => Boolean(c && c.status === 'pending' && !waiting(c) && !noConsent(c));
         const current = () => state.items.find((i) => i.id === state.selectedId) || null;
 
         // ── 목록 ──
@@ -980,9 +982,11 @@
           } else {
             const why = waiting(c)
               ? '<div class="muted" style="margin-bottom:8px">답을 기다리는 배정이 있어 지금은 배정할 수 없습니다.</div>'
-              : !canAssign(c)
+              : !(c && c.status === 'pending')
                 ? '<div class="muted" style="margin-bottom:8px">대기 상담만 배정할 수 있습니다.</div>'
-                : '';
+                : noConsent(c)
+                  ? '<div class="muted" data-why="no_consent" style="margin-bottom:8px">업체 제공 동의가 없는 상담입니다 — 본사가 직접 상담합니다.</div>'
+                  : '';
             box.innerHTML = `${why}<div class="cands">${items.map((x) => candHtml(x, c)).join('')}</div>`;
           }
           const filtered = state.cand.filtered;
@@ -1018,7 +1022,7 @@
             return;
           }
           if (state.selectedId !== id) return; // 그새 다른 상담을 골랐다
-          state.cand = { items: arr(data && data.items), filtered: arr(data && data.filtered) };
+          state.cand = { items: arr(data && data.items), filtered: arr(data && data.filtered), consent: data && data.consent === false ? false : null };
           setStatus('candStatus', '');
           renderCandidates();
         }
@@ -1067,6 +1071,12 @@
               closeAssign();
               await loadInbox();
               setStatus('statusLine', '이미 답을 기다리는 배정이 있습니다. 목록을 다시 불러왔습니다.', 'error');
+            } else if (e.code === 'no_consent') {
+              // 업체 제공 동의가 없다 — 서버 글 그대로 알리고 목록을 다시 읽는다
+              closeAssign();
+              await loadInbox();
+              renderCandidates();
+              setStatus('statusLine', e.message, 'error');
             } else if (e.code === 'not_eligible' || e.status === 422) {
               closeAssign();
               if (state.selectedId === p.consultId) await loadCandidates(p.consultId);

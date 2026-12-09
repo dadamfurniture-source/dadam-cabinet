@@ -150,6 +150,9 @@ function defaultHandler(
     if (call.method === 'GET' && call.path === '/admin/companies?pool=1')
       return ok({ items: POOL });
     if (call.method === 'GET' && /\/evaluation$/.test(call.path)) return ok(evalData);
+    // 장부 보고서를 열 수 있나 — 기본은 다담 본사 대표 · 실장이 연 것 (report: true)
+    if (call.method === 'GET' && call.path.startsWith('/ledger/me?company='))
+      return ok({ company_id: decodeURIComponent(call.path.split('=')[1]), role: 'owner', money: true, level: 'read', viewing: true, report: true });
     if (call.method === 'PUT' && /\/evaluation$/.test(call.path))
       return ok({ evaluation: call.body });
     return { status: 404, body: { success: false, message: 'Not found' } };
@@ -768,6 +771,7 @@ describe('그 밖', () => {
     const calls = await start({ hash: '#company=p1' });
     expect(calls.map((c) => c.path)).toEqual([
       '/admin/companies?pool=1',
+      '/ledger/me?company=p1',
       '/admin/companies/p1/evaluation',
     ]);
     expect($('evTitle').textContent).toBe('한빛가구');
@@ -785,6 +789,46 @@ describe('그 밖', () => {
     await open('f1');
     expect($('evTitle').textContent).toBe('다담 공장');
     expect(document.querySelectorAll('#evLinks a')).toHaveLength(0);
+  });
+
+  describe('「장부 보고서 ↗」는 그 보고서를 열 수 있는 사람에게만 — 서버(GET /ledger/me?company=)가 report: true 라고 할 때', () => {
+    const ledgerAsks = (calls) =>
+      calls.filter((c) => c.path.startsWith('/ledger/me')).map((c) => c.method + ' ' + c.path);
+    const links = () => document.querySelectorAll('#evLinks a').length;
+
+    test('다담 본사 대표 · 실장 — 묻고, 그린다. 다담 공장은 묻지 않고, 같은 팩토리를 다시 열 때 또 묻지 않는다', async () => {
+      const calls = await start();
+      await open('p1');
+      expect(ledgerAsks(calls)).toEqual(['GET /ledger/me?company=p1']);
+      expect(links()).toBe(1);
+      await open('f1');
+      expect(links()).toBe(0);
+      await open('p1');
+      expect(links()).toBe(1);
+      expect(ledgerAsks(calls)).toHaveLength(1);
+    });
+
+    test('사이트 관리자지만 본사 대표 · 실장이 아니다 (403 not_member) — 줄이 없다. 평가표는 그대로 열린다', async () => {
+      const calls = await start({
+        handler: defaultHandler({
+          '^GET /ledger/me': () => fail(403, '이 팩토리 장부는 열 수 없습니다', 'not_member'),
+        }),
+      });
+      await open('p1');
+      expect(ledgerAsks(calls)).toHaveLength(1);
+      expect($('evTitle').textContent).toBe('한빛가구');
+      expect(links()).toBe(0);
+    });
+
+    test.each([
+      ['그 팩토리에 장부가 없다 (403 no_ledger)', () => fail(403, '이 팩토리는 장부가 없습니다', 'no_ledger')],
+      ['답에 report 가 없다', () => ok({ company_id: 'p1', money: true, level: 'read', viewing: true })],
+    ])('%s — 줄이 없다', async (_name, reply) => {
+      await start({ handler: defaultHandler({ '^GET /ledger/me': reply }) });
+      await open('p1');
+      expect($('evTitle').textContent).toBe('한빛가구');
+      expect(links()).toBe(0);
+    });
   });
 
   test("라우터 404 'Not found' — 배포 안내", async () => {

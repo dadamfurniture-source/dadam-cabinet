@@ -2,7 +2,7 @@
  * 상담 분배 시험용 가짜 Supabase (PostgREST · Auth · Storage 서명).
  *
  * PostgREST 는 src/distribution/* · src/push/outbox.js · src/projects.js 가 쓰는 만큼만 흉내 낸다:
- *   거르기 eq · neq · in · is · gt · gte · lt · lte · not.<거르기>, select 칸 고르기(+ 「별명:칸->키」 JSON 꺼내기), order(여러 칸), limit,
+ *   거르기 eq · neq · in · is · gt · gte · lt · lte · not.<거르기>, select 칸 고르기(+ 「별명:칸->키」 JSON 꺼내기), order(여러 칸), limit · offset,
  *   POST (배열 · on_conflict + resolution=merge-duplicates | ignore-duplicates · return=minimal), PATCH, DELETE.
  * DB 규칙 (database/migrations/0003 · 0016 · 0018 · 0019 와 같게):
  *   consult_assignments  본사 상담당 기다리는(assigned) 배정 하나 (23505) · state 가 assigned 이면 responded_at 없음 (23514)
@@ -75,7 +75,7 @@ function matches(row, col, expr) {
   }
 }
 
-const RESERVED = new Set(['select', 'order', 'limit', 'on_conflict']);
+const RESERVED = new Set(['select', 'order', 'limit', 'offset', 'on_conflict']);
 const PK = { company_evaluations: 'company_id', company_service_settings: 'company_id', project_measures: 'project_id' };
 
 let seq = 0;
@@ -190,6 +190,8 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
         return 0;
       });
     }
+    const offset = Number(params.get('offset')) || 0;
+    if (offset) out = out.slice(offset);
     const limit = params.get('limit');
     if (limit) out = out.slice(0, Number(limit));
     return out;

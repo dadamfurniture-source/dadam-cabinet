@@ -41,6 +41,7 @@ import { projectCompanyOf } from './company-projects.js';
 import { canVisit } from './company-project-visits.js';
 import { liveStageFiles } from './company-project-files.js';
 import { isMissingRelation } from './work-order-data.js';
+import { liveProjects } from './project-live.js';
 import { companySettings } from './production/service.js';
 import { DEFAULT_QUOTE } from './production/standards.js';
 import { DEMOLITION_PARTS, demolitionMmOf } from './quote-sheet.js';
@@ -335,9 +336,11 @@ export function measureMismatches(designPayload, measure, tolerance) {
 async function projectOf(env, user, projectId) {
   if (typeof projectId !== 'string' || !UUID_RE.test(projectId)) throw new NotFoundError('프로젝트를 찾을 수 없습니다');
   const { company, role } = await projectCompanyOf(env, user);
+  // 휴지통 프로젝트는 없는 것으로 (DB 0096 — 한 건 화면 company-project.js 와 같다)
   const project = await selectOne(env, 'projects', {
     id: `eq.${projectId}`,
     company_id: `eq.${company.id}`,
+    ...(await liveProjects(env)),
     select: 'id,status,assignee_id',
   });
   if (!project) throw new NotFoundError('이 팩토리의 프로젝트를 찾을 수 없습니다');

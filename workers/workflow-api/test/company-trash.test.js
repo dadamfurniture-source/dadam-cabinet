@@ -388,3 +388,38 @@ test('DB 0096 전 — 목록은 예전 그대로(거르지 않음), 휴지통은
     skipped: 'db',
   });
 });
+
+test('휴지통에 넣은 프로젝트는 id 주소로도 열리지 않는다 (한 건 화면처럼 404) — 단계 · 사진 · 실측 · 상태 · 고객 초대. 되살리면 다시 열린다', async () => {
+  const fake = fresh();
+  const pid = P_PLAIN;
+  /** 휴지통 프로젝트를 id 로 여는 주소들 — [이름, 부르기] (쓰기 주소는 프로젝트를 찾은 뒤 걸리는 값으로 불러 아무것도 바꾸지 않는다) */
+  const routes = [
+    ['단계 읽기', () => call(fake, `/company/projects/${pid}/stages/consult`, OWNER)],
+    ['사진 올리기', () => call(fake, `/company/projects/${pid}/stages/consult/photos`, OWNER, { method: 'POST' })],
+    ['사진 지우기', () => call(fake, `/company/projects/${pid}/photos/${uid(71)}`, STAFF, { method: 'DELETE' })],
+    ['실측 읽기', () => call(fake, `/company/projects/${pid}/measure`, OWNER)],
+    ['실측 적기', () => call(fake, `/company/projects/${pid}/measure`, STAFF, { method: 'PUT', body: { walls: [] } })],
+    ['상태 바꾸기', () => call(fake, `/company/projects/${pid}/status`, OWNER, { method: 'PATCH', body: { status: 'on_hold', expect_status: 'cancelled' } })],
+    ['고객 초대', () => post(fake, `/company/projects/${pid}/customer-invite`, STAFF)],
+  ];
+  const statuses = async () => {
+    const out = [];
+    for (const [name, run] of routes) out.push([name, (await run()).status]);
+    return out;
+  };
+  const before = await statuses();
+  for (const [name, status] of before) assert.notEqual(status, 404, name);
+  const projectBefore = JSON.stringify(row(fake, 'projects', pid));
+
+  assert.equal((await post(fake, `/company/projects/${pid}/trash`, MINE)).status, 200);
+  guard(fake);
+  assert.deepEqual(await statuses(), routes.map(([name]) => [name, 404]));
+  // 휴지통 목록에는 그대로 있고, 상태 · 사진 줄은 바뀌지 않았다
+  const t = (await call(fake, '/company/trash', OWNER)).json.data;
+  assert.ok(t.items.some((i) => i.kind === 'project' && i.id === pid && i.can_restore === true));
+  assert.equal(row(fake, 'projects', pid).status, JSON.parse(projectBefore).status);
+
+  const back = await post(fake, `/company/trash/projects/${pid}/restore`, OWNER);
+  assert.deepEqual([back.status, back.json.data.restored], [200, true]);
+  assert.deepEqual(await statuses(), before);
+});

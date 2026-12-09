@@ -76,6 +76,8 @@ export const NEWS_DAYS = 14;
 export const NEWS_LIMIT = 20;
 /** 한 표에서 읽는 행 수 */
 const ROW_LIMIT = '200';
+/** 프로젝트 id 를 한 번에 묻는 수 (주소 줄이 길어지지 않게) */
+const IN_CHUNK = 100;
 const DAY_MS = 24 * 3600 * 1000;
 
 export const TODO_LABEL = Object.freeze({
@@ -124,6 +126,28 @@ async function orEmpty(promise) {
     if (isMissingRelation(e)) return [];
     throw e;
   }
+}
+
+/**
+ * 휴지통 프로젝트의 설치 일정을 뺀다 (DB 0096 — 업무 달력 company-schedules.js 와 같다).
+ * rows = design_schedules + designs(project_id). 프로젝트에 잇지 않은 설계의 일정은 그대로.
+ */
+async function liveInstalls(env, co, rows) {
+  const projectIdOf = (s) => (s.designs || {}).project_id || null;
+  const ids = [...new Set(rows.map(projectIdOf).filter(Boolean))];
+  if (!ids.length) return rows;
+  const live = await liveProjects(env);
+  const alive = new Set();
+  for (let i = 0; i < ids.length; i += IN_CHUNK) {
+    const found = await selectMany(env, 'projects', {
+      id: `in.(${ids.slice(i, i + IN_CHUNK).join(',')})`,
+      company_id: co,
+      ...live,
+      select: 'id',
+    });
+    for (const p of found || []) alive.add(p.id);
+  }
+  return rows.filter((s) => !projectIdOf(s) || alive.has(projectIdOf(s)));
 }
 
 /** 이 계정이 본 때 — 없으면 null, 표가 아직 없으면(DB 0078 전) undefined */
@@ -337,35 +361,44 @@ export async function getCompanyInbox(env, { user, nowMs = Date.now() }) {
     add('due', brief.receivables.count, 'p-collect', { late: brief.receivables.late_count, total: brief.receivables.total });
   // 설치 날 고객 확인 — 일정을 고칠 수 있는 대표 · 실장에게 (가장 이른 설치 날이 기한)
   const confirmUntil = new Date(nowMs + INSTALL_CONFIRM_DAYS * 86400000).toISOString();
+  // 휴지통에 넣은 프로젝트의 설치 일정은 세지 않는다 (liveInstalls)
   const toConfirm = manage
-    ? (
+    ? await liveInstalls(
+        env,
+        co,
+        (
+          await orEmpty(
+            selectMany(env, 'design_schedules', {
+              type: 'eq.installation',
+              status: 'in.(scheduled,confirmed)',
+              scheduled_at: `gte.${new Date(nowMs).toISOString()}`,
+              customer_confirmed_at: 'is.null',
+              select: 'id,scheduled_at,designs!inner(company_id,project_id)',
+              'designs.company_id': co,
+              order: 'scheduled_at.asc',
+              limit: ROW_LIMIT,
+            })
+          )
+        ).filter((s) => s.scheduled_at && s.scheduled_at < confirmUntil)
+      )
+    : [];
+  if (toConfirm.length) add('install_confirm', toConfirm.length, 'p-install', { due: toConfirm[0].scheduled_at });
+  // 고객의 설치 날 변경 요청 — 날짜를 고칠 수 있는 대표 · 실장에게 (칸이 없으면 없다)
+  const toChange = manage
+    ? await liveInstalls(
+        env,
+        co,
         await orEmpty(
           selectMany(env, 'design_schedules', {
             type: 'eq.installation',
-            status: 'in.(scheduled,confirmed)',
-            scheduled_at: `gte.${new Date(nowMs).toISOString()}`,
-            customer_confirmed_at: 'is.null',
-            select: 'id,scheduled_at,designs!inner(company_id)',
+            status: 'in.(scheduled,confirmed,in_progress)',
+            customer_change_requested_at: 'not.is.null',
+            select: 'id,scheduled_at,designs!inner(company_id,project_id)',
             'designs.company_id': co,
             order: 'scheduled_at.asc',
             limit: ROW_LIMIT,
           })
         )
-      ).filter((s) => s.scheduled_at && s.scheduled_at < confirmUntil)
-    : [];
-  if (toConfirm.length) add('install_confirm', toConfirm.length, 'p-install', { due: toConfirm[0].scheduled_at });
-  // 고객의 설치 날 변경 요청 — 날짜를 고칠 수 있는 대표 · 실장에게 (칸이 없으면 없다)
-  const toChange = manage
-    ? await orEmpty(
-        selectMany(env, 'design_schedules', {
-          type: 'eq.installation',
-          status: 'in.(scheduled,confirmed,in_progress)',
-          customer_change_requested_at: 'not.is.null',
-          select: 'id,scheduled_at,designs!inner(company_id)',
-          'designs.company_id': co,
-          order: 'scheduled_at.asc',
-          limit: ROW_LIMIT,
-        })
       )
     : [];
   if (toChange.length) add('install_change', toChange.length, 'p-install', { due: toChange[0].scheduled_at || null });

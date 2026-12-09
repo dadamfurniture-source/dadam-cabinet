@@ -31,6 +31,7 @@ import {
 import { projectCompanyOf } from './company-projects.js';
 import { isMissingRelation } from './work-order-data.js';
 import { logProject } from './project-log.js';
+import { liveProjects } from './project-live.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -141,9 +142,11 @@ export async function setProjectStatus(env, { user, params, body, ctx, nowMs = D
   const { company, role } = await projectCompanyOf(env, user);
   let project;
   try {
+    // 휴지통 프로젝트는 없는 것으로 (DB 0096 — 되살리기는 휴지통 화면에서)
     project = await selectOne(env, 'projects', {
       id: `eq.${projectId}`,
       company_id: `eq.${company.id}`,
+      ...(await liveProjects(env)),
       select: 'id,status,assignee_id,hold_until,status_note,status_at',
     });
   } catch (e) {

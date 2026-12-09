@@ -298,6 +298,7 @@ test('A/S 목록 — 새 것부터, 거둔 것 · 다른 업체는 없다, 방�
   assert.deepEqual(fresh, {
     key: `as:${AS(1)}`,
     as_id: AS(1),
+    handled_by: 'mine',
     state: 'requested',
     label: '접수',
     day: '2026-11-08',
@@ -530,4 +531,173 @@ test('설치 표 — 설치 날 고객 확인 칸 (DB 0079): 설치 일정 줄�
     if (i.type === 'installation') assert.ok('customer_confirmed_at' in i, i.key);
     else assert.equal('customer_confirmed_at' in i, false, i.key);
   }
+});
+
+// ── 휴지통 (DB 0096) ─────────────────────────────────────────────
+
+test('설치 목록 — 휴지통에 넣은 프로젝트의 일정은 빠진다 (업무 달력과 같다). 프로젝트에 잇지 않은 설계의 일정은 그대로, 되살리면 다시 나온다', async () => {
+  const t = tables();
+  t.projects.find((p) => p.id === P(1)).trashed_at = iso('2026-11-09T09:00:00');
+  const fake = world(t);
+  const r = await call(fake, 't_staff', '/company/sites?kind=install');
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  // S(1) 은 프로젝트 1 의 설계 — 빠진다. S(2) · S(3) 은 프로젝트 없는 설계
+  assert.deepEqual(keysOf(r), [`schedule:${S(3)}`, `schedule:${S(2)}`]);
+  assert.ok(!JSON.stringify(r.json).includes('예시 프로젝트 1'));
+  fake.db.projects.find((p) => p.id === P(1)).trashed_at = null;
+  assert.deepEqual(keysOf(await call(fake, 't_staff', '/company/sites?kind=install')), [`schedule:${S(3)}`, `schedule:${S(2)}`, `schedule:${S(1)}`]);
+});
+
+test('A/S 목록 — 휴지통에 넣은 프로젝트의 이름은 싣지 않는다 (접수 줄은 A/S함처럼 남는다)', async () => {
+  const t = tables();
+  t.projects.find((p) => p.id === P(1)).trashed_at = iso('2026-11-09T09:00:00');
+  const r = await call(world(t), 't_staff', '/company/sites?kind=as');
+  assert.deepEqual(keysOf(r), [`as:${AS(1)}`, `as:${AS(2)}`, `as:${AS(3)}`]);
+  for (const i of r.json.data.items) assert.equal(i.project_title, null);
+  assert.ok(!JSON.stringify(r.json).includes('예시 프로젝트 1'));
+});
+
+// ── 영업 사원 업체 고객의 A/S 를 받은 팩토리 (DB 0082 handler_company_id) ─────────
+
+const MGR = 'c0000000-0000-4000-8000-000000000007';
+const MGR_OWNER = 'a0000000-0000-4000-8000-000000000007';
+const FACT = 'c0000000-0000-4000-8000-000000000008';
+const FACT_OWNER = 'a0000000-0000-4000-8000-000000000008';
+const FACT_STAFF = 'a0000000-0000-4000-8000-000000000009';
+const ADDR7 = '시험시 영업구 영업로 7';
+/** 영업 사원 업체(MGR)의 수주 O(7) 에 들어온 접수 AS(7) 을 만든 팩토리(FACT)가 받는다 — 팩토리 쪽 프로젝트 P(8) · 설계 D(8) */
+function takenTables({ factoryDesign = true } = {}) {
+  const t = tables();
+  t.companies.push(
+    { id: MGR, kind: 'partner', name: '예시 영업 공간', plan: 'manager', status: 'active' },
+    { id: FACT, kind: 'partner', name: '예시 만든 팩토리', plan: 'agent', status: 'active' },
+  );
+  t.company_members.push(
+    { user_id: MGR_OWNER, company_id: MGR, role: 'owner', status: 'active' },
+    { user_id: FACT_OWNER, company_id: FACT, role: 'owner', status: 'active' },
+    { user_id: FACT_STAFF, company_id: FACT, role: 'staff', status: 'active' },
+  );
+  t.projects.push(
+    { id: P(7), company_id: MGR, title: '영업 공간 고객 프로젝트' },
+    { id: P(8), company_id: FACT, title: '예시 영업 공간 제작 의뢰 · 싱크대' },
+  );
+  t.designs.push({ id: D(7), company_id: MGR, user_id: MGR_OWNER, name: '영업 공간 설계', project_id: P(7), created_at: iso('2026-10-01T09:00:00') });
+  if (factoryDesign) t.designs.push({ id: D(8), company_id: FACT, user_id: FACT_OWNER, name: '팩토리 설계', project_id: P(8), created_at: iso('2026-10-05T09:00:00') });
+  t.design_site_info.push({ design_id: D(7), address: ADDR7, address_detail: '7층', contact_name: '박고객', contact_phone: '010-7777-7777', access_notes: '경비실 7', sido: null, gugun: null, lat: null, lng: null, geo_address: null });
+  t.orders.push({ id: O(7), company_id: MGR, order_no: 'SO-20261101-MMMM', status: 'completed', design_id: D(7), project_id: P(7), customer_name: '박고객', contract_amount: 1234567, created_at: iso('2026-11-01T09:00:00') });
+  t.as_requests.push({
+    id: AS(7), company_id: MGR, order_id: O(7), state: 'received', created_at: iso('2026-11-09T11:00:00'), body: '상판이 들떴어요',
+    visit_schedule_id: null, handler_company_id: FACT, handler_project_id: P(8),
+  });
+  t.project_events = [];
+  return t;
+}
+const TAKEN_USERS = { ...USERS, t_mgr: { id: MGR_OWNER }, t_fact: { id: FACT_OWNER }, t_fact_staff: { id: FACT_STAFF } };
+const takenWorld = (o) => createFake({ tables: takenTables(o), users: TAKEN_USERS, nowMs: AT });
+
+test('A/S 목록 — 받은 팩토리도 그 줄을 본다 (A/S함과 같은 기준): 우리 쪽 프로젝트 · 수주 번호 · 현장 주소, 설계 이름 · 고객 정보는 없다', async () => {
+  const fake = takenWorld();
+  const r = await call(fake, 't_fact_staff', '/company/sites?kind=as');
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual(keysOf(r), [`as:${AS(7)}`]);
+  assert.deepEqual(r.json.data.items[0], {
+    key: `as:${AS(7)}`,
+    as_id: AS(7),
+    handled_by: 'from_manager',
+    state: 'received',
+    label: '받음',
+    day: '2026-11-09',
+    at: iso('2026-11-09T11:00:00'),
+    body: '상판이 들떴어요',
+    visit: null,
+    // 설계는 수주한 업체 것 — 주소를 좌표로 바꿀 때 쓰는 id 만, 이름은 싣지 않는다
+    design: { id: D(7), name: null },
+    project_id: P(8),
+    project_title: '예시 영업 공간 제작 의뢰 · 싱크대',
+    order_no: 'SO-20261101-MMMM',
+    address: ADDR7,
+    address_detail: '7층',
+    sido: null,
+    gugun: null,
+    lat: null,
+    lng: null,
+    needs_geo: true,
+  });
+  const text = JSON.stringify(r.json);
+  for (const secret of ['박고객', '010-7777-7777', '경비실', '1234567', '영업 공간 설계', '영업 공간 고객 프로젝트']) assert.ok(!text.includes(secret), secret);
+  // 수주한 업체가 보던 것은 그대로 — 만든 팩토리가 처리한다는 표시만 붙는다
+  const mgr = await call(fake, 't_mgr', '/company/sites?kind=as');
+  assert.deepEqual(mgr.json.data.items.map((i) => [i.key, i.handled_by, i.project_id, i.project_title, i.design.name]), [
+    [`as:${AS(7)}`, 'factory', P(7), '영업 공간 고객 프로젝트', '영업 공간 설계'],
+  ]);
+  // 받지 않은 다른 업체에는 없다
+  assert.ok(!keysOf(await call(fake, 't_owner', '/company/sites?kind=as')).includes(`as:${AS(7)}`));
+  assert.deepEqual(keysOf(await call(fake, 't_other', '/company/sites?kind=as')), [`as:${AS(9)}`]);
+});
+
+test('A/S 목록 — 접수 줄의 업체와 다른 수주는 잇지 않는다 (받은 접수의 수주 번호 · 주소)', async () => {
+  const t = takenTables();
+  // 접수가 가리키는 수주가 다른 업체 것 (어긋난 줄)
+  t.as_requests.find((x) => x.id === AS(7)).order_id = O(9);
+  const r = await call(createFake({ tables: t, users: TAKEN_USERS, nowMs: AT }), 't_fact', '/company/sites?kind=as');
+  const row = r.json.data.items[0];
+  assert.deepEqual([row.order_no, row.address, row.design], [null, null, null]);
+});
+
+test('A/S 방문 일정 — 받은 팩토리가 잡는다: 일정은 우리 쪽 프로젝트의 설계에 걸려 우리 달력에 뜨고, 일지는 두 쪽에 (수주 쪽은 「누가」 없이)', async () => {
+  const fake = takenWorld();
+  const r = await put(fake, 't_fact', `/company/as-requests/${AS(7)}/visit`, { visit_at: VISIT_AT, assignee_name: '정기사' });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const made = fake.db.design_schedules.find((s) => s.id === r.json.data.visit.schedule_id);
+  assert.ok(made);
+  assert.deepEqual([made.design_id, made.type, made.assignee_name, made.created_by], [D(8), 'as_visit', '정기사', FACT_OWNER]);
+  assert.equal(fake.db.as_requests.find((x) => x.id === AS(7)).visit_schedule_id, made.id);
+  assert.deepEqual(
+    fake.db.project_events.map((e) => [e.company_id, e.project_id, e.type, e.actor_kind, e.actor_user_id]).sort(),
+    [
+      [FACT, P(8), 'schedule_added', 'member', FACT_OWNER],
+      [MGR, P(7), 'schedule_added', 'system', null],
+    ].sort()
+  );
+  // 지도 표 · 우리 달력에 뜬다. 수주한 업체의 달력에는 없다 (일정은 설계의 업체 것)
+  const list = await call(fake, 't_fact', '/company/sites?kind=as');
+  assert.deepEqual([list.json.data.items[0].visit.day, list.json.data.items[0].visit.assignee_name], ['2026-11-16', '정기사']);
+  const cal = await call(fake, 't_fact', '/company/schedules?from=2026-11-01&to=2026-11-30');
+  assert.ok(cal.json.data.items.some((i) => i.key === `schedule:${made.id}`));
+  const theirs = await call(fake, 't_mgr', '/company/schedules?from=2026-11-01&to=2026-11-30');
+  assert.ok(!theirs.json.data.items.some((i) => i.key === `schedule:${made.id}`));
+  // 다시 넣으면 그 줄을 고친다
+  const again = await put(fake, 't_fact', `/company/as-requests/${AS(7)}/visit`, { visit_at: iso('2026-11-17T09:00:00') });
+  assert.equal(again.status, 200);
+  assert.equal(again.json.data.visit.schedule_id, made.id);
+  assert.equal(fake.db.design_schedules.filter((s) => s.type === 'as_visit' && s.design_id === D(8)).length, 1);
+});
+
+test('A/S 방문 일정 — 받은 팩토리: 직원은 403, 받지 않은 업체는 404, 우리 쪽 프로젝트에 설계가 없으면 409 no_design', async () => {
+  const fake = takenWorld();
+  assert.equal((await put(fake, 't_fact_staff', `/company/as-requests/${AS(7)}/visit`, { visit_at: VISIT_AT })).status, 403);
+  assert.equal((await put(fake, 't_owner', `/company/as-requests/${AS(7)}/visit`, { visit_at: VISIT_AT })).status, 404);
+  assert.equal((await put(fake, 't_other', `/company/as-requests/${AS(7)}/visit`, { visit_at: VISIT_AT })).status, 404);
+  const bare = takenWorld({ factoryDesign: false });
+  const before = bare.db.design_schedules.length;
+  const r = await put(bare, 't_fact', `/company/as-requests/${AS(7)}/visit`, { visit_at: VISIT_AT });
+  assert.deepEqual([r.status, r.json.code], [409, 'no_design']);
+  assert.equal(bare.db.design_schedules.length, before);
+});
+
+test('A/S 목록 · 방문 일정 — 처리하는 업체 칸(DB 0082) 전이면 우리 수주의 접수만, 지금처럼', async () => {
+  const fake = world();
+  const inner = fake.fetch;
+  fake.fetch = async (input, init = {}) => {
+    const url = decodeURIComponent(typeof input === 'string' ? input : input.url);
+    if (url.includes('/rest/v1/as_requests') && /handler_company_id/.test(url))
+      return new Response(JSON.stringify({ code: '42703', message: 'column does not exist' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+    return inner(input, init);
+  };
+  const r = await call(fake, 't_staff', '/company/sites?kind=as');
+  assert.equal(r.json.data.ready, true);
+  assert.deepEqual(r.json.data.items.map((i) => [i.key, i.handled_by]), [[`as:${AS(1)}`, 'mine'], [`as:${AS(2)}`, 'mine'], [`as:${AS(3)}`, 'mine']]);
+  const v = await put(fake, 't_owner', `/company/as-requests/${AS(1)}/visit`, { visit_at: VISIT_AT });
+  assert.equal(v.status, 200, JSON.stringify(v.json));
+  assert.equal((await put(fake, 't_other', `/company/as-requests/${AS(1)}/visit`, { visit_at: VISIT_AT })).status, 404);
 });
