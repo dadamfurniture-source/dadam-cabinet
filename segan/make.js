@@ -27,13 +27,13 @@
    ① 사진 — 고른 사진은 칸 안에 원본 전체가 보이게 그린다(전체 보기, 기본). 채워 보기는 보기만 바꾼다 —
    올리는 사진은 자르지 않는다 (긴 변 1600 JPEG 로 줄이기만 한다, ai-design.html 과 같다).
 
-   ③ 참고 사진 (고르지 않아도 된다) — 단계 안 좌우로 넘기는 줄의 두 칸에서 최대 5장 (워커 MAX_REFS 와 같다).
+   ③ 참고 사진 (고르지 않아도 된다) — 단계 안 좌우로 넘기는 시공사례 줄에서 최대 5장 (워커 MAX_REFS 와 같다).
    2026-12-08 대표님 「고르기 버튼 만들지 말고 바로 고를 수 있게」 — 시트 대신 줄을 바로 보인다:
      시공사례  collection_posts (AI 연출컷 source 'ai_render' 는 뺀다 — ai-design.html loadGallery 와 같다) + 자체 시공
                사진(segan/collection.js STATIC 과 같은 목록). 고른 품목의 사례가 있으면 그것만, 없으면 전체
-     좋아요    내가 시공사례에서 ♡ 를 누른 사진 — RPC collection_my_likes (좋아한 때 최신순, 로그인한 사람만).
-               2026-12-08 대표님 「참고사진에 테마 빼고 내가 좋아요한 사진으로」 — 테마 칸을 이것으로 바꿨다.
-               역할은 시공사례와 같은 'style'. 예전에 담아 둔 테마(t:) 사진은 그대로 보낸다(역할 'theme')
+     좋아요    따로 칸을 두지 않는다(2026-12-09 대표님) — 내가 시공사례에서 ♡ 를 누른 사진(RPC collection_my_likes,
+               로그인한 사람만)은 시공사례 줄의 그 사진에 붉은 하트로 보인다.
+               예전에 담아 둔 테마(t:) 사진은 그대로 보낸다(역할 'theme')
    보낼 때 사진을 받아 방 사진처럼 긴 변 1600 JPEG 로 줄여 reference_images 로 싣는다 (ai-design.html run() 과 같은 모양):
      { base64, mimeType, role: 'style'(시공사례) | 'theme'(테마), note?(테마 설명 — 테마일 때만) }
    못 받은 사진은 빼고 만든다 (그렇다고 알린다). 크레딧은 그대로 한 번 단가다.
@@ -971,8 +971,8 @@
     return '';
   }
 
-  // 고르기 칸 — ③ 단계 안에서 바로 좌우로 넘기며 고른다 (2026-12-08 대표님 「고르기 버튼 만들지 말고 바로」).
-  // 칸 두 개: 시공사례 · 좋아요. 칸이 처음 보일 때 P 를 만들고 목록을 읽는다
+  // 고르기 줄 — ③ 단계 안에서 바로 좌우로 넘기며 고른다 (2026-12-08 대표님 「고르기 버튼 만들지 말고 바로」).
+  // 시공사례 한 줄 — 내가 좋아요한 사진은 붉은 하트 (12-09). 줄이 처음 보일 때 P 를 만들고 목록을 읽는다
   var P = null;
 
   function pickTile(r) {
@@ -985,28 +985,31 @@
       esc(refThumb(r)) +
       '" /><span class="mk-pick-cap">' +
       esc(r.label) +
-      '</span><span class="mk-pick-no" aria-hidden="true"></span></button>'
+      '</span><span class="mk-pick-no" aria-hidden="true"></span>' +
+      '<span class="mk-pick-like" aria-hidden="true" hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">' +
+      '<path d="M12 20s-7.5-4.6-7.5-10.1A4.2 4.2 0 0 1 12 7.4a4.2 4.2 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z"/></svg>' +
+      '</span></button>'
     );
   }
 
-  function pickList(tab) {
-    if (tab === 'like') return S.likes;
+  function pickList() {
     return S.cases ? caseScope().list : null;
+  }
+
+  /** 내가 좋아요한 시공사례 id ('c:' + 게시물 id) — 읽기 전 · 로그인 전에는 빈 것 */
+  function likedSet() {
+    var o = {};
+    (S.likes || []).forEach(function (r) {
+      o[r.id] = true;
+    });
+    return o;
   }
 
   /** 지금 칸을 다시 그린다 (칸을 바꿨거나 · 목록이 왔거나 · 품목이 바뀌었을 때) — 넘긴 자리는 처음으로 */
   function paintPicker() {
     if (!P) return;
     var b = P.body;
-    var tab = P.tab;
-    b.querySelectorAll('[data-reftab]').forEach(function (t) {
-      t.setAttribute('aria-selected', String(t.getAttribute('data-reftab') === tab));
-    });
-    b.querySelector('[data-pick-about]').textContent =
-      tab === 'like'
-        ? '시공사례에서 ♡ 를 누른 사진 — 도어 색 · 마감 · 분위기를 참고합니다.'
-        : '다담가구 시공 사진 — 도어 색 · 마감 · 분위기를 참고합니다.';
-    var list = pickList(tab);
+    var list = pickList();
     var grid = b.querySelector('[data-pick-grid]');
     var hint = b.querySelector('[data-pick-hint]');
     P.kind = S.choices.kind;
@@ -1023,37 +1026,32 @@
 
   function paintHint() {
     var b = P.body;
-    var tab = P.tab;
-    var list = pickList(tab) || [];
+    var list = pickList() || [];
     var hint = b.querySelector('[data-pick-hint]');
     if (!list.length) {
-      hint.textContent =
-        tab === 'like'
-          ? !S.session
-            ? '로그인하면 좋아요한 사진이 여기에 보입니다'
-            : S.likesFailed
-              ? '좋아요 사진을 불러오지 못했습니다 · 「좋아요」를 다시 누르면 다시 읽습니다'
-              : '아직 좋아요한 사진이 없습니다 · 시공사례에서 ♡ 를 눌러 보세요'
-          : '아직 시공사례가 없습니다';
-    } else if (tab === 'case') {
+      hint.textContent = S.casesFailed ? '시공사례를 불러오지 못했습니다' : '아직 시공사례가 없습니다';
+    } else {
       var scope = caseScope();
       var k = kindLabel();
       hint.textContent =
         (scope.filtered ? k + ' 사례 ' : k ? k + ' 사례가 아직 없어 전체 ' : '전체 ') +
         list.length +
         '장 · 옆으로 넘겨 보세요';
-    } else {
-      hint.textContent = list.length + '장 · 옆으로 넘겨 보세요';
     }
   }
 
   /** 누른 표시 · 고른 차례 번호 · 장수 — 줄은 다시 그리지 않는다 (다시 그리면 넘긴 자리가 처음으로 튄다) */
   function syncPicker() {
     if (!P) return;
+    var liked = likedSet();
     P.body.querySelectorAll('[data-ref]').forEach(function (t) {
-      var i = refIndex(t.getAttribute('data-ref'));
+      var id = t.getAttribute('data-ref');
+      var i = refIndex(id);
       t.setAttribute('aria-pressed', String(i >= 0));
       t.querySelector('.mk-pick-no').textContent = i >= 0 ? String(i + 1) : '';
+      t.querySelector('.mk-pick-like').hidden = !liked[id];
+      var cap = t.querySelector('.mk-pick-cap').textContent || '사진';
+      t.setAttribute('aria-label', liked[id] ? cap + ' · 좋아요한 사진' : cap);
     });
     var msg = P.body.querySelector('[data-pick-msg]');
     msg.textContent = P.msg;
@@ -1087,25 +1085,18 @@
     renderPhoto();
   }
 
-  /** 칸 바꾸기 — 좋아요는 누를 때마다 다시 읽는다(그사이 ♡ 를 새로 눌렀을 수 있다), 못 읽은 시공사례도 다시 */
-  async function pickTab(tab, fresh) {
+  /** 줄 채우기 — 시공사례를 읽고, 로그인했으면 내 좋아요도 같이 읽어 하트를 단다 */
+  async function fillPicker() {
     if (!P) return;
-    P.tab = tab;
     P.msg = '';
-    if (fresh && tab === 'like') S.likes = null;
-    if (fresh && tab === 'case' && S.casesFailed) S.cases = null;
     paintPicker();
-    if (pickList(tab)) return;
-    await (tab === 'like' ? loadLikes() : loadCases());
-    if (P && P.tab === tab) paintPicker();
+    await Promise.all([pickList() ? null : loadCases(), loadLikes()]);
+    if (!P) return;
+    if (P.kind !== S.choices.kind || !P.body.querySelector('[data-ref]')) paintPicker();
+    else syncPicker();
   }
 
   function onPickClick(e) {
-    var t = e.target.closest('[data-reftab]');
-    if (t) {
-      api.picking = pickTab(t.getAttribute('data-reftab'), true);
-      return;
-    }
     var tile = e.target.closest('[data-ref]');
     if (tile) toggleRef(tile.getAttribute('data-ref'));
   }
@@ -1118,12 +1109,12 @@
     var shown = S.step === 'refs' || (sec && !sec.hidden);
     if (!P) {
       if (!shown) return;
-      P = { body: box, tab: 'case', msg: '', kind: null };
+      P = { body: box, msg: '', kind: null };
       box.addEventListener('click', onPickClick);
-      api.picking = pickTab('case');
+      api.picking = fillPicker();
       return;
     }
-    if (P.tab === 'case' && S.cases && P.kind !== S.choices.kind) paintPicker();
+    if (S.cases && P.kind !== S.choices.kind) paintPicker();
     else syncPicker();
   }
 
