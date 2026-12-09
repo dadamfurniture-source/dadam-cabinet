@@ -29,6 +29,7 @@
  *   받은 팩토리의 진행 단계(2026-12-03, DB 0097): request_stage (팩토리 프로젝트 — from · to = 진행 단계)
  *   고객 전용 링크(2026-12-04, DB 0099): customer_link_created · customer_link_closed (대상 customer_link, 토큰은 싣지 않는다)
  *   연출컷 잇기(2026-12-07): render_attached (대상 generation, payload.added = 넣은 장수)
+ *   설치일 다시 묻기(2026-12-09, DB 0104): request_reasked (설치일이 바뀌어 고른 팩토리에 다시 묻는다 — from 그때 상태 · to chosen)
  */
 
 import { insertOne, selectOne } from './supabase.js';
