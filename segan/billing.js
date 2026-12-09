@@ -6,6 +6,10 @@
                payments-api GET /subscription (협력업체 구성원이면 company · role 도 온다), payment_history 최근 12줄
      지금 다시 결제  POST /subscription/retry (결제 실패 · 재시도 중일 때만)
      카드 바꾸기     토스 requestBillingAuth('CARD') → 돌아오면 POST /subscription/card { auth_key, customer_key }
+     구독 이어받기   대표를 넘겨받은 새 대표 — 팩토리 구독이 아직 이전 대표의 카드로 결제될 때 (GET /subscription 의
+                    takeover.needed, 2026-12-10 대표님 r1). 카드 바꾸기와 같은 토스 창 → ?card=take →
+                    POST /subscription/takeover { auth_key, customer_key }. 결제는 하지 않는다 — 다음 결제부터 새 카드.
+                    takeover.open(모두에게 열었거나 관리자)이 아니면 단추 없이 안내만 (그때는 카드를 바꿀 수 없다 — 해지만)
      구독 해지      POST /cancel { reason: 'user_request' } — 한 번 더 묻는다 (사이트는 confirm 창, 앱은 확인 칸)
      업체 결제하고 시작 · 다시 결제  토스 requestBillingAuth('CARD') → billing-success.html?plan=<업체 등급>
                (사이트 결제 완료 화면 그대로). 떠나기 전에 sessionStorage partnerSignup = { plan, returnTo }
@@ -44,6 +48,16 @@
     closed: '해지된 업체',
   };
   var HIST_KO = { failed: '결제 실패', refunded: '환불', pending: '처리 중' };
+  // 구독 이어받기 (2026-12-10 r1) — 단추 · 안내
+  var TAKEOVER = {
+    button: '구독 이어받기',
+    open:
+      '이 구독은 대표를 넘겨준 이전 대표의 카드로 결제되고 있습니다. 「구독 이어받기」에서 내 카드를 등록하면 다음 결제부터 내 카드로 결제됩니다. 등급 · 이용 기간 · 다음 결제일은 그대로이고, 지금 결제되지는 않습니다.',
+    closed:
+      '이 구독은 대표를 넘겨준 이전 대표의 카드로 결제되고 있습니다. 지금은 카드를 바꿀 수 없고, 해지는 할 수 있습니다.',
+    failed: '카드를 등록하지 못했습니다. ',
+    sendFailed: '구독 이어받기 요청을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.',
+  };
   var ASK = {
     pastDue: '구독을 해지할까요? 더 이상 결제를 시도하지 않습니다.',
     active: '구독을 해지할까요? 이미 결제한 기간까지는 그대로 이용하실 수 있습니다.',
@@ -60,6 +74,8 @@
     company: null,
     flash: null, // { text, kind } — 다음 그리기 때 안내 위에 붙는다
     pendingCard: null, // 토스 카드 등록에서 돌아온 { auth_key, customer_key }
+    pendingTake: null, // 구독 이어받기 카드 등록에서 돌아온 { auth_key, customer_key }
+    takeover: null, // GET /subscription 의 takeover { open, needed } (대표에게만 온다)
     clientKey: null,
   };
 
@@ -202,6 +218,7 @@
     bind('blPayBtn', payCompany);
     bind('blRetryBtn', retryNow);
     bind('blCardBtn', changeCard);
+    bind('blTakeBtn', takeOver);
     bind('blCancelBtn', askCancel);
   }
 
@@ -268,13 +285,29 @@
     }
     $('blPlanRows').innerHTML = rows;
 
-    // 방금 한 일(지금 다시 결제 · 카드 바꾸기)의 결과를 상태 안내 위에 붙인다
+    // 구독 이어받기 — 대표에게 온 takeover.needed (이 구독을 이전 대표의 카드로 결제하고 있다)
+    var take = company && B.takeover && B.takeover.needed === true ? B.takeover : null;
+    var takeBtn = take && take.open === true ? button('blTakeBtn', TAKEOVER.button, 'mk-btn--solid') : '';
+
+    // 방금 한 일(지금 다시 결제 · 카드 바꾸기 · 이어받기)의 결과를 상태 안내 위에 붙인다
     var n = notice(sub, tier, company);
-    var text = [B.flash && B.flash.text, n && n.text].filter(Boolean).join('\n\n');
+    var takeText = take ? (take.open === true ? TAKEOVER.open : TAKEOVER.closed) : '';
+    var text = [B.flash && B.flash.text, n && n.text, takeText].filter(Boolean).join('\n\n');
     if (text) say(text, (B.flash && B.flash.kind) || (n && n.kind) || '');
     B.flash = null;
 
-    if (sub.status === 'past_due') {
+    if (take && (sub.status === 'past_due' || sub.status === 'active' || sub.status === 'trialing')) {
+      // 이전 대표의 카드다 — 카드 바꾸기는 둘 수 없다 (서버가 남의 고객 키로 거절). 이어받기(열렸으면) · 해지.
+      //   재시도 중이면 「지금 다시 결제」는 이어받은 뒤에 (이어받기 전에는 이전 대표의 카드로 결제되므로 열렸으면 두지 않는다)
+      setActions(
+        takeBtn +
+          (sub.status === 'past_due' && !takeBtn
+            ? button('blRetryBtn', '지금 다시 결제', 'mk-btn--solid')
+            : '') +
+          (sub.status === 'active' ? link(PLANS_PAGE, '등급 변경') : '') +
+          button('blCancelBtn', '구독 해지', 'bl-danger')
+      );
+    } else if (sub.status === 'past_due') {
       // 결제 실패로 재시도 중일 때만: 지금 다시 결제 · 카드 바꾸기 · 해지.
       // 여기서 실패해도 예정된 재시도(+1일 · +3일)는 그대로 간다 (payments-api)
       setActions(
@@ -329,7 +362,7 @@
   }
 
   function setBusy(on) {
-    ['blRetryBtn', 'blCardBtn', 'blCancelBtn'].forEach(function (id) {
+    ['blRetryBtn', 'blCardBtn', 'blTakeBtn', 'blCancelBtn'].forEach(function (id) {
       var b = $(id);
       if (b) b.disabled = on;
     });
@@ -374,7 +407,17 @@
     return B.clientKey;
   }
 
-  async function changeCard() {
+  /** 카드 바꾸기 — 등록이 끝나면 이 화면 ?card=ok 로 */
+  function changeCard() {
+    return openCardAuth('ok', 'fail');
+  }
+
+  /** 구독 이어받기 — 같은 카드 등록 창, 돌아오는 곳만 ?card=take (실패면 ?card=takefail) */
+  function takeOver() {
+    return openCardAuth('take', 'takefail');
+  }
+
+  async function openCardAuth(okTag, failTag) {
     setBusy(true);
     say('카드 등록 창을 여는 중입니다…');
     try {
@@ -384,8 +427,8 @@
       // 등록이 끝나면 토스가 successUrl 에 authKey · customerKey 를 붙여 이 화면으로 돌려보낸다
       await window.TossPayments(ck).requestBillingAuth('CARD', {
         customerKey: 'dadam-' + B.session.user.id,
-        successUrl: location.origin + SELF_PATH + '?card=ok',
-        failUrl: location.origin + SELF_PATH + '?card=fail',
+        successUrl: location.origin + SELF_PATH + '?card=' + okTag,
+        failUrl: location.origin + SELF_PATH + '?card=' + failTag,
       });
     } catch (err) {
       setBusy(false);
@@ -459,6 +502,29 @@
     }
   }
 
+  /** 구독 이어받기 — 등록한 카드로 결제자를 나로 바꾼다 (결제는 하지 않는다) */
+  async function submitTake(pc) {
+    say('구독을 이어받는 중입니다…');
+    try {
+      var res = await fetch(B.api + '/subscription/takeover', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify(pc),
+      });
+      var body = await res.json().catch(function () {
+        return {};
+      });
+      B.flash = {
+        text:
+          (body && body.message) ||
+          (res.ok ? '구독을 이어받았습니다.' : '구독을 이어받지 못했습니다.'),
+        kind: res.ok && body && body.success === true ? '' : 'err',
+      };
+    } catch {
+      B.flash = { text: TAKEOVER.sendFailed, kind: 'err' };
+    }
+  }
+
   /** 토스 카드 등록에서 돌아왔는가 — 주소창에서는 바로 지운다 (같은 authKey 를 다시 보내지 않게) */
   function readCardReturn() {
     var q = new URLSearchParams(location.search);
@@ -487,6 +553,10 @@
     clear();
     if (card === 'ok' && q.get('authKey') && q.get('customerKey')) {
       B.pendingCard = { auth_key: q.get('authKey'), customer_key: q.get('customerKey') };
+    } else if (card === 'take' && q.get('authKey') && q.get('customerKey')) {
+      B.pendingTake = { auth_key: q.get('authKey'), customer_key: q.get('customerKey') };
+    } else if (card === 'takefail' && q.get('code') !== 'USER_CANCEL') {
+      B.flash = { text: TAKEOVER.failed + (q.get('message') || ''), kind: 'err' };
     } else if (card === 'fail' && q.get('code') !== 'USER_CANCEL') {
       B.flash = { text: '카드를 바꾸지 못했습니다. ' + (q.get('message') || ''), kind: 'err' };
     }
@@ -553,6 +623,11 @@
       B.pendingCard = null;
       await submitCard(pc);
     }
+    if (B.pendingTake) {
+      var pt = B.pendingTake;
+      B.pendingTake = null;
+      await submitTake(pt);
+    }
 
     var tier = 'standard';
     var tierSource = 'manual';
@@ -584,6 +659,7 @@
     var sub = null;
     var company = null;
     var role = null;
+    var takeover = null;
     try {
       var res = await fetch(B.api + '/subscription', {
         headers: { Authorization: 'Bearer ' + B.session.access_token },
@@ -593,11 +669,13 @@
       // 협력업체 대표 = 업체 구독 + company (role 이 없으면 대표), 실장 · 직원 = data null + company + role
       company = body && body.company ? body.company : null;
       role = company ? body.role || 'owner' : null;
+      takeover = body && body.takeover && typeof body.takeover === 'object' ? body.takeover : null;
     } catch {
       /* 구독을 못 읽으면 없는 것으로 그린다 (billing.html 과 같다) */
     }
     B.sub = sub;
     B.company = company;
+    B.takeover = takeover;
     renderPlan(sub, tier, tierSource, credits, company, role);
 
     try {
@@ -635,6 +713,7 @@
     STATUS_KO: STATUS_KO,
     PLAN_KO: PLAN_KO,
     COMPANY_STATUS_KO: COMPANY_STATUS_KO,
+    TAKEOVER: TAKEOVER,
     state: B,
     notice: notice,
     statusLabel: statusLabel,

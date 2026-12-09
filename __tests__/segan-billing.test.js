@@ -72,6 +72,12 @@ async function load(options = {}) {
       data: { charge: { result: 'paid' } },
     }),
     card: json(200, { success: true, message: '카드를 바꿨습니다.' }),
+    take: json(200, {
+      success: true,
+      message: '구독을 이어받았습니다. 다음 결제일부터 내 카드로 결제됩니다.',
+      data: { taken_over: true },
+    }),
+    subAfterTake: null, // POST /subscription/takeover 뒤 GET /subscription 이 줄 본문
     cancel: json(200, {
       success: true,
       data: { cancel_at: '2026-11-26T00:00:00Z', past_due: false },
@@ -139,12 +145,17 @@ async function load(options = {}) {
     if (url === PAY + '/subscription')
       return json(
         200,
-        opts.subAfterCancel && posts(calls, '/cancel').length ? opts.subAfterCancel : opts.sub
+        opts.subAfterCancel && posts(calls, '/cancel').length
+          ? opts.subAfterCancel
+          : opts.subAfterTake && posts(calls, '/subscription/takeover').length
+            ? opts.subAfterTake
+            : opts.sub
       );
     if (url === PAY + '/plans')
       return json(200, { success: true, data: { client_key: 'ck_test', plans: [] } });
     if (url === PAY + '/subscription/retry') return opts.retry;
     if (url === PAY + '/subscription/card') return opts.card;
+    if (url === PAY + '/subscription/takeover') return opts.take;
     if (url === PAY + '/cancel') return opts.cancel;
     return json(404, { success: false });
   });
@@ -652,5 +663,114 @@ describe('업체 구독', () => {
     expect(status()).toBe('카드를 등록하지 못했습니다. 카드 거절');
     expect(sessionStorage.getItem('partnerSignup')).toBeNull();
     expect(window.location.search).toBe('');
+  });
+});
+
+describe('구독 이어받기 — 대표를 넘겨받은 새 대표 (2026-12-10 r1, POST /subscription/takeover)', () => {
+  const owner = (data, takeover, company = COMPANY) => ({
+    sub: { success: true, data, company, role: 'owner', takeover },
+  });
+  const T = () => window.SeganBilling.TAKEOVER;
+
+  test('열림 · 이전 대표 카드 — 안내 + 「구독 이어받기」, 카드 바꾸기는 없다', async () => {
+    await load(owner(SUB, { open: true, needed: true }));
+    expect(actions()).toEqual([
+      ['구독 이어받기', 'blTakeBtn'],
+      ['등급 변경', 'plans.html'],
+      ['구독 해지', 'blCancelBtn'],
+    ]);
+    expect(status()).toBe(
+      '이 구독은 대표를 넘겨준 이전 대표의 카드로 결제되고 있습니다. 「구독 이어받기」에서 내 카드를 등록하면 다음 결제부터 내 카드로 결제됩니다. 등급 · 이용 기간 · 다음 결제일은 그대로이고, 지금 결제되지는 않습니다.'
+    );
+    // 재시도 중 · 무료 이용 중에도 카드 바꾸기 · 지금 다시 결제 대신 이어받기
+    await load(owner({ ...SUB, status: 'past_due' }, { open: true, needed: true }));
+    expect(actions()).toEqual([
+      ['구독 이어받기', 'blTakeBtn'],
+      ['구독 해지', 'blCancelBtn'],
+    ]);
+    await load(owner({ ...SUB, status: 'trialing' }, { open: true, needed: true }));
+    expect(actions()).toEqual([
+      ['구독 이어받기', 'blTakeBtn'],
+      ['구독 해지', 'blCancelBtn'],
+    ]);
+  });
+
+  test('닫힘(관리자 아님) — 단추 없이 지금 동작 안내, 해지는 된다 · 카드 바꾸기는 두지 않는다', async () => {
+    await load(owner({ ...SUB, status: 'trialing' }, { open: false, needed: true }));
+    expect(actions()).toEqual([['구독 해지', 'blCancelBtn']]);
+    expect(status().endsWith(T().closed)).toBe(true);
+    expect(T().closed).toBe(
+      '이 구독은 대표를 넘겨준 이전 대표의 카드로 결제되고 있습니다. 지금은 카드를 바꿀 수 없고, 해지는 할 수 있습니다.'
+    );
+    await load(owner({ ...SUB, status: 'past_due' }, { open: false, needed: true }));
+    expect(actions()).toEqual([
+      ['지금 다시 결제', 'blRetryBtn'],
+      ['구독 해지', 'blCancelBtn'],
+    ]);
+  });
+
+  test('내 카드면(needed false) · takeover 가 없으면 예전 그대로', async () => {
+    await load(owner({ ...SUB, status: 'trialing' }, { open: true, needed: false }));
+    expect(actions()).toEqual([
+      ['카드 바꾸기', 'blCardBtn'],
+      ['구독 해지', 'blCancelBtn'],
+    ]);
+    expect(status()).not.toContain('이전 대표');
+  });
+
+  test('누르면 같은 토스 카드 등록 — 내 customerKey, 이 화면 ?card=take|takefail 로 돌아온다', async () => {
+    const calls = await load(owner(SUB, { open: true, needed: true }));
+    $('blTakeBtn').click();
+    await flush();
+    expect(calls.toss).toEqual([
+      {
+        key: 'ck_test',
+        method: 'CARD',
+        customerKey: 'dadam-u1',
+        successUrl: ORIGIN + '/segan/billing.html?card=take',
+        failUrl: ORIGIN + '/segan/billing.html?card=takefail',
+      },
+    ]);
+  });
+
+  test('돌아오면(?card=take) POST /subscription/takeover 뒤 서버 글, 다시 읽은 구독은 내 카드 · 주소는 지운다', async () => {
+    const calls = await load({
+      ...owner(SUB, { open: true, needed: true }),
+      subAfterTake: { success: true, data: SUB, company: COMPANY, role: 'owner', takeover: { open: true, needed: false } },
+      search: '?card=take&authKey=ak_9&customerKey=dadam-u1',
+    });
+    expect(posts(calls, '/subscription/takeover')).toEqual([
+      {
+        url: PAY + '/subscription/takeover',
+        method: 'POST',
+        auth: 'Bearer tok-1',
+        body: JSON.stringify({ auth_key: 'ak_9', customer_key: 'dadam-u1' }),
+      },
+    ]);
+    expect(posts(calls, '/subscription/card')).toEqual([]);
+    expect(status()).toBe('구독을 이어받았습니다. 다음 결제일부터 내 카드로 결제됩니다.');
+    expect(actions()).toEqual([
+      ['등급 변경', 'plans.html'],
+      ['구독 해지', 'blCancelBtn'],
+    ]);
+    expect(window.location.search).toBe('');
+  });
+
+  test('실패 — 서버 글을 오류로, 카드 등록 실패로 돌아오면(?card=takefail) 안내 · 닫았으면 아무 말 없이', async () => {
+    await load({
+      ...owner(SUB, { open: false, needed: true }),
+      take: json(403, { success: false, code: 'takeover_closed', message: '구독 이어받기는 준비 중입니다.' }),
+      search: '?card=take&authKey=ak_9&customerKey=dadam-u1',
+    });
+    expect(status().startsWith('구독 이어받기는 준비 중입니다.\n\n')).toBe(true);
+    expect($('blStatus').className).toBe('bl-status err');
+    const calls = await load({
+      ...owner(SUB, { open: true, needed: true }),
+      search: '?card=takefail&code=REJECT_CARD&message=' + encodeURIComponent('카드 거절'),
+    });
+    expect(status().startsWith('카드를 등록하지 못했습니다. 카드 거절\n\n')).toBe(true);
+    expect(posts(calls, '/subscription/takeover')).toEqual([]);
+    await load({ ...owner(SUB, { open: true, needed: true }), search: '?card=takefail&code=USER_CANCEL' });
+    expect(status()).toBe(T().open);
   });
 });
