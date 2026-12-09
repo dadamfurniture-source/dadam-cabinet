@@ -259,3 +259,50 @@ test('공간 칸 — 올리기 뒤 목록을 다시 읽어도 고른 공간이 �
   expect(SCRIPT).toContain('space: space, categories');
   expect(SCRIPT).not.toContain("space: role === 'site' ? $('siteSpace').value : undefined");
 });
+
+test('현장 자료에서 고르기 (DB 0107) — 공간을 고르면 관문 공간이 따라 바뀌고, 「이 사진 쓰기」는 archive_photo_id 로 보낸다', async () => {
+  await boot();
+  await open();
+  const AP = '66666666-6666-4666-8666-666666666661';
+  const base = global.fetch;
+  const archiveCalls = [];
+  global.fetch = jest.fn(async (url, init = {}) => {
+    const u = String(url);
+    if (u.startsWith(API + '/api/admin/site-archive')) {
+      const p = u.replace(API + '/api/admin/site-archive', '');
+      archiveCalls.push({ path: p, body: init.body ? JSON.parse(init.body) : null });
+      const ok = (j) => ({ ok: true, status: 200, json: async () => ({ success: true, ...j }) });
+      if (p === '/index')
+        return ok({
+          spaces: { kitchen: { label: '주방', gate: 'kitchen' }, shoe: { label: '신발장', gate: 'entrance' } },
+          sites: [{ id: 'st1', name: '<i>가람</i>주공', date: '2023-12-06', memo: null }],
+          photos: [
+            { id: AP, site: 'st1', space: 'shoe', desc: '현관 신발장' },
+            { id: 'p2', site: 'st1', space: 'kitchen', desc: '주방 전경' },
+          ],
+          measures: [],
+        });
+      if (p === '/urls') return ok({ urls: { [AP]: 'https://x.supabase.co/t.jpg', p2: 'javascript:alert(1)' } });
+    }
+    if (u.endsWith('/runs/' + RUN + '/photos')) {
+      calls.push({ path: '/runs/' + RUN + '/photos', method: 'POST', body: JSON.parse(init.body) });
+      return { ok: true, status: 200, json: async () => ({ success: true, photo: {} }) };
+    }
+    return base(url, init);
+  });
+  $('btnArchive').click();
+  await tick();
+  expect(archiveCalls[0].path).toBe('/index');
+  expect(document.querySelectorAll('#archiveList .thumb')).toHaveLength(2);
+  expect($('archiveList').innerHTML).not.toContain('javascript:');
+  expect($('archiveList').querySelector('i')).toBeNull();
+  $('archiveSpace').value = 'shoe';
+  $('archiveSpace').dispatchEvent(new Event('change'));
+  await tick();
+  expect($('siteSpace').value).toBe('entrance');
+  expect(document.querySelectorAll('#archiveList .thumb')).toHaveLength(1);
+  $('archiveList').querySelector('[data-archive]').click();
+  await tick();
+  const sent = calls.filter((c) => c.path === '/runs/' + RUN + '/photos').at(-1);
+  expect(sent.body).toMatchObject({ role: 'site', archive_photo_id: AP, space: 'entrance', categories: ['shoe'] });
+});

@@ -174,6 +174,7 @@
               <input type="file" id="siteFiles" accept="image/jpeg,image/png,image/webp" multiple />
               <button class="btn" id="btnSiteUpload">올리기</button>
               <button class="btn" id="btnConsent">「AI 학습 허용」 연출컷에서 고르기</button>
+              <button class="btn" id="btnArchive">현장 자료에서 고르기</button>
             </div>
             <div class="row">
               <input type="text" id="siteRequest" maxlength="300" placeholder="고객 요청 글 (선택) — 예: 창문을 가려 주세요" style="flex:1; min-width:240px;" />
@@ -182,6 +183,16 @@
             <p class="hint">공간을 고르면 그 공간에 그릴 품목 후보가 정해집니다 (잠정 대응 — 품목 칸에서 고쳐도 됩니다). 참고 사진에 그 품목이 보이면 그것을, 안 보이면 첫 품목을 그립니다.</p>
             <div class="thumbs" id="siteThumbs"></div>
             <div class="thumbs" id="consentList" style="display:none;"></div>
+            <div id="archiveBox" style="display:none;">
+              <div class="row">
+                <select id="archiveSpace"></select>
+                <input type="text" id="archiveQ" placeholder="현장 · 사진 설명 찾기" style="min-width:200px;" />
+                <button class="btn" id="btnArchiveMore">더 보기</button>
+                <span class="hint" id="archiveSum"></span>
+              </div>
+              <p class="hint">지난 현장 사진(삼성노트 실측, DB 0107)입니다. 공간을 고르면 위 관문 공간도 그 공간에 맞춰 바뀝니다 (잠정 대응 — 사진마다 고쳐도 됩니다). <a href="site-archive.html">현장 자료 화면</a></p>
+              <div class="thumbs" id="archiveList"></div>
+            </div>
             <div class="row" style="margin-top:14px;">
               <strong style="font-size:13.5px;">참고 사진</strong>
               <select id="refPortfolio"></select>
@@ -409,7 +420,7 @@
           ' · 허용 오차 이동 ' + pct(p.tol && p.tol.move) + ' / 크기 ' + (p.tol ? p.tol.size : '-') + ' / 벽 ' + pct(p.tol && p.tol.wall) + ' / 틀 ' + pct(p.tol && p.tol.frame);
         $('btnClose').disabled = closed;
         $('btnDelete').disabled = !closed;
-        for (const id of ['btnSiteUpload', 'btnConsent', 'btnRefPortfolio', 'btnRefCollection', 'btnRefUpload', 'btnSpread', 'btnPlan', 'btnStartAll', 'btnStartVariants']) $(id).disabled = closed;
+        for (const id of ['btnSiteUpload', 'btnConsent', 'btnArchive', 'btnRefPortfolio', 'btnRefCollection', 'btnRefUpload', 'btnSpread', 'btnPlan', 'btnStartAll', 'btnStartVariants']) $(id).disabled = closed;
         const thumb = (ph, extra) =>
           '<div class="thumb">' + (safeUrl(ph.url) ? '<img src="' + esc(safeUrl(ph.url)) + '" alt="" loading="lazy" />' : '') + '<div><b>' + esc(ph.key) + '</b> ' + esc(ph.label || '') + (extra ? '<br />' + esc(extra) : '') + '</div></div>';
         $('siteThumbs').innerHTML = d.photos.sites.map((s) => thumb(s, (s.space ? (S.meta.spaces[s.space] ? S.meta.spaces[s.space].label : s.space) + ' · ' : '') + s.categories.map((k) => S.meta.categories[k] || k).join(' › ') + (s.source === 'consent' ? ' · 동의 사진' : '') + (s.request ? ' · 요청: ' + s.request : ''))).join('');
@@ -553,6 +564,113 @@
           btn.disabled = false;
         }
       }
+      // ── 현장 자료 (2026-12-09 대표님 「데이터베이스로 사용」 · DB 0107) ──
+      const AR = { index: null, list: [], shown: 0, urls: {}, gen: 0 };
+      async function archiveApi(path, body) {
+        const { data } = await sb.auth.getSession();
+        const token = data && data.session ? data.session.access_token : '';
+        const res = await fetch(API + '/api/admin/site-archive' + path, {
+          method: body ? 'POST' : 'GET',
+          headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        let j = null;
+        try {
+          j = await res.json();
+        } catch (e) {
+          j = null;
+        }
+        if (!res.ok || !j || !j.success) throw new Error(j && j.code === 'db_pending' ? '현장 자료 표(DB 0107)가 아직 적용되지 않았습니다.' : (j && j.error) || '요청이 실패했습니다 (' + res.status + ')');
+        return j;
+      }
+      async function showArchive() {
+        const box = $('archiveBox');
+        if (box.style.display !== 'none') {
+          box.style.display = 'none';
+          return;
+        }
+        try {
+          if (!AR.index) {
+            say('photoMsg', '현장 자료를 읽는 중…');
+            AR.index = await archiveApi('/index');
+            const sp = AR.index.spaces;
+            const count = {};
+            for (const ph of AR.index.photos) count[ph.space] = (count[ph.space] || 0) + 1;
+            $('archiveSpace').innerHTML = '<option value="">모든 공간</option>' + Object.keys(sp).filter((k) => count[k]).map((k) => '<option value="' + esc(k) + '">' + esc(sp[k].label) + ' ' + count[k] + '</option>').join('');
+            say('photoMsg', '');
+          }
+          box.style.display = 'block';
+          filterArchive();
+        } catch (e) {
+          say('photoMsg', e.message, true);
+        }
+      }
+      function filterArchive() {
+        const space = $('archiveSpace').value;
+        const q = $('archiveQ').value.trim();
+        const siteById = {};
+        for (const st of AR.index.sites) siteById[st.id] = st;
+        AR.list = AR.index.photos.filter((ph) => {
+          if (space && ph.space !== space) return false;
+          if (!q) return true;
+          const st = siteById[ph.site] || {};
+          return [ph.desc, st.name, st.memo].some((t) => t && t.indexOf(q) >= 0);
+        });
+        AR.shown = 0;
+        AR.gen += 1;
+        $('archiveList').innerHTML = '';
+        $('archiveSum').textContent = AR.list.length + '장';
+        moreArchive();
+      }
+      async function moreArchive() {
+        const gen = AR.gen;
+        const page = AR.list.slice(AR.shown, AR.shown + 48);
+        AR.shown += page.length;
+        $('btnArchiveMore').disabled = AR.shown >= AR.list.length;
+        const need = page.map((ph) => ph.id).filter((id) => !AR.urls[id]);
+        try {
+          if (need.length) Object.assign(AR.urls, (await archiveApi('/urls', { ids: need, size: 'thumb' })).urls);
+        } catch (e) {
+          say('photoMsg', e.message, true);
+        }
+        if (gen !== AR.gen) return; // 그사이 조건이 바뀌었다
+        const siteById = {};
+        for (const st of AR.index.sites) siteById[st.id] = st;
+        $('archiveList').insertAdjacentHTML(
+          'beforeend',
+          page
+            .map((ph) => {
+              const st = siteById[ph.site] || {};
+              const u = safeUrl(AR.urls[ph.id]);
+              return '<div class="thumb">' + (u ? '<img src="' + esc(u) + '" alt="" loading="lazy" />' : '') + '<div>' + esc(ph.desc || '') + ' · ' + esc(st.name || '') + ' ' + esc(st.date || '') + '</div>' + '<button class="btn" data-archive="' + esc(ph.id) + '">이 사진 쓰기</button></div>';
+            })
+            .join('')
+        );
+      }
+      function archiveSpaceChanged() {
+        const sp = AR.index && AR.index.spaces[$('archiveSpace').value];
+        if (sp && S.meta.spaces[sp.gate] && $('siteSpace').value !== sp.gate) {
+          $('siteSpace').value = sp.gate;
+          renderCats();
+        }
+        filterArchive();
+      }
+      async function addArchive(btn) {
+        const cats = pickedCats();
+        if (!cats.length) return say('photoMsg', '그릴 품목 후보를 하나 이상 고르세요.', true);
+        btn.disabled = true;
+        try {
+          await api('/runs/' + S.run + '/photos', { method: 'POST', body: { role: 'site', archive_photo_id: btn.getAttribute('data-archive'), space: $('siteSpace').value, categories: cats, request: $('siteRequest').value.trim() || undefined } });
+          say('photoMsg', '복사했습니다.');
+          btn.textContent = '넣었음';
+          await loadDetail();
+          await loadRuns();
+        } catch (e) {
+          btn.disabled = false;
+          say('photoMsg', e.message, true);
+        }
+      }
+
       async function addConsented(id) {
         const cats = pickedCats();
         if (!cats.length) return say('photoMsg', '그릴 품목 후보를 하나 이상 고르세요.', true);
@@ -997,6 +1115,14 @@
         $('btnRefUpload').addEventListener('click', () => uploadFiles('ref'));
         $('btnRefPortfolio').addEventListener('click', addPortfolio);
         $('btnConsent').addEventListener('click', showConsented);
+        $('btnArchive').addEventListener('click', showArchive);
+        $('archiveSpace').addEventListener('change', archiveSpaceChanged);
+        $('archiveQ').addEventListener('input', () => AR.index && filterArchive());
+        $('btnArchiveMore').addEventListener('click', moreArchive);
+        $('archiveList').addEventListener('click', (e) => {
+          const b = e.target.closest('[data-archive]');
+          if (b && !b.disabled) addArchive(b);
+        });
         $('consentList').addEventListener('click', (e) => {
           const b = e.target.closest('[data-consent]');
           if (b) addConsented(b.getAttribute('data-consent'));

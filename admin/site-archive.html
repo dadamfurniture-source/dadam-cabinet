@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>현장 자료 - 다담가구</title>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700&display=swap" rel="stylesheet" />
+    <script src="../js/config.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45"></script>
+    <script src="../js/admin-access.js?v=2026120916"></script>
+    <!--
+      2026-12-09 대표님 「삼성노트 현장 사진은 시공사례에 올리는 거 아니고, 데이터베이스로 사용할 거임」 → 「진행」.
+      지난 현장 사진 · 실측 치수 (DB 0107). 쓰임 = AI 학습 · 관문 검사 + 비슷한 현장 찾기 + 견적 · 실측 참고.
+      서버: 연출컷 워커의 /api/admin/site-archive/… (본사 대표 · 실장 · 사이트 관리자만). 사진은 서명 주소(1시간)로만 본다.
+      시공사례 · 고객 화면 어디에도 나가지 않는다. 관문에 넣기는 퓨전 관문 화면의 「현장 자료에서 고르기」.
+    -->
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      body { font-family: 'Noto Sans KR', sans-serif; background: #f6f3ee; min-height: 100vh; color: #2d2a26; }
+
+      .sidebar { position: fixed; left: 0; top: 0; width: 250px; height: 100vh; background: #2d2a26; color: rgba(246, 243, 238, 0.92); padding: 20px 0; z-index: 1000; overflow-y: auto; }
+      .sidebar-logo { padding: 0 20px 20px; border-bottom: 1px solid rgba(255,255,255,0.1); margin-bottom: 20px; }
+      .sidebar-logo h1 { font-size: 1.3rem; font-weight: 700; }
+      .sidebar-logo span { font-size: 0.8rem; color: rgba(246, 243, 238, 0.42); }
+      .nav-menu { list-style: none; }
+      .nav-menu li a { display: flex; align-items: center; gap: 12px; padding: 12px 20px; color: rgba(246, 243, 238, 0.6); text-decoration: none; transition: all 0.3s; }
+      .nav-menu li a:hover, .nav-menu li a.active { background: rgba(255,255,255,0.1); color: rgba(246, 243, 238, 0.92); }
+      .nav-menu li a.active { border-left: 3px solid #8a7457; }
+      .sidebar-footer { position: absolute; bottom: 20px; left: 0; right: 0; padding: 0 20px; }
+      .sidebar-footer a { display: block; padding: 10px; text-align: center; background: rgba(255,255,255,0.1); color: rgba(246, 243, 238, 0.6); text-decoration: none; font-size: 13px; }
+
+      .main-content { margin-left: 250px; padding: 20px 30px 80px; }
+      .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; padding-bottom: 16px; border-bottom: 1px solid rgba(45, 42, 38, 0.18); }
+      .header h2 { font-size: 1.5rem; }
+      .header p { font-size: 13px; color: rgba(45, 42, 38, 0.55); margin-top: 4px; max-width: 74ch; }
+      .access-denied { display: none; text-align: center; padding: 60px 20px; }
+      .access-denied h2 { color: #93301f; margin-bottom: 10px; }
+
+      section.box { background: #fff; border: 1px solid rgba(45, 42, 38, 0.12); padding: 16px 18px; margin-bottom: 16px; }
+      section.box > h3 { font-size: 15px; margin-bottom: 10px; }
+      .hint { font-size: 12.5px; color: rgba(45, 42, 38, 0.6); line-height: 1.6; }
+      .msg { font-size: 13px; margin-top: 8px; min-height: 18px; color: #0b2545; white-space: pre-line; }
+      .msg.err { color: #93301f; }
+      .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+      .row label { font-size: 13px; }
+      input[type='text'], input[type='number'], select { padding: 7px 9px; border: 1px solid rgba(45, 42, 38, 0.22); font-size: 13.5px; font-family: inherit; background: #fff; }
+      input[type='number'] { width: 96px; font-variant-numeric: tabular-nums; }
+      .btn { padding: 7px 14px; border: 1px solid rgba(45, 42, 38, 0.22); background: #fff; color: #2d2a26; cursor: pointer; font-size: 13.5px; font-family: inherit; }
+      .btn:hover { background: #f1ece4; }
+      .btn:disabled { opacity: 0.45; cursor: default; }
+      .btn.on { background: #0b2545; color: #fff; border-color: #0b2545; }
+
+      .stats { display: flex; gap: 26px; flex-wrap: wrap; align-items: baseline; font-size: 13px; color: rgba(45, 42, 38, 0.6); }
+      .stats b { font-size: 24px; color: #2d2a26; font-variant-numeric: tabular-nums; margin-right: 4px; }
+
+      table { border-collapse: collapse; width: 100%; font-size: 13px; }
+      th, td { text-align: left; padding: 6px 9px; border-bottom: 1px solid rgba(45, 42, 38, 0.1); vertical-align: top; }
+      th { font-weight: 500; color: rgba(45, 42, 38, 0.6); background: #f7f4ef; white-space: nowrap; }
+      td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      tr.pick { cursor: pointer; }
+      tr.pick:hover td { background: #f7f4ef; }
+      tr.sel td { background: #f1ece4; }
+      .scroll { overflow-x: auto; }
+      .unc { color: #93301f; font-size: 11.5px; margin-left: 4px; }
+
+      .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 8px; }
+      .thumb { border: 1px solid rgba(45, 42, 38, 0.15); background: #fff; font-size: 11.5px; cursor: pointer; text-align: left; font-family: inherit; color: inherit; padding: 0; }
+      .thumb:hover { border-color: #0b2545; }
+      .thumb img, .thumb .ph { width: 100%; height: 112px; object-fit: cover; display: block; background: #f1ece4; }
+      .thumb div { padding: 4px 6px; color: rgba(45, 42, 38, 0.7); line-height: 1.45; }
+      .thumb .site { color: rgba(45, 42, 38, 0.5); }
+
+      .panel { position: fixed; top: 0; right: 0; width: min(760px, 100%); height: 100vh; background: #fff; border-left: 1px solid rgba(45, 42, 38, 0.18); z-index: 1100; overflow-y: auto; padding: 18px 20px 60px; display: none; }
+      .panel.open { display: block; }
+      .panel h3 { font-size: 17px; }
+      .panel .close { position: absolute; top: 12px; right: 14px; }
+      .panel .thumbs { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+      .panel .thumb.cur { outline: 2px solid #0b2545; }
+      .big { margin: 10px 0; background: #1f1d1a; }
+      .big img { width: 100%; display: block; }
+      .memo { font-size: 12.5px; background: #f7f4ef; padding: 8px 10px; margin-top: 8px; line-height: 1.6; white-space: pre-line; }
+
+      .hist { position: relative; height: 180px; display: flex; align-items: flex-end; gap: 2px; border-bottom: 1px solid rgba(45, 42, 38, 0.3); margin: 14px 0 4px; }
+      .hist .bar { flex: 1; background: #0b2545; min-height: 1px; position: relative; }
+      .hist .bar:hover { background: #2f5a8a; }
+      .hist .hit { position: absolute; left: -1px; right: -1px; bottom: 0; top: -200px; }
+      .axis { display: flex; justify-content: space-between; font-size: 11.5px; color: rgba(45, 42, 38, 0.55); font-variant-numeric: tabular-nums; }
+      .tip { position: fixed; pointer-events: none; background: #2d2a26; color: #f6f3ee; font-size: 12px; padding: 5px 8px; z-index: 1200; display: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+      @media (max-width: 768px) {
+        .sidebar { display: none; }
+        .main-content { margin-left: 0; padding: 16px; }
+      }
+    </style>
+  </head>
+  <body>
+    <nav class="sidebar">
+      <div class="sidebar-logo"><h1>다담가구</h1><span>관리자 패널</span></div>
+      <ul class="nav-menu" id="adminNav"></ul>
+      <script src="../js/admin-shell.js?v=2026120916"></script>
+      <div class="sidebar-footer"><a href="../index.html">← 메인 사이트로</a></div>
+    </nav>
+
+    <main class="main-content">
+      <div class="access-denied" id="accessDenied">
+        <h2>접근 권한이 없습니다</h2>
+        <p>본사 대표 · 실장 · 관리자만 여는 페이지입니다.</p>
+        <a href="../index.html">메인 페이지로 돌아가기</a>
+      </div>
+
+      <div id="pageContent" style="display:none;">
+        <div class="header">
+          <div>
+            <h2>현장 자료</h2>
+            <p>지난 현장 사진과 실측 치수입니다 (삼성노트 실측). 시공사례와 따로 두며 고객 화면에는 나오지 않습니다. 현장 이름은 단지 이름까지만 있습니다. 관문에 넣을 때는 퓨전 관문 화면의 「현장 자료에서 고르기」를 씁니다.</p>
+          </div>
+          <div id="adminInfo" style="font-size:13px;color:rgba(45, 42, 38, 0.55);"></div>
+        </div>
+
+        <section class="box">
+          <div class="stats" id="stats"></div>
+          <div class="row" style="margin-top:12px;">
+            <button class="btn on" data-tab="find">사진 찾기</button>
+            <button class="btn" data-tab="dist">치수 분포</button>
+          </div>
+          <div class="msg" id="msg" role="status"></div>
+        </section>
+
+        <section class="box" id="findBox">
+          <h3>사진 찾기</h3>
+          <div class="row">
+            <select id="fSpace"></select>
+            <input type="text" id="fQ" placeholder="현장 · 사진 설명 · 메모 · 치수 이름" style="min-width:240px;" />
+          </div>
+          <div class="row">
+            <label>치수</label>
+            <select id="fAxis"><option value="">모든 축</option><option value="W">W 폭</option><option value="H">H 높이</option><option value="D">D 깊이</option><option value="L">L 길이</option></select>
+            <input type="text" id="fLabel" placeholder="무엇을 쟀나 (예: 천장 높이)" style="min-width:200px;" />
+            <input type="number" id="fMin" placeholder="최소 mm" min="0" max="99999" />
+            <span>~</span>
+            <input type="number" id="fMax" placeholder="최대 mm" min="0" max="99999" />
+            <label><input type="checkbox" id="fSure" checked /> 확인 필요인 치수는 빼기</label>
+          </div>
+          <p class="hint">치수 조건을 넣으면 그 조건에 맞는 치수가 있는 현장의 사진만 보입니다 (공간을 골랐으면 그 공간의 치수만 봅니다).</p>
+          <div class="row"><span class="hint" id="fSum"></span></div>
+          <div class="thumbs" id="grid"></div>
+          <div class="row"><button class="btn" id="btnMore">더 보기</button></div>
+        </section>
+
+        <section class="box" id="distBox" style="display:none;">
+          <h3>치수 분포</h3>
+          <div class="row">
+            <select id="dSpace"></select>
+            <select id="dAxis"><option value="">모든 축</option><option value="W">W 폭</option><option value="H">H 높이</option><option value="D">D 깊이</option><option value="L">L 길이</option></select>
+            <input type="text" id="dQ" placeholder="이름에 든 말 (예: 천장)" style="min-width:180px;" />
+            <label><input type="checkbox" id="dSure" checked /> 확인 필요인 치수는 빼기</label>
+          </div>
+          <p class="hint">「무엇을 쟀나」 이름이 같은 치수끼리 묶었습니다. 줄을 누르면 아래에 퍼짐 그림과 현장 목록이 나옵니다. 이름에 든 말을 적으면 그 말이 든 이름을 모두 한 묶음으로 봅니다 (예: 「천장」 = 천장 높이 · 왼쪽 천장 높이 …).</p>
+          <div class="scroll"><table id="distTable"><thead><tr><th>무엇을 쟀나</th><th class="num">개수</th><th class="num">현장</th><th class="num">최소</th><th class="num">아래 1/4</th><th class="num">가운데</th><th class="num">위 1/4</th><th class="num">최대</th></tr></thead><tbody></tbody></table></div>
+          <div id="distDetail" style="display:none;">
+            <h3 id="distTitle" style="font-size:15px;margin-top:16px;"></h3>
+            <div class="hist" id="hist" role="img"></div>
+            <div class="axis" id="histAxis"></div>
+            <p class="hint" id="histNote"></p>
+            <div class="scroll" style="margin-top:10px;"><table id="distSites"><thead><tr><th>현장</th><th>실측한 날</th><th>공간</th><th class="num">mm</th><th>적힌 그대로</th></tr></thead><tbody></tbody></table></div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <aside class="panel" id="panel" aria-label="현장 한 건">
+      <button class="btn close" id="btnClose">닫기</button>
+      <h3 id="pTitle"></h3>
+      <p class="hint" id="pMeta"></p>
+      <div class="memo" id="pMemo" style="display:none;"></div>
+      <div class="big" id="pBig"></div>
+      <div class="thumbs" id="pThumbs"></div>
+      <h3 style="font-size:15px;margin-top:16px;">실측 치수</h3>
+      <div class="scroll"><table id="pMeasures"><thead><tr><th>사진</th><th>적힌 그대로</th><th>축</th><th class="num">mm</th></tr></thead><tbody></tbody></table></div>
+    </aside>
+    <div class="tip" id="tip"></div>
+
+    <script>
+      'use strict';
+      let sb = null;
+      let API = '';
+      const D = { spaces: {}, sites: [], photos: [], measures: [], siteById: {}, photosBySite: {}, measuresBySite: {}, urls: {}, full: {} };
+      const F = { list: [], shown: 0, gen: 0 };
+      const PAGE = 48;
+
+      const $ = (id) => document.getElementById(id);
+      function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      }
+      function safeUrl(u) {
+        return /^https:\/\//.test(String(u || '')) ? String(u) : '';
+      }
+      function say(text, isErr) {
+        $('msg').textContent = text || '';
+        $('msg').className = 'msg' + (isErr ? ' err' : '');
+      }
+      const fmt = (n) => (n == null ? '-' : Number(n).toLocaleString('ko-KR'));
+      const spaceLabel = (k) => (D.spaces[k] ? D.spaces[k].label : k || '-');
+
+      async function api(path, body) {
+        const { data } = await sb.auth.getSession();
+        const token = data && data.session ? data.session.access_token : '';
+        const res = await fetch(API + '/api/admin/site-archive' + path, {
+          method: body ? 'POST' : 'GET',
+          headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        let j = null;
+        try {
+          j = await res.json();
+        } catch (e) {
+          j = null;
+        }
+        if (!res.ok || !j || !j.success) {
+          const code = j && j.code;
+          throw new Error(code === 'db_pending' ? '현장 자료 표(DB 0107)가 아직 적용되지 않았습니다.' : code === 'not_hq' ? '본사 대표 · 실장 · 관리자만 쓸 수 있습니다.' : (j && j.error) || '요청이 실패했습니다 (' + res.status + ')');
+        }
+        return j;
+      }
+      /** 서명 주소 — 60장씩 */
+      async function sign(ids, size) {
+        const store = size === 'full' ? D.full : D.urls;
+        const need = [...new Set(ids)].filter((id) => !store[id]);
+        for (let i = 0; i < need.length; i += 60) {
+          const j = await api('/urls', { ids: need.slice(i, i + 60), size: size });
+          Object.assign(store, j.urls);
+        }
+        return store;
+      }
+
+      // ── 권한 · 읽기 ─────────────────────────────────────
+      async function initAdmin() {
+        const cfg = window.DADAM_CONFIG || {};
+        if (!window.supabase || !cfg.supabase) return showAccessDenied();
+        sb = window.supabase.createClient(cfg.supabase.url, cfg.supabase.anonKey);
+        const { data } = await sb.auth.getSession();
+        if (!data || !data.session) return showAccessDenied();
+        const isAdmin = window.AdminAccess ? await window.AdminAccess.isAdmin(sb) : false;
+        if (!isAdmin) return showAccessDenied();
+        API = String((cfg.generateApi && cfg.generateApi.url) || '').replace(/\/api\/generate\/?$/, '');
+        const me = data.session.user;
+        $('adminInfo').textContent = (me.user_metadata && me.user_metadata.name) || String(me.email || '').split('@')[0];
+        $('pageContent').style.display = 'block';
+        wire();
+        await load();
+      }
+      function showAccessDenied() {
+        $('accessDenied').style.display = 'block';
+        $('pageContent').style.display = 'none';
+      }
+
+      async function load() {
+        say('읽는 중…');
+        try {
+          const j = await api('/index');
+          D.spaces = j.spaces;
+          D.sites = j.sites;
+          D.photos = j.photos;
+          D.measures = j.measures;
+          for (const s of D.sites) D.siteById[s.id] = s;
+          for (const p of D.photos) (D.photosBySite[p.site] = D.photosBySite[p.site] || []).push(p);
+          for (const m of D.measures) (D.measuresBySite[m.site] = D.measuresBySite[m.site] || []).push(m);
+          const pc = {};
+          for (const p of D.photos) pc[p.space] = (pc[p.space] || 0) + 1;
+          const mc = {};
+          for (const m of D.measures) if (m.space) mc[m.space] = (mc[m.space] || 0) + 1;
+          const opts = (count) => '<option value="">모든 공간</option>' + Object.keys(D.spaces).filter((k) => count[k]).map((k) => '<option value="' + esc(k) + '">' + esc(D.spaces[k].label) + ' ' + count[k] + '</option>').join('');
+          $('fSpace').innerHTML = opts(pc);
+          $('dSpace').innerHTML = opts(mc);
+          $('stats').innerHTML =
+            '<span><b>' + fmt(D.sites.length) + '</b>현장</span><span><b>' + fmt(D.photos.length) + '</b>사진</span><span><b>' + fmt(D.measures.length) + '</b>치수</span><span><b>' + fmt(D.measures.filter((m) => m.mm != null && !m.unc).length) + '</b>확인된 숫자</span>';
+          say('');
+          find();
+          dist();
+        } catch (e) {
+          say(e.message, true);
+        }
+      }
+
+      // ── 사진 찾기 ─────────────────────────────────────
+      function measureHit(m, c) {
+        if (c.space && m.space !== c.space) return false;
+        if (c.axis && m.axis !== c.axis) return false;
+        if (c.sure && m.unc) return false;
+        if (c.label && !(m.label || m.raw || '').includes(c.label)) return false;
+        if (c.min != null || c.max != null) {
+          if (m.mm == null) return false;
+          if (c.min != null && m.mm < c.min) return false;
+          if (c.max != null && m.mm > c.max) return false;
+        }
+        return true;
+      }
+      function num(id) {
+        const v = $(id).value.trim();
+        return v === '' || Number.isNaN(Number(v)) ? null : Number(v);
+      }
+      function find() {
+        const space = $('fSpace').value;
+        const q = $('fQ').value.trim();
+        const c = { space: space, axis: $('fAxis').value, label: $('fLabel').value.trim(), min: num('fMin'), max: num('fMax'), sure: $('fSure').checked };
+        const measureOn = !!(c.axis || c.label || c.min != null || c.max != null);
+        let siteOk = null;
+        if (measureOn) {
+          siteOk = new Set();
+          for (const m of D.measures) if (measureHit(m, c)) siteOk.add(m.site);
+        }
+        F.list = D.photos.filter((p) => {
+          if (space && p.space !== space) return false;
+          if (siteOk && !siteOk.has(p.site)) return false;
+          if (!q) return true;
+          const s = D.siteById[p.site] || {};
+          if ([p.desc, s.name, s.memo].some((t) => t && t.includes(q))) return true;
+          return (D.measuresBySite[p.site] || []).some((m) => (m.label || '').includes(q));
+        });
+        F.shown = 0;
+        F.gen += 1;
+        $('grid').innerHTML = '';
+        const sites = new Set(F.list.map((p) => p.site)).size;
+        $('fSum').textContent = '사진 ' + fmt(F.list.length) + '장 · 현장 ' + fmt(sites) + '곳';
+        more();
+      }
+      async function more() {
+        const gen = F.gen;
+        const page = F.list.slice(F.shown, F.shown + PAGE);
+        F.shown += page.length;
+        $('btnMore').disabled = F.shown >= F.list.length;
+        try {
+          await sign(page.map((p) => p.id), 'thumb');
+        } catch (e) {
+          say(e.message, true);
+        }
+        if (gen !== F.gen) return; // 그사이 조건이 바뀌었다 — 새 목록이 이미 그렸다
+        $('grid').insertAdjacentHTML('beforeend', page.map(thumbHtml).join(''));
+      }
+      function thumbHtml(p) {
+        const s = D.siteById[p.site] || {};
+        const u = safeUrl(D.urls[p.id]);
+        return (
+          '<button class="thumb" data-photo="' + esc(p.id) + '">' + (u ? '<img src="' + esc(u) + '" alt="" loading="lazy" />' : '<span class="ph"></span>') +
+          '<div>' + esc(spaceLabel(p.space)) + ' · ' + esc(p.desc || '') + '<br /><span class="site">' + esc(s.name || '이름 없음') + ' · ' + esc(s.date || '') + '</span></div></button>'
+        );
+      }
+
+      // ── 현장 한 건 ─────────────────────────────────────
+      async function openSite(photoId) {
+        const p = D.photos.find((x) => x.id === photoId);
+        if (!p) return;
+        const s = D.siteById[p.site] || {};
+        const photos = D.photosBySite[p.site] || [];
+        $('pTitle').textContent = s.name || '이름 없는 현장';
+        $('pMeta').textContent = [s.date, (s.spaces || []).map(spaceLabel).join(' · '), '사진 ' + photos.length + '장', '노트 ' + (s.ref || '')].filter(Boolean).join('  ·  ');
+        $('pMemo').style.display = s.memo ? 'block' : 'none';
+        $('pMemo').textContent = s.memo || '';
+        $('panel').classList.add('open');
+        try {
+          await sign(photos.map((x) => x.id), 'thumb');
+        } catch (e) {
+          say(e.message, true);
+        }
+        $('pThumbs').innerHTML = photos.map((x) => thumbHtml(x).replace('class="thumb"', 'class="thumb' + (x.id === photoId ? ' cur' : '') + '"')).join('');
+        const refName = {};
+        for (const x of photos) refName[x.ref] = x.desc || x.ref;
+        $('pMeasures').querySelector('tbody').innerHTML =
+          (D.measuresBySite[p.site] || [])
+            .map(
+              (m) =>
+                '<tr><td>' + esc(/sketch$/.test(m.ref) ? '손글씨 스케치' : refName[m.ref] || '손글씨 얹은 사진') + '</td><td>' + esc(m.raw) + (m.unc ? '<span class="unc" title="' + esc(m.check || '') + '">확인 필요</span>' : '') + '</td><td>' + esc(m.axis || '') + '</td><td class="num">' + (m.mm == null ? '-' : fmt(m.mm) + (m.mm2 != null ? ' × ' + fmt(m.mm2) : '')) + '</td></tr>'
+            )
+            .join('') || '<tr><td colspan="4" class="hint">치수가 없습니다.</td></tr>';
+        await showBig(photoId);
+      }
+      async function showBig(photoId) {
+        $('pBig').innerHTML = '<p class="hint" style="color:#f6f3ee;padding:40px 10px;text-align:center;">큰 사진을 여는 중…</p>';
+        try {
+          await sign([photoId], 'full');
+          const u = safeUrl(D.full[photoId]);
+          $('pBig').innerHTML = u ? '<img src="' + esc(u) + '" alt="" />' : '';
+        } catch (e) {
+          $('pBig').innerHTML = '';
+          say(e.message, true);
+        }
+        for (const b of $('pThumbs').querySelectorAll('.thumb')) b.classList.toggle('cur', b.getAttribute('data-photo') === photoId);
+      }
+
+      // ── 치수 분포 ─────────────────────────────────────
+      function quant(sorted, q) {
+        if (!sorted.length) return null;
+        const i = (sorted.length - 1) * q;
+        const lo = Math.floor(i);
+        const hi = Math.ceil(i);
+        return Math.round(sorted[lo] + (sorted[hi] - sorted[lo]) * (i - lo));
+      }
+      function distGroups() {
+        const space = $('dSpace').value;
+        const axis = $('dAxis').value;
+        const sure = $('dSure').checked;
+        const q = $('dQ').value.trim();
+        const rows = D.measures.filter((m) => m.mm != null && m.mm > 0 && (!space || m.space === space) && (!axis || m.axis === axis) && (!sure || !m.unc));
+        const groups = new Map();
+        const add = (key, m) => {
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push(m);
+        };
+        for (const m of rows) {
+          const label = m.label || '(이름 없음)';
+          if (q) {
+            if (label.includes(q)) add('「' + q + '」 든 이름 모두', m);
+          } else add(label, m);
+        }
+        return [...groups.entries()].map(([label, list]) => {
+          const vals = list.map((m) => m.mm).sort((a, b) => a - b);
+          return { label: label, list: list, vals: vals, sites: new Set(list.map((m) => m.site)).size };
+        }).sort((a, b) => b.list.length - a.list.length);
+      }
+      let G = [];
+      function dist() {
+        G = distGroups().slice(0, 40);
+        $('distTable').querySelector('tbody').innerHTML =
+          G.map(
+            (g, i) =>
+              '<tr class="pick" data-g="' + i + '"><td>' + esc(g.label) + '</td><td class="num">' + fmt(g.list.length) + '</td><td class="num">' + fmt(g.sites) + '</td><td class="num">' + fmt(g.vals[0]) + '</td><td class="num">' + fmt(quant(g.vals, 0.25)) + '</td><td class="num">' + fmt(quant(g.vals, 0.5)) + '</td><td class="num">' + fmt(quant(g.vals, 0.75)) + '</td><td class="num">' + fmt(g.vals[g.vals.length - 1]) + '</td></tr>'
+          ).join('') || '<tr><td colspan="8" class="hint">맞는 치수가 없습니다.</td></tr>';
+        $('distDetail').style.display = 'none';
+        if (G.length && $('dQ').value.trim()) showGroup(0);
+      }
+      /** 깔끔한 칸 너비 — 칸이 25개 안팎 */
+      function binWidth(lo, hi) {
+        const raw = Math.max(1, (hi - lo) / 25);
+        for (const w of [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000]) if (w >= raw) return w;
+        return 10000;
+      }
+      function showGroup(i) {
+        const g = G[i];
+        if (!g) return;
+        for (const tr of $('distTable').querySelectorAll('tr.pick')) tr.classList.toggle('sel', Number(tr.getAttribute('data-g')) === i);
+        $('distDetail').style.display = 'block';
+        $('distTitle').textContent = g.label + ' — ' + fmt(g.list.length) + '개 · 현장 ' + fmt(g.sites) + '곳';
+        // 가운데 98 % 로 칸을 나누고, 양 끝 2 % 는 끝 칸에 넣는다 (잘못 적은 숫자 하나가 그림을 눌러 버리지 않게)
+        const lo0 = quant(g.vals, 0.01);
+        const hi0 = quant(g.vals, 0.99);
+        const w = binWidth(lo0, hi0);
+        const lo = Math.floor(lo0 / w) * w;
+        const n = Math.max(1, Math.floor((hi0 - lo) / w) + 1);
+        const bins = Array.from({ length: n }, () => 0);
+        for (const v of g.vals) bins[Math.min(n - 1, Math.max(0, Math.floor((v - lo) / w)))] += 1;
+        const peak = Math.max(...bins);
+        $('hist').setAttribute('aria-label', g.label + ' 퍼짐 — ' + n + '칸, 가장 많은 칸 ' + peak + '개');
+        $('hist').innerHTML = bins
+          .map((c, k) => {
+            const a = lo + k * w;
+            const range = (k === 0 && g.vals[0] < a ? '~ ' : fmt(a) + ' ~ ') + (k === n - 1 && g.vals[g.vals.length - 1] >= a + w ? '' : fmt(a + w - 1));
+            return '<div class="bar" style="height:' + (c ? Math.max(2, (c / peak) * 100) : 0) + '%" data-tip="' + esc(range + ' mm · ' + c + '개') + '"><span class="hit"></span></div>';
+          })
+          .join('');
+        $('histAxis').innerHTML = '<span>' + fmt(lo) + '</span><span>' + fmt(lo + Math.floor(n / 2) * w) + '</span><span>' + fmt(lo + n * w) + ' mm</span>';
+        $('histNote').textContent = '칸 너비 ' + fmt(w) + ' mm · 가운데 ' + fmt(quant(g.vals, 0.5)) + ' mm. 아주 작거나 큰 2 % 는 양 끝 칸에 넣었습니다.';
+        const byMm = g.list.slice().sort((a, b) => a.mm - b.mm);
+        $('distSites').querySelector('tbody').innerHTML = byMm
+          .slice(0, 300)
+          .map((m) => {
+            const s = D.siteById[m.site] || {};
+            const ph = (D.photosBySite[m.site] || [])[0];
+            return '<tr class="pick"' + (ph ? ' data-photo="' + esc(ph.id) + '"' : '') + '><td>' + esc(s.name || '이름 없음') + '</td><td>' + esc(s.date || '') + '</td><td>' + esc(spaceLabel(m.space)) + '</td><td class="num">' + fmt(m.mm) + '</td><td>' + esc(m.raw) + '</td></tr>';
+          })
+          .join('');
+      }
+
+      // ── 묶기 ─────────────────────────────────────────
+      function wire() {
+        for (const b of document.querySelectorAll('[data-tab]')) {
+          b.addEventListener('click', () => {
+            for (const x of document.querySelectorAll('[data-tab]')) x.classList.toggle('on', x === b);
+            $('findBox').style.display = b.getAttribute('data-tab') === 'find' ? 'block' : 'none';
+            $('distBox').style.display = b.getAttribute('data-tab') === 'dist' ? 'block' : 'none';
+          });
+        }
+        let t = null;
+        const later = (fn) => () => {
+          clearTimeout(t);
+          t = setTimeout(fn, 250);
+        };
+        for (const id of ['fSpace', 'fAxis', 'fSure']) $(id).addEventListener('change', find);
+        for (const id of ['fQ', 'fLabel', 'fMin', 'fMax']) $(id).addEventListener('input', later(find));
+        for (const id of ['dSpace', 'dAxis', 'dSure']) $(id).addEventListener('change', dist);
+        $('dQ').addEventListener('input', later(dist));
+        $('btnMore').addEventListener('click', more);
+        $('grid').addEventListener('click', (e) => {
+          const b = e.target.closest('[data-photo]');
+          if (b) openSite(b.getAttribute('data-photo'));
+        });
+        $('pThumbs').addEventListener('click', (e) => {
+          const b = e.target.closest('[data-photo]');
+          if (b) showBig(b.getAttribute('data-photo'));
+        });
+        $('distTable').addEventListener('click', (e) => {
+          const tr = e.target.closest('tr[data-g]');
+          if (tr) showGroup(Number(tr.getAttribute('data-g')));
+        });
+        $('distSites').addEventListener('click', (e) => {
+          const tr = e.target.closest('tr[data-photo]');
+          if (tr) openSite(tr.getAttribute('data-photo'));
+        });
+        $('btnClose').addEventListener('click', () => $('panel').classList.remove('open'));
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') $('panel').classList.remove('open');
+        });
+        const tip = $('tip');
+        $('hist').addEventListener('mousemove', (e) => {
+          const bar = e.target.closest('.bar');
+          if (!bar) return (tip.style.display = 'none');
+          tip.textContent = bar.getAttribute('data-tip');
+          tip.style.display = 'block';
+          tip.style.left = e.clientX + 12 + 'px';
+          tip.style.top = e.clientY - 30 + 'px';
+        });
+        $('hist').addEventListener('mouseleave', () => (tip.style.display = 'none'));
+      }
+
+      initAdmin();
+    </script>
+  </body>
+</html>

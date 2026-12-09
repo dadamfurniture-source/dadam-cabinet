@@ -7,7 +7,7 @@
  *   GET    /api/admin/fusion-gate/runs                회차 목록 + 공간 → 품목 대응(잠정) + 지금 지시문 판 · 허용 오차
  *   POST   /api/admin/fusion-gate/runs                회차 만들기 { round, kind:'spread'|'fusion', label?, params?, from_run? }
  *   GET    /api/admin/fusion-gate/runs/:id            회차 한 건 — 사진 · 조합 · 연출컷(서명 주소) · 판정 · 통과율
- *   POST   /api/admin/fusion-gate/runs/:id/photos     사진 한 장 더하기 — 올리기 / 동의한 연출컷의 방 사진 / AI 연출 사진 / 시공사례 사진
+ *   POST   /api/admin/fusion-gate/runs/:id/photos     사진 한 장 더하기 — 올리기 / 동의한 연출컷의 방 사진 / AI 연출 사진 / 시공사례 사진 / 현장 자료 사진(archive_photo_id, DB 0107)
  *   POST   /api/admin/fusion-gate/runs/:id/spread     0회차 — 현장 사진 한 장의 구조를 두 번씩 읽어 흔들림을 잰다 { site_key }
  *   POST   /api/admin/fusion-gate/runs/:id/start      조합 띄우기 { pairs:[{site_key, ref_key, arm?}] (10개까지), variants?, delay_sec?, spacing_sec? }
  *   POST   /api/admin/fusion-gate/runs/:id/close      회차 끝내기 (판정을 더 받지 않는다)
@@ -58,6 +58,7 @@ import {
   shuffledCompositions,
 } from './fusion-plan.js';
 import { OWNER_SIGNED_TTL_SEC, createSignedUrls } from './storage-urls.js';
+import { archiveBucket } from './site-archive.js';
 import {
   ConflictError,
   DbError,
@@ -281,6 +282,22 @@ async function addPhoto(env, id, body) {
     }
     image = await fetchObjectBase64(env, room.path);
     source = `consent:${g.id}`;
+  } else if (body.archive_photo_id != null) {
+    // 현장 자료 사진 (2026-12-09 대표님 「데이터베이스로 사용」 · DB 0107) — 버킷 site-archive 에서 관문 자리로 복사한다.
+    //   긴 변 2,048px JPEG 로 줄여 둔 것이라 그대로 쓴다
+    if (role !== 'site' || !UUID_RE.test(String(body.archive_photo_id))) throw bad('archive_photo_id 는 현장 사진에만', 'bad_source');
+    let row;
+    try {
+      row = await selectOne(env, 'site_archive_photos', { id: `eq.${body.archive_photo_id}`, select: 'id,path,description' });
+    } catch (e) {
+      if (e instanceof DbError && /42P01|PGRST205|site_archive/.test(String(e.message || ''))) throw conflict('DB 0107 적용 전입니다', 'db_pending');
+      throw e;
+    }
+    if (!row || !row.path) throw bad('현장 자료에 없는 사진입니다', 'not_archive');
+    image = await fetchObjectBase64(env, row.path, archiveBucket(env));
+    image.mimeType = 'image/jpeg';
+    source = `archive:${row.id}`;
+    if (!cleanText(body.label, 60) && row.description) body.label = row.description;
   } else if (body.collection_id != null) {
     // 시공사례 사진 (2026-12-04 대표님 「추천대로」 — 참고 사진은 시공사례 + AI 연출 사진).
     //   직접 올린 실제 시공 사진만 받는다. 형식이 제각각(webp · png)이라 화면이 JPEG 로 바꿔 base64 로 보낸다
