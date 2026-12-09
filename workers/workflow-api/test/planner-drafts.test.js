@@ -80,6 +80,10 @@ function makeDb({ drafts = true } = {}) {
     ],
     admin_roles: [{ user_id: ADMIN, role: 'admin' }],
     planner_drafts: drafts ? [] : null,
+    // 지우기 막기 (2026-12-09) — 이 설계를 보낸 앱 설계 · 그 수주 · 이 설계로 낸 제작 의뢰
+    designs: [],
+    orders: [],
+    production_requests: [],
     // 설계가 이어지는 프로젝트 (2026-11-21 「프로젝트 한 길」) — 내 업체(P1) 것 · 다른 업체(P3) 것
     projects: [
       { id: PRJ_MINE, company_id: P1, status: 'active' },
@@ -386,6 +390,31 @@ test('버리기 — 표시만, 버린 뒤 열기 404 · 저장 409 discarded, �
     await rejects(getDraft(ENV, { user: u(STAFF), params: { id: 'd-test-0001' }, query: {} }), 404);
     await rejects(saveDraft(ENV, { user: u(STAFF), body: { project: project({ rev: 1 }) } }), 409, 'discarded');
     assert.equal((await listDrafts(ENV, { user: u(STAFF) })).count, 1);
+  });
+});
+
+test('버리기 — 수주(취소 아님) · 거두지 않은 제작 의뢰가 걸린 설계는 409 design_in_use, 취소 · 거둔 뒤에는 된다 (2026-12-09)', async () => {
+  const db = makeDb();
+  const D_APP = 'a0000000-0000-4000-8000-000000000001';
+  await withDb(db, async () => {
+    await saveDraft(ENV, { user: u(STAFF), body: { project: project() } });
+    db.designs.push({ id: D_APP, company_id: P1, source: 'planner-lite', source_ref: 'd-test-0001' });
+    db.orders.push({ id: 'o1', design_id: D_APP, status: 'confirmed' });
+    db.production_requests.push({ id: 'r1', company_id: P1, draft_id: 'd-test-0001', status: 'held' });
+    await rejects(discardDraft(ENV, { user: u(STAFF), params: { id: 'd-test-0001' } }), 409, 'design_in_use');
+    db.production_requests[0].status = 'cancelled';
+    await rejects(discardDraft(ENV, { user: u(STAFF), params: { id: 'd-test-0001' } }), 409, 'design_in_use');
+    assert.equal(db.planner_drafts[0].discarded_at, null);
+    db.orders[0].status = 'cancelled';
+    assert.deepEqual(await discardDraft(ENV, { user: u(STAFF), params: { id: 'd-test-0001' } }), { discarded: true, count: 0 });
+  });
+  // 표가 없는 옛 DB 면 묻지 않는다
+  const old = makeDb();
+  old.designs = null;
+  old.production_requests = null;
+  await withDb(old, async () => {
+    await saveDraft(ENV, { user: u(STAFF), body: { project: project() } });
+    assert.equal((await discardDraft(ENV, { user: u(STAFF), params: { id: 'd-test-0001' } })).discarded, true);
   });
 });
 

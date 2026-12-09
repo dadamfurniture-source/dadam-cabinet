@@ -12,7 +12,7 @@
        결과는 원 안에, 아래는 지금 결과 화면(견적 · 상담 신청 · 공유 · 관리) 그대로.
        「1 · 2 · 3안」 자리 = 지금 결과(기본안 + 추천안) 그대로 (2026-12-08 답 — 관문 통과 뒤 색 바꾼 안으로)
      · 공간마다 사진 · 고른 값은 이 탭에 담아 두고(sessionStorage), 끝난 공간은 대표 그림이 꼭지점에 붙는다.
-   여는 범위 MAP_OPEN (2026-12-08 답 「본사 계정 먼저」): 'hq' = 본사 관리자만 · 'all' = 모두.
+   여는 범위 MAP_OPEN (2026-12-08 답 「본사 계정 먼저」 → 2026-12-09 대표님 「연출컷 변경 UI 모두 공개」 'all'): 'hq' = 본사 관리자만 · 'all' = 모두.
    열리지 않으면 아무것도 하지 않는다 — 지금 네 화면 그대로.
    움직임은 segan/motion.js 한 벌 (CLAUDE.md 「SEGAN 앱 모션 규칙」) — 동작 줄이기면 스프링이 바로 끝난다.
    ============================================================ */
@@ -20,7 +20,7 @@
 (function () {
   'use strict';
 
-  var MAP_OPEN = 'hq';
+  var MAP_OPEN = 'all';
   var DRAFTS_KEY = 'segan.house.drafts.v1'; // 공간마다 사진 · 고른 값 (이 탭)
   var CLEAR_CHAT = { prompt: '', chat: [], brief: '', briefDoor: '', briefStyle: '', noteKey: '' };
   var TAP_SLOP = 9; // 이만큼 움직이면 누르기가 아니라 돌리기
@@ -297,6 +297,12 @@
       o.style.borderRadius = (c.rad + 8).toFixed(1) + 'px';
       o.style.transform =
         'translate3d(' + (c.x - ex).toFixed(1) + 'px,' + (c.y - ey).toFixed(1) + 'px,0)';
+      // 원 위 이름 · 카메라 · 앨범 — 가운데 원과 같은 자리 · 크기
+      var t = $('smCtl');
+      t.style.width = 2 * c.wx + 'px';
+      t.style.height = 2 * c.wy + 'px';
+      t.style.transform =
+        'translate3d(' + (c.x - c.wx).toFixed(1) + 'px,' + (c.y - c.wy).toFixed(1) + 'px,0)';
     }
   }
 
@@ -522,8 +528,12 @@
     var src = '';
     if (res && S.results[S.sel] && S.results[S.sel].src) src = S.results[S.sel].src;
     else if (S.photo) src = photoUrl(S.photo);
-    // 사진은 가운데 원에서만 올린다 — 아래 따로 올리는 칸 없음 (12-09 대표님)
-    setDisc(center, src, room.name + '\n눌러서 현장 사진 넣기\n가구 놓을 벽이 보이게');
+    // 사진은 가운데 원에서만 올린다 — 아래 따로 올리는 칸 없음, 이름 · 카메라 · 앨범은 원 위 smCtl (12-09 대표님)
+    setDisc(center, src, '');
+    var empty = canDrop();
+    $('smCtl').classList.toggle('is-empty', !src);
+    $('smActs').hidden = !empty;
+    $('smHint').hidden = !empty;
     if (lastPhase === 'loading' && S.phase === 'done') materialize(center);
     lastPhase = S.phase;
     $('smName').textContent = room.name;
@@ -865,6 +875,12 @@
   function bindButtons() {
     $('smAdd').onclick = addSheet;
     $('smEdit').onclick = editSheet;
+    $('smCamera').onclick = function () {
+      $('mkCamera').click();
+    };
+    $('smAlbum').onclick = function () {
+      $('mkAlbum').click();
+    };
     $('smBoard').onclick = boardSheet;
     $('mkKinds').addEventListener('click', function (e) {
       if (!e.target.closest('[data-more]')) return;

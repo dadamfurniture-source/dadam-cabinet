@@ -95,7 +95,7 @@
  *   POST /public/confirm/decision          — 고객 승인/수정요청
  *
  *   POST|GET /company/projects/:id/customer-link · POST …/customer-link/close — 고객 전용 링크 만들기 · 보기 · 닫기
- *   POST /public/project · /public/project/confirmations/:id(/decide) · /public/project/install/:id/confirm|change
+ *   POST /public/project · /public/project/confirmations/:id(/decide) · /confirmations/pending · /confirmations/decide-all (모두 승인, 2026-12-09) · /public/project/install/:id/confirm|change
  *                                          — 고객 전용 링크로 진행 · 확인서 · 설치 날 (본문 { token }, src/customer-link.js, DB 0099)
  *
  * 인증: 내부 API 는 Supabase 사용자 JWT (Authorization: Bearer).
@@ -237,6 +237,8 @@ import {
   closeCustomerLink,
   publicProjectView,
   linkConfirmation,
+  linkPendingConfirmations,
+  DECIDE_ALL_MAX,
   customerLinkForIssue,
   linkInstall,
 } from './customer-link.js';
@@ -1475,6 +1477,47 @@ async function handlePublicProjectDecision(request, env, { params, ctx } = {}) {
   );
 }
 
+/**
+ * 「모두 승인」 (2026-12-09 대표님 — 질문 창 「한 번에 여러 장」): 고객 링크 하나에서 아직 답하지 않은 확인서를 한 번에 승인한다.
+ *   POST /public/project/confirmations/pending { token }  → { items [{ id, title, total, expires_at }], pin_skipped, max }
+ *   POST /public/project/confirmations/decide-all { token, ids, signer_name }  → { results [{ id, ok, decided_at? , code?, message? }] }
+ *   ids = 고객이 본 목록 그대로 — 지금도 답하지 않은 · PIN 없는 확인서만 받는다(아니면 그 줄만 not_pending). 한 번에 DECIDE_ALL_MAX 장까지.
+ *   확인서마다 한 장 승인과 같은 길(recordDecisionForDocument — 기한 · 내용 · 이미 답함 확인)을 차례로, 한 장이 막혀도 나머지는 간다.
+ *   알림 · 일지도 한 장씩과 같다 (afterPublicDecision).
+ */
+const DOC_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+async function handlePublicProjectPending(request, env) {
+  const body = (await readJson(request)) || {};
+  const { items, pin_skipped } = await linkPendingConfirmations(env, { body });
+  return jsonResponse(request, env, { success: true, data: { items, pin_skipped, max: DECIDE_ALL_MAX } }, 200, NO_STORE);
+}
+
+async function handlePublicProjectDecideAll(request, env, { ctx } = {}) {
+  const body = (await readJson(request)) || {};
+  const name = typeof body.signer_name === 'string' ? body.signer_name.trim() : '';
+  if (!name) throw new ValidationError('성함을 입력해 주세요');
+  const ids = [...new Set((Array.isArray(body.ids) ? body.ids : []).filter((x) => typeof x === 'string' && DOC_ID_RE.test(x)))];
+  if (!ids.length) throw new ValidationError('승인할 확인서가 없습니다');
+  if (ids.length > DECIDE_ALL_MAX) throw new ValidationError(`한 번에 ${DECIDE_ALL_MAX}장까지 승인할 수 있습니다`);
+  const { rows } = await linkPendingConfirmations(env, { body });
+  const results = [];
+  for (const id of ids) {
+    const found = rows.get(id);
+    if (!found) {
+      results.push({ id, ok: false, code: 'not_pending', message: '이미 답했거나 새 판이 나온 확인서입니다' });
+      continue;
+    }
+    try {
+      const { doc } = await recordDecisionForDocument(env, request, { doc: found, pin: '', decision: 'approved', signerName: name, memo: '' });
+      await afterPublicDecision(env, ctx, doc);
+      results.push({ id, ok: true, decided_at: doc.decided_at });
+    } catch (e) {
+      results.push({ id, ok: false, code: e.code || String(e.statusCode || 500), message: String((e && e.message) || '승인하지 못했습니다').slice(0, 200) });
+    }
+  }
+  return jsonResponse(request, env, { success: true, data: { results } }, 200, NO_STORE);
+}
+
 // ===== 고객 앱 「내 프로젝트」 확인서 (로그인 — src/my-confirmations.js, 2026-12-05 리허설 F17) =====
 
 /** 내 확인서 본문 — 고객 링크 확인서와 같은 본문 · PIN · 잠금 · 첫 열람 일지 */
@@ -2336,6 +2379,8 @@ const router = createRouter([
 
   // 공개 — 고객 전용 링크 (JWT 없음, 본문 { token } 으로 인증 — src/customer-link.js, DB 0099)
   { method: 'POST', path: '/public/project',                               auth: 'none', handler: handlePublicProject },
+  { method: 'POST', path: '/public/project/confirmations/pending',         auth: 'none', handler: handlePublicProjectPending },
+  { method: 'POST', path: '/public/project/confirmations/decide-all',      auth: 'none', handler: handlePublicProjectDecideAll },
   { method: 'POST', path: '/public/project/confirmations/:id',             auth: 'none', handler: handlePublicProjectConfirmation },
   { method: 'POST', path: '/public/project/confirmations/:id/decide',      auth: 'none', handler: handlePublicProjectDecision },
   { method: 'POST', path: '/public/project/install/:id/confirm',           auth: 'none', handler: publicInstallRoute('confirm') },

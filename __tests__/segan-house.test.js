@@ -20,6 +20,14 @@ const HOUSE = '22222222-2222-4222-8222-222222222222';
 const SESSION = { access_token: 'tok-1', user: { id: UID, email: 'customer@example.com' } };
 const PHOTO = { base64: 'QUJD', mime: 'image/jpeg', name: 'room.jpg', width: 1200, height: 900 };
 const flush = () => new Promise((r) => setTimeout(r, 0));
+async function until(fn, ms = 4000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (fn()) return;
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  if (!fn()) throw new Error('기다린 상태가 오지 않았다');
+}
 const $ = (id) => document.getElementById(id);
 
 function loadData() {
@@ -323,14 +331,14 @@ describe('맵 — house-map.js 를 연출컷 화면에', () => {
 
   afterEach(() => jest.restoreAllMocks());
 
-  test('관리자가 아니면 맵을 켜지 않는다 — 지금 네 화면 그대로 · 집을 만들지 않는다', async () => {
-    const { M, db } = await boot({ admin: false, rooms: ROOMS() });
-    expect(document.body.classList.contains('mk--map')).toBe(false);
-    expect($('smMap').hidden).toBe(true);
-    expect(M.state.roomId).toBeNull();
-    M.state.photo = { ...PHOTO };
-    expect(Object.keys(M.buildBody([]))).not.toContain('house_room_id');
-    expect(db.log).toEqual([]);
+  test('모두 공개 (2026-12-09 대표님 「연출컷 변경 UI 모두 공개」) — 관리자가 아니어도 맵이 켜진다 · 관리자 확인도 부르지 않는다', async () => {
+    const rooms = ROOMS();
+    const { M, Map } = await boot({ admin: false, rooms });
+    expect(Map.MAP_OPEN).toBe('all');
+    expect(window.AdminAccess.isAdmin).not.toHaveBeenCalled();
+    expect(document.body.classList.contains('mk--map')).toBe(true);
+    expect($('smMap').hidden).toBe(false);
+    expect(M.state.roomId).toBe(rooms[0].id);
   });
 
   test('관리자: 꼭지점 = 공간 · 누르면 가운데로 · 공간마다 사진 따로 · 품목은 그 공간 후보 · 요청에 house_room_id', async () => {
@@ -382,7 +390,32 @@ describe('맵 — house-map.js 를 연출컷 화면에', () => {
     const rooms = ROOMS();
     const { M } = await boot({ admin: true, rooms });
     const node = document.querySelector(`[data-room="${rooms[0].id}"]`);
-    expect(node.querySelector('.sm-empty').textContent).toMatch(/눌러서 현장 사진 넣기/);
+    // 원 위 — 이름(누르면 이름 · 지우기) · 카메라 · 앨범 · 안내 (12-09 「중앙 원에 카메라, 앨범 버튼 · 이름 설정도 중앙 원에」)
+    const ctl = $('smCtl');
+    expect(ctl.parentElement).toBe($('smStage'));
+    expect(ctl.classList.contains('is-empty')).toBe(true);
+    expect($('smName').textContent).toBe('주방');
+    expect(ctl.contains($('smEdit'))).toBe(true);
+    expect($('smEdit').contains($('smName'))).toBe(true);
+    expect(document.querySelector('#smMap > .sm-head')).toBeNull(); // 아래 따로 두던 이름 줄은 없다
+    expect($('smActs').hidden).toBe(false);
+    expect($('smHint').hidden).toBe(false);
+    expect(ctl.style.width).toBe(node.style.width);
+    expect(ctl.style.transform).toBe(node.style.transform);
+    const camera = jest.fn();
+    $('mkCameraInput').addEventListener('click', camera);
+    const album0 = jest.fn();
+    $('mkAlbumInput').addEventListener('click', album0);
+    $('smCamera').click();
+    $('smAlbum').click();
+    expect(camera).toHaveBeenCalledTimes(1);
+    expect(album0).toHaveBeenCalledTimes(1);
+    $('mkAlbumInput').removeEventListener('click', album0);
+    // 이름 누르면 이름 · 지우기 시트
+    const opened = jest.fn(() => ({ close() {} }));
+    window.SeganShell = { sheet: { open: opened } };
+    $('smEdit').click();
+    expect(opened).toHaveBeenCalledWith(expect.objectContaining({ title: '주방' }));
     // 맵 모드에서는 ① 의 제목 · 올리기 칸 · 파일 줄을 숨긴다 (make.css)
     const css = read('segan/make.css');
     const rule = css.match(/\.mk--map \.mk-steps,[^{]*\{/)[0];
@@ -409,6 +442,10 @@ describe('맵 — house-map.js 를 연출컷 화면에', () => {
     expect(node.classList.contains('is-over')).toBe(false);
     expect(spy).toHaveBeenCalledWith(file, false);
     await flush();
+    // 사진이 들어오면 카메라 · 앨범은 숨고, 이름은 원 위쪽 작은 띠로
+    await until(() => !!M.state.photo);
+    expect($('smActs').hidden).toBe(true);
+    expect(ctl.classList.contains('is-empty')).toBe(false);
     // 바깥 공간에는 놓지 않는다
     const other = document.querySelector(`[data-room="${rooms[1].id}"] .sm-disc`);
     const e = new window.Event('dragover', { bubbles: true, cancelable: true });

@@ -1102,3 +1102,54 @@ test('기한 안 확인서 — 고객 링크로 보기 · 승인 모두 예전 �
   assert.equal(dec.status, 200, dec.json && dec.json.message);
   assert.equal(fake.db.design_documents.find((x) => x.id === DOC1).decision, 'approved');
 });
+
+// ── 모두 승인 (2026-12-09 대표님 「여러 설계가 같이 발행」 → 질문 창 「한 번에 여러 장」) ─────────
+
+test('모두 승인 — 목록은 답 안 한 · PIN 없는 확인서만(금액 합계만), 한 번에 승인 · 알림 · 일지는 한 장씩과 같다', async () => {
+  const fake = await fakeOf();
+  const token = await newLink(fake);
+  const D4 = rid(24);
+  const DOC4 = rid(45);
+  fake.db.designs.push({ id: D4, company_id: fake.db.projects.find((x) => x.id === P1).company_id, project_id: P1, user_id: OWNER });
+  fake.db.design_documents.push(await docRow(DOC4, D4, { title: '붙박이장 확인서', totals: { subtotal: 1000000, vat: 100000, total: 1100000 } }));
+  fake.db.design_documents.find((x) => x.id === DOC1).totals = { subtotal: 2000000, vat: 200000, total: 2200000 };
+  const list = await call(fake, 'POST', '/public/project/confirmations/pending', null, { token });
+  assert.equal(list.status, 200, list.json && list.json.message);
+  assert.deepEqual(list.json.data.items.map((x) => [x.id, x.total]).sort(), [[DOC1, 2200000], [DOC4, 1100000]].sort());
+  assert.equal(list.json.data.pin_skipped, 1); // DOC_PIN 은 한 장씩
+  assert.ok(!JSON.stringify(list.json).includes(PII.name), '고객 이름 없음');
+  assert.ok(!JSON.stringify(list.json).includes('content_hash'));
+  // 이름 없음 · 빈 목록 422, 다른 프로젝트 · PIN 확인서는 그 줄만 not_pending
+  assert.equal((await call(fake, 'POST', '/public/project/confirmations/decide-all', null, { token, ids: [DOC1] })).status, 422);
+  assert.equal((await call(fake, 'POST', '/public/project/confirmations/decide-all', null, { token, ids: [], signer_name: '고객' })).status, 422);
+  const r = await call(fake, 'POST', '/public/project/confirmations/decide-all', null, { token, ids: [DOC1, DOC4, DOC2, DOC_PIN], signer_name: '고객' });
+  assert.equal(r.status, 200, r.json && r.json.message);
+  const by = Object.fromEntries(r.json.data.results.map((x) => [x.id, x]));
+  assert.equal(by[DOC1].ok, true);
+  assert.equal(by[DOC4].ok, true);
+  assert.deepEqual([by[DOC2].ok, by[DOC2].code], [false, 'not_pending']);
+  assert.deepEqual([by[DOC_PIN].ok, by[DOC_PIN].code], [false, 'not_pending']);
+  for (const id of [DOC1, DOC4]) {
+    const d = fake.db.design_documents.find((x) => x.id === id);
+    assert.deepEqual([d.decision, d.signer_name], ['approved', '고객']);
+  }
+  assert.equal(fake.db.design_documents.find((x) => x.id === DOC2).decision || null, null);
+  assert.equal(fake.db.design_documents.find((x) => x.id === DOC_PIN).decision || null, null);
+  assert.equal(events(fake, 'quote_approved').length, 2);
+  // 다시 누르면 이미 답한 것 — 그 줄만 not_pending, 목록은 비었다
+  const again = await call(fake, 'POST', '/public/project/confirmations/decide-all', null, { token, ids: [DOC1], signer_name: '고객' });
+  assert.deepEqual(again.json.data.results.map((x) => x.code), ['not_pending']);
+  assert.deepEqual((await call(fake, 'POST', '/public/project/confirmations/pending', null, { token })).json.data.items, []);
+  // 모르는 토큰은 같은 404
+  assert.equal((await call(fake, 'POST', '/public/project/confirmations/pending', null, { token: 'x'.repeat(43) })).status, 404);
+});
+
+test('모두 승인 — 기한 지난 확인서는 목록에 없고, 보내 와도 그 줄만 막힌다', async () => {
+  const fake = await fakeOf();
+  const token = await newLink(fake);
+  fake.db.design_documents.find((x) => x.id === DOC1).expires_at = '2026-12-01T00:00:00.000Z';
+  const list = await call(fake, 'POST', '/public/project/confirmations/pending', null, { token });
+  assert.deepEqual(list.json.data.items, []);
+  const r = await call(fake, 'POST', '/public/project/confirmations/decide-all', null, { token, ids: [DOC1], signer_name: '고객' });
+  assert.deepEqual(r.json.data.results.map((x) => [x.ok, x.code]), [[false, 'not_pending']]);
+});

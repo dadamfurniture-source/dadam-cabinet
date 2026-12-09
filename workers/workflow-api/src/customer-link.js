@@ -22,6 +22,8 @@
  *   POST /public/project                                   { token } → 진행 화면 (publicProjectView)
  *   POST /public/project/confirmations/:id                 { token, pin? } → 확인서 본문 (공개 확인서와 같은 본문 · PIN · 잠금)
  *   POST /public/project/confirmations/:id/decide          { token, decision, signer_name, memo | note, reasons, pin? }
+ *   POST /public/project/confirmations/pending          { token } → 「모두 승인」 할 확인서 [{ id, title, total, expires_at }] · pin_skipped (2026-12-09)
+ *   POST /public/project/confirmations/decide-all       { token, ids, signer_name } → 장마다 { id, ok, code? } (한 장씩 승인과 같은 확인 · 알림 · 일지)
  *   POST /public/project/install/:id/confirm | change      { token, note? } — my-schedules.js 와 같은 일 · 같은 알림
  *   닫은 링크 · 모르는 토큰 · 휴지통 프로젝트 · DB 0099 전은 모두 같은 404 「링크가 없습니다」 (있는지도 모르게).
  *   기한이 지난 링크도 같다 — 그 프로젝트의 잔금을 모두 받은 날(여럿이면 가장 늦은 날)에서 1년이 지나면
@@ -614,6 +616,51 @@ export async function linkConfirmation(env, { body, params }) {
   const design = await selectOne(env, 'designs', { id: `eq.${doc.design_id}`, select: 'id,company_id,project_id' });
   if (!design || design.project_id !== link.project_id || design.company_id !== link.company_id) throw missing();
   return doc;
+}
+
+/**
+ * 「모두 승인」 할 확인서 (2026-12-09 대표님 「설계가 여러 개면 확인서 발행시 하나의 프로젝트 기준으로 여러 설계가 같이 발행」
+ *   → 질문 창 「한 번에 여러 장」 — 설계마다 한 장씩 내고 고객은 링크 하나에서 합계를 보고 한 번에 승인).
+ *   링크 목록과 같은 셈(confirmationsOf — 설계마다 가장 새 한 장)에서 아직 답하지 않은 · 기한 안(sent) 것만,
+ *   PIN 을 건 확인서는 빼고 수만 센다(PIN 은 확인서마다 따로라 한 번에 열 수 없다 — 한 장씩 연다).
+ *   금액은 고객 금액 합계(totals.total)만 싣는다 — 그 확인서를 열면 보이는 값과 같다. 고객 이름 · 토큰은 싣지 않는다.
+ * @returns {Promise<{ items: Array<{id, title, total, expires_at}>, pin_skipped: number, rows: Map<string, object> }>} rows = 줄 전체 (서버 안에서만)
+ */
+export const DECIDE_ALL_MAX = 8;
+export async function linkPendingConfirmations(env, { body, nowMs = Date.now() }) {
+  const { link, project } = await openLink(env, body, nowMs);
+  const designs = await selectMany(env, 'designs', {
+    project_id: `eq.${project.id}`,
+    company_id: `eq.${link.company_id}`,
+    select: 'id',
+    limit: ROW_LIMIT,
+  });
+  const designIds = (designs || []).map((d) => d.id).filter(isUuid);
+  const docs = designIds.length
+    ? await selectMany(env, 'design_documents', {
+        design_id: `in.(${designIds.join(',')})`,
+        doc_type: 'eq.customer_confirmation',
+        status: 'neq.revoked',
+        select: '*',
+        order: 'created_at.desc',
+        limit: ROW_LIMIT,
+      })
+    : [];
+  const byId = new Map((docs || []).map((d) => [d.id, d]));
+  const shown =
+    confirmationsOf(
+      (docs || []).map((d) => ({ ...d, designs: { project_id: project.id } })),
+      nowMs
+    ).get(project.id) || [];
+  const open = shown.filter((c) => c.status === 'sent' && byId.has(c.id));
+  const free = open.filter((c) => !byId.get(c.id).access_pin_hash);
+  const rows = new Map(free.map((c) => [c.id, byId.get(c.id)]));
+  const items = free.map((c) => {
+    const t = byId.get(c.id).totals;
+    const total = t && t.total !== null && t.total !== undefined && Number.isFinite(Number(t.total)) ? Number(t.total) : null;
+    return { id: c.id, title: c.title || null, total, expires_at: c.expires_at || null };
+  });
+  return { items, pin_skipped: open.length - free.length, rows };
 }
 
 /**
