@@ -742,10 +742,10 @@
       // 자재 행(addTallTierParts)과 경첩 수(HardwareExtractor.extractHinges)가 **같은 함수**를 쓴다 — 경첩이 하부장 가정
       // (H−30)으로 도어 높이를 따로 셈해 푸쉬 단 경첩 수가 어긋나던 결함(bom-protocol.md §4-1).
       // 2026-12-09 대표님: C찬넬 바닥 단(측판 따내기가 걸리는 단)도 목찬넬처럼 H − 30 (bomTallTierChannelDoor).
-      //   합친 도어(bomTallDoorMergeOf — 푸쉬)는 그대로 — 합친 높이는 목찬넬 단만 H − 30 으로 셈한다 (wood 인자).
-      function bomTallTierDoorH(mod, tier, specs, wood) {
+      //   합친 도어(bomTallDoorMergeOf — 푸쉬)도 같은 식으로 셈한다 — C찬넬 단을 낀 합친 도어도 아래 끝 = 몸통 바닥 (목찬넬과 같다).
+      function bomTallTierDoorH(mod, tier, specs) {
         const H = parseFloat(mod && mod.h) || 0;
-        return (wood ? bomTallTierHasChannel(tier, specs) : bomTallTierChannelDoor(tier, specs)) ? H - 30 : H - 4;
+        return bomTallTierChannelDoor(tier, specs) ? H - 30 : H - 4;
       }
       /** 키큰장 단 도어가 찬넬 틈(H − 30)을 두는가 — 바닥 단(하부단 · 통짜) + 목찬넬 · C찬넬 손잡이 (2026-12-09 대표님 — C찬넬도 목찬넬처럼) */
       function bomTallTierChannelDoor(tier, specs) {
@@ -759,8 +759,8 @@
       // ============================================================
       // 키큰장 단 「합친 도어」 — 2026-12-07 대표님 (sink.md §5.1 「도어 합치기」).
       //   이웃한 단 구간(아래+가운데 · 가운데+위 · 셋 다)의 도어를 한 장으로: 구간 맨 아래 도어의 아래 끝 ~ 맨 위 도어의 위 끝.
-      //   새 숫자는 없다 — 단 도어 식(bomTallTierDoorH · bomTallTierDoorY0)에서 나온다 (세 단 801 · 979 · 400 몸통, 목찬넬이면 1778 · 1375 · 2178).
-      //   목찬넬 단(아래 단)을 낀 합치기는 합친 도어가 **푸쉬** — 그 단의 목찬넬 부재 · 측판 따내기를 빼고 도어 아래 끝은 그대로.
+      //   새 숫자는 없다 — 단 도어 식(bomTallTierDoorH · bomTallTierDoorY0)에서 나온다 (세 단 801 · 979 · 400 몸통, 목찬넬 · C찬넬이면 1778 · 1375 · 2178 — C찬넬은 2026-12-09).
+      //   찬넬 단(아래 단 — 목찬넬 · C찬넬)을 낀 합치기는 합친 도어가 **푸쉬** — 그 단의 목찬넬 부재 · 측판 따내기를 빼고 도어 아래 끝은 그대로.
       //   값 = 모듈 doorMerge { role, span } (브리지 ui-step1.js 가 구조 s.doorMerge 를 그대로 옮긴다):
       //     role  'door' = 구간 맨 아래 단 — 합친 도어 한 장을 이 단이 낸다 / 'none' = 그 위 단 — 도어 · 경첩을 내지 않는다
       //     span  구간의 단들 아래 → 위 [{ h 몸통 높이, pedestalH 좌대(맨 아래 단만), kind 'door' = 여닫이 도어 단, doors 도어 수, hinge 외짝 경첩 'left'|'right' }]
@@ -794,8 +794,8 @@
         if (AsmRules.floatHOf(specs) > 0) return off('띄움 시공 키큰장은 도어 합치기 규칙이 정해지지 않았습니다');
         // 합친 높이 = 맨 아래 도어 아래 끝 ~ 맨 위 도어 위 끝. 맨 위 단은 좌대가 없어 늘 푸쉬 단이다
         const last = hs.length - 1;
-        const loH = bomTallTierDoorH({ h: hs[0] }, parseFloat(span[0].pedestalH) > 0 ? 'bottom' : 'middle', specs, true);   // 2026-12-09: 합친 도어는 그대로 (C찬넬 단은 푸쉬 H − 4 로 셈)
-        const hiH = bomTallTierDoorH({ h: hs[last] }, 'middle', specs, true);
+        const loH = bomTallTierDoorH({ h: hs[0] }, parseFloat(span[0].pedestalH) > 0 ? 'bottom' : 'middle', specs);   // 2026-12-09: C찬넬 바닥 단도 목찬넬처럼 H − 30 (아래 끝 = 몸통 바닥)
+        const hiH = bomTallTierDoorH({ h: hs[last] }, 'middle', specs);
         const y0 = bomTallTierDoorY0(hs[0], loH);
         const doorH = hs.reduce((a, h) => a + h, 0) - y0 - (hs[last] - bomTallTierDoorY0(hs[last], hiH) - hiH);
         if (doorH > BOM_DOOR_MERGE_MAX_H) return off(`합친 도어 높이 ${doorH} 가 ${BOM_DOOR_MERGE_MAX_H} 을 넘습니다`);
