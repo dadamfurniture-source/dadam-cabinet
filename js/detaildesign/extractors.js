@@ -3070,12 +3070,14 @@
             this.add(materials, modLabel, '측판', 'PB', T, modD, H, 2, '1면(세로)', 'sakuri(15→3mm)');
             // 천판 (사쿠리 반영 D-18)
             this.add(materials, modLabel, '천판', 'PB', T, W - T * 2, modD - ASM.SAKURI_PANEL_D_MINUS, 1, '1면(전)');
-            // 지판 (사쿠리 반영 D-18)
-            this.add(materials, modLabel, '지판', 'PB', T, W - T * 2, modD - ASM.SAKURI_PANEL_D_MINUS, 1, '1면(전)');
+            // 지판 (사쿠리 반영 D-18) — 후드장은 없다 (2026-12-09 대표님 「후드장은 지판 없이」, bom-fixture-cabinet-rules noBottom)
+            const hoodOpen = !!(FixtureRules && FixtureRules.noBottom(mod));
+            if (!hoodOpen) this.add(materials, modLabel, '지판', 'PB', T, W - T * 2, modD - ASM.SAKURI_PANEL_D_MINUS, 1, '1면(전)');
             // 뒷판 (사쿠리홈에 끼움 — bomBackPanelSize)
             this.addBackPanel(materials, modLabel, W, H, true);
-            // 밴드(보강목) 2개
-            this.add(materials, modLabel, '밴드(보강목)', 'PB', ASM.UPPER_BAND_T, W - T * 2, ASM.UPPER_BAND_W, 2, '2면(장)');
+            // 밴드(보강목) 2개 — 후드장은 3개: 위 뒤 · 아래 뒤 · 아래 앞 (「앞쪽, 뒷쪽에 각 1개 씩 가로목대」 → 그림 질문 ① 세워서)
+            if (hoodOpen) this.add(materials, modLabel, '밴드(보강목)', 'PB', ASM.UPPER_BAND_T, W - T * 2, ASM.UPPER_BAND_W, FixtureRules.FIXTURE_CABINET_RULES.HOOD.BAND_QTY, '2면(장)', FixtureRules.FIXTURE_CABINET_RULES.HOOD.NO_BOTTOM_NOTE);
+            else this.add(materials, modLabel, '밴드(보강목)', 'PB', ASM.UPPER_BAND_T, W - T * 2, ASM.UPPER_BAND_W, 2, '2면(장)');
             // 밴드(처짐방지목) — W ≥ 700 이면 1장, 모듈 중앙 (bomBraceQtyOf). 멍장은 ㄱ자 기둥 앞판이 처짐방지 밴드라 따로 없다 (2026-10-26)
             //   가운데 세로칸막이가 있으면 처짐방지목 없음 (2026-10-30 사장님 「가운데 칸막이가 있으면 처짐방지목 빼기」)
             const braceQty = isBlindModule(mod, 'upper') || bomBraceOffOf(mod, W, T) ? 0 : bomBraceQtyOf(W, 'upper');

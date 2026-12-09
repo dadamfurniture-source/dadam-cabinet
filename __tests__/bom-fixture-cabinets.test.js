@@ -167,6 +167,35 @@ describe('후드장 600 (상부)', () => {
     expect(pick(rows('u0'), '도어')).toEqual([[296, 735, 2]]);
     expect(pick(rows('u0'), '선반')).toEqual([[570, UD - 34, 2]]);
   });
+
+  // 2026-12-09 대표님 「후드장은 지판 없이」 · 「앞쪽, 뒷쪽에 각 1개 씩 가로목대를 댄다」 → 그림 질문 「① 세워서 — 뒤는 내리고 앞에 하나 더」
+  test.each([[false], [true]])('플랩 %s — 지판 없음 · 보강목 3장 (위 뒤 · 아래 뒤 · 아래 앞, 15T × 60 세움) · 보통 상부장은 그대로', (flap) => {
+    const { rows, modOf, materials, hardware } = kitchen(flap);
+    const r = rows('h1');
+    expect(FX.noBottom({ fixture: 'hood' })).toBe(true);
+    expect([FX.noBottom({ fixture: 'sink' }), FX.noBottom({})]).toEqual([false, false]);
+    expect(pick(r, '지판')).toEqual([]);
+    expect(pick(r, '천판')).toEqual([[570, UD - 18, 1]]);
+    expect(pick(r, '밴드(보강목)')).toEqual([[570, 60, 3]]);
+    const band = r.find((m) => m.part === '밴드(보강목)');
+    expect([band.thickness, FX.isNoBottomNote(band.note)]).toEqual([15, true]);
+    // 보통 상부장 — 지판 1 · 보강목 2 (비고 없음)
+    expect(pick(rows('u0'), '지판')).toEqual([[570, UD - 18, 1]]);
+    expect(pick(rows('u0'), '밴드(보강목)')).toEqual([[570, 60, 2]]);
+    expect(FX.isNoBottomNote(rows('u0').find((m) => m.part === '밴드(보강목)').note)).toBe(false);
+    // 조립 — 위 뒤는 천판 바로 아래, 아래 둘은 측판 밑선 (y 0), 앞 것은 측판 앞선
+    const H = 660, W = 600;
+    const bands = modOf('h1').parts.filter((p) => p.part === '밴드(보강목)').map((p) => p.frame.o);
+    expect(bands).toEqual([
+      [-W / 2 + T, H - T - 60, -UD / 2],
+      [-W / 2 + T, 0, -UD / 2],
+      [-W / 2 + T, 0, UD / 2 - 15],
+    ]);
+    expect(modOf('h1').parts.some((p) => p.part === '지판')).toBe(false);
+    // 사전 점검 — 「지판이 없습니다」 경고가 후드장에는 뜨지 않는다
+    const pre = require('../js/detaildesign/bom-preflight.js').check(materials, hardware, {});
+    expect(pre.issues.filter((i) => i.code === 'body-incomplete')).toEqual([]);
+  });
 });
 
 describe('조립 검사', () => {

@@ -12,6 +12,8 @@
  *   후드장 (fixture 'hood')     상부장 · 2도어 또는 플랩 · 선반 없음 (덕트 자리) ·
  *       몸통 · 도어 = 상부장 − 60 (윗선은 이웃 상부장과 같다 — 밑이 60 올라간다). 그 60 자리에 후드 50 이 도어 바로 밑에 붙고 아래 10 이 남는다.
  *       상부장 높이는 후드 종류에 따라 정해진다 — 지금 60 · 50 은 기준값이다 (사장님 "지금은 기준값으로").
+ *       **지판이 없다** (2026-12-09 대표님 「후드장은 지판 없이」 · 「앞쪽, 뒷쪽에 각 1개 씩 가로목대를 댄다」 → 그림 질문 「① 세워서 — 뒤는 내리고 앞에 하나 더」):
+ *       보강목(15T × 60, 세움) 3장 — 위 뒤(천판 바로 아래, 그대로) · 아래 뒤(측판 밑선까지 내림) · 아래 앞(측판 앞선, 측판 밑선). 밑은 덕트 · 후드 자리로 뚫린다.
  *   양념망장 (fixture 'spice')  하부장 200 · 300 (2026-10-27 사장님) · 앞판이 양념망 철물에 달려 앞으로 당겨 나오는 풀아웃 —
  *       경첩 없음 · 재단은 도어와 같다 (W − 4) × (H − 30) · 보통 하부장 몸통 (밴드 눕힘 그대로) · 선반 없음 ·
  *       양념망 철물 1 SET — 품명 · 규격은 정해지지 않았다 [확인 필요] (사장님 "나중에 정합니다"). 폭은 철물이 정한다.
@@ -58,7 +60,8 @@
       ]),
     }),
     // 후드장 — 몸통 · 도어를 이만큼 짧게 (윗선 고정, 밑이 올라간다). 그 자리에 후드 APPLIANCE_H 가 도어 바로 밑에 붙는다
-    HOOD: Object.freeze({ CUT: 60, APPLIANCE_H: 50 }),
+    //   지판 없음 · 보강목 3장 (위 뒤 · 아래 뒤 · 아래 앞 — 2026-12-09 대표님). 행 비고 NO_BOTTOM_NOTE 로 사전 점검 · 조립 명세가 알아본다
+    HOOD: Object.freeze({ CUT: 60, APPLIANCE_H: 50, NO_BOTTOM: true, BAND_QTY: 3, NO_BOTTOM_NOTE: '후드장 — 지판 없음 · 위 뒤 1 · 아래 앞뒤 각 1 (세움)' }),
     // 양념망장 — 앞판은 철물에 달린 풀아웃 (BOM 도어 종류 'pullout' — 경첩 대신 이 철물 1 SET)
     SPICE: Object.freeze({
       DOOR_TYPE: 'pullout',
@@ -99,10 +102,20 @@
     return fixtureOf(x) === 'hood' ? R.HOOD.CUT : 0;
   }
 
+  /** 지판을 내지 않는 설비 — 후드장 (밑이 덕트 · 후드 자리로 뚫린다) */
+  function noBottom(x) {
+    return fixtureOf(x) === 'hood' && R.HOOD.NO_BOTTOM;
+  }
+
+  /** 행 비고가 「지판 없는 후드장」 보강목인가 (사전 점검 · 조립 명세 — 행만 보고 안다) */
+  function isNoBottomNote(note) {
+    return String(note || '').indexOf(R.HOOD.NO_BOTTOM_NOTE) >= 0;
+  }
+
   /** 여닫이가 아닌 앞판 종류 — 양념망장 'pullout' (아니면 null) */
   function doorTypeOf(x) {
     return fixtureOf(x) === 'spice' ? R.SPICE.DOOR_TYPE : null;
   }
 
-  return { FIXTURE_CABINET_RULES, fixtureOf, cooktopOf, hasStandingBackBand, noShelf, heightCutOf, doorTypeOf };
+  return { FIXTURE_CABINET_RULES, fixtureOf, cooktopOf, hasStandingBackBand, noShelf, noBottom, isNoBottomNote, heightCutOf, doorTypeOf };
 });
