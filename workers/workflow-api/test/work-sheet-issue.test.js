@@ -480,3 +480,22 @@ test('실측 — 고객 확인서: 실측으로 시작한 벽이 허용 차이(�
   const wide = mk({ length: 3230, ceiling: 2400, measure: 0 }, { company_settings: [{ company_id: A, settings: { quote: { measureTolerance: 40 } }, updated_at: iso('2026-11-01T00:00:00') }] });
   assert.equal((await send(wide)).status, 201);
 });
+
+test('실측 — 고객 확인서: 플래너가 보낸 실측 벽 이름(measureName)으로 맞춘다 — 벽이 빠져 차례가 당겨져도 같은 벽 (2026-12-10 r10)', async () => {
+  // 벽 B 의 길이 선을 지워 실측 벽 목록이 [벽 A, 벽 C] 가 됐다 — 설계는 처음 「벽 C」(차례 2)에 이었다
+  const walls = [{ name: '벽 A', length: 3000, ceiling: 2400, depth: null }, { name: '벽 C', length: 2400, ceiling: 2400, depth: null }];
+  const mk = (wall) => {
+    const t = { ...tables(), project_measures: [measureRow({ walls })] };
+    t.design_snapshots = t.design_snapshots.map((s) => (s.id === SNAP(1) ? { ...s, design_payload: { items: [{ ...s.design_payload.items[0], wall }] } } : s));
+    return world(t);
+  };
+  const send = (fake) => call(fake, 't_owner', `/snapshots/${SNAP(1)}/documents`, { method: 'POST', body: { doc_type: 'customer_confirmation' } });
+  assert.equal((await send(mk({ length: 2400, ceiling: 2400, measure: 2, measureName: '벽 C' }))).status, 201);
+  const off = await send(mk({ length: 2450, ceiling: 2400, measure: 2, measureName: '벽 C' }));
+  assert.equal(off.status, 422, JSON.stringify(off.json));
+  assert.deepEqual(off.json.details.mismatches, [{ wall: '벽 C', item: 0, field: 'length', design: 2450, measured: 2400, diff: 50 }]);
+  // 이름이 가리키는 벽이 이제 없다 — 당겨진 다른 벽(차례 1 = 벽 C)과 견주어 막지 않는다
+  assert.equal((await send(mk({ length: 1800, ceiling: 2400, measure: 1, measureName: '벽 B' }))).status, 201);
+  // 이름이 없는 옛 본문 — 예전 그대로 차례 (차례 1 = 지금의 벽 C 와 견준다)
+  assert.equal((await send(mk({ length: 1800, ceiling: 2400, measure: 1 }))).status, 422);
+});
