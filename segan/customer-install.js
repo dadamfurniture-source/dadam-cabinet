@@ -10,6 +10,12 @@
      로그인 전이면 로그인 칸 위에 「로그인하면 프로젝트가 이어집니다」. 거둠 · 만료 · 사용됨(410)이면 「업체에 새 링크를 받아 주세요」.
      이으면 페이지를 다시 열어 「내 프로젝트」에 그 프로젝트가 보이게 한다.
 
+   고객 링크의 「앱에서 보기」  me.html#customer-link=<토큰>  (2026-12-08 대표님 「고객 단추는 고객 링크 하나만」 — segan/customer.js 가 보낸다)
+     같은 카드 · 같은 흐름이다. 토큰은 고객 전용 링크의 것 (오래 살고 여러 번 쓴다):
+       POST /public/project        { token } → 업체 이름 (로그인 전에도)
+       POST /public/project/claim  { token } → { project_id, company_name, already }   「내 계정과 잇기」
+     먼저 이은 계정만 · 그 업체의 구성원 계정 · 고객 줄이 따로 있는 계정은 409 — 그 글을 보이고 단추를 뺀다 (토큰도 지운다).
+
    설치 날 (내 프로젝트 줄 — segan/me.js 가 줄마다 slotHtml(p) 를 붙인다)
      줄의 install { id, scheduled_at, status, confirmed_at, change_requested_at } (GET /me/projects) 이 있고
      진행 중인 프로젝트 · 열린 설치 일정이면:
@@ -33,6 +39,8 @@
   var KEY = 'segan.customerInvite'; // 이 탭의 sessionStorage — 로그인하러 갔다 와도 잇게
   var DONE_KEY = 'segan.customerInviteDone'; // 이은 뒤 다시 연 페이지에 한 번 보일 글
   var HASH_RE = /^#customer-invite=([A-Za-z0-9_-]{20,100})$/;
+  var LINK_KEY = 'segan.customerClaim'; // 고객 링크의 「앱에서 보기」 토큰 (같은 방식)
+  var LINK_HASH_RE = /^#customer-link=([A-Za-z0-9_-]{20,100})$/;
   var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   var NOTE_MAX = 200; // 워커 my-schedules.js CHANGE_NOTE_MAX
   var OPEN = ['scheduled', 'confirmed', 'in_progress'];
@@ -45,6 +53,12 @@
     inviteLogin: '로그인하면 이어서 잇습니다. 아래에서 로그인해 주세요.',
     inviteBtn: '내 계정과 잇기',
     inviteGone: '쓸 수 없는 초대 링크입니다',
+    // 고객 링크의 「앱에서 보기」
+    linkTitle: '업체가 보낸 프로젝트',
+    linkFrom:
+      '의 프로젝트입니다. 내 계정과 이으면 마이페이지 「내 프로젝트」에서 진행 · 설치 날 · 결제 · A/S 를 볼 수 있습니다.',
+    linkGone: '링크가 없습니다',
+    linkBlocked: '이 계정과 이을 수 없습니다',
     inviteGoneHint: '업체에 새 링크를 받아 주세요.',
     inviteDone: '프로젝트를 내 계정과 이었습니다. 아래 「내 프로젝트」에서 볼 수 있습니다.',
     installLabel: '설치 날',
@@ -65,6 +79,8 @@
     session: null,
     base: '',
     token: '',
+    via: 'invite', // 'invite' 초대 링크 · 'link' 고객 링크의 「앱에서 보기」
+    blocked: false, // 서버가 이 계정과는 잇지 않는다고 했다 (409) — 글만 보이고 단추를 뺀다
     peek: null, // { company_name } | 'gone'
     err: '',
     busy: false,
@@ -163,37 +179,53 @@
   /** 주소의 토큰을 꺼내 저장소로 옮기고 주소에서 지운다 */
   function takeToken() {
     var m = HASH_RE.exec(location.hash || '');
-    if (m) {
-      put(KEY, m[1]);
+    var l = m ? null : LINK_HASH_RE.exec(location.hash || '');
+    if (m || l) {
+      S.via = m ? 'invite' : 'link';
+      put(m ? KEY : LINK_KEY, (m || l)[1]);
       try {
         history.replaceState(null, '', location.pathname + location.search);
       } catch {
         location.hash = '';
       }
-      return m[1];
+      return (m || l)[1];
     }
-    return store(KEY);
+    if (store(KEY)) return store(KEY);
+    if (store(LINK_KEY)) S.via = 'link';
+    return store(LINK_KEY);
+  }
+  /** 지금 토큰을 두는 저장소 칸 */
+  function tokenKey() {
+    return S.via === 'link' ? LINK_KEY : KEY;
   }
 
   function cardHtml(signedIn) {
     if (S.peek === 'gone')
       return (
         '<section class="me-card ci-card" data-ci="gone"><h2 class="me-pt-sub">' +
-        esc(TEXT.inviteGone) +
+        esc(S.via === 'link' ? TEXT.linkGone : TEXT.inviteGone) +
         '</h2><p class="mk-note">' +
-        esc(S.err || '') +
+        esc(S.via === 'link' ? '' : S.err || '') +
         ' ' +
         esc(TEXT.inviteGoneHint) +
+        '</p></section>'
+      );
+    if (S.blocked)
+      return (
+        '<section class="me-card ci-card" data-ci="blocked"><h2 class="me-pt-sub">' +
+        esc(TEXT.linkBlocked) +
+        '</h2><p class="mk-error" role="alert">' +
+        esc(S.err || TEXT.generic) +
         '</p></section>'
       );
     var name = S.peek && S.peek.company_name ? S.peek.company_name : '업체';
     return (
       '<section class="me-card ci-card" data-ci="invite"><h2 class="me-pt-sub">' +
-      esc(TEXT.inviteTitle) +
+      esc(S.via === 'link' ? TEXT.linkTitle : TEXT.inviteTitle) +
       '</h2><p><b>' +
       esc(name) +
       '</b>' +
-      esc(TEXT.inviteFrom) +
+      esc(S.via === 'link' ? TEXT.linkFrom : TEXT.inviteFrom) +
       '</p>' +
       (signedIn
         ? (S.err ? '<p class="mk-error" role="alert">' + esc(S.err) + '</p>' : '') +
@@ -230,18 +262,22 @@
     S.busy = true;
     S.err = '';
     paintCard();
-    var r = await call('POST', '/customer-invites/accept', { token: S.token });
+    var r = await call('POST', S.via === 'link' ? '/public/project/claim' : '/customer-invites/accept', { token: S.token });
     S.busy = false;
     if (r.ok) {
-      put(KEY, '');
+      put(tokenKey(), '');
       put(DONE_KEY, '1');
       location.replace(location.pathname + location.search + '#projects-mine');
       location.reload();
       return;
     }
     if (r.status === 410 || r.status === 404) {
-      put(KEY, '');
+      put(tokenKey(), '');
       S.peek = 'gone';
+    } else if (S.via === 'link' && r.status === 409) {
+      // 먼저 이은 계정이 있다 · 그 업체의 구성원 계정이다 … — 이 계정으로는 다시 눌러도 같다
+      put(LINK_KEY, '');
+      S.blocked = true;
     }
     S.err = errText(r);
     paintCard();
@@ -260,13 +296,14 @@
       }
     }
     if (!S.token) return;
-    var r = await call('POST', '/customer-invites/peek', { token: S.token }, false);
-    if (r.ok && r.body.data && typeof r.body.data === 'object')
-      S.peek = { company_name: r.body.data.company_name || null };
+    var link = S.via === 'link';
+    var r = await call('POST', link ? '/public/project' : '/customer-invites/peek', { token: S.token }, false);
+    var d = r.ok && r.body.data && typeof r.body.data === 'object' ? r.body.data : null;
+    if (d) S.peek = { company_name: (link ? d.company && d.company.name : d.company_name) || null };
     else if (r.status === 410 || r.status === 404 || r.status === 422) {
       S.peek = 'gone';
       S.err = errText(r);
-      put(KEY, '');
+      put(tokenKey(), '');
     } else return; // 옛 서버 · 끊김 — 카드를 내지 않는다 (토큰은 다음에 다시)
     paintCard();
   }

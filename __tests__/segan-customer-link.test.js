@@ -311,6 +311,35 @@ describe('진행 화면', () => {
   });
 });
 
+describe('앱에서 보기 (2026-12-08 대표님 「고객 단추는 고객 링크 하나만」)', () => {
+  test('진행 화면 끝에 「앱에서 보기」 — 누르면 마이페이지로, 토큰은 fragment 로만 (서버에 보내지 않는다)', async () => {
+    const calls = await load();
+    const sec = $('[data-cu="app"]');
+    expect(sec.querySelector('h2').textContent).toBe('앱에서 보기');
+    expect(sec.textContent).toContain('「내 프로젝트」');
+    const btn = sec.querySelector('[data-cu-act="app"]');
+    expect(btn.textContent).toBe('앱에서 보기');
+    const assign = jest.fn();
+    const real = window.location;
+    Object.defineProperty(window, 'location', { value: { ...window.location, assign }, configurable: true });
+    try {
+      await click(btn);
+    } finally {
+      Object.defineProperty(window, 'location', { value: real, configurable: true });
+    }
+    expect(assign.mock.calls).toEqual([['me.html#customer-link=' + TOKEN]]);
+    expect(calls.fetch).toHaveLength(1); // 진행 화면 읽기 한 번뿐 — 잇기는 마이페이지가 로그인 뒤에 한다
+  });
+
+  test('링크가 없으면 · 못 읽으면 「앱에서 보기」도 없다', async () => {
+    await load({ project: () => fail(404, 'not_found', '링크가 없습니다') });
+    expect($('[data-cu="app"]')).toBeNull();
+    document.body.innerHTML = '';
+    await load({ project: () => fail(500, 'server', 'x') });
+    expect($('[data-cu="app"]')).toBeNull();
+  });
+});
+
 describe('설치 날', () => {
   test('「이 날 좋아요」 → confirm (토큰은 본문) · 「확인했습니다」, 「바꿔 주세요」는 없다 — 업체에 직접 (2026-12-07 리허설 F32)', async () => {
     const sent = [];

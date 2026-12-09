@@ -110,6 +110,10 @@
     // A/S 접수는 SEGAN 앱에서 (2026-12-07 대표님 5차 리허설 F26)
     linkUntil: '이 링크는 {day}까지 열 수 있습니다. A/S 접수는 SEGAN 앱 「내 프로젝트」에서 해 주세요.',
     generic: '처리하지 못했습니다. 잠시 후 다시 시도해 주세요.',
+    // 앱에서 보기 (2026-12-08 대표님 「고객 단추는 고객 링크 하나만 — 그 화면에서 로그인하면 앱 계정에 이어진다」)
+    appTitle: '앱에서 보기',
+    appLead: 'SEGAN 앱에 로그인하면 이 프로젝트가 「내 프로젝트」에 이어져, 진행 · 설치 날 · 결제 · A/S 를 앱에서 볼 수 있습니다.',
+    appBtn: '앱에서 보기',
     // 모두 확인 (2026-12-09)
     allBtn: '모두 확인 ({n}장)',
     allTitle: '확인서 모두 확인',
@@ -501,6 +505,22 @@
     );
   }
 
+  /**
+   * 「앱에서 보기」 — 마이페이지로 가서 로그인한 계정과 이 프로젝트를 잇는다 (segan/customer-install.js 가 받는다).
+   * 토큰은 fragment 로 넘긴다 (서버 · Referer 에 남지 않는다 — 받는 쪽이 주소에서 바로 지운다).
+   */
+  function appHtml() {
+    return (
+      '<section class="cu-sec" data-cu="app"><h2 class="cu-h2">' +
+      esc(TEXT.appTitle) +
+      '</h2><p class="cu-note">' +
+      esc(TEXT.appLead) +
+      '</p><div class="cu-acts"><button type="button" class="mk-btn" data-cu-act="app">' +
+      esc(TEXT.appBtn) +
+      '</button></div></section>'
+    );
+  }
+
   /** 진행 화면 전체 (data → HTML) */
   function pageHtml(d) {
     return (
@@ -509,6 +529,7 @@
       scheduleHtml(d) +
       confirmsHtml(d) +
       reportsHtml(d) +
+      appHtml() +
       (kstDay(d.link_until) ? '<p class="cu-note" data-cu="link-until">' + esc(TEXT.linkUntil.replace('{day}', kstDay(d.link_until))) + '</p>' : '') +
       '<p class="cu-foot">' +
       esc(TEXT.foot) +
@@ -1068,7 +1089,9 @@
     else if (act === 'all-open') openAll();
     else if (act === 'all-back') closeAll();
     else if (act === 'all-go') decideAll();
-    else if (act === 'ok') {
+    else if (act === 'app') {
+      if (TOKEN_RE.test(S.token)) location.assign('me.html#customer-link=' + S.token);
+    } else if (act === 'ok') {
       if (!S.busy) sendInstall('ok');
     }
   }
