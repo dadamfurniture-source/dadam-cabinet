@@ -28,6 +28,8 @@
  * 읽는 곳:
  *   snapshots.js  동결할 때 그 설계 프로젝트의 철거를 견적에 쓴다 (quote_payload.measure_used — 다시 계산해도 그 값)
  *   documents.js  고객 확인서 발행 — 설계 품목의 벽(items[].wall)과 실측 벽이 허용 차이보다 어긋나면 422 measure_mismatch
+ *                 (어느 실측 벽인지 = 플래너가 보낸 실측 벽 이름 measureName 먼저, 없으면 차례 measure — measureWallIndexOf, 2026-12-10 r10)
+ *   production-requests/order.js  제작의뢰서의 어긋남 줄 — 같은 measureMismatches
  *   work/sheet-issue.js · templates/site-order.js  철거 없음이면 철거 지시서를 내지 않는다 · 있으면 범위를 적는다
  */
 
@@ -312,9 +314,26 @@ export async function toleranceOf(env, companyId) {
 }
 
 /**
+ * 설계 품목의 벽 칸이 가리키는 실측 벽의 차례 (없으면 -1).
+ *   measureName(플래너가 이을 때 적은 실측 벽 이름 — 「벽 A」 …)이 있으면 이름으로 맞춘다 (2026-12-10 대표님 결정 r10 ①):
+ *     실측 벽 목록은 길이 선이 있는 그룹만 차례로 담아(wallsOfMarks) 그룹 하나가 빠지면 뒤 벽의 차례가 한 칸씩 당겨진다 —
+ *     차례(measure)만으로는 설계가 물은 벽을 잃는다. 이름이 measure 자리에 그대로 있으면 그 자리, 다른 자리로 옮겼으면 처음 나온 같은 이름,
+ *     그 이름의 벽이 이제 없으면 -1 (빠진 벽 — 차례로 다른 벽과 견주지 않는다).
+ *   이름이 없으면(옛 플래너 · 이름 없는 실측 벽) 예전 그대로 차례.
+ */
+export function measureWallIndexOf(walls, w) {
+  const list = Array.isArray(walls) ? walls : [];
+  const at = Number.isInteger(w && w.measure) ? w.measure : -1;
+  const name = w && typeof w.measureName === 'string' ? w.measureName.trim() : '';
+  if (!name) return at >= 0 && list[at] ? at : -1;
+  if (at >= 0 && list[at] && list[at].name === name) return at;
+  return list.findIndex((m) => m && m.name === name);
+}
+
+/**
  * 설계 품목의 벽과 실측 벽이 어긋난 곳 — [{ wall, item, field, design, measured, diff }].
- *   설계 품목에 벽 칸(items[].wall { length, ceiling, measure })이 있고 measure(실측 벽 차례)가 실측 벽을 가리킬 때만 본다
- *   (간편 플래너가 실측으로 시작한 벽 — 옛 설계 · 실측에 없는 벽은 보지 않는다).
+ *   설계 품목에 벽 칸(items[].wall { length, ceiling, measure, measureName? })이 있고 그 칸이 실측 벽을 가리킬 때만 본다
+ *   (간편 플래너가 실측으로 시작한 벽 — 옛 설계 · 실측에 없는 벽은 보지 않는다). 어느 벽인지는 measureWallIndexOf (이름 먼저 · 없으면 차례).
  *   길이 · 천장 높이가 둘 다 있을 때만 견준다. 차이가 tolerance 보다 크면 어긋남.
  */
 export function measureMismatches(designPayload, measure, tolerance) {
@@ -324,14 +343,16 @@ export function measureMismatches(designPayload, measure, tolerance) {
   const out = [];
   items.forEach((item, i) => {
     const w = item && isPlainObject(item.wall) ? item.wall : null;
-    if (!w || !Number.isInteger(w.measure) || !walls[w.measure]) return;
-    const m = walls[w.measure];
+    if (!w) return;
+    const k = measureWallIndexOf(walls, w);
+    if (k < 0) return;
+    const m = walls[k];
     for (const field of ['length', 'ceiling']) {
       const a = Number(w[field]);
       const b = Number(m[field]);
       if (!(a > 0) || !(b > 0)) continue;
       const diff = Math.round(Math.abs(a - b));
-      if (diff > tol) out.push({ wall: m.name || `벽 ${w.measure + 1}`, item: i, field, design: Math.round(a), measured: Math.round(b), diff });
+      if (diff > tol) out.push({ wall: m.name || `벽 ${k + 1}`, item: i, field, design: Math.round(a), measured: Math.round(b), diff });
     }
   });
   return out;
