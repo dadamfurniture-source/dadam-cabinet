@@ -17,6 +17,7 @@ import { selectOne, selectMany, insertOne, insertMany, updateById, updateBy, ups
 import { isAdmin } from '../reports/admin.js';
 import { postToWebhook } from '../slack.js';
 import { listOwnHqOrders, listHqOrdersOfMonth, tierOf } from '../orders.js';
+import { supplyOf } from '../order-vat.js';
 import { workloadFromSnapshot } from './workload.js';
 import { planProduction } from './planner.js';
 import { buildProposalBlocks, buildInstructionBlocks, buildDailyBlocks, assignmentsFromSuggestions, actionKey } from './notify.js';
@@ -697,7 +698,7 @@ export async function runDailyBriefs(env, { today } = {}) {
 /**
  * 그 달(KST) 수주의 매출 · 지출비용 · 남는 돈, 그리고 간접비를 뺀 최종 손익 (순수).
  * 간접비는 품목 원가에 넣지 않으므로(2026-10-13 대표) 여기서 매출 전체로 덮는지 본다.
- *   매출  = 계약금액(부가세 포함) ÷ 1.1
+ *   매출  = 계약금액(부가세 포함) ÷ 1.1 — 부가세 미포함 계약은 계약금액 그대로 (order-vat.js)
  *   지출  = 계약 스냅샷 견적의 cost.total (장당 견적 이전 스냅샷이면 모름)
  */
 export function summarizeMonth(orders, snapshotsById, { month, overheadMonthly }) {
@@ -706,7 +707,7 @@ export function summarizeMonth(orders, snapshotsById, { month, overheadMonthly }
     if (o.status === 'cancelled') continue;
     if (kstDate(o.ordered_at).slice(0, 7) !== month) continue;
     const q = (snapshotsById.get(o.snapshot_id) || {}).quote_payload || null;
-    const revenue = Math.round(Number(o.contract_amount || 0) / 1.1);
+    const revenue = supplyOf(o);
     // 고정비 회수분(몸통 장당)은 지출이 아니다 — 월 고정비(overheadMonthly)와 두 번 빼지 않게 덜어낸다
     const cost = q && q.cost && Number.isFinite(Number(q.cost.total)) ? Number(q.cost.total) - (Number(q.cost.fixed_recovery) || 0) : null;
     const tier = tierOf(o, q);

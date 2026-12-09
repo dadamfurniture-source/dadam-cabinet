@@ -6,7 +6,7 @@
  *   달 묶음     수주의 ordered_at (KST) 달, 취소 뺌
  *   계약 합     그 달 수주 계약금(부가세 포함) 합
  *   받은 돈     paid_on 이 그 달인 수금 일정(order_payments) 합
- *   견적 마진   월 손익의 남는 돈과 같다 — 매출(계약금 ÷ 1.1) − 계약 스냅샷 견적 원가 (견적 원가를 모르는 수주는 뺀다)
+ *   견적 마진   월 손익의 남는 돈과 같다 — 매출(계약금 ÷ 1.1, 부가세 미포함 계약은 그대로) − 계약 스냅샷 견적 원가 (견적 원가를 모르는 수주는 뺀다)
  *   실적 마진   실적 원가(order_costs)가 한 줄이라도 있는 수주만 — 매출 − 실적 원가 합. 견적 원가로 채우지 않는다
  *   실적 없음   그 달 수주 중 실적 원가가 한 줄도 없는 수 (actual_cost_missing)
  *   밀린 돈     받기로 한 날이 오늘(KST) 전이고 아직 안 받은 수금 일정 — 취소 수주 뺌
@@ -118,7 +118,7 @@ export async function getBooksSummary(env, { user, month }) {
   const [orders, payments] = await Promise.all([
     selectMany(env, 'orders', {
       company_id: `eq.${companyId}`,
-      select: 'id,order_no,snapshot_id,contract_amount,status,ordered_at',
+      select: 'id,order_no,snapshot_id,contract_amount,vat_included,status,ordered_at',
       order: 'ordered_at.desc',
       limit: '10000',
     }),

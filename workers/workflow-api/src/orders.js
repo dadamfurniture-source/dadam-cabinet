@@ -34,6 +34,7 @@ import { createSchedules } from './schedules.js';
 import { DRAFT_ID_RE } from './planner-drafts.js';
 import { EVIDENCE_TYPES, idempotencyKeyOf } from './ledger/checks.js';
 import { planStatusChange, requestStatusChange, applyStatusChange, statusPatch, statusClears, assertNoPendingEvent, staleError } from './order-events.js';
+import { exVat } from './order-vat.js';
 
 export const ORDER_STATUSES = ['confirmed', 'in_production', 'delivered', 'completed', 'cancelled'];
 
@@ -172,7 +173,7 @@ async function requestInstallDay(env, design) {
  *   새 수주에는 수금 일정 두 줄을 저절로 넣는다 — 계약금 = 계약 금액의 절반(원 아래 버림) · 받기로 한 날 오늘,
  *   잔금 = 나머지 · 받기로 한 날 설치일(없으면 오늘). 수금 표가 없는 옛 DB 면 넣지 않는다. 줄은 수금 칸에서 고칠 수 있다.
  */
-export async function createOrderFromDocument(env, { documentId, user, installAt = null, installNotes = null, contractAmount = null, ctx = null, nowMs = Date.now() }) {
+export async function createOrderFromDocument(env, { documentId, user, installAt = null, installNotes = null, contractAmount = null, vatIncluded = true, ctx = null, nowMs = Date.now() }) {
   const doc = await selectOne(env, 'design_documents', { id: `eq.${documentId}`, select: '*' });
   if (!doc) throw new NotFoundError('문서를 찾을 수 없습니다');
   // 수주는 업체 구성원 누구나 만든다 — 응답의 계약금 · 수금액은 원가 · 수금 권한으로 가린다
@@ -195,14 +196,18 @@ export async function createOrderFromDocument(env, { documentId, user, installAt
   if (total <= 0) {
     throw new ValidationError('확인서에 금액이 없어 수주로 전환할 수 없습니다');
   }
-  // 계약 금액 — 따로 적지 않으면 확인서 합계. 다른 금액으로 고쳐 적기는 대표 · 실장만
-  let contract = total;
+  // 부가세 미포함 계약 — 계약 금액이 확인서 합계 ÷ 1.1 (부가세를 받지 않는 계약, 2026-12-08 대표님). 금액이 달라지니 대표 · 실장만
+  const noVat = vatIncluded === false;
+  if (noVat && !money) throw installError('부가세 미포함 계약은 팩토리 대표 · 실장이 정합니다', 'not_manager');
+  const base = noVat ? exVat(total) : total;
+  // 계약 금액 — 따로 적지 않으면 확인서 합계(미포함이면 ÷ 1.1). 다른 금액으로 고쳐 적기는 대표 · 실장만
+  let contract = base;
   if (contractAmount !== null && contractAmount !== undefined && contractAmount !== '') {
     const n = Number(contractAmount);
     if (!Number.isInteger(n) || n <= 0 || n > CONTRACT_MAX) {
       throw new ValidationError('계약 금액은 1원 이상의 정수여야 합니다', { field: 'contract_amount' });
     }
-    if (n !== total && !money) throw installError('계약 금액은 팩토리 대표 · 실장이 고칩니다', 'not_manager');
+    if (n !== base && !money) throw installError('계약 금액은 팩토리 대표 · 실장이 고칩니다', 'not_manager');
     contract = n;
   }
 
@@ -231,6 +236,8 @@ export async function createOrderFromDocument(env, { documentId, user, installAt
     snapshot_id: doc.snapshot_id,
     customer_name: doc.customer_name || null,
     contract_amount: contract,
+    // 미포함일 때만 싣는다 — 기본값(포함)은 DB 가 넣는다 (DB 0103)
+    ...(noVat ? { vat_included: false } : {}),
     status: 'confirmed',
     created_by: user.id,
     // 업체 · 프로젝트는 설계 것을 그대로 — DB 복합 FK (design_id, company_id) 가 같은 업체만 받는다
@@ -298,7 +305,7 @@ export function orderForViewer(order, money, { partner = false } = {}) {
 
 // project_id — 화면이 그 프로젝트의 색 띠를 줄에 그린다 (2026-12-08 책갈피 개편)
 const ORDER_LIST_SELECT =
-  'id,order_no,design_id,project_id,document_id,snapshot_id,customer_name,contract_amount,received_amount,status,ordered_at,delivered_at,completed_at,note,created_at';
+  'id,order_no,design_id,project_id,document_id,snapshot_id,customer_name,contract_amount,vat_included,received_amount,status,ordered_at,delivered_at,completed_at,note,created_at';
 
 function orderListQuery() {
   return { select: ORDER_LIST_SELECT, order: 'ordered_at.desc', limit: '200' };
