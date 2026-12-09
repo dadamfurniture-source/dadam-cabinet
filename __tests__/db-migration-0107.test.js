@@ -12,7 +12,23 @@ const f = fs
   .split('\r\n')
   .join('\n');
 
-const SPACES = ['kitchen', 'fridge', 'wardrobe', 'shoe', 'dressroom', 'storage', 'vanity', 'study', 'bath', 'utility', 'living', 'veranda', 'commercial', 'material', 'other'];
+const SPACES = [
+  'kitchen',
+  'fridge',
+  'wardrobe',
+  'shoe',
+  'dressroom',
+  'storage',
+  'vanity',
+  'study',
+  'bath',
+  'utility',
+  'living',
+  'veranda',
+  'commercial',
+  'material',
+  'other',
+];
 const TABLES = ['site_archive_sites', 'site_archive_photos', 'site_archive_measures'];
 
 function arrayIn(constraint) {
@@ -31,32 +47,48 @@ describe('0107 현장 자료', () => {
   test('다시 올려도 겹치지 않게 — 출처 · 번호, 현장 · 원본, 현장 · 원본 · 차례가 한 줄', () => {
     expect(f).toContain('CONSTRAINT site_archive_sites_source_key UNIQUE (source, source_ref)');
     expect(f).toContain('CONSTRAINT site_archive_photos_ref_key UNIQUE (site_id, source_ref)');
-    expect(f).toContain('CONSTRAINT site_archive_measures_ref_key UNIQUE (site_id, source_ref, seq)');
+    expect(f).toContain(
+      'CONSTRAINT site_archive_measures_ref_key UNIQUE (site_id, source_ref, seq)'
+    );
   });
 
   test('지우기 — 현장을 지우면 사진 · 치수도, 사진을 지우면 치수의 사진 자리만 비운다', () => {
-    expect(f).toContain('CONSTRAINT site_archive_photos_site_fkey FOREIGN KEY (site_id) REFERENCES public.site_archive_sites(id) ON DELETE CASCADE');
-    expect(f).toContain('CONSTRAINT site_archive_measures_site_fkey FOREIGN KEY (site_id) REFERENCES public.site_archive_sites(id) ON DELETE CASCADE');
-    expect(f).toContain('CONSTRAINT site_archive_measures_photo_fkey FOREIGN KEY (photo_id) REFERENCES public.site_archive_photos(id) ON DELETE SET NULL');
+    expect(f).toContain(
+      'CONSTRAINT site_archive_photos_site_fkey FOREIGN KEY (site_id) REFERENCES public.site_archive_sites(id) ON DELETE CASCADE'
+    );
+    expect(f).toContain(
+      'CONSTRAINT site_archive_measures_site_fkey FOREIGN KEY (site_id) REFERENCES public.site_archive_sites(id) ON DELETE CASCADE'
+    );
+    expect(f).toContain(
+      'CONSTRAINT site_archive_measures_photo_fkey FOREIGN KEY (photo_id) REFERENCES public.site_archive_photos(id) ON DELETE SET NULL'
+    );
   });
 
   test('사진 자리는 버킷 안 p/ · t/ 의 .jpg 만', () => {
     expect(f).toContain("CHECK (path ~ '^p/[A-Za-z0-9_-]{1,64}\\.jpg$'::text)");
-    expect(f).toContain("CHECK ((thumb_path IS NULL) OR (thumb_path ~ '^t/[A-Za-z0-9_-]{1,64}\\.jpg$'::text))");
+    expect(f).toContain(
+      "CHECK ((thumb_path IS NULL) OR (thumb_path ~ '^t/[A-Za-z0-9_-]{1,64}\\.jpg$'::text))"
+    );
   });
 
   test('권한 — 서버만 (정책 없음 · anon · authenticated 에 아무것도 주지 않는다)', () => {
     for (const t of TABLES) {
       expect(f).toContain(`ALTER TABLE public.${t} ENABLE ROW LEVEL SECURITY;`);
-      expect(f).toContain(`REVOKE ALL ON TABLE public.${t} FROM PUBLIC, anon, authenticated, service_role;`);
-      expect(f).toContain(`GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.${t} TO service_role;`);
+      expect(f).toContain(
+        `REVOKE ALL ON TABLE public.${t} FROM PUBLIC, anon, authenticated, service_role;`
+      );
+      expect(f).toContain(
+        `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.${t} TO service_role;`
+      );
     }
     expect(f).not.toMatch(/CREATE POLICY/);
     expect(f).not.toMatch(/TO (anon|authenticated)\b/);
   });
 
   test('버킷 site-archive — 비공개 · JPEG 만 · 10MB, storage 정책 없음', () => {
-    expect(f).toContain("VALUES ('site-archive', 'site-archive', false, 10485760, ARRAY['image/jpeg'])");
+    expect(f).toContain(
+      "VALUES ('site-archive', 'site-archive', false, 10485760, ARRAY['image/jpeg'])"
+    );
     expect(f).not.toMatch(/storage\.objects/);
   });
 
