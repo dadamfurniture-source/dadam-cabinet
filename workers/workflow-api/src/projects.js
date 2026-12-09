@@ -51,6 +51,8 @@ import { isMissingRelation } from './work-order-data.js';
 import { liveProjects } from './project-live.js';
 import { withColor } from './project-color.js';
 import { signPhotos } from './order-reports.js';
+import { stepOf } from './pipeline.js';
+import { slowestStep } from './pipeline-items.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -219,13 +221,44 @@ export const CUSTOMER_STEP_LABELS = Object.freeze({
   done: '완료',
 });
 
-/** 지금 고객 단계 (순수) — 취소 뺀 수주 [{ status }] · 확인서 · 설계 · 실측(잡았거나 끝낸 것)이 있나 */
-export function customerStepOf({ orders = [], hasQuote = false, hasDesign = false, hasMeasure = false }) {
+/** 간편 플래너가 보낸 앱 설계 (planner-handoff.js PLANNER_SOURCE) — 품목 하나 */
+const PLANNER_SOURCE = 'planner-lite';
+
+/**
+ * 고객 단계 띠의 품목 줄 (순수) — 업체 화면(company-pipeline.js)과 같이 플래너 품목이 둘 이상인 프로젝트에서만 품목마다 본다.
+ * 줄 하나 = 앱 설계 하나 ↔ 그 설계의 가장 새 취소 아닌 수주 ↔ 그 설계의 확인서가 있나. 설계를 모르는 수주는 수주가 줄 하나.
+ * 플래너 품목이 하나뿐이거나 없으면 null — customerStepOf 가 수주만으로 본다.
+ * @param {{ designs?: Array<{ id: string, source?: string }>, orders?: Array<{ design_id?: string, status: string }>, quoted?: Set<string> }} o
+ *   orders 는 새 것부터 · quoted = 거두지 않은 확인서가 있는 설계 id
+ * @returns {Array<{ order: object|null, quote: boolean }>|null}
+ */
+export function customerItemsOf({ designs = [], orders = [], quoted = new Set() } = {}) {
+  const list = (designs || []).filter((d) => d && d.id);
+  if (list.filter((d) => d.source === PLANNER_SOURCE).length < 2) return null;
   const live = (orders || []).filter((o) => o && o.status !== 'cancelled');
-  if (live.length && live.every((o) => o.status === 'completed')) return 'done';
-  if (live.some((o) => o.status === 'delivered' || o.status === 'completed')) return 'install';
-  if (live.some((o) => o.status === 'in_production')) return 'make';
-  if (live.length) return 'contract';
+  const orderOf = new Map();
+  for (const o of live) if (o.design_id && !orderOf.has(o.design_id)) orderOf.set(o.design_id, o);
+  const known = new Set(list.map((d) => d.id));
+  return [
+    ...list.map((d) => ({ order: orderOf.get(d.id) || null, quote: quoted.has(d.id) })),
+    ...live.filter((o) => !o.design_id || !known.has(o.design_id)).map((o) => ({ order: o, quote: false })),
+  ];
+}
+
+/**
+ * 지금 고객 단계 (순수) — **가장 늦은 품목** 기준 (2026-12-09 대표님 — 업체 화면의 단계 띠와 같게. 전에는 하나라도 앞선 품목을 따라갔다).
+ * 줄마다 단계는 업체 화면과 같은 pipeline.js stepOf(수주 상태 → 계약 · 제작 · 설치 · 완료, 없으면 확인서 · 설계),
+ * 고르기도 같은 pipeline-items.js slowestStep — 끝나지 않은 줄 가운데 가장 늦은 것, 모두 끝나야 완료.
+ *   items  품목 줄(customerItemsOf) — 있으면 품목마다, 없으면 취소 뺀 수주 [{ status }] 마다 한 줄
+ *   수주도 품목 줄도 없으면 확인서 · 설계 · 실측(잡았거나 끝낸 것)이 있나로.
+ */
+export function customerStepOf({ orders = [], hasQuote = false, hasDesign = false, hasMeasure = false, items = null }) {
+  const live = (orders || []).filter((o) => o && o.status !== 'cancelled');
+  const tracks = Array.isArray(items) && items.length ? items : live.map((o) => ({ order: o, quote: false }));
+  const step = slowestStep(
+    tracks.map((t) => stepOf({ order: t.order ? { status: t.order.status } : null, quote: t.quote ? {} : null, designs: 1 }))
+  );
+  if (step) return step;
   if (hasQuote) return 'quote';
   if (hasDesign) return 'design';
   if (hasMeasure) return 'measure';
@@ -316,11 +349,12 @@ export async function listMyProjects(env, { user }) {
     selectMany(env, 'orders', {
       project_id: inProjects,
       status: 'neq.cancelled',
-      select: 'id,project_id,company_id,order_no,status,contract_amount,ordered_at,completed_at',
+      select: 'id,project_id,design_id,company_id,order_no,status,contract_amount,ordered_at,completed_at',
       order: 'ordered_at.desc,created_at.desc',
       limit: LINKED_ROW_LIMIT,
     }),
-    selectMany(env, 'designs', { project_id: inProjects, select: 'project_id', limit: LINKED_ROW_LIMIT }),
+    // id · source — 단계 띠가 품목(플래너가 보낸 설계)마다 본다 (customerItemsOf)
+    selectMany(env, 'designs', { project_id: inProjects, select: 'id,project_id,source', limit: LINKED_ROW_LIMIT }),
     selectMany(env, 'design_documents', {
       doc_type: 'eq.customer_confirmation',
       status: 'neq.revoked',
@@ -338,7 +372,9 @@ export async function listMyProjects(env, { user }) {
   const companyName = new Map((companies || []).map((c) => [c.id, c.name]));
   const ordersBy = groupBy(orders, (o) => o.project_id); // 최신 수주가 앞
   const designSet = new Set((designs || []).map((d) => d.project_id));
+  const designsBy = groupBy(designs, (d) => d.project_id);
   const quoteSet = new Set((quotes || []).map((d) => d.designs && d.designs.project_id));
+  const quotedDesigns = new Set((quotes || []).map((d) => d.design_id).filter(Boolean));
   const renderSet = new Set((renders || []).map((g) => g.project_id));
   const installAt = new Map();
   const installOf = new Map();
@@ -388,12 +424,13 @@ export async function listMyProjects(env, { user }) {
         hasDesign: designSet.has(p.id),
         hasRender: renderSet.has(p.id),
       }),
-      // 고객 단계 띠 (D3) — 상담 · 실측 · 설계 · 확인서 · 계약 · 제작 · 설치 · 완료
+      // 고객 단계 띠 (D3) — 상담 · 실측 · 설계 · 확인서 · 계약 · 제작 · 설치 · 완료. 가장 늦은 품목 기준 (2026-12-09)
       steps: customerStepsOf(customerStepOf({
         orders: projectOrders,
         hasQuote: quoteSet.has(p.id),
         hasDesign: designSet.has(p.id),
         hasMeasure: measured.has(p.id),
+        items: customerItemsOf({ designs: designsBy.get(p.id) || [], orders: projectOrders, quoted: quotedDesigns }),
       })),
       order: latest
         ? {

@@ -14,6 +14,9 @@
  * 계약금 — 계약금 입금(order_payments 의 deposit 줄에 받은 날)을 적기 전에는 접수에서 생산 중 · 배송 · 완료로
  *   넘어가지 못한다 (409 deposit_required, 대표님 2026-11-23 「계약금을 받기 전까지 다음 단계로 못 넘어감」).
  *   대표도 같다. 뒤로 가기 · 취소는 그대로.
+ *   판정은 프로젝트 기준이다 (2026-12-09 대표님 「프로젝트를 기준으로 계약금을 받음. 품목별로 계약금을 따지지 않음」) —
+ *   같은 프로젝트의 취소 아닌 수주 가운데 하나라도 계약금을 받았으면 그 프로젝트의 수주는 넘어간다 (depositPaidAcross).
+ *   프로젝트에 묶이지 않은 수주는 그 수주의 계약금만 본다.
  * 바뀐 상태는 모두 order_events 에 한 줄씩 남는다. 표는 지우기를 막고, 쓰기는 이 워커(service_role)만 한다.
  *
  * 고객 확인서 승인 전 작업지시서도 같은 표에 남는다 (kind early_work_order — 수주가 없어 설계에 단다).
@@ -114,10 +117,52 @@ export async function depositPaidIn(env, orderIds) {
   return !!(rows && rows.length);
 }
 
-/** 접수 → 앞으로 옮기기 전에 — 계약금이 없으면 409 deposit_required */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const uuids = (list) => [...new Set((list || []).filter((v) => typeof v === 'string' && UUID_RE.test(v)))];
+
+/**
+ * 계약금 판정 — 프로젝트 기준 (2026-12-09 대표님 「프로젝트를 기준으로 계약금을 받음. 품목별로 계약금을 따지지 않음」).
+ * 그 설계 · 프로젝트에 걸린 취소 아닌 수주(+ 따로 넘긴 수주) 가운데 계약금 줄에 받은 날이 적힌 것이 있나.
+ * 영업 사원 「제작 시작」(production-requests/manager.js requestDeposit)과 수주 「생산 시작」(assertDepositFor)이 같이 쓴다 —
+ * 한쪽은 통과하고 다른 쪽은 막히는 일이 없게 판정은 여기 한 곳에만 둔다.
+ * @param {{ companyId?: string, designIds?: Iterable<string>, projectIds?: Iterable<string>, orderIds?: Iterable<string> }} scope
+ * @returns {Promise<{ paid: boolean, orders: number }>}  orders = 본 수주 수
+ */
+export async function depositPaidAcross(env, { companyId = null, designIds = [], projectIds = [], orderIds = [] } = {}) {
+  const live = async (key, ids) =>
+    ids.length
+      ? (await selectMany(env, 'orders', {
+          [key]: ids.length === 1 ? `eq.${ids[0]}` : `in.(${ids.join(',')})`,
+          ...(companyId ? { company_id: `eq.${companyId}` } : {}),
+          status: 'neq.cancelled',
+          select: 'id',
+          limit: '50',
+        })) || []
+      : [];
+  const ids = [
+    ...new Set([
+      ...uuids([...orderIds]),
+      ...[...(await live('design_id', uuids([...designIds]))), ...(await live('project_id', uuids([...projectIds])))].map((o) => o.id),
+    ]),
+  ];
+  return { paid: await depositPaidIn(env, ids), orders: ids.length };
+}
+
+/**
+ * 이 수주는 계약금을 받았나 — 프로젝트에 이어진 수주면 그 프로젝트의 취소 아닌 수주 가운데 하나라도 (프로젝트 기준),
+ * 프로젝트에 묶이지 않은 수주면 그 수주만.
+ */
+export async function orderDepositPaid(env, order) {
+  if (!order || !order.id) return false;
+  if (!UUID_RE.test(String(order.project_id || ''))) return depositPaidIn(env, [order.id]);
+  const { paid } = await depositPaidAcross(env, { companyId: order.company_id || null, projectIds: [order.project_id], orderIds: [order.id] });
+  return paid;
+}
+
+/** 접수 → 앞으로 옮기기 전에 — 계약금이 없으면 409 deposit_required (프로젝트 기준 — orderDepositPaid) */
 export async function assertDepositFor(env, order, to) {
   if (!needsDeposit(order.status, to)) return;
-  if (!(await depositPaidIn(env, [order.id]))) throw depositRequiredError();
+  if (!(await orderDepositPaid(env, order))) throw depositRequiredError();
 }
 
 function alreadyDecidedError() {
@@ -287,7 +332,7 @@ export async function applyStatusChange(env, { order, user, plan, patch }) {
  *   moves[].request — 이 사람이 고르면 바로 바뀌지 않고 대표 승인 요청이 된다
  */
 export async function listOrderEvents(env, { orderId, user }) {
-  const order = await selectOne(env, 'orders', { id: `eq.${orderId}`, select: 'id,status,company_id,design_id' });
+  const order = await selectOne(env, 'orders', { id: `eq.${orderId}`, select: 'id,status,company_id,design_id,project_id' });
   if (!order) throw new NotFoundError('수주를 찾을 수 없습니다');
   await designAccess(env, order.design_id, user);
   const rows = (await selectMany(env, 'order_events', {
@@ -298,8 +343,8 @@ export async function listOrderEvents(env, { orderId, user }) {
   })) || [];
   const owner = await isCompanyOwner(env, user, order.company_id);
   const items = rows.map(eventView);
-  // 접수인데 계약금이 아직이면 앞으로 가는 짝에 needs_deposit (화면이 단추 대신 까닭을 보인다)
-  const waitDeposit = order.status === 'confirmed' && !(await depositPaidIn(env, [order.id]));
+  // 접수인데 계약금이 아직이면 앞으로 가는 짝에 needs_deposit (화면이 단추 대신 까닭을 보인다) — 서버가 막는 것과 같은 판정(프로젝트 기준)
+  const waitDeposit = order.status === 'confirmed' && !(await orderDepositPaid(env, order));
   // 받은 팩토리가 이끄는 수주 — 영업 사원은 설치를 마친 뒤의 「완료」만 (order-factory.js — 2026-12-05 리허설 F30)
   const lead = await factoryLeadOf(env, order).catch(() => null);
   const leadOk = (to) => !lead || (to === 'completed' && FACTORY_DONE_STAGES.includes(lead.work_stage));

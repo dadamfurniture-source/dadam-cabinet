@@ -16,6 +16,8 @@
  *   - profiles.tier 는 쓰지 않는다 — 구성원 · 업체가 바뀌면 DB 트리거가 맞춘다
  *   - 초대 토큰은 발급 응답에서 한 번만 돌려주고 DB 에는 sha256 hex 만 둔다
  *   - 직원 초대 만들기는 Agent 팩토리 대표만 (STAFF_TOOL_PLANS — 인력 관리는 Agent). 거두기 · 내보내기 · 수락은 그대로
+ *   - 대표 넘기기는 대표가 같은 팩토리의 active 구성원 한 명에게 (2026-12-09 대표님). 넘긴 사람은 실장(manager)이 된다.
+ *     받는 사람을 먼저 대표로 올리고 나서 넘긴 사람을 내린다 — 대표가 없는 순간을 만들지 않는다
  *   - company_events 에 이름 · 연락처 · 사업자번호 같은 개인정보를 넣지 않는다. 이력은 지울 수 없으므로
  *     모든 저장이 끝난 뒤 마지막에 넣고, 실패해도 처리를 되돌리지 않는다 (상태 코드만 로그)
  */
@@ -150,6 +152,9 @@ const MSG = Object.freeze({
   invalid_transition: '지금 신청 상태에서는 할 수 없는 처리입니다.',
   cannot_remove_self: '자기 자신은 내보낼 수 없습니다.',
   cannot_remove_owner: '다른 대표는 내보낼 수 없습니다.',
+  cannot_transfer_self: '자기 자신에게는 넘길 수 없습니다.',
+  already_owner: '이미 대표인 구성원입니다.',
+  transfer_changed: '그사이 구성원이 바뀌었습니다. 다시 확인해 주세요.',
 });
 
 export class PartnerError extends Error {
@@ -817,6 +822,104 @@ async function removeMember(env, { user, params }) {
   return { data: { member: memberView(rows[0], profiles.get(target)) } };
 }
 
+/** 대표를 넘긴 사람이 되는 직책 — 직책은 owner · manager · staff 셋뿐이고 정해 둔 규칙이 없어 실장으로 둔다 (2026-12-09) */
+export const FORMER_OWNER_ROLE = 'manager';
+
+/**
+ * POST /partner/members/:user_id/owner — 대표 넘기기 (2026-12-09 대표님 「구성원이 있으면 대표 넘기기」).
+ *   대표만 부른다. 받는 사람은 같은 팩토리의 active 구성원(대표가 아닌 사람)이어야 한다 — 서버가 본다.
+ *   팩토리 상태는 보지 않는다 (내보내기와 같다 — 정지 · 해지된 팩토리도 구성원이 이어받아 다시 시작할 수 있다).
+ *   차례: 받는 사람 → owner, 그다음 나 → 실장. 둘째가 안 되면 첫째를 되돌린다 (그동안은 대표가 둘이다 — 없는 것보다 낫다).
+ *   대표에게 묶인 것:
+ *     크레딧 자동충전 — 설정한 대표의 카드로 돈다 (0095 — 대표가 아니게 되면 돌지 않는다). 설정 줄을 지운다:
+ *       옛 대표의 카드 키를 남기지 않고, 새 대표가 자기 카드로 다시 설정할 수 있게. 실패해도 넘기기는 그대로다
+ *     구독 — 결제한 사람(user_id) · 카드는 그대로다. 이 워커는 결제를 다루지 않는다 (payments-api)
+ *   이력 owner_transferred (subject member = 새 대표의 구성원 줄). 개인정보 없음.
+ */
+async function transferOwner(env, { user, params }) {
+  const target = uuidParam(params.user_id, 'user_id');
+  const m = await partnerOwner(env, user.id);
+  if (target === String(user.id).toLowerCase())
+    throw fail(409, 'cannot_transfer', MSG.cannot_transfer_self);
+
+  const cid = m.company.id;
+  const cols = 'id,user_id,role,status,created_at';
+  const found = await db(
+    env,
+    'GET',
+    `company_members?company_id=eq.${cid}&user_id=eq.${target}&status=eq.active&select=${cols}`
+  );
+  const t = found[0];
+  if (!t) throw fail(404, 'not_found', '구성원을 찾을 수 없습니다.');
+  if (t.role === 'owner') throw fail(409, 'already_owner', MSG.already_owner);
+
+  // 1) 받는 사람을 대표로 — 읽은 직책 그대로일 때만 (그사이 내보냈으면 쓰지 않는다)
+  const up = await db(
+    env,
+    'PATCH',
+    `company_members?id=eq.${t.id}&company_id=eq.${cid}&status=eq.active&role=eq.${t.role}&select=${cols}`,
+    { role: 'owner' }
+  );
+  if (!up.length) throw fail(409, 'transfer_changed', MSG.transfer_changed);
+
+  // 2) 나는 실장으로 — 안 되면 1) 을 되돌린다
+  let down = [];
+  let downError = null;
+  try {
+    down = await db(
+      env,
+      'PATCH',
+      `company_members?id=eq.${m.id}&company_id=eq.${cid}&status=eq.active&role=eq.owner&select=id`,
+      { role: FORMER_OWNER_ROLE }
+    );
+  } catch (e) {
+    downError = e;
+  }
+  if (downError || !down.length) {
+    try {
+      await db(
+        env,
+        'PATCH',
+        `company_members?id=eq.${t.id}&company_id=eq.${cid}&role=eq.owner`,
+        { role: t.role },
+        { prefer: 'return=minimal' }
+      );
+    } catch (e) {
+      console.error('[partner] transfer: rollback failed', e && e.status ? e.status : '?');
+    }
+    if (downError) throw downError;
+    throw fail(409, 'transfer_changed', MSG.transfer_changed);
+  }
+
+  // 옛 대표 카드로 걸어 둔 팩토리 자동충전 설정을 지운다. 실패해도 넘기기는 그대로 (상태 코드만 로그)
+  let autoTopupOff = true;
+  try {
+    await db(env, 'DELETE', `credit_auto_topups?company_id=eq.${cid}`, undefined, {
+      prefer: 'return=minimal',
+    });
+  } catch (e) {
+    autoTopupOff = false;
+    console.warn('[partner] transfer: credit_auto_topups', e && e.status ? e.status : '?');
+  }
+
+  await addEvent(env, {
+    company_id: cid,
+    actor_user_id: user.id,
+    actor_kind: 'member',
+    type: 'owner_transferred',
+    subject_type: 'member',
+    subject_id: t.id,
+  });
+  const profiles = await profilesById(env, [target]);
+  return {
+    data: {
+      company: companyView(m.company, FORMER_OWNER_ROLE),
+      member: memberView(up[0], profiles.get(target)),
+      auto_topup_off: autoTopupOff,
+    },
+  };
+}
+
 // ── 관리자 ─────────────────────────────────────────────
 
 /** GET /admin/partner/applications?status=applied,meeting — 최근 순, 신청 전체 칸 + 신청자 이메일 */
@@ -1098,6 +1201,7 @@ const ROUTES = [
   { method: 'POST', path: '/partner/invites/accept', run: acceptInvite },
   { method: 'POST', path: '/partner/invites/:id/revoke', run: revokeInvite },
   { method: 'POST', path: '/partner/members/:user_id/remove', run: removeMember },
+  { method: 'POST', path: '/partner/members/:user_id/owner', run: transferOwner },
   { method: 'GET', path: '/admin/partner/applications', admin: true, run: adminListApplications },
   { method: 'POST', path: '/admin/partner/applications/:id', admin: true, run: adminDecide },
   { method: 'GET', path: '/admin/partner/companies', admin: true, run: adminListCompanies },

@@ -13,6 +13,16 @@
      회원탈퇴    지우는 것 · 남는 것 안내 + 확인 문구 「탈퇴합니다」를 그대로 적어야 단추가 열린다 (mypage.html submitWithdraw)
                  account-api POST /delete (본인 토큰만 — 대상 id 를 보내지 않는다, 보내면 남의 계정을 지목할 수 있다).
                  되면 남은 세션을 지우고 앱 첫 화면으로 간다
+                 창을 열 때 GET /delete/check 로 먼저 묻는다 (2026-12-09 대표님). 못 읽어도 탈퇴는 막지 않는다 —
+                 서버가 같은 판정으로 409 를 주고, 그 답(code · close · credits)으로 같은 칸을 그린다:
+                   하나뿐인 대표 · 다른 구성원 있음(sole_owner) → 「내 팩토리」에서 대표를 넘긴 뒤 (링크, 단추 잠금)
+                   남이 결제한 구독이 살아 있음(subscription_live) → 구독 관리로 (링크, 단추 잠금)
+                   내 카드로 결제하는 팩토리 구독이 남음(subscription_holder — 대표를 넘긴 옛 대표) → 글만 (단추 잠금)
+                   혼자 · 정지 · 해지된 팩토리(close)            → 함께 닫힌다는 안내 + 확인 칸 → 본문 close_company: true
+                   남은 유료 충전 크레딧(credits)                → 남은 양 · 환불 예상 금액 + 「환불 신청하고 탈퇴」|「환불 없이 탈퇴」
+                     환불 신청은 payments-api 의 기존 길 그대로 — 7일 안 · 미사용은 POST /credit-topups/cancel(바로 전액 취소),
+                     그 밖은 POST /credit-topups/refund-request(본사가 처리). 금액은 서버(DB topup_refund_quote)가 센 값만 보인다
+                     → 본문 credits: 'refund' | 'forfeit'
 
    로그인 · 탭 · 로그인 안내는 segan/shell.js 가 맡는다 (data-tab="me" — 내 정보 탭 안의 화면).
    로그인 안내의 돌아올 곳만 이 화면(segan/settings.html)으로 바꾼다.
@@ -49,12 +59,34 @@
     expired: '로그인이 만료되었습니다. 다시 로그인해 주세요.',
     noApi: '탈퇴 기능을 사용할 수 없습니다.',
     withdrawFail: '탈퇴 처리에 실패했습니다.',
+    // 탈퇴 판정 (2026-12-09 대표님) — 막힌 까닭의 글은 서버가 준다 (account-api GATE_ERRORS)
+    toPartner: '내 팩토리에서 대표 넘기기',
+    toBilling: '구독 관리로 가기',
+    closeOne: '탈퇴하면 팩토리 「{name}」도 함께 닫힙니다.',
+    closeMembers: ' 남은 구성원 {n}명은 팩토리에서 나가게 됩니다.',
+    closeSub: ' 이용 중인 팩토리 구독도 함께 끝납니다.',
+    closeKeep: ' 팩토리의 프로젝트 · 수주 · 장부 기록은 지워지지 않고 보관됩니다.',
+    needClose: '팩토리가 함께 닫히는 것을 확인해 주세요.',
+    credits: '남은 충전 크레딧이 {n} 있습니다. 지금 환불을 신청하면 {won}을 결제한 카드로 돌려받습니다.',
+    creditsCompany: '남은 충전 크레딧(팩토리 충전분 포함)이 {n} 있습니다. 지금 환불을 신청하면 {won}을 결제한 카드로 돌려받습니다.',
+    creditsRequested: '남은 충전 크레딧 {n}의 환불을 이미 신청했습니다. 탈퇴한 뒤에도 본사가 확인해 결제한 카드로 돌려드립니다.',
+    creditsNote:
+      '환불은 본사가 확인한 뒤 3영업일 안에 결제한 카드로 돌려드립니다. 결제한 지 7일이 안 됐고 쓰지 않은 충전분은 바로 결제가 취소됩니다.',
+    forfeit: '환불 없이 탈퇴 — 남은 충전 크레딧 {n}이 사라집니다',
+    needCredits: '남은 충전 크레딧을 환불 신청할지 골라 주세요.',
+    refunding: '환불을 신청하는 중…',
+    refundFail: '환불을 신청하지 못했습니다. 잠시 뒤 다시 시도해 주세요.',
   };
+  var BLOCK_CODES = ['sole_owner', 'sole_owner_hq', 'subscription_live', 'subscription_holder']; // 탈퇴를 막는 판정 (서버 409 code)
+  var PARTNER_PAGE = 'me.html#partner'; // 내 팩토리 (segan/partner.js) — 직원 화면이 없는 등급은 여기서 대표를 넘긴다
+  var STAFF_PAGE = 'me.html#staff'; // 인사 › 직원 — Agent 팩토리의 구성원 줄 (account-api STAFF_TOOL_PLANS)
+  var BILLING_PAGE = 'billing.html'; // 구독 관리 (segan/billing.html)
   // 로그인 수단 이름 — 고정 목록에서만 (모르는 값은 적지 않는다)
   var PROVIDER_KO = { kakao: '카카오', google: '구글', email: '이메일(예전 가입)' };
 
   // learnLeft — 학습 허용이 켜진 내 연출컷 수. 화면이 열릴 때 한 번 센다 (못 세면 null — 줄을 그리지 않는다)
-  var S = { sb: null, session: null, user: null, saving: false, learnLeft: null };
+  // gate — 탈퇴 판정 { blocked, close, credits } (GET /delete/check 또는 POST /delete 의 409). 모르면 null
+  var S = { sb: null, session: null, user: null, saving: false, learnLeft: null, gate: null, gateSeq: 0, busy: false };
 
   var $ = function (id) {
     return document.getElementById(id);
@@ -409,17 +441,208 @@
     $('stWithdrawStatus').hidden = !msg;
   }
 
+  function num(n) {
+    return (Number(n) || 0).toLocaleString('ko-KR');
+  }
+
+  function won(n) {
+    return num(n) + '원';
+  }
+
+  function accountBase() {
+    var cfg = window.DADAM_CONFIG || {};
+    return (cfg.accountApi && cfg.accountApi.url) || '';
+  }
+
+  function paymentsBase() {
+    var cfg = window.DADAM_CONFIG || {};
+    return (cfg.paymentsApi && cfg.paymentsApi.url) || '';
+  }
+
+  /** 서버가 준 판정을 화면이 쓰는 모양으로 — 모르는 값은 버린다 */
+  function gateOf(d) {
+    var x = d && typeof d === 'object' ? d : {};
+    var b = x.blocked && typeof x.blocked === 'object' && typeof x.blocked.code === 'string' ? x.blocked : null;
+    var c = x.credits && typeof x.credits === 'object' ? x.credits : {};
+    return {
+      blocked: b ? { code: b.code, error: String(b.error || ''), plan: b.plan || null } : null,
+      close: (Array.isArray(x.close) ? x.close : []).filter(function (k) {
+        return k && typeof k === 'object';
+      }),
+      credits: {
+        credits: Number(c.credits) || 0,
+        refund_krw: Number(c.refund_krw) || 0,
+        items: (Array.isArray(c.items) ? c.items : []).filter(function (i) {
+          return i && typeof i.id === 'string';
+        }),
+      },
+    };
+  }
+
+  function creditItems() {
+    return S.gate ? S.gate.credits.items : [];
+  }
+
+  /** 환불을 아직 신청하지 않은 충전분 */
+  function creditsOpen() {
+    return creditItems().filter(function (i) {
+      return !i.requested;
+    });
+  }
+
+  /** 고른 것 — 'refund' | 'forfeit' | ''. 모두 이미 신청했으면 고를 것 없이 'refund' */
+  function creditChoice() {
+    if (!creditItems().length) return '';
+    if (!creditsOpen().length) return 'refund';
+    if ($('stWithdrawRefund').checked) return 'refund';
+    return $('stWithdrawForfeit').checked ? 'forfeit' : '';
+  }
+
+  /** 탈퇴 단추 — 확인 문구 · 막힘 없음 · 팩토리 닫기 확인 · 크레딧 고르기가 다 돼야 열린다 */
+  function updateWithdrawBtn() {
+    var g = S.gate;
+    var ok = $('stWithdrawInput').value.trim() === WITHDRAW_WORD && !S.busy;
+    if (g && g.blocked) ok = false;
+    if (g && g.close.length && !$('stWithdrawCloseOk').checked) ok = false;
+    if (g && g.credits.items.length && !creditChoice()) ok = false;
+    $('stWithdrawBtn').disabled = !ok;
+  }
+
+  function renderGate() {
+    var g = S.gate || { blocked: null, close: [], credits: { credits: 0, refund_krw: 0, items: [] } };
+    // 막힘 — 글은 서버 것, 갈 곳만 여기서
+    var b = g.blocked;
+    $('stWithdrawBlock').hidden = !b;
+    $('stWithdrawBlockText').textContent = b ? b.error : '';
+    var link = $('stWithdrawBlockLink');
+    var to =
+      b && b.code === 'sole_owner'
+        ? [b.plan === 'agent' ? STAFF_PAGE : PARTNER_PAGE, TEXT.toPartner]
+        : b && b.code === 'subscription_live'
+          ? [BILLING_PAGE, TEXT.toBilling]
+          : null;
+    link.hidden = !to;
+    if (to) {
+      link.setAttribute('href', to[0]);
+      link.textContent = to[1];
+    }
+    $('stWithdrawAsk').hidden = !!b;
+    $('stWithdrawInput').disabled = !!b;
+
+    // 함께 닫히는 팩토리
+    $('stWithdrawClose').hidden = !!b || !g.close.length;
+    $('stWithdrawCloseText').textContent = g.close
+      .map(function (c) {
+        return (
+          TEXT.closeOne.replace('{name}', String(c.name || '')) +
+          (Number(c.members) > 0 ? TEXT.closeMembers.replace('{n}', num(c.members)) : '') +
+          (c.subscription === true ? TEXT.closeSub : '') +
+          TEXT.closeKeep
+        );
+      })
+      .join(' ');
+
+    // 남은 유료 충전 크레딧
+    var items = g.credits.items;
+    var open = creditsOpen();
+    $('stWithdrawCredits').hidden = !!b || !items.length;
+    var company = items.some(function (i) {
+      return i.scope === 'company';
+    });
+    $('stWithdrawCreditsText').textContent = (
+      !open.length ? TEXT.creditsRequested : company ? TEXT.creditsCompany : TEXT.credits
+    )
+      .replace('{n}', num(g.credits.credits))
+      .replace('{won}', won(g.credits.refund_krw));
+    $('stWithdrawCreditsPick').hidden = !open.length;
+    $('stWithdrawForfeitText').textContent = TEXT.forfeit.replace('{n}', num(g.credits.credits));
+    $('stWithdrawCreditsNote').textContent = open.length ? TEXT.creditsNote : '';
+    $('stWithdrawCreditsNote').hidden = !open.length;
+    updateWithdrawBtn();
+  }
+
+  function setGate(d) {
+    S.gate = gateOf(d);
+    renderGate();
+  }
+
+  /** 탈퇴 창을 열 때 묻는다. 못 읽으면 그대로 둔다 — 서버가 탈퇴 때 같은 판정으로 막는다 */
+  async function loadGate() {
+    var seq = ++S.gateSeq;
+    var base = accountBase();
+    if (!base) return;
+    try {
+      var res = await fetch(base + '/delete/check', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer ' + S.session.access_token },
+        cache: 'no-store',
+      });
+      var body = await res.json().catch(function () {
+        return null;
+      });
+      if (seq !== S.gateSeq || !res.ok || !body || body.success !== true) return;
+      setGate(body.data);
+    } catch {
+      /* 못 읽음 — 서버가 막는다 */
+    }
+  }
+
   function openWithdraw() {
     $('stWithdrawInput').value = '';
+    $('stWithdrawCloseOk').checked = false;
+    $('stWithdrawRefund').checked = false;
+    $('stWithdrawForfeit').checked = false;
     withdrawStatus('');
-    $('stWithdrawBtn').disabled = true;
+    S.gate = null;
+    S.busy = false;
+    renderGate();
     $('stWithdraw').hidden = false;
     $('stWithdrawOpen').hidden = true;
+    return loadGate();
   }
 
   function closeWithdraw() {
+    S.gateSeq += 1; // 늦게 온 답을 그리지 않는다
     $('stWithdraw').hidden = true;
     $('stWithdrawOpen').hidden = false;
+  }
+
+  /** payments-api 한 번 — { ok, code } */
+  async function payPost(path, token, id) {
+    try {
+      var res = await fetch(paymentsBase() + path, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: id }),
+      });
+      var body = await res.json().catch(function () {
+        return null;
+      });
+      return { ok: res.ok && !!body && body.success === true, code: (body && body.code) || '' };
+    } catch {
+      return { ok: false, code: '' };
+    }
+  }
+
+  /**
+   * 남은 충전분마다 환불을 건다 — 기존 길 그대로 (새 셈법 없음).
+   *   7일 안 · 미사용(full_cancel) → 결제 취소(바로 전액), 그 밖 → 환불 신청(본사가 처리).
+   *   그사이 7일이 지났거나(not_cancellable) 아직 7일 안이면(use_cancel) 다른 길로 한 번 더. 이미 끝난 충전분(not_refundable)은 넘어간다.
+   *   하나라도 못 걸면 던진다 — 탈퇴하지 않는다 (건 것은 그대로 남아 다시 누르면 이어 간다).
+   */
+  async function requestRefunds(token) {
+    if (!paymentsBase()) throw new Error(TEXT.refundFail);
+    var CANCEL = '/credit-topups/cancel';
+    var REQUEST = '/credit-topups/refund-request';
+    var list = creditsOpen();
+    for (var i = 0; i < list.length; i++) {
+      var it = list[i];
+      var r = await payPost(it.full_cancel ? CANCEL : REQUEST, token, it.id);
+      if (!r.ok && r.code === 'use_cancel') r = await payPost(CANCEL, token, it.id);
+      else if (!r.ok && r.code === 'not_cancellable') r = await payPost(REQUEST, token, it.id);
+      if (!r.ok && r.code !== 'not_refundable') throw new Error(TEXT.refundFail);
+      it.requested = true;
+    }
   }
 
   /** 로그아웃과 같은 정리 — 이 기기에 남은 판정 기억을 지운다 (segan/shell.js 로그아웃) */
@@ -443,6 +666,13 @@
       withdrawStatus(TEXT.wordMismatch);
       return;
     }
+    if (S.busy) return;
+    var gate = S.gate;
+    if (gate && gate.blocked) return;
+    if (gate && gate.close.length && !$('stWithdrawCloseOk').checked) return withdrawStatus(TEXT.needClose);
+    var choice = creditChoice();
+    if (gate && gate.credits.items.length && !choice) return withdrawStatus(TEXT.needCredits);
+    S.busy = true;
     btn.disabled = true;
     withdrawStatus(TEXT.working);
     try {
@@ -450,19 +680,51 @@
       var session = g && g.data ? g.data.session : null;
       if (!session) throw new Error(TEXT.expired);
 
-      var cfg = window.DADAM_CONFIG || {};
-      var base = cfg.accountApi && cfg.accountApi.url;
+      var base = accountBase();
       if (!base) throw new Error(TEXT.noApi);
 
-      var res = await fetch(base + '/delete', {
-        method: 'POST',
-        headers: { Authorization: 'Bearer ' + session.access_token },
-      });
+      // 환불 신청을 먼저 — 계정을 지운 뒤에는 신청할 수 없다
+      if (choice === 'refund' && creditsOpen().length) {
+        withdrawStatus(TEXT.refunding);
+        await requestRefunds(session.access_token);
+        withdrawStatus(TEXT.working);
+      }
+
+      // 확인한 것만 싣는다 — 실을 것이 없으면 본문 없이 (지금까지와 같다)
+      var flags = {};
+      if (gate && gate.close.length) flags.close_company = true;
+      if (choice) flags.credits = choice;
+      var headers = { Authorization: 'Bearer ' + session.access_token };
+      var init = { method: 'POST', headers: headers };
+      if (Object.keys(flags).length) {
+        headers['Content-Type'] = 'application/json';
+        init.body = JSON.stringify(flags);
+      }
+      var res = await fetch(base + '/delete', init);
       var body = await res.json().catch(function () {
         return {};
       });
-      if (!res.ok || !body || !body.success)
+      if (!res.ok || !body || !body.success) {
+        // 서버 판정에 걸렸다 — 그 답으로 안내 · 확인 칸을 그린다 (창을 열 때 못 읽었거나 그사이 바뀐 것)
+        var code = res.status === 409 && body ? body.code : '';
+        var next = gateOf(S.gate || {});
+        var known = true;
+        if (BLOCK_CODES.indexOf(code) >= 0)
+          next.blocked = { code: code, error: String(body.error || ''), plan: body.plan || null };
+        else if (code === 'company_close') next.close = gateOf({ close: body.close }).close;
+        else if (code === 'paid_credits' || code === 'refund_not_requested')
+          next.credits = gateOf({ credits: body.credits }).credits;
+        else known = false;
+        if (known) {
+          S.busy = false;
+          S.gate = next;
+          renderGate();
+          return withdrawStatus(
+            code === 'company_close' ? TEXT.needClose : code === 'paid_credits' ? TEXT.needCredits : String(body.error || '')
+          );
+        }
         throw new Error((body && body.error) || TEXT.withdrawFail);
+      }
 
       // 계정이 사라졌으므로 남은 세션도 지우고 첫 화면으로
       try {
@@ -473,7 +735,8 @@
       forgetCaches();
       api.go(HOME);
     } catch (err) {
-      btn.disabled = false;
+      S.busy = false;
+      renderGate(); // 걸어 둔 환불 신청이 있으면 그 상태로 다시 그린다 (단추도 여기서 연다)
       withdrawStatus((err && err.message) || TEXT.withdrawFail);
     }
   }
@@ -488,8 +751,9 @@
     });
     $('stWithdrawOpen').addEventListener('click', openWithdraw);
     $('stWithdrawCancel').addEventListener('click', closeWithdraw);
-    $('stWithdrawInput').addEventListener('input', function () {
-      $('stWithdrawBtn').disabled = $('stWithdrawInput').value.trim() !== WITHDRAW_WORD;
+    $('stWithdrawInput').addEventListener('input', updateWithdrawBtn);
+    ['stWithdrawCloseOk', 'stWithdrawRefund', 'stWithdrawForfeit'].forEach(function (id) {
+      $(id).addEventListener('change', updateWithdrawBtn);
     });
     $('stWithdrawBtn').addEventListener('click', submitWithdraw);
     if ($('stMarketing')) $('stMarketing').addEventListener('change', saveMarketing);

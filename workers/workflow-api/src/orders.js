@@ -84,14 +84,47 @@ export const COST_LABELS = {
   other: '기타',
 };
 
-function todayCompact() {
-  return new Date().toISOString().slice(0, 10).replace(/-/g, '');
+/** 번호가 겹칠 때 순번을 붙여 다시 넣어 보는 횟수 (첫 번호까지 — '…-A1B2' · '…-A1B2-2' … '…-A1B2-5') */
+export const ORDER_NO_TRIES = 5;
+
+/**
+ * 수주 번호 'SO-20260809-A1B2' — 'SO-' + 계약한 날(한국 날짜) + 설계 id 앞 4자. 번호는 표 전체에서 하나뿐이다(orders_order_no_key).
+ * 같은 설계로 같은 날 다시 계약하거나(취소 → 새 확인서로 다시) 앞 4자가 같은 다른 설계와 겹치면 뒤에 순번을 붙인다 — n 번째(2부터) = '…-A1B2-2'.
+ * 모양은 push/messages.js safeOrderNo 가 안다 — 바꾸면 거기도 같이.
+ */
+export function buildOrderNo(designId, nowMs = Date.now(), n = 1) {
+  const day = new Date(nowMs + 9 * 3600 * 1000).toISOString().slice(0, 10).replace(/-/g, '');
+  const short = String(designId).replace(/-/g, '').slice(0, 4).toUpperCase();
+  return `SO-${day}-${short}${n > 1 ? `-${n}` : ''}`;
 }
 
-/** 'SO-20260809-A1B2' */
-function buildOrderNo(designId) {
-  const short = String(designId).replace(/-/g, '').slice(0, 4).toUpperCase();
-  return `SO-${todayCompact()}-${short}`;
+/** 수주 번호가 겹쳤다 (유니크 orders_order_no_key) — 다른 유니크(같은 문서의 수주 orders_document_id_key)와 가른다 */
+const isOrderNoTaken = (e) => e instanceof ConflictError && /order_no/.test(`${e.message} ${typeof e.details === 'string' ? e.details : ''}`);
+
+/** 계약 만들기를 막는 까닭 — 화면이 가르는 code 를 붙인 409 */
+function contractError(message, code) {
+  const e = new ConflictError(message);
+  e.code = code;
+  return e;
+}
+
+/**
+ * 계약을 만들 수 있는 프로젝트인가 — 휴지통에 있거나 보류 · 그만둔 프로젝트면 409 (2026-12-09 — 전에는 서버가 보지 않았다).
+ * 프로젝트에 잇지 않은 설계는 묻지 않는다. 휴지통 칸(DB 0096) · 보류 상태(DB 0078) 전이면 그 값이 없어 그대로 지나간다.
+ */
+async function assertProjectOpen(env, design) {
+  if (!design || !design.project_id) return;
+  const project = await selectOne(env, 'projects', { id: `eq.${design.project_id}`, select: '*' });
+  if (!project) return;
+  if (project.trashed_at) {
+    throw contractError('휴지통에 있는 프로젝트는 계약을 만들 수 없습니다 — 프로젝트를 되살린 뒤 다시 해 주세요', 'project_trashed');
+  }
+  if (project.status === 'on_hold') {
+    throw contractError('보류한 프로젝트는 계약을 만들 수 없습니다 — 「다시 진행」으로 바꾼 뒤 다시 해 주세요', 'project_on_hold');
+  }
+  if (project.status === 'cancelled') {
+    throw contractError('그만둔 프로젝트는 계약을 만들 수 없습니다 — 「다시 진행」으로 바꾼 뒤 다시 해 주세요', 'project_cancelled');
+  }
 }
 
 /** 계약 금액 위 끝 — 100억 원 (잘못 누른 자릿수를 막는다) */
@@ -158,7 +191,13 @@ async function requestInstallDay(env, design) {
  * 승인된 고객 확인서 → 수주.
  *
  * 멱등하다: 같은 문서로 두 번 부르면 기존 수주를 돌려준다.
- * (DB 의 document_id UNIQUE 가 최후 방어선이고, 여기서는 먼저 조회해 409 를 피한다)
+ * (DB 의 document_id UNIQUE 가 최후 방어선이고, 여기서는 먼저 조회해 409 를 피한다 — 동시에 두 번이면 먼저 들어간 수주를 돌려준다)
+ *
+ * 계약의 근거 (2026-12-09): 고객이 승인한 고객 확인서이고, 거두지 않았고(409 document_revoked), 그 설계의 가장 새 판이며
+ *   (새 판에 밀렸으면 409 document_superseded), 프로젝트가 휴지통 · 보류 · 그만둠이 아니어야 한다
+ *   (409 project_trashed · project_on_hold · project_cancelled). 이미 있는 수주(같은 문서)는 그대로 돌려준다.
+ * 수주 번호 (2026-12-09): 번호가 겹치면 순번을 붙여 다시 넣는다 (buildOrderNo — ORDER_NO_TRIES 번까지, 그래도 겹치면 409 order_no_taken).
+ *   수주를 못 만들면 이번 요청이 먼저 넣은 설치 일정은 지운다 — 일정만 남지 않는다.
  *
  * 설치일 먼저 (2026-12-08 대표님 「설치일은 수주, 계약금 받기 전에 정해야함」 — 계약 만들 때 필수 · 모든 업체):
  *   그 설계에 설치 일정(취소 아닌 installation)이 없으면 새 수주를 만들지 않는다 — 409 install_date_required.
@@ -190,6 +229,16 @@ export async function createOrderFromDocument(env, { documentId, user, installAt
   if (doc.decision !== 'approved') {
     throw new ConflictError('고객이 승인한 확인서만 수주로 전환할 수 있습니다');
   }
+  // 승인된 뒤에 거뒀거나 새 판에 밀린 확인서는 계약의 근거가 아니다 (2026-12-09 — 전에는 종류 · 승인만 봤다).
+  //   거두기는 승인된 확인서도 거둔다(documents.js revokeDocument — status revoked),
+  //   새 판을 내면 승인된 옛 판은 상태를 지킨 채 superseded_by 만 찬다(supersedePriorRevisions)
+  if (doc.status === 'revoked') {
+    throw contractError('거둔 확인서로는 계약을 만들 수 없습니다 — 확인서를 다시 보내 고객 확인을 받아 주세요', 'document_revoked');
+  }
+  if (doc.superseded_by || doc.status === 'superseded') {
+    throw contractError('새 판이 나온 확인서로는 계약을 만들 수 없습니다 — 가장 새 확인서로 만들어 주세요', 'document_superseded');
+  }
+  await assertProjectOpen(env, design);
 
   const totals = doc.totals || {};
   const total = toAmount(totals.total || 0, 'contract_amount');
@@ -230,7 +279,6 @@ export async function createOrderFromDocument(env, { documentId, user, installAt
   }
 
   const row = {
-    order_no: buildOrderNo(doc.design_id),
     design_id: doc.design_id,
     document_id: doc.id,
     snapshot_id: doc.snapshot_id,
@@ -250,20 +298,54 @@ export async function createOrderFromDocument(env, { documentId, user, installAt
   //   거래처 칸은 본사 수주에만 (ORDER_HQ_FIELDS) — 거래처 금액은 본사 설계에만 있어 협력업체 확인서에는 없다
   const rpPartner = doc.render_payload && doc.render_payload.partner;
   const partnerId = tier === 'partner' && !view.partner && rpPartner && typeof rpPartner.id === 'string' ? rpPartner.id : null;
-  let order;
-  try {
-    order = await insertOne(env, 'orders', { ...row, price_tier: tier, ...(partnerId ? { partner_id: partnerId } : {}) });
-  } catch (e) {
-    // 거래처 줄이 그사이 없어졌다(외래 키) — 거래처 없이 넣는다 (수주는 막지 않는다, 거래처는 수주 창에서 다시 고른다)
-    if (partnerId && !isMissingTierColumn(e) && /partner_id/.test(String(e && e.message))) {
-      order = await insertOne(env, 'orders', { ...row, price_tier: tier });
-    } else {
+  /** 그 번호로 한 번 넣기 — 거래처 · 구분 칸 사정은 예전 그대로 */
+  const insertWith = async (orderNo) => {
+    const numbered = { order_no: orderNo, ...row };
+    try {
+      return await insertOne(env, 'orders', { ...numbered, price_tier: tier, ...(partnerId ? { partner_id: partnerId } : {}) });
+    } catch (e) {
+      // 거래처 줄이 그사이 없어졌다(외래 키) — 거래처 없이 넣는다 (수주는 막지 않는다, 거래처는 수주 창에서 다시 고른다)
+      if (partnerId && !isMissingTierColumn(e) && /partner_id/.test(String(e && e.message))) {
+        return insertOne(env, 'orders', { ...numbered, price_tier: tier });
+      }
       if (!isMissingTierColumn(e)) throw e;
-      order = await insertOne(env, 'orders', row);
+      return insertOne(env, 'orders', numbered);
     }
+  };
+  let order = null;
+  try {
+    // 번호가 겹치면 뒤에 순번을 붙여 다시 (ORDER_NO_TRIES 번까지)
+    for (let n = 1; n <= ORDER_NO_TRIES && !order; n += 1) {
+      try {
+        order = await insertWith(buildOrderNo(doc.design_id, nowMs, n));
+      } catch (e) {
+        if (!isOrderNoTaken(e)) throw e;
+      }
+    }
+    if (!order) throw contractError('수주 번호가 겹쳐 계약을 만들지 못했습니다 — 잠시 뒤 다시 해 주세요', 'order_no_taken');
+  } catch (e) {
+    // 수주를 못 만들었다 — 이번 요청이 먼저 넣은 설치 일정이 혼자 남지 않게 지운다
+    await dropInstall(env, install);
+    const dbConflict = e instanceof ConflictError && !e.code;
+    // 같은 문서로 동시에 두 번 눌렀다 (유니크 orders_document_id_key) — 먼저 들어간 수주를 그대로 돌려준다 (멱등)
+    const first = dbConflict ? await selectOne(env, 'orders', { document_id: `eq.${documentId}`, select: '*' }).catch(() => null) : null;
+    if (first) return { order: orderForViewer(first, money, view), reused: true };
+    // DB 원문(유니크 위반 글)을 그대로 내보내지 않는다
+    if (dbConflict) throw contractError('계약을 만들지 못했습니다 — 목록을 새로 불러온 뒤 다시 해 주세요', 'order_conflict');
+    throw e;
   }
   await seedPayments(env, order, user, nowMs);
   return { order: orderForViewer(order, money, view), reused: false, install };
+}
+
+/** 이번 요청이 넣은 설치 일정 지우기 — 수주를 못 만들었을 때. 던지지 않는다 (원래 오류가 나가야 한다) */
+async function dropInstall(env, install) {
+  if (!install || !install.id) return;
+  try {
+    await restDelete(env, 'design_schedules', { id: `eq.${install.id}` });
+  } catch (e) {
+    console.warn('[orders] 설치 일정 되돌리기 실패:', e && (e.code || e.statusCode) ? e.code || e.statusCode : 'error');
+  }
 }
 
 /**

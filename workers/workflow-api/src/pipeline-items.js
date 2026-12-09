@@ -60,6 +60,18 @@ export function numberLabels(labels) {
 }
 
 /**
+ * 줄들의 단계에서 프로젝트 단계 고르기 — 끝나지 않은 줄 가운데 **가장 늦은** 것, 모두 끝났으면 'done', 줄이 없으면 null.
+ * 업체 화면(itemsOf)과 고객 단계 띠(projects.js customerStepOf)가 같이 쓴다 — 두 띠가 서로 다른 품목을 따라가지 않게.
+ * @param {string[]} steps  줄마다 pipeline.js stepOf 값
+ */
+export function slowestStep(steps) {
+  const list = (Array.isArray(steps) ? steps : []).filter((s) => STEPS.includes(s));
+  if (!list.length) return null;
+  const live = list.filter((s) => s !== 'done');
+  return live.length ? live.reduce((a, b) => (STEPS.indexOf(b) < STEPS.indexOf(a) ? b : a)) : 'done';
+}
+
+/**
  * 품목 줄마다 단계 · 다음 할 일을 내고, 프로젝트 값을 고른다.
  * @param {object} base    프로젝트 값 — pipeline.js facts 가운데 프로젝트에 붙는 것 (id · status · hold_until · created_at · factory ·
  *                         visit_ready · visit · assignee_id · people · work). 줄마다 다른 값은 tracks 가 준다
@@ -115,7 +127,7 @@ export function itemsOf(base, tracks, viewer, nowMs = Date.now()) {
   const live = list
     .filter((r) => r.step !== 'done')
     .sort((a, b) => STEPS.indexOf(a.step) - STEPS.indexOf(b.step) || String(b.track.touched || '').localeCompare(String(a.track.touched || '')));
-  const step = live.length ? live[0].step : 'done';
+  const step = slowestStep(list.map((r) => r.step));
   // 대표 승인이 걸린 줄이 있으면 그것부터 (어느 줄이든)
   const approval = list.find((r) => r.next && APPROVAL_KEYS.includes(r.next.key));
   // 가장 늦은 줄의 다음 할 일 — 그 줄에 없으면 다음으로 늦은 줄, 모두 끝났으면 끝난 줄에 남은 일(A/S · 잔금)

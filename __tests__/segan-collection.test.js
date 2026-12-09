@@ -331,7 +331,8 @@ describe('읽기 — 공개 칸만 · 최신순 24줄 키셋 · DB 뒤에 STATIC
 
   test('로그인 전 — 내 좋아요를 묻지 않는다 (세션은 이 기기에서만 본다)', async () => {
     const calls = await load();
-    expect(calls.auth).toBe(1);
+    // 세션 읽기는 두 번 — 셸(2026-12-09, 로그인 칸이 없는 화면에서도 가입 동의 창 · 종을 싣는다)과 이 화면. 둘 다 이 기기의 것만 본다
+    expect(calls.auth).toBe(2);
     expect(of(calls, 'collection_likes')).toEqual([]);
   });
 

@@ -313,6 +313,26 @@ test('닫기 — 닫으면 같은 404, 다시 닫으면 closed false, 일지 한
 
 // ── 3) 공개 화면 ──────────────────────────────────────────────
 
+test('공개 화면 — 단계 띠는 가장 늦은 품목 기준: 플래너 품목이 둘이면 품목마다 본다 (2026-12-09 대표님 — 업체 화면과 같게)', async () => {
+  const fake = await fakeOf();
+  const token = await newLink(fake);
+  const current = async () => (await call(fake, 'POST', '/public/project', null, { token })).json.data.steps.filter((x) => x.current).map((x) => x.key);
+  // 플래너가 보낸 설계 둘 — 싱크대(D1)는 생산 중, 붙박이장(D3)은 확인서만 보냈다 → 「확인서」 (전에는 「제작」)
+  for (const d of fake.db.designs) if (d.id === D1 || d.id === D3) d.source = 'planner-lite';
+  fake.db.orders[0].design_id = D1;
+  assert.deepEqual(await current(), ['quote']);
+  // 붙박이장도 계약 → 「계약」, 생산에 들어가면 「제작」
+  fake.db.orders.push({ id: rid(62), project_id: P1, design_id: D3, company_id: A, status: 'confirmed', order_no: 'SO-20261203-BBBB', ordered_at: '2026-12-03T00:00:00Z', created_at: '2026-12-03T00:00:00Z' });
+  assert.deepEqual(await current(), ['contract']);
+  fake.db.orders[1].status = 'in_production';
+  assert.deepEqual(await current(), ['make']);
+  // 싱크대가 먼저 끝나도 붙박이장이 남았으면 완료가 아니다
+  fake.db.orders[0].status = 'completed';
+  assert.deepEqual(await current(), ['make']);
+  fake.db.orders[1].status = 'completed';
+  assert.deepEqual(await current(), ['done']);
+});
+
 test('공개 화면 — 모양 · 가린 이름 · 단계 띠 · 실측 / 설치 · 확인서(설계마다 새 판) · 보고, 전화 · 주소 없음', async () => {
   const fake = await fakeOf();
   const token = await newLink(fake);

@@ -4,7 +4,7 @@
  * 넣지 않는 것: 고객 이름 · 전화 · 주소 · 금액 · 설계 제목(제목에 이름이 들어갈 수 있다).
  *   새 상담 배정(consult_assigned)만 품목 · 시/군/구를 싣는다 — 정해진 목록 · 모양에 맞는 값만.
  *   장부 알림(ledger_*)은 사진 수만 싣는다 — 금액 · 상호 · 메모 · 돌려보낸 이유는 없다.
- * 수주 번호는 서버가 만든 모양(SO-YYYYMMDD-XXXX: 날짜 + 설계 id 앞 4자)일 때만 싣는다 (safeOrderNo).
+ * 수주 번호는 서버가 만든 모양(SO-YYYYMMDD-XXXX: 날짜 + 설계 id 앞 4자, 겹쳤으면 뒤에 -순번)일 때만 싣는다 (safeOrderNo).
  * 열 곳은 앱 안(/segan/…)만 — DB 도 ^/segan/ 만 받는다.
  *
  * 다른 워커가 같은 글을 따로 들고 있다 (서로 import 하지 않는다 — 워커마다 따로 배포된다):
@@ -106,8 +106,8 @@ export const PARTNER_URL = '/segan/me.html#partner';
 export const QUOTES_URL = '/segan/me.html#p-quote';
 export const CONTRACTS_URL = '/segan/me.html#p-contract';
 
-/** 서버가 만드는 수주 번호 (orders.js buildOrderNo — 'SO-' + 날짜 8자리 + 설계 id 앞 4자) */
-const ORDER_NO_RE = /^SO-\d{8}-[0-9A-F]{4}$/;
+/** 서버가 만드는 수주 번호 (orders.js buildOrderNo — 'SO-' + 날짜 8자리 + 설계 id 앞 4자, 번호가 겹쳤으면 뒤에 '-순번') */
+const ORDER_NO_RE = /^SO-\d{8}-[0-9A-F]{4}(-\d{1,2})?$/;
 
 /** 개인정보가 없는 수주 번호만 — 아니면 null */
 export function safeOrderNo(v) {

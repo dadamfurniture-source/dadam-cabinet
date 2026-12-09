@@ -246,7 +246,9 @@ describe('어디에 — 셸 화면마다, 폭에 따라 위 막대 버튼 · PC 
     expect(bar.querySelector('button[type="submit"]').textContent).toBe('묻기');
     expect(document.body.classList.contains('sg-ai-on')).toBe(true);
     expect(calls.fetch).toEqual([]);
-    expect(calls.clients).toBe(0); // 열 때까지 로그인도 보지 않는다
+    // 세션은 셸이 화면을 열 때 한 번 읽는다 (2026-12-09 — 로그인 칸이 없는 화면에서도 가입 동의 창 · 종을 싣는다).
+    // 비서는 그 클라이언트를 같이 쓰고, 열 때까지 따로 만들지도 묻지도 않는다
+    expect(calls.clients).toBe(1);
     expect($$('.sg-ai-btn')).toHaveLength(1);
     (0, eval)(read('segan/guide.js')); // 두 번 실려도 하나씩
     expect($$('.sg-ai-btn')).toHaveLength(1);

@@ -216,8 +216,12 @@ export async function updateReportMeta(env, { user, id, body = {} }) {
   return updateById(env, TABLE, row.id, patch);
 }
 
-/** 관리자 메모 보고 — 본인 이름으로 남는다. */
+/**
+ * 관리자 메모 보고 — 본인 이름으로 남는다. admin 이상만 (보관함 계획 §4 · Q1 — 백필과 같은 문지기).
+ * 메모는 업체 칸 없이 들어가 본사 보관함(DB 기본값 hq_company_id)에 뜬다 — 관리자가 아닌 계정이 넣지 못하게 먼저 막는다.
+ */
 export async function createNote(env, { user, body = {} }) {
+  await assertAdminEditor(env, user);
   const title = String(body.title || '').trim();
   if (!title) throw new ValidationError('제목이 필요합니다');
   return insertOne(env, TABLE, reportNote({ ownerId: user.id, title, note: body.note, createdBy: user.id }));

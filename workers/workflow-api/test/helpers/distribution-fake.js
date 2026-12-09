@@ -9,6 +9,7 @@
  *   consultations        name · email 은 비울 수 없다 (23502)
  *   customers            (company_id, user_id) 유니크 (user_id 가 있을 때)
  *   notification_outbox  dedupe_key 유니크
+ *   orders               order_no 유니크 · document_id 유니크 (새로 넣을 때)
  *   company_evaluations  company_id 기본 키, 넣거나 고치면 company_evaluation_history 에 한 줄 (트리거)
  *   company_service_settings  company_id 기본 키
  *   planner_drafts       (company_id, id) 기본 키
@@ -293,6 +294,13 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
     if (table === 'notification_outbox' && row.dedupe_key) {
       if (db.notification_outbox.some((x) => x !== self && x.dedupe_key === row.dedupe_key))
         return fail('23505', 409);
+    }
+    // 수주 (baseline) — 번호는 표 전체에서 하나, 문서 하나에 수주 하나. 새로 넣을 때만 본다 (시험이 처음 넣어 둔 줄은 그대로)
+    if (table === 'orders' && !self) {
+      if (row.order_no && db.orders.some((x) => x.order_no === row.order_no))
+        return fail('23505', 409, 'duplicate key value violates unique constraint "orders_order_no_key"');
+      if (row.document_id && db.orders.some((x) => x.document_id === row.document_id))
+        return fail('23505', 409, 'duplicate key value violates unique constraint "orders_document_id_key"');
     }
     return null;
   }

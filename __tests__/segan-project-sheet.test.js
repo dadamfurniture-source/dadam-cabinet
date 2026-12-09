@@ -1957,7 +1957,7 @@ describe('설치 칸 — 설치 완료 보고 남기기', () => {
       if (tell) tell('사진을 올리는 중 (1/1)');
       return o.result || { ok: true, order_status: '' };
     });
-    const canReport = jest.fn(async () => (o.can === undefined ? true : o.can));
+    const canReport = jest.fn(async (id) => (o.can === undefined ? true : typeof o.can === 'function' ? o.can(id) : o.can));
     if (o.orders !== false) Object.assign(window.SeganOrders, { sendReport, canReport, REPORT_NOTE_MAX: 500 });
     await window.SeganProjectSheet.open(P1, o.open);
     await flush();
@@ -2061,5 +2061,142 @@ describe('설치 칸 — 설치 완료 보고 남기기', () => {
       expect(box()).toBeNull();
       expect(canReport).not.toHaveBeenCalled();
     }
+  });
+
+  // 2026-12-09 점검 — 품목이 여럿인 프로젝트에서 「설치 완료 보고」가 다른 품목 수주(가장 최근 수주)로 들어갔다.
+  //   줄에서 누른 수주에 남기고, 남길 수 있는 수주가 둘 이상이면 저절로 고르지 않는다 (품목 이름으로 고르게 한다)
+  describe('품목이 여럿 — 누른 줄의 수주에 남긴다 · 둘 이상이면 고르게 한다', () => {
+    const OA = '33333333-3333-4333-8333-0000000000a1';
+    const OB = '33333333-3333-4333-8333-0000000000b2';
+    /** 수주 둘 — B(붙박이장)가 더 새 수주다 (예전에는 늘 B 로 들어갔다) */
+    const two = (o = {}) => {
+      const data = { ...DATA(), stages: STAGES() };
+      data.project = {
+        ...data.project,
+        items:
+          o.items === false
+            ? []
+            : [
+                { key: 'a', label: '싱크대', step: 'install', next: null, draft_id: null, design_id: 'd1', order_id: OA },
+                { key: 'b', label: '붙박이장', step: 'make', next: null, draft_id: null, design_id: 'd2', order_id: OB },
+              ],
+      };
+      data.orders = [
+        { id: OB, order_no: 'A-012', status: 'in_production', ordered_at: '2026-11-10T00:00:00Z', delivered_at: null, completed_at: null, deposit: 'paid' },
+        { id: OA, order_no: 'A-011', status: o.statusA || 'delivered', ordered_at: '2026-11-08T00:00:00Z', delivered_at: '2026-11-20T00:00:00Z', completed_at: null, deposit: 'paid' },
+      ];
+      return { project: () => ({ ok: true, status: 200, data }) };
+    };
+    const pickBox = () => node().querySelector('[data-ps="report-pick"]');
+    const chips = () => [...node().querySelectorAll('[data-act="report-pick"]')];
+    const chipState = () => chips().map((b) => [text(b), b.getAttribute('data-id'), b.getAttribute('aria-pressed')]);
+    const withFile = () => {
+      const files = [new File(['x'], 'a.jpg', { type: 'image/jpeg' })];
+      Object.defineProperty(form().elements.photos, 'files', { value: files, configurable: true });
+      return files;
+    };
+
+    test('줄에서 누른 수주(opts.order)에 남긴다 — 더 새 수주가 따로 있어도 A 줄이면 A 수주로', async () => {
+      Element.prototype.scrollIntoView = jest.fn();
+      const { sendReport, canReport } = await setup({ load: two(), open: { stage: 'install', focus: 'report', order: OA } });
+      await flush();
+      expect(canReport.mock.calls.map((c) => c[0]).sort()).toEqual([OA, OB]);
+      // 양식은 A 것 — 제목에 품목 이름, 고르는 줄에는 A 가 눌린 모양
+      expect(box().open).toBe(true);
+      expect(text(box().querySelector('summary'))).toBe('싱크대 · 설치 완료 보고 남기기');
+      expect(chipState()).toEqual([
+        ['붙박이장', OB, 'false'],
+        ['싱크대', OA, 'true'],
+      ]);
+      const files = withFile();
+      await send();
+      expect(sendReport).toHaveBeenCalledTimes(1);
+      expect(sendReport).toHaveBeenCalledWith(OA, { note: '', files }, expect.any(Function));
+      delete Element.prototype.scrollIntoView;
+    });
+
+    test('이미 열린 창에서 품목 줄의 「완료 보고」를 눌러도 그 품목의 수주로 (다른 품목을 골라 둔 뒤에도)', async () => {
+      const { sendReport } = await setup({ load: two(), open: { stage: 'install', focus: 'report', order: OB } });
+      await flush();
+      expect(text(box().querySelector('summary'))).toBe('붙박이장 · 설치 완료 보고 남기기');
+      await window.SeganProjectSheet.open(P1, { stage: 'install', focus: 'report', order: OA });
+      await flush();
+      await flush();
+      expect(text(box().querySelector('summary'))).toBe('싱크대 · 설치 완료 보고 남기기');
+      expect(box().open).toBe(true);
+      const files = withFile();
+      await send();
+      expect(sendReport.mock.calls.map((c) => c[0])).toEqual([OA]);
+      expect(sendReport).toHaveBeenCalledWith(OA, { note: '', files }, expect.any(Function));
+    });
+
+    test('한 건 화면을 직접 열었다 — 저절로 고르지 않는다: 양식 없이 품목 이름으로 묻고, 고르기 전에는 보낼 수 없다', async () => {
+      const { sendReport } = await setup({ load: two(), open: { stage: 'install' } });
+      await flush();
+      expect(box()).toBeNull();
+      expect(form()).toBeNull();
+      expect(panel().firstElementChild).toBe(pickBox());
+      expect(text(pickBox().querySelector('.mk-note'))).toBe('어느 품목의 설치 완료 보고인지 골라 주세요.');
+      expect(pickBox().querySelector('[role="group"]').getAttribute('aria-labelledby')).toBe(pickBox().querySelector('.mk-note').id);
+      expect(chipState()).toEqual([
+        ['붙박이장', OB, 'false'],
+        ['싱크대', OA, 'false'],
+      ]);
+      expect(sendReport).not.toHaveBeenCalled();
+      // 다른 단계에 다녀와도 저절로 골라지지 않는다
+      await pick('make');
+      await pick('install');
+      expect(form()).toBeNull();
+      // 고른다 — 그 품목의 양식이 펼쳐지고 그 수주로 간다
+      chips()[1].click();
+      await flush();
+      expect(chipState().map((c) => c[2])).toEqual(['false', 'true']);
+      expect([text(box().querySelector('summary')), box().open]).toEqual(['싱크대 · 설치 완료 보고 남기기', true]);
+      form().elements.note.value = '싱크대 메모';
+      let files = withFile();
+      await send();
+      expect(sendReport).toHaveBeenLastCalledWith(OA, { note: '싱크대 메모', files }, expect.any(Function));
+      // 다른 품목으로 바꾸면 양식을 새로 만든다 (앞 품목에 적던 것이 따라가지 않는다)
+      chips()[0].click();
+      await flush();
+      expect(text(box().querySelector('summary'))).toBe('붙박이장 · 설치 완료 보고 남기기');
+      expect(form().elements.note.value).toBe('');
+      files = withFile();
+      await send();
+      expect(sendReport).toHaveBeenLastCalledWith(OB, { note: '', files }, expect.any(Function));
+      expect(sendReport).toHaveBeenCalledTimes(2);
+    });
+
+    test("다음 할 일로 왔는데 수주를 모른다(open 의 order 없음) — 양식을 펼치지 않고 고르는 줄로 데려간다", async () => {
+      Element.prototype.scrollIntoView = jest.fn();
+      const { sendReport } = await setup({ load: two(), open: { stage: 'install', focus: 'report' } });
+      await flush();
+      expect(form()).toBeNull();
+      expect(chipState().map((c) => c[2])).toEqual(['false', 'false']);
+      expect(document.activeElement).toBe(chips()[0]);
+      expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+      expect(sendReport).not.toHaveBeenCalled();
+      delete Element.prototype.scrollIntoView;
+    });
+
+    test('누른 수주에 남길 수 없다(이미 완료) — 다른 품목 수주의 양식을 대신 펼치지 않는다 (남은 하나는 접힌 채, 품목 이름과 함께)', async () => {
+      const { sendReport } = await setup({ load: two({ statusA: 'completed' }), open: { stage: 'install', focus: 'report', order: OA } });
+      await flush();
+      expect(pickBox()).toBeNull();
+      expect([text(box().querySelector('summary')), box().open]).toEqual(['붙박이장 · 설치 완료 보고 남기기', false]);
+      expect(sendReport).not.toHaveBeenCalled();
+    });
+
+    test('남길 수 있는 수주가 하나뿐이면(다른 하나는 남길 사람이 아님) 예전처럼 바로 · 품목 이름을 모르면 수주 번호', async () => {
+      await setup({ load: two(), can: (id) => id === OA, open: { stage: 'install' } });
+      await flush();
+      expect(pickBox()).toBeNull();
+      expect([text(box().querySelector('summary')), box().open]).toEqual(['싱크대 · 설치 완료 보고 남기기', false]);
+
+      await setup({ load: two({ items: false }), open: { stage: 'install' } });
+      await flush();
+      expect(chipState().map((c) => c[0])).toEqual(['수주 번호 A-012', '수주 번호 A-011']);
+      expect(form()).toBeNull();
+    });
   });
 });

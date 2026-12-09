@@ -1593,6 +1593,10 @@
     'https://dadam-generate-api.dadamfurniture.workers.dev/api/generate';
   var API_BASE = API.replace(/\/api\/generate\/?$/, '');
   var POLL_MS = 3000;
+  // 만드는 중에 상태를 못 읽을 때(연결 끊김 · 서버 5xx) — 실패로 치지 않고 이어서 읽는다. 잡은 서버에서 계속 돈다.
+  // 이어서 이만큼 못 읽으면 진행 줄에 안내를 보인다 (3초 × 3)
+  var POLL_MISS_NOTICE = 3;
+  var RECONNECT_NOTE = '연결을 다시 확인하고 있습니다';
   var MAX_SHOTS = 4; // 기본안 + 추천안 (ai-design.html 과 같이 넷까지)
   var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   var ACTIVE = ['queued', 'analyzing', 'rendering', 'qc', 'variants']; // my-designs.html 과 같다
@@ -3239,16 +3243,48 @@
     if (staleJob(g)) throw new Error(g.error || '연출컷을 만들지 못했습니다');
   }
 
-  /** 잡이 끝날 때까지 3초마다 읽는다 */
+  /**
+   * 잡 상태를 한 번 읽는다. 못 읽었으면 null — 연결이 끊겼거나(fetch 가 던짐) 서버가 5xx · JSON 아닌 답을 줬다.
+   * 못 읽은 것은 잡이 실패한 것이 아니다 (서버 잡은 계속 돈다). 없는 결과(404) · 서버가 거절한 요청은 던진다
+   */
+  async function readJob(id) {
+    var res;
+    var data;
+    try {
+      res = await fetch(API_BASE + '/api/generate/' + id, { headers: await authHeaders() });
+    } catch {
+      return null;
+    }
+    if (res.status === 404) throw new Error('생성 결과를 찾을 수 없습니다');
+    try {
+      data = await res.json();
+    } catch {
+      return null;
+    }
+    if (res.status >= 500 || !data) return null;
+    if (!res.ok || !data.success) throw new Error(data.error ? data.error : '상태를 읽지 못했습니다');
+    return data.generation || null;
+  }
+
+  /**
+   * 잡이 끝날 때까지 3초마다 읽는다. 실패 화면은 서버가 잡을 「실패」로 줄 때만 —
+   * 읽기가 안 되면 이어서 다시 읽고, 이어지면 진행 줄에 연결 안내를 보인다 (오류 원문은 보이지 않는다).
+   * 여기서 실패로 바꾸면 「다시 시도」가 떠서, 돌고 있는 잡을 두고 크레딧을 한 번 더 쓰게 된다
+   */
   async function poll(id) {
+    var misses = 0;
     for (;;) {
       await wait(POLL_MS);
-      var res = await fetch(API_BASE + '/api/generate/' + id, { headers: await authHeaders() });
-      if (res.status === 404) throw new Error('생성 결과를 찾을 수 없습니다');
-      var data = await res.json();
-      if (!res.ok || !data.success)
-        throw new Error(data && data.error ? data.error : '상태를 읽지 못했습니다');
-      var g = data.generation;
+      var g = await readJob(id);
+      if (!g) {
+        misses += 1;
+        if (misses >= POLL_MISS_NOTICE && S.progressLabel !== RECONNECT_NOTE) {
+          S.progressLabel = RECONNECT_NOTE;
+          renderResult();
+        }
+        continue;
+      }
+      misses = 0;
       applyGeneration(g);
       if (g.status === 'done') {
         S.phase = 'done';

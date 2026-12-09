@@ -45,6 +45,7 @@ import {
   insertOne,
   updateById,
   deleteById,
+  deleteWhere,
   uploadObject,
   removeObjects,
   fetchObjectBase64,
@@ -956,6 +957,10 @@ async function deleteGeneration(request, env, id) {
   const child = await selectOne(env, 'generations', { parent_id: `eq.${id}`, select: 'id' });
   // 2026-10-19: render-elevation_labeled · render-elevation_left … 도 입력이다 (역할 이름에 밑줄)
   const toRemove = child ? paths.filter((p) => !/\/(room|ref-\d+|render-[a-z_]+)\./.test(p)) : paths;
+  // 학습 표본도 지운다 (2026-12-09) — 수집(workers/dataset-api)이 이 연출컷으로 만든 dataset_samples 줄에는
+  //   방 사진 주소와 요청 글(attrs.options)이 들어 있다. 표본은 연출컷 행과 FK 로 이어져 있지 않아(src_table · src_id 만)
+  //   행을 지워도 남고, 행이 없으면 수집이 다시 볼 일도 없다. 못 지우면 여기서 멈춘다 — 행이 남아 있어야 다시 지울 수 있다.
+  await deleteWhere(env, 'dataset_samples', { src_table: 'eq.generations', src_id: `eq.${id}` }, 'sample_id');
   // 시공사례에 올라간 대표 연출컷도 함께 내린다 — 행과 collection 버킷의 복사본 (2026-10-27, collection-post.js)
   await removeCollectionPostsFor(env, id);
   await removeObjects(env, toRemove);

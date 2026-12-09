@@ -72,6 +72,7 @@ import {
   PROJECT_STAGES,
   PROJECT_STAGE_LABELS,
   confirmationsOf,
+  customerItemsOf,
   customerStepOf,
   customerStepsOf,
   measuredProjects,
@@ -543,12 +544,13 @@ export async function publicProjectView(env, { body, nowMs = Date.now() }) {
     project.customer_id
       ? selectOne(env, 'customers', { id: `eq.${project.customer_id}`, company_id: `eq.${companyId}`, select: 'name' })
       : null,
-    selectMany(env, 'designs', { project_id: inProject, company_id: `eq.${companyId}`, select: 'id', limit: ROW_LIMIT }),
+    // source — 단계 띠가 품목(플래너가 보낸 설계)마다 본다 (projects.js customerItemsOf)
+    selectMany(env, 'designs', { project_id: inProject, company_id: `eq.${companyId}`, select: 'id,source', limit: ROW_LIMIT }),
     selectMany(env, 'orders', {
       project_id: inProject,
       company_id: `eq.${companyId}`,
       status: 'neq.cancelled',
-      select: 'id,project_id,company_id,status',
+      select: 'id,project_id,design_id,company_id,status',
       order: 'ordered_at.desc,created_at.desc',
       limit: ROW_LIMIT,
     }),
@@ -596,12 +598,17 @@ export async function publicProjectView(env, { body, nowMs = Date.now() }) {
       stage_label: PROJECT_STAGE_LABELS[stage],
       customer_name_masked: maskName(customer && customer.name) || null,
     },
-    // 고객 단계 띠 (2026-12-07 D3) — 상담 · 실측 · 설계 · 확인서 · 계약 · 제작 · 설치 · 완료
+    // 고객 단계 띠 (2026-12-07 D3) — 상담 · 실측 · 설계 · 확인서 · 계약 · 제작 · 설치 · 완료. 가장 늦은 품목 기준 (2026-12-09)
     steps: customerStepsOf(customerStepOf({
       orders: orders || [],
       hasQuote: (docs || []).length > 0,
       hasDesign: designIds.length > 0,
       hasMeasure: measured.has(project.id),
+      items: customerItemsOf({
+        designs: (designs || []).filter((d) => isUuid(d.id)),
+        orders: orders || [],
+        quoted: new Set((docs || []).map((d) => d.design_id).filter(Boolean)),
+      }),
     })),
     schedules: { measure, install },
     confirmations,
