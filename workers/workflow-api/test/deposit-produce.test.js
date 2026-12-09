@@ -35,7 +35,7 @@ const json = (rows, status = 200) => ({
   text: async () => JSON.stringify(rows),
 });
 
-/** PostgREST 필터 흉내 — eq · in · is.null · not.is.null */
+/** PostgREST 필터 흉내 — eq · neq · in · is.null · not.is.null */
 function matches(row, q) {
   for (const [k, v] of q) {
     if (['select', 'order', 'limit', 'or', 'offset'].includes(k)) continue;
@@ -52,6 +52,7 @@ function matches(row, q) {
     const op = v.slice(0, dot);
     const val = v.slice(dot + 1);
     if (op === 'eq' && String(cell) !== val) return false;
+    if (op === 'neq' && String(cell) === val) return false;
     if (op === 'in' && !val.replace(/^\(|\)$/g, '').split(',').includes(String(cell))) return false;
   }
   return true;
@@ -85,6 +86,7 @@ function fakeDb({ company = AGENT, decision = 'approved', status = 'confirmed', 
     order_payments: payments || [{ id: PAY, order_id: ORDER, stage: 'deposit', amount: 600000, due_on: '2026-12-08', paid_on: null }],
     order_events: [],
     project_events: [],
+    projects: [{ id: PROJECT, company_id: company, status: 'active', trashed_at: null }],
     production_requests: born
       ? [{ id: 'r1', company_id: MANAGER, factory_company_id: company, factory_project_id: PROJECT, status: 'accepted' }]
       : [],
@@ -98,6 +100,9 @@ function fakeDb({ company = AGENT, decision = 'approved', status = 'confirmed', 
     if (!rows) return null;
     if (method === 'GET') {
       let hit = rows.filter((r) => matches(r, q));
+      // order=created_at.desc — 가장 새 것 먼저 (되돌린 수주를 가리는 데 쓴다)
+      if (String(q.get('order') || '').startsWith('created_at.desc'))
+        hit = hit.slice().sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
       if (q.get('limit')) hit = hit.slice(0, Number(q.get('limit')));
       return json(hit.map((r) => ({ ...r })));
     }
@@ -346,4 +351,136 @@ test('생산 시작이 막혀도 계약금 저장은 성공으로 남는다 (기
   });
   assert.equal(db.order().status, 'confirmed');
   assert.equal(db.t.order_payments[0].paid_on, '2026-12-08', '계약금 기록은 그대로');
+});
+
+// ── 프로젝트 기준 (2026-12-10 대표님 결정 r2) — 계약금이 들어오면 같은 프로젝트의 다른 품목 수주도 같이 생산으로 ──────────
+const ORDER_B = 'b0000000-0000-4000-8000-000000000002';
+const ORDER_C = 'b0000000-0000-4000-8000-000000000003';
+const DOC_B = 'd0000000-0000-4000-8000-000000000002';
+const DOC_C = 'd0000000-0000-4000-8000-000000000003';
+
+/** 품목 둘 더 — 같은 프로젝트 · 같은 업체의 접수 수주 (각자 계약금 줄은 아직) */
+function withSiblings(db, { company = AGENT } = {}) {
+  db.t.designs.push(
+    { id: 'dy', user_id: OWNER, company_id: company, project_id: PROJECT, title: '봉덕동 붙박이장' },
+    { id: 'dx', user_id: OWNER, company_id: company, project_id: PROJECT, title: '봉덕동 신발장' },
+  );
+  db.t.design_documents.push(
+    { id: DOC_B, design_id: 'dy', doc_type: 'customer_confirmation', decision: 'approved' },
+    { id: DOC_C, design_id: 'dx', doc_type: 'customer_confirmation', decision: 'approved' },
+  );
+  const base = db.t.orders[0];
+  db.t.orders.push(
+    { ...base, id: ORDER_B, order_no: 'SO-20261208-BBBB', design_id: 'dy', document_id: DOC_B },
+    { ...base, id: ORDER_C, order_no: 'SO-20261208-CCCC', design_id: 'dx', document_id: DOC_C },
+  );
+  db.t.order_payments.push(
+    { id: 'e0000000-0000-4000-8000-0000000000b1', order_id: ORDER_B, stage: 'deposit', amount: 300000, due_on: '2026-12-08', paid_on: null },
+    { id: 'e0000000-0000-4000-8000-0000000000c1', order_id: ORDER_C, stage: 'deposit', amount: 300000, due_on: '2026-12-08', paid_on: null },
+  );
+  return db;
+}
+const statusOf = (db, id) => db.t.orders.find((o) => o.id === id).status;
+
+test('프로젝트 기준 — 한 품목에 계약금이 들어오면 같은 프로젝트의 다른 품목 수주도 생산 중 (생산 시작과 같은 기록 · 일지)', async () => {
+  const db = withSiblings(fakeDb());
+  await withDb(db, async (req) => {
+    const r = await payPaid(req);
+    assert.equal(r.status, 200, r.body.message);
+    assert.equal(r.body.data.production_started, true);
+    assert.equal(r.body.data.production_started_others, 2);
+  });
+  assert.deepEqual([ORDER, ORDER_B, ORDER_C].map((id) => statusOf(db, id)), ['in_production', 'in_production', 'in_production']);
+  // 수주마다 「생산 시작」 한 줄 · 일지 by deposit
+  assert.deepEqual(db.t.order_events.map((e) => [e.order_id, e.from_status, e.to_status, e.state]).sort(), [
+    [ORDER, 'confirmed', 'in_production', 'done'],
+    [ORDER_B, 'confirmed', 'in_production', 'done'],
+    [ORDER_C, 'confirmed', 'in_production', 'done'],
+  ]);
+  const started = db.t.project_events.filter((e) => e.type === 'order_status');
+  assert.equal(started.length, 3);
+  assert.ok(started.every((e) => e.payload && e.payload.by === 'deposit'));
+  // 다른 품목의 계약금 줄은 그대로 (적지 않았다)
+  assert.equal(db.t.order_payments.filter((p) => p.paid_on).length, 1);
+});
+
+test('프로젝트 기준 — 계약금을 적은 수주가 이미 생산 중이어도 같은 프로젝트의 접수 수주는 넘어간다', async () => {
+  const db = withSiblings(fakeDb({ status: 'in_production' }));
+  db.t.orders.find((o) => o.id === ORDER_B).status = 'confirmed';
+  db.t.orders.find((o) => o.id === ORDER_C).status = 'delivered';
+  await withDb(db, async (req) => {
+    const r = await payPaid(req);
+    assert.equal(r.status, 200, r.body.message);
+    assert.ok(!('production_started' in r.body.data));
+    assert.equal(r.body.data.production_started_others, 1);
+  });
+  assert.deepEqual([ORDER, ORDER_B, ORDER_C].map((id) => statusOf(db, id)), ['in_production', 'in_production', 'delivered']);
+});
+
+test('프로젝트 기준 — 넘기지 않는 다른 수주: 사람이 「생산 중 → 접수」로 되돌린 것 · 취소 · 승인 없는 확인서 · 다른 업체 · 다른 프로젝트', async () => {
+  const db = withSiblings(fakeDb());
+  // B — 사람이 되돌렸다 (가장 최근 상태 바꾸기가 생산 중 → 접수)
+  db.t.order_events.push(
+    { id: 'E1', company_id: AGENT, order_id: ORDER_B, kind: 'status', from_status: 'confirmed', to_status: 'in_production', state: 'done', requested_by: OWNER, created_at: '2026-12-01T00:00:00Z' },
+    { id: 'E2', company_id: AGENT, order_id: ORDER_B, kind: 'status', from_status: 'in_production', to_status: 'confirmed', reason: '도면 다시', state: 'done', requested_by: OWNER, created_at: '2026-12-02T00:00:00Z' },
+  );
+  // C — 고객 승인이 없는 확인서
+  db.t.design_documents.find((d) => d.id === DOC_C).decision = null;
+  // 취소 · 다른 업체 · 다른 프로젝트 수주
+  const base = db.t.orders[0];
+  db.t.orders.push(
+    { ...base, id: 'b0000000-0000-4000-8000-000000000004', order_no: 'X4', design_id: 'dz', document_id: DOC, status: 'cancelled' },
+    { ...base, id: 'b0000000-0000-4000-8000-000000000005', order_no: 'X5', design_id: 'dz', document_id: DOC, company_id: HQ },
+    { ...base, id: 'b0000000-0000-4000-8000-000000000006', order_no: 'X6', design_id: 'dz', document_id: DOC, project_id: 'c0000000-0000-4000-8000-000000000009' },
+  );
+  await withDb(db, async (req) => {
+    const r = await payPaid(req);
+    assert.equal(r.status, 200, r.body.message);
+    assert.equal(r.body.data.production_started, true);
+    assert.ok(!('production_started_others' in r.body.data));
+  });
+  assert.equal(statusOf(db, ORDER), 'in_production');
+  assert.equal(statusOf(db, ORDER_B), 'confirmed', '되돌린 수주는 그대로');
+  assert.equal(statusOf(db, ORDER_C), 'confirmed', '승인 없는 확인서는 그대로');
+  for (const id of ['b0000000-0000-4000-8000-000000000004', 'b0000000-0000-4000-8000-000000000005', 'b0000000-0000-4000-8000-000000000006'])
+    assert.notEqual(statusOf(db, id), 'in_production', id);
+});
+
+test('프로젝트 기준 — 계약금을 적은 수주도 사람이 되돌린 것이면 그대로 (다른 품목은 넘어간다)', async () => {
+  const db = withSiblings(fakeDb());
+  db.t.order_events.push({ id: 'E3', company_id: AGENT, order_id: ORDER, kind: 'status', from_status: 'in_production', to_status: 'confirmed', reason: '다시', state: 'done', requested_by: OWNER, created_at: '2026-12-02T00:00:00Z' });
+  await withDb(db, async (req) => {
+    const r = await payPaid(req);
+    assert.equal(r.status, 200, r.body.message);
+    assert.ok(!('production_started' in r.body.data));
+    assert.equal(r.body.data.production_started_others, 2);
+  });
+  assert.equal(statusOf(db, ORDER), 'confirmed');
+});
+
+test('프로젝트 기준 — 휴지통 · 보류 · 그만둔 프로젝트는 아무 수주도 넘기지 않는다 (계약금 기록은 그대로)', async () => {
+  for (const patch of [{ trashed_at: '2026-12-07T00:00:00Z' }, { status: 'on_hold' }, { status: 'cancelled' }]) {
+    const db = withSiblings(fakeDb());
+    Object.assign(db.t.projects[0], patch);
+    await withDb(db, async (req) => {
+      const r = await payPaid(req);
+      assert.equal(r.status, 200, r.body.message);
+      assert.ok(!('production_started' in r.body.data), JSON.stringify(patch));
+      assert.ok(!('production_started_others' in r.body.data), JSON.stringify(patch));
+    });
+    assert.deepEqual([ORDER, ORDER_B, ORDER_C].map((id) => statusOf(db, id)), ['confirmed', 'confirmed', 'confirmed'], JSON.stringify(patch));
+    assert.equal(db.t.order_payments[0].paid_on, '2026-12-08');
+  }
+});
+
+test('프로젝트 기준 — 영업 사원(Manager) 업체는 같은 프로젝트의 다른 품목도 그대로 (제작 의뢰 길)', async () => {
+  const db = withSiblings(fakeDb({ company: MANAGER }), { company: MANAGER });
+  for (const d of db.t.designs) d.user_id = M_OWNER;
+  await withDb(db, async (req) => {
+    const r = await payPaid(req, M_OWNER);
+    assert.equal(r.status, 200, r.body.message);
+    assert.ok(!('production_started' in r.body.data));
+    assert.ok(!('production_started_others' in r.body.data));
+  });
+  assert.deepEqual([ORDER, ORDER_B, ORDER_C].map((id) => statusOf(db, id)), ['confirmed', 'confirmed', 'confirmed']);
 });

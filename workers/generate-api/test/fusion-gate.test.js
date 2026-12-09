@@ -10,6 +10,7 @@
  *   5) 판정 — ok · bad · 지우기(null), 사유는 bad 일 때만, 끝낸 회차는 받지 않는다
  *   6) 회차 한 건 — 통과율, 그림이 안 나온 건, 사진별 집계. 회원 번호 · 버킷 경로가 응답에 없다
  *   7) 관문 연출컷은 고객용 삭제 · 다시 생성 · 본사 시공사례 고르기에서 빠진다
+ *   8) 수집 서버 밤 정리가 지운 동의 사본(withdrawn)은 구조 읽기 · 계획 · 조합에 다시 쓰지 않는다 (2026-12-10)
  */
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -773,4 +774,28 @@ test('2-나 — retry_failed 면 실패한 관문 조합만 다시 띄운다 (�
   res = await call(`/runs/${RUN}/start`, { method: 'POST', body: { pairs: [{ site_key: 's01', ref_key: 'r01' }], retry_failed: true }, env: { GENERATE_JOB: jobs(seen) } });
   assert.equal((await res.json()).started[0].existed, true);
   assert.equal(seen.jobs.length, 0);
+});
+
+test('정리가 지운 동의 사본(withdrawn) — 구조 읽기 · 계획 · 조합 띄우기는 거절하고, 회차 한 건은 사진 없이 withdrawn 만 싣는다 (2026-12-10)', async () => {
+  const GONE = { key: 's01', label: '주방 1', source: `consent:${GEN}`, categories: ['sink'], item: 'sink', space: 'kitchen', withdrawn: 'no_consent', withdrawn_at: '2026-12-10T18:30:00.000Z' };
+  const run = runRow({ photos: { sites: [GONE, { ...SITE, key: 's02', path: `gate/${RUN}/s02.jpg` }], refs: [REF] } });
+  const codes = [];
+  for (const [path, body, extra] of [
+    ['spread', { site_key: 's01' }, { run: runRow({ kind: 'spread', photos: run.photos }) }],
+    ['plan', { site_key: 's01' }, {}],
+    ['start', { pairs: [{ site_key: 's02', ref_key: 'r01' }, { site_key: 's01', ref_key: 'r01' }] }, {}],
+  ]) {
+    const seen = install({ admin: 'admin', realJpeg: true, run, ...extra });
+    const r = await call(`/runs/${RUN}/${path}`, { method: 'POST', body, env: { GENERATE_JOB: jobs(seen) } });
+    assert.equal(r.status, 400);
+    codes.push((await r.json()).code);
+    // 하나라도 지운 사진이면 아무 조합도 띄우지 않는다 · 사진을 읽지 않는다
+    assert.deepEqual([seen.inserts.length, seen.jobs.length, seen.reads.length, seen.claude.length], [0, 0, 0, 0]);
+  }
+  assert.deepEqual(codes, ['photo_withdrawn', 'photo_withdrawn', 'photo_withdrawn']);
+
+  install({ admin: 'admin', run });
+  const j = await (await call(`/runs/${RUN}`)).json();
+  assert.deepEqual(j.photos.sites[0], { key: 's01', label: '주방 1', space: 'kitchen', categories: ['sink'], item: 'sink', request: null, source: 'consent', url: null, withdrawn: true });
+  assert.equal(j.photos.sites[1].withdrawn, undefined);
 });

@@ -754,7 +754,7 @@ test('본사 거르기 도우미 — 수주 · 설계에 붙은 표는 내장 �
   assert.deepEqual(hqByDesign({ select: 'design_id' }, HQ), { select: 'design_id,designs!inner(company_id)', 'designs.company_id': `eq.${HQ}` });
 });
 
-test('경영 대시보드 — 수주 · 상담 · 연출컷 · 설계와 거기 붙은 표는 본사 것만 읽는다', async () => {
+test('경영 대시보드 — 수주 · 연출컷 · 설계와 거기 붙은 표는 본사 것만 읽는다 (상담은 들어온 신청 전체 — 원본 줄)', async () => {
   // 본사 수주 하나 (이달 완료) — 수주에 붙은 작업 기록 · 재단 실측도 읽게
   const done = { id: 'O1', order_no: 'SO-1', design_id: 'd-hq', snapshot_id: null, contract_amount: 0, status: 'completed', ordered_at: '2026-10-01T01:00:00Z', completed_at: '2026-10-10T01:00:00Z' };
   const route = baseRoute({ extra: (u) => (u.includes('/rest/v1/orders?') ? json([done]) : u.includes('/rest/v1/') ? json([]) : null) });
@@ -766,13 +766,16 @@ test('경영 대시보드 — 수주 · 상담 · 연출컷 · 설계와 거기 
     });
     const of = (t) => reads.filter((r) => r.table === t);
     // 작업 기록 · 거래처 · 공급처 · 외주 발주(공급처 성적표)도 본사 것만 (업체 칸 — 0015)
-    for (const t of ['orders', 'consultations', 'generations', 'designs', 'production_worklogs', 'counterparties', 'work_reports']) {
+    for (const t of ['orders', 'generations', 'designs', 'production_worklogs', 'counterparties', 'work_reports']) {
       assert.ok(of(t).length > 0, `${t} 를 읽는다`);
       for (const r of of(t)) assert.equal(r.q.get('company_id'), `eq.${HQ}`, `${t} 는 본사만`);
     }
-    // 상담은 두 번 — 공장 줄(건수) · 다담 본사(platform) 줄의 신청자(회원 id 만, 「연출컷 만든 사람 가운데 상담 신청」). 이 픽스처는 두 업체 id 가 같다
-    assert.deepEqual(of('consultations').map((r) => [r.q.get('select'), r.q.get('user_id')]), [['created_at,user_id', null], ['created_at,user_id', 'not.is.null']]);
-    assert.ok(of('companies').some((r) => r.q.get('kind') === 'eq.platform'), '다담 본사 id 를 묻는다');
+    // 상담 수 = 들어온 상담 신청 전체 (2026-12-10 결정 r4) — 업체로 거르지 않고 원본 줄만 (배정 사본은 두 번 세지 않는다).
+    //   한 번 읽는다 — 건수 · 회원 id 만 (이름 · 연락처 없음). 「연출컷 만든 사람 가운데 상담 신청」의 신청자도 같은 줄에 있다
+    assert.deepEqual(
+      of('consultations').map((r) => [r.q.get('select'), r.q.get('company_id'), r.q.get('origin_consultation_id')]),
+      [['created_at,user_id', null, 'is.null']]
+    );
     // 연출컷 수 · 실패율 · 전환율에 퓨전 관문 행(본사가 품질 검증으로 만든 것)이 섞이지 않게 뺀다 (2026-12-02)
     for (const r of of('generations')) assert.equal(r.q.get('options->>gate'), 'is.null');
     // 작업 기록은 수주별 · 이달 · 처리능력 · 재단 실측 네 번 모두

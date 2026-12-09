@@ -55,7 +55,7 @@ curl https://dadam-dataset-api.dadamfurniture.workers.dev/health
 | 표현식 | 하는 일 |
 |---|---|
 | `*/10 * * * *` | 증분 수집 — `collection_posts` · `generations` 의 `updated_at` 워터마크 이후 |
-| `30 18 * * *` | 내보내기 — KST 03:30. `dataset_exportable` → `datasets/exports/` |
+| `30 18 * * *` | 정리 · 내보내기 — KST 03:30. 수집 뒤 원본이 없거나 동의가 내려간 학습 표본 · 관문 사본을 지우고(`src/cleanup.js`, 2026-12-10 — 한 번에 원본 500 · 사본 50 까지, 로그는 건수만), `dataset_exportable` → `datasets/exports/` |
 
 cron 을 바꾸면 `src/worker.js` 의 야간 판정(`event.cron === '30 18 * * *'`)도 같이 고칠 것.
 

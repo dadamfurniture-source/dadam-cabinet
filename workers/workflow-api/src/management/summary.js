@@ -116,6 +116,8 @@ export function channelsOf(rows, orders, snapshotsById) {
 
 /**
  * 수주 앞단 — 상담 수와 확인서 전환율.
+ * 상담 수(leads) = 그 달 들어온 상담 신청 전체 — consultations 는 원본 줄만 받는다 (service.js, 2026-12-10 결정 r4).
+ * 전환율은 확인서로만 센다(승인 ÷ 발행) — 상담 수를 분모로 쓰지 않는다.
  *
  * 확인서는 **설계 하나를 한 건**으로 센다. 고쳐서 다시 낸 확인서(rev)를 따로 세면
  * 수정이 많은 집일수록 전환율이 낮아 보인다. 그 설계에 확인서가 **처음 나간 달**로
@@ -228,9 +230,9 @@ export function funnelOf({ documents, consultations, orders }, month) {
  *
  *   연출컷 기준  연출컷 → 설계 → 확인서 → 수주   (designs.generation_id 로 정확히 이어진다)
  *   사람 기준    연출컷 만든 사람 → 그중 상담 신청한 사람   (user_id)
- *     고객의 상담 신청은 다담 본사(platform) 줄에 회원 id 와 함께 남는다 (DB 0017 뒤). 다담 공장 줄(배정 사본 ·
- *     직접 넣은 상담)에는 회원 id 가 없어, 공장 줄(consultations)만 보면 0017 뒤의 신청자가 하나도 안 잡힌다.
- *     그래서 본사 줄의 신청자(applicants)를 같이 본다. 둘 중 하나라도 못 읽었으면 null.
+ *     고객의 상담 신청은 다담 본사(platform) 줄에 회원 id 와 함께 남는다 (DB 0017 뒤). 배정 사본 · 직접 넣은 상담에는 회원 id 가 없다.
+ *     consultations 는 들어온 신청 전체(원본 줄 — 본사 줄 포함, 결정 r4)라 신청자가 그 안에 있다.
+ *     applicants(예전 — 본사 줄의 신청자를 따로 읽던 것)를 주면 같이 본다. 둘 중 하나라도 못 읽었으면 null.
  *
  * 설계는 공장이 만들고 연출컷은 고객이 만드니 사람(user_id)으로는 수주까지 못 잇는다.
  * 그 대신 연출컷에서 시작한 설계에는 generation_id 가 붙는다 (persistence-init.js).
@@ -1198,8 +1200,8 @@ const pair = (value, prev) => ({ value, prev });
  * @param {Array}  p.orders         회사 전체 수주 (취소 포함 — 걸러 내는 것은 summarizeMonth)
  * @param {Map}    p.snapshotsById  snapshot_id → { quote_payload }
  * @param {Array}  p.documents      고객 확인서 (design_id · doc_type · status · decision · created_at)
- * @param {Array|null} p.consultations 상담 (created_at · user_id). 못 읽었으면 null
- * @param {Array|null} [p.applicants]  다담 본사(platform) 줄의 상담 신청자 (created_at · user_id) — 「연출컷 만든 사람 가운데 상담 신청」에만 쓴다. 못 읽었으면 null
+ * @param {Array|null} p.consultations 들어온 상담 신청 전체 — 원본 줄(배정 사본 뺌) (created_at · user_id). 못 읽었으면 null
+ * @param {Array|null} [p.applicants]  (예전 칸) 다담 본사 줄의 신청자 — 「연출컷 만든 사람 가운데 상담 신청」에만 쓴다. 못 읽었으면 null
  * @param {Array|null} p.generations   AI 연출컷 (id · user_id · status · created_at). 못 읽었으면 null
  * @param {Array}  p.designs        연출컷에서 시작한 설계 (id · generation_id)
  * @param {Array}  p.costs          실적 원가 (order_id · category · amount)
