@@ -185,6 +185,8 @@ function orderCreateRoute(designId, { installs = [{ id: 'SC1', scheduled_at: '20
       if (method === 'GET' && u.includes('/production_requests?')) return json(requests);
       if (method === 'GET' && u.includes('/design_documents?')) return json([approvedDoc(designId)]);
       if (method === 'GET' && u.includes('/orders?')) return json([]);
+      // 계약을 만들 수 있는 프로젝트인가 (2026-12-09 — 휴지통 · 보류 · 그만둠이면 409). 기본은 진행 중
+      if (method === 'GET' && u.includes('/projects?id=eq.')) return json([{ id: 'proj-1', company_id: PARTNER, status: 'active', trashed_at: null }]);
       // 설치일 먼저 (2026-12-08) — 기본은 설치 일정이 이미 있는 설계
       if (method === 'GET' && u.includes('/design_schedules?'))
         return scheduleTable ? json(installs) : json({ code: 'PGRST205', message: 'Could not find the table public.design_schedules' }, 404);

@@ -315,6 +315,8 @@ describe('순수 함수', () => {
       'approved'
     );
     expect(Q.stateOf({ decision: 'rejected', status: 'rejected' })).toBe('rejected');
+    // 승인된 뒤에 거둔 견적서 — 「고객 확인 완료」가 아니라 「거둠」 (서버는 거둘 때 결정을 그대로 둔다)
+    expect(Q.stateOf({ decision: 'approved', status: 'revoked' })).toBe('revoked');
     expect(Q.stateOf({ decision: '', status: 'revoked' })).toBe('revoked');
     expect(Q.stateOf({ decision: '', status: 'superseded' })).toBe('superseded');
     expect(Q.stateOf({ decision: '', status: 'issued', superseded: true })).toBe('superseded');
@@ -435,6 +437,19 @@ describe('화면', () => {
       approved('q-4'), // 옛 서버 — order 칸이 없다
       qt('q-5', { order: null }), // 답 기다림
       qt('q-6', { status: 'approved', decision: 'approved', superseded: true, order: null }), // 새 판에 밀린 승인
+      // 승인된 뒤에 거둔 견적서 — 「계약 만들기」가 없다. 이미 만든 계약은 그대로 본다
+      qt('q-7', {
+        status: 'revoked',
+        decision: 'approved',
+        decided_at: '2026-11-09T01:00:00Z',
+        order: null,
+      }),
+      qt('q-8', {
+        status: 'revoked',
+        decision: 'approved',
+        decided_at: '2026-11-09T01:00:00Z',
+        order: { id: 'o-8', status: 'confirmed' },
+      }),
     ];
     await load({ list: () => ok({ items }) });
     const acts = (id) =>
@@ -445,7 +460,11 @@ describe('화면', () => {
     expect(acts('q-1')).toEqual([['BUTTON', '계약 만들기']]);
     expect(acts('q-2')).toEqual([['BUTTON', '계약 보기']]);
     expect(acts('q-3')).toEqual([['SPAN', '취소된 계약']]);
-    for (const id of ['q-4', 'q-5', 'q-6']) expect(acts(id)).toEqual([]);
+    for (const id of ['q-4', 'q-5', 'q-6', 'q-7']) expect(acts(id)).toEqual([]);
+    expect(acts('q-8')).toEqual([['BUTTON', '계약 보기']]);
+    // 거둔 줄은 「승인」 이름표가 아니라 「거둠」
+    for (const id of ['q-7', 'q-8']) expect(text(q(`[data-qt-row="${id}"] .dr-kind`))).toBe('거둠');
+    expect(text(q('[data-qt-row="q-1"] .dr-kind'))).not.toBe('거둠');
   });
 
   test('계약 만들기 — 수주 칸이 보내고, 목록을 다시 읽고 알린 뒤 프로젝트 목록을 맞추고 그 수주 창을 연다. 못 만들면 그 글', async () => {

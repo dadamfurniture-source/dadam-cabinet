@@ -39,7 +39,7 @@ import { SIDO } from '../consult-notify.js';
 import { DRAFT_ID_RE } from '../planner-drafts.js';
 import { PLANNER_SOURCE } from '../planner-handoff.js';
 import { logProject } from '../project-log.js';
-import { depositPaidIn, depositRequiredError } from '../order-events.js';
+import { depositPaidAcross, depositPaidIn, depositRequiredError } from '../order-events.js';
 import {
   CANCELLABLE,
   LIST_LIMIT,
@@ -236,24 +236,8 @@ export async function requestDeposit(env, req) {
     const pid = draft && draft.summary && typeof draft.summary === 'object' ? draft.summary.projectId : null;
     if (isUuid(pid)) projectIds.add(pid);
   }
-  const liveOrders = async (key, ids) =>
-    ids.size
-      ? (await selectMany(env, 'orders', {
-          [key]: ids.size === 1 ? `eq.${[...ids][0]}` : `in.(${[...ids].join(',')})`,
-          company_id: `eq.${companyId}`,
-          status: 'neq.cancelled',
-          select: 'id',
-          limit: '50',
-        })) || []
-      : [];
-  const orderIds = [
-    ...new Set(
-      [...(await liveOrders('design_id', designIds)), ...(await liveOrders('project_id', projectIds))].map(
-        (o) => o.id
-      )
-    ),
-  ];
-  return { paid: await depositPaidIn(env, orderIds), orders: orderIds.length };
+  // 판정은 수주 「생산 시작」과 같은 함수 — 프로젝트 기준 (order-events.js depositPaidAcross, 2026-12-09 대표님)
+  return depositPaidAcross(env, { companyId, designIds, projectIds });
 }
 
 /** 제작 대기인 의뢰들의 계약금 — id → true | false (읽지 못하면 null: 화면은 단추를 그대로 두고 서버가 다시 본다) */

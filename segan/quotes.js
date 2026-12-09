@@ -118,9 +118,12 @@
     return v === null ? '' : v.toLocaleString('ko-KR') + '원';
   }
 
-  /** 견적서 한 줄의 상태 키 — 결정(승인 · 수정 요청)이 먼저, 그다음 거둠 · 지난 판, 나머지는 답 기다림 */
+  /**
+   * 견적서 한 줄의 상태 키 — 결정(승인 · 수정 요청)이 먼저, 그다음 거둠 · 지난 판, 나머지는 답 기다림.
+   * 승인된 뒤에 거둔 견적서는 「거둠」이다 — 「고객 확인 완료」로 보이면 「계약 만들기」가 뜬다 (서버도 거둔 확인서로는 계약을 만들지 않는다)
+   */
   function stateOf(x) {
-    if (x.decision === 'approved') return 'approved';
+    if (x.decision === 'approved') return x.status === 'revoked' ? 'revoked' : 'approved';
     if (x.decision === 'rejected') return 'rejected';
     if (x.status === 'revoked') return 'revoked';
     if (x.superseded || x.status === 'superseded') return 'superseded';
@@ -275,10 +278,13 @@
   /**
    * 승인된 견적의 계약 — 수주가 없으면 「계약 만들기」, 있으면 「계약 보기」, 취소됐으면 글만
    * (2026-11-21 대표님 「프로젝트 한 길」 — 예전에는 PC 상세설계에서만 수주를 만들었다)
+   * 승인된 뒤에 거둔 견적서 — 「계약 만들기」는 내지 않고, 이미 만든 계약만 그대로 보여 준다
    */
   function orderActs(r) {
-    if (r.state !== 'approved' || r.superseded || !r.order) return '';
     var o = r.order;
+    var pulled = r.state === 'revoked' && r.decision === 'approved';
+    if (pulled ? !(o && o.id) : r.state !== 'approved') return '';
+    if (r.superseded || !o) return '';
     var inner = !o.id
       ? '<button type="button" class="mk-btn mk-btn--solid" data-act="order" data-id="' +
         esc(r.id) +
