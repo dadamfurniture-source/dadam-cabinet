@@ -47,6 +47,7 @@ import { companyOf } from './distribution/company.js';
 import { idempotencyKeyOf } from './ledger/checks.js';
 import { membersOf } from './company-assignee.js';
 import { isMissingRelation } from './work-order-data.js';
+import { isColor, withColor } from './project-color.js';
 import { projectStage } from './projects.js';
 import { isFactory, pipelineOf } from './company-pipeline.js';
 import { visitOf } from './company-project-visits.js';
@@ -64,6 +65,8 @@ const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArr
 /** 프로젝트 줄이 읽는 칸 — 보류 칸(DB 0078)이 있을 때 · 없을 때 */
 export const PROJECT_COLUMNS = 'id,customer_id,title,status,created_at,closed_at,assignee_id';
 export const PROJECT_COLUMNS_HOLD = `${PROJECT_COLUMNS},hold_until,status_note,status_at`;
+/** 색 칸까지 (DB 0103) — 적용 전이면 PROJECT_COLUMNS_HOLD 부터 다시 읽는다 */
+export const PROJECT_COLUMNS_COLOR = `${PROJECT_COLUMNS_HOLD},color`;
 
 /** 목록 한 번에 */
 export const COMPANY_PROJECTS_LIMIT = 200;
@@ -195,6 +198,8 @@ export function projectRow(p, { customer, designCount, stage, flow, memberOf, st
     design_count: designCount || 0,
     stage: stage.stage,
     order: stage.order,
+    // 색 0 ~ 11 (DB 0103 — 앱의 --pj-c0 ~ 11. 아직 안 정했으면 null). 칸이 없는 DB 면 칸 자체가 없다
+    ...(p.color !== undefined ? { color: isColor(p.color) ? p.color : null } : {}),
     // 출처 — 연출컷 상담 · 영업 사원 제작 의뢰 (그 밖은 칸 없음)
     ...(PROJECT_SOURCES.includes(source) ? { source } : {}),
     ...(flow || {}),
@@ -227,18 +232,26 @@ export async function listCompanyProjects(env, { user, nowMs = Date.now() }) {
   // 보류 칸(DB 0078) · 담당자 칸(DB 0042) — 적용 전이면 그 칸 없이 (담당자가 없으면 assignee_ready false)
   let assigneeReady = true;
   let holdReady = true;
+  let colorReady = true;
   let projects;
   try {
-    projects = (await query(PROJECT_COLUMNS_HOLD)) || [];
-  } catch (e) {
-    if (!isMissingRelation(e)) throw e;
-    holdReady = false;
+    projects = (await query(PROJECT_COLUMNS_COLOR)) || [];
+  } catch (e0) {
+    if (!isMissingRelation(e0)) throw e0;
+    // 색 칸(DB 0103) 전 — 색 없이 예전 차례대로
+    colorReady = false;
     try {
-      projects = (await query(PROJECT_COLUMNS)) || [];
-    } catch (e2) {
-      if (!isMissingRelation(e2)) throw e2;
-      assigneeReady = false;
-      projects = (await query('id,customer_id,title,status,created_at,closed_at')) || [];
+      projects = (await query(PROJECT_COLUMNS_HOLD)) || [];
+    } catch (e) {
+      if (!isMissingRelation(e)) throw e;
+      holdReady = false;
+      try {
+        projects = (await query(PROJECT_COLUMNS)) || [];
+      } catch (e2) {
+        if (!isMissingRelation(e2)) throw e2;
+        assigneeReady = false;
+        projects = (await query('id,customer_id,title,status,created_at,closed_at')) || [];
+      }
     }
   }
   const members = await membersOf(env, company.id);
@@ -304,6 +317,8 @@ export async function listCompanyProjects(env, { user, nowMs = Date.now() }) {
     invite_ready: inviteReady,
     // 보류 · 그만둠을 쓸 수 있나 (DB 0078 의 칸이 있다) — 화면이 그때만 단추를 낸다
     hold_ready: holdReady,
+    // 프로젝트 색을 쓸 수 있나 (DB 0103 의 칸이 있다) — 화면이 그때만 색 띠 · 색 바꾸기를 낸다
+    color_ready: colorReady,
     // 실측 단계를 쓸 수 있나 (DB 0079 의 표가 있다) — 화면이 그때만 「실측」 줄 · 칸을 낸다
     visit_ready: meta.visit_ready === true,
     // 실측 칸에서 엘리베이터를 적을 수 있나 (DB 0090 의 칸이 있다) — 화면이 그때만 고르기를 낸다
@@ -411,7 +426,7 @@ export async function createCompanyProject(env, { user, body, idempotencyKey }) 
   const undo = async () => {
     if (created) await restDelete(env, 'customers', { id: `eq.${customerId}` });
   };
-  const row = { company_id: company.id, customer_id: customerId, title, status: 'active' };
+  const row = await withColor(env, company.id, { company_id: company.id, customer_id: customerId, title, status: 'active' });
   if (key) row.idempotency_key = key;
   let project;
   try {

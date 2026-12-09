@@ -937,26 +937,23 @@ describe('AI 연출 사진 46장이 DB 게시물로 (DB 0076 36장 — 2026-11-2
     });
   });
 
-  test.each(FILES.map((f) => [f.name, f]))(
-    '%s — 본사가 고른 AI 연출컷으로 넣는다(탭에 보인다) · 학습 자료로는 쓰지 않는다 · 다시 돌려도 두 번 들어가지 않는다',
-    (_, { sql: SQL, day }) => {
-      expect(SQL).toMatch(
-        /INSERT INTO public\.collection_posts\s+\(image_url, category, place_label, door_color, source, hq_picked_at, consent_training, created_at, updated_at\)/
-      );
-      expect(SQL).toMatch(
-        /SELECT v\.image_url, v\.category, v\.place_label, v\.door_color, 'ai_render', now\(\), false,/
-      );
-      expect(SQL).toContain(`timestamptz '${day} 00:00:00+00' - make_interval(mins => v.ord)`);
-      expect(SQL).toMatch(
-        /WHERE NOT EXISTS \(SELECT 1 FROM public\.collection_posts p WHERE p\.image_url = v\.image_url\)/
-      );
-      // 행만 넣는다 — 칸 · 정책 · 함수 · 다른 표는 건드리지 않는다
-      const body = SQL.replace(/^--.*$/gm, '');
-      expect(body).not.toMatch(/\b(ALTER|CREATE|DROP|GRANT|REVOKE|UPDATE|DELETE|TRUNCATE)\b/);
-      expect(body.match(/\bINSERT\b/g)).toHaveLength(1);
-      expect(body).not.toMatch(/\b(BEGIN|COMMIT|ROLLBACK)\b/);
-    }
-  );
+  test.each(FILES.map((f) => [f.name, f]))('%s — 본사가 고른 AI 연출컷으로 넣는다(탭에 보인다) · 학습 자료로는 쓰지 않는다 · 다시 돌려도 두 번 들어가지 않는다', (_, { sql: SQL, day }) => {
+    expect(SQL).toMatch(
+      /INSERT INTO public\.collection_posts\s+\(image_url, category, place_label, door_color, source, hq_picked_at, consent_training, created_at, updated_at\)/
+    );
+    expect(SQL).toMatch(
+      /SELECT v\.image_url, v\.category, v\.place_label, v\.door_color, 'ai_render', now\(\), false,/
+    );
+    expect(SQL).toContain(`timestamptz '${day} 00:00:00+00' - make_interval(mins => v.ord)`);
+    expect(SQL).toMatch(
+      /WHERE NOT EXISTS \(SELECT 1 FROM public\.collection_posts p WHERE p\.image_url = v\.image_url\)/
+    );
+    // 행만 넣는다 — 칸 · 정책 · 함수 · 다른 표는 건드리지 않는다
+    const body = SQL.replace(/^--.*$/gm, '');
+    expect(body).not.toMatch(/\b(ALTER|CREATE|DROP|GRANT|REVOKE|UPDATE|DELETE|TRUNCATE)\b/);
+    expect(body.match(/\bINSERT\b/g)).toHaveLength(1);
+    expect(body).not.toMatch(/\b(BEGIN|COMMIT|ROLLBACK)\b/);
+  });
 
   test('DB 로 들어온 46장 — 칸마다 ♡, 가벼운 사본으로 그리고, STATIC 을 또 붙이지 않는다 (같은 사진 두 번 없음)', async () => {
     await load({ db: dbRows() });

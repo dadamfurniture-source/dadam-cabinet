@@ -418,8 +418,7 @@ describe('자리 · 이름 — 워커와 같은 값', () => {
       li.getAttribute('data-me-item')
     );
     expect(keys).toEqual([
-      'pj-consult',
-      'pj-measure', // 실측 — 상담 다음 · 설계 앞 (2026-11-21 뒤 공정 2차, 서버가 실측 단계를 쓸 때만 보인다)
+      'pj-consult', // 상담 요청 — 실측은 이 장 안의 작은 책갈피 (2026-12-08 책갈피)
       'pj-design',
       'pj-planner',
       'pj-deal',
@@ -581,7 +580,7 @@ describe('Manager — 목록 · 단계 · 추천 카드', () => {
     expect(steps.filter((s) => s.classList.contains('me-step--done'))).toHaveLength(3);
     expect(d.textContent).toContain('김고객 주방 · 벽 2 · 모듈 9');
     expect(d.textContent).toContain('김고객 주방 리모델링');
-    expect(d.textContent).toContain('2026.12.20 시공 완료');
+    expect(d.textContent).toContain('설치일2026.12.20'); // 2026-12-08 설치일 먼저
     expect(d.textContent).toContain('세 곳 모두 대구 근처입니다.');
     const cards = [...d.querySelectorAll('.me-prq-rec')];
     expect(cards.map((c) => c.querySelector('.me-prq-rec-head').textContent)).toEqual([
@@ -929,6 +928,7 @@ describe('Manager — 「제작 의뢰」 시트', () => {
         sido: '경상북도',
         gugun: '경산시',
         wanted_done_date: '2027-01-15',
+        install_time: '09:00', // 시각 기본값 (2026-12-08 설치일 먼저)
         note: '드레스룸 거울 문',
       },
     ]);
@@ -947,6 +947,7 @@ describe('Manager — 「제작 의뢰」 시트', () => {
     });
     const form = await openSheet();
     form.querySelector('select[name="draft_id"]').value = 'd-closet-02';
+    form.querySelector('input[name="wanted_done_date"]').value = '2027-01-15';
     await submit(form);
     await until(() => !form.querySelector('[data-err]').hidden);
     expect(form.querySelector('[data-err]').textContent).toBe(
@@ -985,12 +986,21 @@ describe('Manager — 「제작 의뢰」 시트', () => {
     expect(P.bodyOf({ draft_id: 'd-closet-02', wanted_done_date: '2027/01/15' }).field).toBe(
       'wanted_done_date'
     );
-    expect(P.bodyOf({ draft_id: 'd-closet-02', note: '가'.repeat(1001) }).field).toBe('note');
-    expect(P.bodyOf({ draft_id: 'd-closet-02', note: '가'.repeat(1000) }).body.note).toHaveLength(
+    // 설치일 먼저 (2026-12-08) — 설치일 필수 · 시각 HH:MM
+    const W = { wanted_done_date: '2027-01-15', install_time: '09:00' };
+    expect(P.bodyOf({ draft_id: 'd-closet-02' })).toEqual({
+      error: '설치일을 골라 주세요 — 팩토리가 이 날을 보고 받을지 정합니다.',
+      field: 'wanted_done_date',
+    });
+    expect(P.bodyOf({ draft_id: 'd-closet-02', wanted_done_date: '2027-01-15', install_time: '9시' }).field).toBe(
+      'install_time'
+    );
+    expect(P.bodyOf({ ...W, draft_id: 'd-closet-02', note: '가'.repeat(1001) }).field).toBe('note');
+    expect(P.bodyOf({ ...W, draft_id: 'd-closet-02', note: '가'.repeat(1000) }).body.note).toHaveLength(
       1000
     );
-    expect(P.bodyOf({ draft_id: 'd-closet-02', project_id: '', sido: '', note: ' ' })).toEqual({
-      body: { draft_id: 'd-closet-02' },
+    expect(P.bodyOf({ ...W, draft_id: 'd-closet-02', project_id: '', sido: '', note: ' ' })).toEqual({
+      body: { draft_id: 'd-closet-02', ...W },
     });
     expect(
       P.busyDrafts([

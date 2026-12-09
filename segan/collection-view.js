@@ -670,13 +670,9 @@
           factHTML(TEXT.company, l.company) +
           '</dl></section>'
         : '') +
-      (href
-        ? '<a class="sg-btn pv-make" href="' + esc(href) + '">' + esc(TEXT.make) + '</a>'
-        : '') +
+      (href ? '<a class="sg-btn pv-make" href="' + esc(href) + '">' + esc(TEXT.make) + '</a>' : '') +
       // 시공사례 사진 보기에서 바로 상담으로 (o.consult — 시공사례 화면만, 2026-12-03 대표님 ①「자리마다」)
-      (o.consult
-        ? '<a class="sg-btn pv-consult" href="consult.html">' + esc(TEXT.consult) + '</a>'
-        : '');
+      (o.consult ? '<a class="sg-btn pv-consult" href="consult.html">' + esc(TEXT.consult) + '</a>' : '');
     guardImages(box);
 
     // 사진을 누르면 사진만 전체 화면 — 이 창 위에 겹친다 (닫으면 이 창으로 돌아온다)
