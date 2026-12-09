@@ -206,6 +206,12 @@ export function countertopRequests(snapshot, { countertop = DEFAULT_COUNTERTOP, 
       const dia = faucetModel && faucetModel.faucet ? faucetModel.faucet : sinkModel ? sinkModel.faucet : null;
       cutouts.push({ kind: 'faucet', label: '수전', center: null, at: '싱크볼 뒤 중앙', dia, model: faucetModel || null, sinkModel });
     }
+    // 장마다 나뉜 상판 — 업체는 그 장을 받는다: 중심을 그 장의 왼쪽 끝에서도 잰다 (from = 장 왼쪽 끝 · center 는 그림 자리라 줄 기준 그대로)
+    if (pieces) cutouts.forEach((c) => {
+      if (c.center === null) return;
+      const p = pieces.find((q) => c.center >= q.x && c.center < q.x + q.w);
+      if (p && p.x > 0) c.from = p.x;
+    });
 
     // 옆면 — 키큰장에 붙거나 줄 끝 모듈 위에 수납장이 서 있으면 「장 옆」
     const talls = modules.filter((m) => m && m.pos === 'lower' && m.type === 'tall' && num(m._x) !== null);

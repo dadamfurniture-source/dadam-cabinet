@@ -124,8 +124,8 @@ function straightPlanSvg(req) {
     // 중심 치수 — 왼쪽 끝에서
     holeRow += 1;
     const yy = Y(dep) + 52 + holeRow * 14;
-    out.push(`<line x1="${X(0).toFixed(1)}" y1="${yy.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${yy.toFixed(1)}" stroke="#1d4ed8" stroke-width="0.6"/><line x1="${cx.toFixed(1)}" y1="${(yy - 4).toFixed(1)}" x2="${cx.toFixed(1)}" y2="${(yy + 4).toFixed(1)}" stroke="#1d4ed8" stroke-width="0.6"/>`);
-    out.push(`<text x="${(cx + 4).toFixed(1)}" y="${(yy + 3.5).toFixed(1)}" font-size="9.5" fill="#1d4ed8">${KIND_ICON[c.kind] || ''} 중심 ${num(c.center)}</text>`);
+    out.push(`<line x1="${X(c.from || 0).toFixed(1)}" y1="${yy.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${yy.toFixed(1)}" stroke="#1d4ed8" stroke-width="0.6"/>${c.from ? `<line x1="${X(c.from).toFixed(1)}" y1="${(yy - 4).toFixed(1)}" x2="${X(c.from).toFixed(1)}" y2="${(yy + 4).toFixed(1)}" stroke="#1d4ed8" stroke-width="0.6"/>` : ''}<line x1="${cx.toFixed(1)}" y1="${(yy - 4).toFixed(1)}" x2="${cx.toFixed(1)}" y2="${(yy + 4).toFixed(1)}" stroke="#1d4ed8" stroke-width="0.6"/>`);
+    out.push(`<text x="${(cx + 4).toFixed(1)}" y="${(yy + 3.5).toFixed(1)}" font-size="9.5" fill="#1d4ed8">${KIND_ICON[c.kind] || ''} 중심 ${num(c.center - (c.from || 0))}${c.from ? ' (이 장 왼쪽 끝에서)' : ''}</text>`);
   });
   // 치수 — 칸 사슬(왼쪽 마감 · 칸 · 오른쪽 마감) · 전체 길이 · 깊이
   const chainY = Y(dep) + 28;
@@ -181,7 +181,7 @@ function requestSheet(ctx, req, k, total) {
     : `<span class="warn">${CHECK} 설치일 미정 — 설치 4근무일 전까지</span>`;
   const f = req.finishes;
   const cutRows = req.cutouts.length
-    ? req.cutouts.map((c) => `<tr><td>${KIND_ICON[c.kind] || ''} ${esc(c.label)}</td><td>${modelName(c.model, c.part)}</td><td>${c.center === null ? esc(c.at || '') : `${c.no ? `${num(c.no)}번 칸 · ` : ''}왼쪽 끝에서 중심 <b>${num(c.center)}</b>${req.shape === 'corner' ? ' <span class="muted">(펼친 길이)</span>' : ''}`}</td><td>${cutoutSize(c)}</td></tr>`).join('')
+    ? req.cutouts.map((c) => `<tr><td>${KIND_ICON[c.kind] || ''} ${esc(c.label)}</td><td>${modelName(c.model, c.part)}</td><td>${c.center === null ? esc(c.at || '') : `${c.no ? `${num(c.no)}번 칸 · ` : ''}${c.from ? '이 장 왼쪽 끝에서' : '왼쪽 끝에서'} 중심 <b>${num(c.center - (c.from || 0))}</b>${req.shape === 'corner' ? ' <span class="muted">(펼친 길이)</span>' : ''}`}</td><td>${cutoutSize(c)}</td></tr>`).join('')
     : '<tr><td colspan="4" class="muted">타공 없음 (개수대 · 가스대 모듈 없음)</td></tr>';
   const rs = f.rearShelf || {};
   const rearText = rs.on ? (rs.d > 0 && rs.h > 0 ? `있음 · 깊이 ${num(rs.d)} × 높이 ${num(rs.h)}` : `있음 · <span class="warn">${CHECK} 크기 미정</span>`) : '없음';

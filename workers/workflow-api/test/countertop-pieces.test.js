@@ -59,7 +59,7 @@ test('상판 발주 요청서 — 재질 · 두께가 다른 장은 따로 한 �
   assert.deepEqual(marble.modules.map((m) => m.kind), ['noTop', 'other', 'plain', 'plain']);
   // 타공 — 개수대가 선 장에만
   assert.deepEqual(cer.cutouts.map((c) => c.kind), ['sink', 'faucet']);
-  assert.equal(cer.cutouts[0].center, 900);
+  assert.deepEqual([cer.cutouts[0].center, cer.cutouts[0].from], [900, 450], '그림 자리는 줄 기준 · 중심 치수는 이 장 왼쪽 끝에서');
   assert.deepEqual(marble.cutouts, []);
   // 장 자리 · 발주 길이 · 줄 전체 (그림)
   assert.deepEqual(cer.pieces, [{ x: 450, w: 900, y: 870 }]);
@@ -68,12 +68,12 @@ test('상판 발주 요청서 — 재질 · 두께가 다른 장은 따로 한 �
   assert.deepEqual([cer.mixedY, cer.planLength, marble.planLength], [true, 2850, 2850]);
   // 그림 — 줄 전체는 「하부장 줄」, 이 장이 아닌 칸은 빗금
   const svg = planSvg(cer);
-  for (const s of ['하부장 줄 2,850', '다른 상판', '상판 없음', '개수대']) assert.ok(svg.includes(s), s);
+  for (const s of ['하부장 줄 2,850', '다른 상판', '상판 없음', '개수대', '중심 450 (이 장 왼쪽 끝에서)']) assert.ok(svg.includes(s), s);
   assert.ok(!svg.includes('전체 2,850'));
   // 발주 기록의 수량 한 줄 — 재질을 모두 적는다
   assert.deepEqual(countertopQty(reqs), { pieces: 2, material: '세라믹 12T · 인조대리석', thickness: 12, lengthMm: 2400, cutouts: 2 });
   const html = topHtml(snapshot({ pieces: PIECES, rows: ROWS }));
-  for (const s of ['이 설계의 상판 2가지 가운데 1', '이 설계의 상판 2가지 가운데 2', '업체 세라믹상사', '업체 한샘스톤', '공간 A · 1/2', '공간 A · 2/2']) assert.ok(html.includes(s), s);
+  for (const s of ['이 설계의 상판 2가지 가운데 1', '이 설계의 상판 2가지 가운데 2', '업체 세라믹상사', '업체 한샘스톤', '공간 A · 1/2', '공간 A · 2/2', '이 장 왼쪽 끝에서 중심 <b>450</b>']) assert.ok(html.includes(s), s);
 });
 
 test('상판 발주 요청서 — 한 재질인데 끊긴 설계(상판 없는 칸 · 높이가 다른 장)는 한 장에 장마다 길이', () => {
