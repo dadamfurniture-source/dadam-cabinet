@@ -56,6 +56,7 @@ export const EVENT_LABEL = Object.freeze({
   request_chosen: '팩토리를 골랐습니다',
   request_cancelled: '제작 의뢰를 거뒀습니다',
   request_started: '제작 요청 완료 (계약금 완료)',
+  request_reasked: '설치일이 바뀌어 팩토리에 다시 물었습니다',
   as_cancelled: 'A/S 접수를 거뒀습니다',
   report_install_done: '설치 완료 보고를 올렸습니다',
   report_as_done: 'A/S 완료 보고를 올렸습니다',
@@ -172,6 +173,7 @@ export function eventKind(ev) {
     case 'request_accepted':
     case 'request_held':
     case 'request_started':
+    case 'request_reasked':
     case 'request_declined':
     case 'request_expired':
     case 'request_received':

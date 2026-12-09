@@ -51,7 +51,9 @@
   });
 
   /** C찬넬 막대 (2026-12-08) — 철물 행. 막대 길이 · 톱날은 목찬넬 막대와 같다 (cChannelBarsOf). C찬넬 막대 길이 = 2026-12-08 목찬넬과 같게 (2420 — 원장 2440 − 여백) */
-  const C_CHANNEL_BAR = Object.freeze({ CATEGORY: 'C찬넬', NOTE: '알루미늄 프로파일 · 길이는 현장 재단 · 막대 길이 = 목찬넬 막대 (C찬넬 막대 길이 = 2026-12-08 목찬넬과 같게)' });
+  //   → 2026-12-09 대표님 「3000mm 당 …」: C찬넬 막대 = **사 오는 알루미늄 길이 3000** — 목찬넬 막대(원장 2440 − 여백)와 떼어 낸다.
+  //     원장이 아니라 여백이 없다. 톱날은 목찬넬 막대와 같은 값 (부르는 쪽 opts.kerf, 없으면 SITE_BAR_RULES.KERF 4). 조각 800 ~ 2400 은 목찬넬 규칙 그대로
+  const C_CHANNEL_BAR = Object.freeze({ CATEGORY: 'C찬넬', LEN: 3000, NOTE: '알루미늄 프로파일 · 길이는 현장 재단 · 막대 = 사 오는 길이 3000 (2026-12-09 대표님)' });
 
   const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
   const isMdf18 = (r) => String(r.material || '') === 'MDF' && num(r.thickness != null ? r.thickness : r.t) === 18;
@@ -171,23 +173,27 @@
    *   「C찬넬 막대 N개」 철물 행으로 바꾼다. 종류(C찬넬 · C찬넬(중간))마다 한 행. 그 밖의 철물 행은 그대로.
    *   막대 길이 = 목찬넬 막대와 같은 값 (opts.barLen — 부르는 쪽이 siteBarsOf 에 주는 값, 없으면 LEN 2440) — **C찬넬 막대 길이 = 2026-12-08 목찬넬과 같게**.
    *   알루미늄 프로파일이라 판재 재단 배치에 들지 않는다 (철물 행이다).
+   *   → 2026-12-09 대표님: 막대 길이 = C_CHANNEL_BAR.LEN 3000 (사 오는 길이). opts.barLen 은 목찬넬 막대(원장 − 여백) 값이라 C찬넬엔 쓰지 않는다 —
+   *     부르는 쪽이 siteBarsOf 와 같은 opts 를 넘겨도 3000 이다. 톱날(opts.kerf)은 그대로 쓴다.
    * @param {Array} hardware  엔진 철물 행
-   * @param {{barLen?:number, kerf?:number}} [opts]
+   * @param {{barLen?:number, kerf?:number}} [opts]  barLen 은 읽지 않는다 (2026-12-09)
    * @returns {{rows:Array, pieces:Array, bars:Array}}  rows = 조각 행을 막대 행으로 바꾼 철물 행, pieces = 원래 조각 행, bars = 막대 행
    */
   function cChannelBarsOf(hardware, opts) {
     const o = opts || {};
     const kerf = o.kerf != null ? Number(o.kerf) : SITE_BAR_RULES.KERF;
-    const barLen = Number(o.barLen) > 0 ? Math.round(Number(o.barLen)) : SITE_BAR_RULES.LEN;
+    const barLen = C_CHANNEL_BAR.LEN;
     const groups = new Map();
     const pieces = [];
     const out = [];
     (hardware || []).forEach((h) => {
       if (!h || h.category !== C_CHANNEL_BAR.CATEGORY || !h.cChannel || !(num(h.cChannel.len) > 0)) { out.push(h); return; }
       pieces.push(h);
-      const key = String(h.item || '');
+      // 2026-12-09 대표님: 색마다 막대 값이 다르다 — 종류 · 색마다 한 행 (조각 cChannel.color — extractors BOM_C_CHANNEL_COLOR)
+      const color = String(h.cChannel.color || '');
+      const key = `${String(h.item || '')}|${color}`;
       if (!groups.has(key)) {
-        const grp = { first: h, list: [] };
+        const grp = { first: h, color, list: [] };
         groups.set(key, grp);
         out.push(grp);
       }
@@ -203,12 +209,12 @@
         category: C_CHANNEL_BAR.CATEGORY,
         item: `${x.first.item} 막대`,
         manufacturer: x.first.manufacturer || '-',
-        spec: `${barLen}mm`,
+        spec: x.color ? `${barLen}mm · ${x.color}` : `${barLen}mm`,
         qty: pk.bars.length + pk.over.length,
         unit: 'EA',
         note: [`조각 ${x.list.length}개 · 길이 합 ${Math.round(total)}`, C_CHANNEL_BAR.NOTE,
           pk.over.length ? `[확인 필요] ${barLen} 보다 긴 조각 ${pk.over.join(' · ')}` : ''].filter(Boolean).join(' · '),
-        siteBar: { kind: 'c-channel', barLen, kerf, pieces: x.list, layout: pk.bars, over: pk.over },
+        siteBar: { kind: 'c-channel', barLen, kerf, color: x.color || null, pieces: x.list, layout: pk.bars, over: pk.over },
       };
       if (x.first.itemLabel) row.itemLabel = x.first.itemLabel;
       bars.push(row);

@@ -448,7 +448,7 @@
       f.push(fact('의뢰 업체', esc([m.name, m.region || ''].filter(Boolean).join(' · '))));
     if (x.region) f.push(fact('현장 지역', esc(x.region)));
     if (day(x.wanted_done_date))
-      f.push(fact('희망 시기', esc(day(x.wanted_done_date)) + ' 시공 완료'));
+      f.push(fact('설치일', esc(day(x.wanted_done_date)))); // 2026-12-08 설치일 먼저 — 이 날을 보고 미리 받기 · 못 받음
     var d = x.design && typeof x.design === 'object' ? x.design : null;
     if (d) {
       var size = [];

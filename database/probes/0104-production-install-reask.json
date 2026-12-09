@@ -1,0 +1,116 @@
+{
+  "title": "0104 제작 의뢰 설치일 다시 묻기 — 설치일은 받기 · 거두기 전에만 바뀌고 바뀐 때를 지킴이가 찍음, 제작 대기 → 답 기다림은 설치일이 바뀌는 바꾸기에서만, 추천 줄은 설치일이 바뀐 뒤 한 번 기한을 새로 찍고 미리 받은 답을 비움 (scripts/rls-probe.mjs --migration database/migrations/0104_production_install_reask.sql --probe database/probes/0104-production-install-reask.json)",
+  "ids": ["company_m", "company_f", "cust_f", "proj_f", "req_h", "req_x", "req_y", "req_c", "req_n", "req_a", "rec_h", "rec_x", "rec_y", "rec_c", "rec_n", "rec_a"],
+  "users": ["m_owner_user", "f_owner_user"],
+  "roles": { "service_role": { "role": "service_role" } },
+  "setup": [
+    "INSERT INTO public.companies (id, kind, name, plan, status) VALUES ({{company_m}}, 'partner', 'probe M', 'manager', 'active'), ({{company_f}}, 'partner', 'probe F', 'agent', 'active')",
+    "INSERT INTO public.company_members (company_id, user_id, role, status) VALUES ({{company_m}}, {{m_owner_user}}, 'owner', 'active'), ({{company_f}}, {{f_owner_user}}, 'owner', 'active')",
+    "INSERT INTO public.planner_drafts (company_id, id, name, item, model, rev, created_by) VALUES ({{company_m}}, 'd-probe-h', 'probe', 'sink', '{\"id\":\"d-probe-h\"}'::jsonb, 1, {{m_owner_user}}), ({{company_m}}, 'd-probe-x', 'probe', 'sink', '{\"id\":\"d-probe-x\"}'::jsonb, 1, {{m_owner_user}}), ({{company_m}}, 'd-probe-y', 'probe', 'sink', '{\"id\":\"d-probe-y\"}'::jsonb, 1, {{m_owner_user}}), ({{company_m}}, 'd-probe-c', 'probe', 'sink', '{\"id\":\"d-probe-c\"}'::jsonb, 1, {{m_owner_user}}), ({{company_m}}, 'd-probe-n', 'probe', 'sink', '{\"id\":\"d-probe-n\"}'::jsonb, 1, {{m_owner_user}}), ({{company_m}}, 'd-probe-a', 'probe', 'sink', '{\"id\":\"d-probe-a\"}'::jsonb, 1, {{m_owner_user}})",
+    "INSERT INTO public.customers (id, company_id, name) VALUES ({{cust_f}}, {{company_f}}, 'probe M')",
+    "INSERT INTO public.projects (id, company_id, customer_id, title) VALUES ({{proj_f}}, {{company_f}}, {{cust_f}}, 'probe')",
+    "INSERT INTO public.production_requests (id, company_id, draft_id, draft_rev, item, wanted_done_date, created_by) VALUES ({{req_h}}, {{company_m}}, 'd-probe-h', 1, 'sink', '2027-01-20', {{m_owner_user}}), ({{req_x}}, {{company_m}}, 'd-probe-x', 1, 'sink', '2027-01-20', {{m_owner_user}}), ({{req_y}}, {{company_m}}, 'd-probe-y', 1, 'sink', '2027-01-20', {{m_owner_user}}), ({{req_c}}, {{company_m}}, 'd-probe-c', 1, 'sink', '2027-01-20', {{m_owner_user}}), ({{req_n}}, {{company_m}}, 'd-probe-n', 1, 'sink', '2027-01-20', {{m_owner_user}}), ({{req_a}}, {{company_m}}, 'd-probe-a', 1, 'sink', '2027-01-20', {{m_owner_user}})",
+    "INSERT INTO public.production_recommendations (id, request_id, company_id, round, rank) VALUES ({{rec_h}}, {{req_h}}, {{company_f}}, 1, 1), ({{rec_x}}, {{req_x}}, {{company_f}}, 1, 1), ({{rec_y}}, {{req_y}}, {{company_f}}, 1, 1), ({{rec_c}}, {{req_c}}, {{company_f}}, 1, 1), ({{rec_n}}, {{req_n}}, {{company_f}}, 1, 1), ({{rec_a}}, {{req_a}}, {{company_f}}, 1, 1)",
+    "UPDATE public.production_requests SET status = 'recommended', round = 1 WHERE company_id = {{company_m}}",
+    "UPDATE public.production_recommendations SET chosen = true WHERE company_id = {{company_f}}",
+    "UPDATE public.production_requests SET status = 'chosen', factory_company_id = {{company_f}} WHERE company_id = {{company_m}}",
+    "UPDATE public.production_requests SET status = 'held' WHERE id IN ({{req_h}}, {{req_x}}, {{req_y}}, {{req_a}})",
+    "UPDATE public.production_recommendations SET response = 'accepted', responded_by = {{f_owner_user}} WHERE id IN ({{rec_h}}, {{rec_x}}, {{rec_y}}, {{rec_a}})",
+    "UPDATE public.production_requests SET status = 'accepted', factory_project_id = {{proj_f}} WHERE id = {{req_a}}",
+    "UPDATE public.production_requests SET status = 'chosen', wanted_done_date = '2027-01-25' WHERE id IN ({{req_x}}, {{req_y}})",
+    "UPDATE public.production_recommendations SET expires_at = now() + interval '1 hour', response = NULL, responded_by = NULL WHERE id = {{rec_y}}",
+    "UPDATE public.production_requests SET wanted_done_date = '2027-01-26' WHERE id = {{req_c}}"
+  ],
+  "checks": [
+    {
+      "name": "처음 — 설치일 바뀐 때 없음 (설치일을 안 바꾼 의뢰)",
+      "sql": "select status || '/' || (install_changed_at is null)::text from public.production_requests where id = {{req_n}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "chosen/true" }
+    },
+    {
+      "name": "제작 대기에서 설치일을 바꾸며 답 기다림으로 — 다시 묻기",
+      "sql": "update public.production_requests set status = 'chosen', wanted_done_date = '2027-02-01' where id = {{req_h}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "rows:1" }
+    },
+    {
+      "name": "설치일을 안 바꾸고 제작 대기 → 답 기다림은 안 됨",
+      "sql": "update public.production_requests set status = 'chosen' where id = {{req_h}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "err:22023" }
+    },
+    {
+      "name": "제작 대기에서 설치일만 바꾸기는 된다 (상태 그대로)",
+      "sql": "update public.production_requests set wanted_done_date = '2027-02-02' where id = {{req_h}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "rows:1" }
+    },
+    {
+      "name": "다시 물은 의뢰 — 답 기다림 · 새 설치일 · 바뀐 때 찍힘",
+      "sql": "select status || '/' || wanted_done_date::text || '/' || (install_changed_at is not null)::text from public.production_requests where id = {{req_x}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "chosen/2027-01-25/true" }
+    },
+    {
+      "name": "다시 물은 의뢰의 추천 줄 — 미리 받은 답을 비우고 기한을 새로 (되는 바꾸기)",
+      "sql": "update public.production_recommendations set expires_at = now() + interval '1 hour', response = NULL, responded_by = NULL where id = {{rec_x}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "rows:1" }
+    },
+    {
+      "name": "새로 찍은 추천 줄 — 답 없음 · 답한 때 · 사람 비움 · 기한 = 고른 때 + 24시간 (보낸 1시간은 무시)",
+      "sql": "select coalesce(response, '-') || '/' || (responded_at is null)::text || '/' || (responded_by is null)::text || '/' || (expires_at = chosen_at + interval '24 hours')::text from public.production_recommendations where id = {{rec_y}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "-/true/true/true" }
+    },
+    {
+      "name": "아직 제작 대기인 의뢰의 미리 받은 답은 못 비운다",
+      "sql": "update public.production_recommendations set response = NULL, responded_by = NULL where id = {{rec_h}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "err:22023" }
+    },
+    {
+      "name": "답 기다림 중 설치일이 바뀐 의뢰 — 추천 줄 기한을 새로 찍을 수 있다",
+      "sql": "update public.production_recommendations set expires_at = now() + interval '1 hour' where id = {{rec_c}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "rows:1" }
+    },
+    {
+      "name": "설치일이 안 바뀐 의뢰의 추천 줄 기한은 그대로 못 바꾼다 (0050)",
+      "sql": "update public.production_recommendations set expires_at = now() + interval '1 hour' where id = {{rec_n}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "err:22023" }
+    },
+    {
+      "name": "받은(제작 시작) 의뢰의 설치일은 못 바꾼다 — 알림만",
+      "sql": "update public.production_requests set wanted_done_date = '2027-02-01' where id = {{req_a}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "err:22023" }
+    },
+    {
+      "name": "설치일을 비울 수 없다",
+      "sql": "update public.production_requests set wanted_done_date = NULL where id = {{req_n}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "err:22023" }
+    },
+    {
+      "name": "의뢰 내용(메모)은 여전히 못 바꾼다 (0050)",
+      "sql": "update public.production_requests set note = '바꿈' where id = {{req_n}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "err:22023" }
+    },
+    {
+      "name": "미리 받은 줄을 못 받음으로 고치기는 그대로 — 의뢰가 못 받음일 때만 (0088)",
+      "sql": "update public.production_recommendations set response = 'declined', reason = '일정' where id = {{rec_h}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "err:22023" }
+    },
+    {
+      "name": "제작 대기 → 못 받음은 그대로 된다 (0088)",
+      "sql": "update public.production_requests set status = 'declined' where id = {{req_h}}",
+      "roles": ["service_role"],
+      "expect": { "service_role": "rows:1" }
+    }
+  ]
+}

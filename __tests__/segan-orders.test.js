@@ -1197,6 +1197,22 @@ describe('설치일 먼저 (2026-12-08 대표님 「설치일은 수주, 계약�
     expect(await pending).toEqual({ ok: true, order: { id: O1, status: 'confirmed' }, reused: false, dead: false });
   });
 
+  test('제작 의뢰에 적은 설치일이 있으면(서버 details.install_date) 날짜 칸에 미리 채운다', async () => {
+    await load({
+      makeOrder: (url, method, body) =>
+        body && body.install_at
+          ? ok({ id: O1, status: 'confirmed', reused: false }, 201)
+          : { ok: false, status: 409, body: { success: false, code: 'install_date_required', message: 'x', details: { install_date: '2027-01-20' } } },
+    });
+    const pending = window.SeganOrders.createFromDocument('doc-1');
+    await flush();
+    const form = sheet().querySelector('form.mk-confirm');
+    expect(form.elements.date.value).toBe('2027-01-20');
+    form.requestSubmit();
+    await flush();
+    expect((await pending).ok).toBe(true);
+  });
+
   test('설치일 창에서 서버가 거절하면 그 글을 창에 · 「그만두기」면 cancelled (계약을 만들지 않는다)', async () => {
     const calls = await load({
       makeOrder: (url, method, body) =>
