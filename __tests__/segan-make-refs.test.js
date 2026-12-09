@@ -266,6 +266,30 @@ describe('고르기 줄 — ③ 안에서 바로 · 좌우로 넘기기, 시공�
     expect(tiles()[0].querySelector('.mk-pick-like').hidden).toBe(false);
   });
 
+  test('시공사례에서 ♡ 한 AI 연출 사진 = 붉은 하트 — 줄에는 파일 이름(s:)으로 들어가지만 좋아요한 게시물의 사진 주소(DB 0076 · 0105 · 0108)로 잇는다', async () => {
+    // AI 연출 사진의 게시물은 source 'ai_render' 라 줄 목록(loadCases)에는 없다 — 좋아요 목록에는 그 게시물이 사이트 주소와 함께 온다
+    const { M } = await toRefs({
+      session: SESSION,
+      likes: [
+        LIKE(5, { image_url: 'https://dadamfurniture.com/app/portfolio/mix-35.jpg', source: 'ai_render', place_label: '아일랜드 주방' }),
+        LIKE(4, { image_url: 'https://example.com/app/portfolio/mix-32.jpg' }), // 다른 곳의 같은 이름 파일은 잇지 않는다
+      ],
+    });
+    await picked(M);
+    await until(() => tiles().some((t) => !t.querySelector('.mk-pick-like').hidden));
+    const hearts = tiles().filter((t) => !t.querySelector('.mk-pick-like').hidden);
+    expect(hearts.map((t) => t.getAttribute('data-ref'))).toEqual(['s:mix-35']);
+    const label = M.CASE_STATIC.find((r) => r.image_url.endsWith('/mix-35.jpg')).label;
+    expect(hearts[0].getAttribute('aria-label')).toBe(label + ' · 좋아요한 사진');
+    // 고르기는 그대로 — 파일 이름으로 담는다
+    hearts[0].click();
+    expect(pressedIds()).toEqual(['s:mix-35']);
+    expect(hearts[0].querySelector('.mk-pick-like').hidden).toBe(false);
+    // 같은 정규식 — 시공사례 탭이 그 주소를 알아보는 것과 같다 (segan/collection-view.js)
+    const re = /var PORTFOLIO_RE = (\/.+\/i);/;
+    expect(re.exec(read('segan/make.js'))[1]).toBe(re.exec(read('segan/collection-view.js'))[1]);
+  });
+
   test('좋아요를 못 읽어도 시공사례 줄은 그대로 (하트만 없다)', async () => {
     const { M } = await toRefs({ session: SESSION, likesError: true });
     await picked(M);

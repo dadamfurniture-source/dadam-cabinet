@@ -107,15 +107,15 @@ describe('값', () => {
     });
   });
 
-  test('보낼 본문 — 사진마다 묶고 「치수만」 줄은 맨 뒤, 철거 선이 없으면 고른 상태(미확정 = null)', () => {
+  test('보낼 본문 — 사진마다 묶고 「치수만」 줄은 한 묶음, 묶음은 처음 나온 차례. 철거 선이 없으면 고른 상태(미확정 = null)', () => {
     const d = MM.draftOf(null, null);
-    d.lines = [on(F2, 0, 'length', '2400'), bare(0, 'depth', ' 600 '), on(F1, 1, 'length', ''), on(F2, 0, 'ceiling', '2285', [0.1, 0.2], [0.1, 0.9])];
+    d.lines = [on(F2, 0, 'length', '2400'), bare(0, 'depth', ' 600 '), on(F1, 1, 'length', ''), on(F2, 0, 'ceiling', '2285', [0.1, 0.2], [0.1, 0.9]), bare(1, 'depth', '580')];
     d.note = '선이 없으면 보내지 않는다';
     expect(MM.bodyOf(d)).toEqual({
       marks: [
         { file: F2, lines: [{ group: 0, kind: 'length', mm: 2400, a: [0.1, 0.2], b: [0.6, 0.2] }, { group: 0, kind: 'ceiling', mm: 2285, a: [0.1, 0.2], b: [0.1, 0.9] }] },
+        { file: null, lines: [{ group: 0, kind: 'depth', mm: 600 }, { group: 1, kind: 'depth', mm: 580 }] },
         { file: F1, lines: [{ group: 1, kind: 'length', mm: null, a: [0.1, 0.2], b: [0.6, 0.2] }] },
-        { file: null, lines: [{ group: 0, kind: 'depth', mm: 600 }] },
       ],
       demolition_state: null,
     });
@@ -123,6 +123,60 @@ describe('값', () => {
     expect(MM.bodyOf(d).demolition_state).toBe('none');
     d.lines.push(on(F1, 0, 'demo_upper', '1200'));
     expect([MM.bodyOf(d).demolition_state, MM.bodyOf(d).demolition_note]).toEqual(['yes', '선이 없으면 보내지 않는다']);
+  });
+
+  // 서버 wallsOfMarks 와 같은 셈 — 받은 차례(묶음 → 줄)의 마지막 치수 (workers/workflow-api/src/company-project-measure.js)
+  const serverWalls = (marks) => {
+    const by = {};
+    marks.forEach((m) =>
+      m.lines.forEach((l) => {
+        if (!l.mm || !['length', 'ceiling', 'depth'].includes(l.kind)) return;
+        by[l.group] = by[l.group] || {};
+        by[l.group][l.kind] = l.mm;
+      })
+    );
+    return Object.keys(by)
+      .map(Number)
+      .sort((a, b) => a - b)
+      .map((g) => ({ group: g, length: by[g].length || 0, ceiling: by[g].ceiling || 0, depth: by[g].depth || 0 }));
+  };
+  const shown = (d) => MM.summary(d).groups.map((g) => ({ group: g.group, length: g.length, ceiling: g.ceiling, depth: g.depth }));
+
+  test('보이는 값 = 저장되는 값 — 예전 숫자(벽 A 3000)가 있는 프로젝트에서 사진 선으로 3200 을 적으면 3200 (2026-12-09 — 요약은 3,200 인데 3000 이 저장됐다)', () => {
+    const d = MM.draftOf([], { walls: [{ name: '주방', length: 3000, ceiling: 2400, depth: null }], demolition: null });
+    expect(d.lines).toEqual([bare(0, 'length', '3000'), bare(0, 'ceiling', '2400')]);
+    d.lines.push(on(F1, 0, 'length', '3200'));
+    expect(MM.summary(d).groups).toEqual([{ group: 0, name: '벽 A', length: 3200, ceiling: 2400, depth: 0 }]);
+    const body = MM.bodyOf(d);
+    // 「치수만」 묶음이 먼저 나왔으니 먼저 보낸다 — 서버가 받은 차례의 마지막(사진 선 3200)을 쓴다
+    expect(body.marks.map((m) => m.file)).toEqual([null, F1]);
+    expect(serverWalls(body.marks)).toEqual([{ group: 0, length: 3200, ceiling: 2400, depth: 0 }]);
+    expect(serverWalls(body.marks)).toEqual(shown(d));
+    // 저장한 것을 다시 읽어도 (서버는 묶음 차례를 그대로 돌려준다) 같은 값 · 같은 본문
+    const again = MM.draftOf(body.marks, null);
+    expect(shown(again)).toEqual(shown(d));
+    expect(MM.bodyOf(again).marks).toEqual(body.marks);
+  });
+
+  test('보이는 값 = 저장되는 값 — 사진 선 뒤에 적은 「치수만」 줄 · 사진을 오가며 그은 선 · 지운 사진의 선도 보내는 차례로 셈한다', () => {
+    const d = MM.draftOf(null, null);
+    // 사진 선 뒤에 「치수만」 줄 — 뒤에 나온 묶음이 이긴다
+    d.lines = [on(F1, 0, 'length', '3200'), bare(0, 'length', '3100')];
+    expect(shown(d)).toEqual([{ group: 0, length: 3100, ceiling: 0, depth: 0 }]);
+    expect(serverWalls(MM.bodyOf(d).marks)).toEqual(shown(d));
+    // 사진 1 → 사진 2 → 다시 사진 1 — 사진 1 묶음이 먼저 간다 (요약도 그 차례 — 적은 차례의 3,200 이 아니다)
+    d.lines = [on(F1, 0, 'length', '3000'), on(F2, 0, 'length', '3100'), on(F1, 0, 'length', '3200'), on(F2, 1, 'length', '1800'), on(F1, 1, 'length', '1900')];
+    expect(shown(d)).toEqual([
+      { group: 0, length: 3100, ceiling: 0, depth: 0 },
+      { group: 1, length: 1800, ceiling: 0, depth: 0 },
+    ]);
+    expect(serverWalls(MM.bodyOf(d).marks)).toEqual(shown(d));
+    // 지운 사진의 선은 「치수만」 묶음으로 — 묶음이 바뀌어도 보이는 값과 보내는 값은 같다
+    d.lines.push(bare(0, 'length', '2900'));
+    MM.sync(d, [PHOTOS()[1]]);
+    expect(MM.bodyOf(d).marks.map((m) => m.file)).toEqual([null, F2]);
+    expect(serverWalls(MM.bodyOf(d).marks)).toEqual(shown(d));
+    expect(shown(d)[0].length).toBe(3100);
   });
 
   test('지운 사진의 선은 「치수만」 줄로 — 치수는 남는다. 고른 사진이 없으면 첫 사진', () => {
