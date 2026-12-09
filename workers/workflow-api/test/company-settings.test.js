@@ -453,12 +453,12 @@ test('거래처용 확인서 — 본사 견적이 아닌 스냅샷(partner: null
 
 // ── 본사 설정을 읽는 곳 ──────────────────────────────────────────
 
-test('생산 계획 — 본사 쪽(본사 구성원 · 관리자 · 구성원 아닌 사람)은 본사 설정으로 돌고, 응답에 설정을 싣지 않는다', async () => {
+test('생산 계획 — 본사 쪽(본사 구성원 · 구성원 아닌 관리자)은 본사 설정으로 돌고, 응답에 설정을 싣지 않는다', async () => {
   const route = db({
     settings: { [HQ]: { quote: { marginRate: 0.3 } }, [PARTNER]: { quote: { marginRate: 0.9 } } },
     extra: (u) => (u.includes('/designs?select=id') ? json([]) : null),
   });
-  for (const who of [HQ_OWNER, HQ_STAFF, ADMIN, STRANGER]) {
+  for (const who of [HQ_OWNER, HQ_STAFF, HQ_STAFF_ADMIN, ADMIN]) {
     const r = await callWorker('/production/plan?today=2026-10-20', who, route);
     assert.equal(r.status, 200, `${who} ${r.text}`);
     assert.ok(!('settings' in r.body.data), '계획 응답에 원가 설정 없음');
@@ -466,9 +466,9 @@ test('생산 계획 — 본사 쪽(본사 구성원 · 관리자 · 구성원 �
   }
 });
 
-test('생산 계획 · 제안 — 협력업체 구성원은 403 not_hq, 제안도 Slack 도 만들지 않는다', async () => {
+test('생산 계획 · 제안 — 협력업체 구성원 · 업체가 없는 계정(고객 등) · 나간 구성원은 403 not_hq, 제안도 Slack 도 만들지 않는다', async () => {
   const route = db({ extra: (u) => (u.includes('/rest/v1/') ? json([]) : null) });
-  for (const who of [P_OWNER, P_MANAGER, P_STAFF, P_STAFF_ADMIN]) {
+  for (const who of [P_OWNER, P_MANAGER, P_STAFF, P_STAFF_ADMIN, STRANGER, P_REMOVED]) {
     for (const [method, path] of [['GET', '/production/plan'], ['POST', '/production/proposals']]) {
       const r = await callWorker(path, who, route, { method });
       assert.equal(r.status, 403, `${who} ${method} ${path} ${r.text}`);
@@ -578,14 +578,26 @@ function calibrationDb() {
 }
 
 test('보정 보기 — 본사 표준시간과 견준다 (재료는 본사 작업 기록만)', async () => {
-  const r = await callWorker('/production/calibration', P_OWNER, calibrationDb());
-  assert.equal(r.status, 200, r.text);
-  const cutter = r.body.data.result.find((x) => x.role === 'cutter');
-  assert.equal(cutter.current, 200);
-  assert.equal(cutter.suggested, 300);
-  const logs = new URL(r.calls.find((c) => c.url.includes('/production_worklogs?')).url).searchParams;
-  assert.equal(logs.get('company_id'), `eq.${HQ}`);
-  assert.equal(logs.get('user_id'), `eq.${P_OWNER}`);
+  for (const who of [HQ_OWNER, HQ_MANAGER, ADMIN, HQ_STAFF_ADMIN]) {
+    const r = await callWorker('/production/calibration', who, calibrationDb());
+    assert.equal(r.status, 200, `${who} ${r.text}`);
+    const cutter = r.body.data.result.find((x) => x.role === 'cutter');
+    assert.equal(cutter.current, 200);
+    assert.equal(cutter.suggested, 300);
+    const logs = new URL(r.calls.find((c) => c.url.includes('/production_worklogs?')).url).searchParams;
+    assert.equal(logs.get('company_id'), `eq.${HQ}`);
+    assert.equal(logs.get('user_id'), `eq.${who}`);
+  }
+});
+
+test('보정 보기 — 본사 대표 · 실장 · 관리자만 (본사 표준시간이 실린다). 그 밖은 403 이고 설정 · 기록을 읽지 않는다', async () => {
+  for (const [who, code] of [[P_OWNER, 'not_member'], [P_STAFF, 'not_member'], [HQ_STAFF, 'not_money'], [STRANGER, 'not_member'], [P_REMOVED, 'not_member']]) {
+    const r = await callWorker('/production/calibration', who, calibrationDb());
+    assert.equal(r.status, 403, `${who} ${r.text}`);
+    assert.equal(r.body.code, code, who);
+    assert.equal(settingsReads(r.calls).length, 0, '본사 표준시간을 읽지 않는다');
+    assert.ok(!r.calls.some((c) => c.url.includes('/production_worklogs?')), '작업 기록을 읽지 않는다');
+  }
 });
 
 test('보정 적용 — 본사 설정에 표준시간만 덮어쓴다 (본사 대표 · 실장 · 관리자만)', async () => {
