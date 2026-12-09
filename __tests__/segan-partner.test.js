@@ -11,6 +11,7 @@
  *   결제    billing.html(결제 관리)과 같은 토스 requestBillingAuth → billing-success.html?plan=…,
  *           떠나기 전 sessionStorage partnerSignup = { plan, company?, returnTo: '/segan/me.html#partner' }
  *   주소    me.html#partner 로 오면 업체 칸으로 내려간다, ?failed=1 이면 안내
+ *   대표 넘기기  구성원 줄 「대표 넘기기」 → 가운데 창 확인 → POST /partner/members/:id/owner (2026-12-09)
  *   첫 달 무료  account-api GET /partner/cert · POST /partner/cert(사진) · /partner/cert/confirm — 업체가 없는 사람의 화면
  *           맨 위 사업자등록증 칸. 확인되면 결제 칸이 「오늘 0원 · 첫 결제일 · 금액」으로 바뀌고 partnerSignup 에 trial: true
  */
@@ -703,7 +704,12 @@ describe('e. 업체 있음', () => {
     expect(facts(box)['내 역할']).toBe('대표');
     // Manager · Expert 는 인력 도구(직원 · 초대)가 없다 — 인력 관리는 Agent (2026-11-09)
     expect(root().querySelector('.me-pt-staff')).toBeNull();
-    expect(root().querySelector('[data-member]')).toBeNull();
+    // 구성원이 남아 있으면 대표를 넘길 줄만 보인다 (2026-12-09 대표 넘기기 — 내보내기 · 초대는 없다)
+    const left = [...root().querySelectorAll('[data-member]')];
+    expect(left.every((li) => li.closest('[data-handoff]'))).toBe(true);
+    expect(left.flatMap((li) => [...li.querySelectorAll('button')].map((b) => b.textContent))).toEqual([
+      '대표 넘기기',
+    ]);
     await load({ partner: owner({ plan: 'expert' }) });
     expect(root().querySelector('.me-pt-staff')).toBeNull();
     // 구성원의 직책 manager 는 「실장」 (Agent 업체의 직원 칸)
@@ -1126,6 +1132,115 @@ describe('e. 업체 있음', () => {
     expect(root().querySelector('img')).toBeNull();
     expect(root().querySelector('[onerror]')).toBeNull();
     expect(root().textContent).toContain(bad);
+  });
+});
+
+describe('대표 넘기기 — 구성원 줄 → 가운데 창 확인 → POST /partner/members/:id/owner (2026-12-09)', () => {
+  const owner = (extra = {}, data = {}) =>
+    ok(meData({ company: company(extra), members: MEMBERS, invites: INVITES, ...data }));
+  const dialog = () => document.querySelector('.sg-sheet-wrap--dialog');
+  const inDialog = (label) => [...dialog().querySelectorAll('button')].find((b) => b.textContent === label);
+  const until = async (fn) => {
+    for (let i = 0; i < 200; i++) {
+      if (fn()) return;
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    throw new Error('기다린 상태가 오지 않았다');
+  };
+  const rowButtons = () =>
+    [...root().querySelectorAll('[data-member]')].map((li) => [
+      li.querySelector('.me-c-main b').textContent,
+      [...li.querySelectorAll('button')].map((b) => b.textContent),
+    ]);
+
+  test('Agent 대표 — 활동 중인 다른 구성원 줄에만 「대표 넘기기」', async () => {
+    await load({ partner: owner() });
+    expect(rowButtons()).toEqual([
+      ['김대표', []],
+      ['이실장', ['대표 넘기기', '내보내기']],
+      ['박직원', []],
+    ]);
+    expect(root().querySelector('[data-handoff]')).toBeNull();
+  });
+
+  test('한 번 더 확인 — 가운데 창에 넘긴 뒤 달라지는 것, 「그만두기」면 보내지 않는다', async () => {
+    const calls = await load({ partner: owner() });
+    await press('대표 넘기기');
+    await until(() => dialog());
+    expect(dialog().querySelector('.sg-sheet-title, h2, [id]').textContent).toContain('대표 넘기기');
+    expect([...dialog().querySelectorAll('.mk-note')].map((p) => p.textContent)).toEqual([
+      '이실장 님에게 팩토리 대표를 넘길까요? 넘기면 나는 실장이 되고, 구성원 · 등급 · 결제 관리는 새 대표가 합니다.',
+      '구독은 지금 등록된 내 카드로 계속 결제되고, 그 구독이 끝나기 전에는 내가 탈퇴할 수 없습니다. 팩토리 크레딧 자동충전은 꺼집니다.',
+    ]);
+    expect(document.activeElement).toBe(inDialog('그만두기')); // 처음 초점은 그만두기
+    inDialog('그만두기').click();
+    await until(() => !dialog());
+    expect(posts(calls)).toEqual([]);
+  });
+
+  test('넘기기 — POST /partner/members/:id/owner (본문 없음), 다시 읽고 「대표를 넘겼습니다.」', async () => {
+    const calls = await load({
+      partner: [owner(), ok(meData({ company: company({ role: 'manager' }) }))],
+    });
+    await press('대표 넘기기');
+    await until(() => dialog());
+    inDialog('넘기기').click();
+    await until(() => !dialog() && root().querySelector('.me-pt-msg'));
+    expect(posts(calls).map((p) => [p.url, p.auth, p.body])).toEqual([
+      [`${ACC}/partner/members/${U2}/owner`, 'Bearer tok-1', undefined],
+    ]);
+    expect(meGets(calls)).toHaveLength(2);
+    expect(root().querySelector('.me-pt-msg').textContent).toBe('대표를 넘겼습니다.');
+    expect(facts(root().querySelector('[data-view="company"]'))['내 역할']).toBe('실장');
+    expect(root().querySelectorAll('[data-member]')).toHaveLength(0);
+  });
+
+  test('넘기지 못하면(409) 서버 안내', async () => {
+    await load({
+      partner: owner(),
+      posts: {
+        [`/partner/members/${U2}/owner`]: fail(409, 'transfer_changed', '그사이 구성원이 바뀌었습니다. 다시 확인해 주세요.'),
+      },
+    });
+    await press('대표 넘기기');
+    await until(() => dialog());
+    inDialog('넘기기').click();
+    await until(() => !dialog() && root().querySelector('.me-pt-err'));
+    expect(root().querySelector('.me-pt-err').textContent).toBe('그사이 구성원이 바뀌었습니다. 다시 확인해 주세요.');
+  });
+
+  test('직원 화면이 없는 등급 — 구성원이 남아 있을 때만 팩토리 칸 아래 「구성원」 묶음(넘기기만), 없으면 두지 않는다', async () => {
+    await load({ partner: owner({ plan: 'expert' }) });
+    const group = root().querySelector('[data-handoff]');
+    expect(group.querySelector('.me-pt-sub').textContent).toBe('구성원');
+    expect(group.closest('.me-pt-staff')).toBeNull();
+    expect(rowButtons()).toEqual([['이실장', ['대표 넘기기']]]);
+
+    await load({ partner: owner({ plan: 'expert' }, { members: MEMBERS.filter((m) => m.user_id !== U2) }) });
+    expect(root().querySelector('[data-handoff]')).toBeNull();
+    expect(root().querySelectorAll('[data-member]')).toHaveLength(0);
+  });
+
+  test.each(['suspended', 'closed'])('%s 팩토리에는 두지 않는다 (탈퇴하면 팩토리가 함께 닫힌다)', async (status) => {
+    await load({ partner: owner({ status }) });
+    expect(buttons()).not.toContain('대표 넘기기');
+    await load({ partner: owner({ status, plan: 'expert' }) });
+    expect(root().querySelector('[data-handoff]')).toBeNull();
+  });
+
+  test('가운데 창을 못 쓰면(셸 없음) 줄 안에서 한 번 더 묻는다', async () => {
+    const calls = await load({ partner: owner() });
+    const sheet = window.SeganShell.sheet;
+    window.SeganShell.sheet = null;
+    try {
+      await press('대표 넘기기');
+      expect(root().querySelector('.me-pt-ask').textContent).toContain('이실장 님에게 팩토리 대표를 넘길까요?');
+      expect(posts(calls)).toEqual([]);
+      await press('넘기기');
+      expect(posts(calls).map((p) => p.url)).toEqual([`${ACC}/partner/members/${U2}/owner`]);
+    } finally {
+      window.SeganShell.sheet = sheet;
+    }
   });
 });
 

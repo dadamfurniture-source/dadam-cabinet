@@ -16,7 +16,10 @@
  *   4) database/withdrawal-retention.sql — 남길 FK 는 SET NULL, 문의는 CASCADE, 구독 결제 키는 트리거로 지운다
  *   5) 연출컷 삭제(워커 DELETE /api/generate/:id)는 게시물 행 · 복사본을 먼저 지운다 — FK 가 SET NULL 이 돼도 그 길은 그대로
  *   6) mypage.html 탈퇴 안내 — 지우는 것 · 남는 것
- *   7) 회사의 마지막 대표는 탈퇴하지 않는다(409, 확인 못 하면 503) — 아무것도 건드리기 전에 본다
+ *   7) 하나뿐인 대표의 탈퇴 (2026-12-09 대표님) — 다른 구성원이 있으면 409 sole_owner(대표 넘기기로), 혼자 · 정지 · 해지면
+ *      확인(close_company)을 받아 팩토리를 해지(closed)로 닫고 탈퇴. 확인 못 하면 503 — 아무것도 건드리기 전에 본다.
+ *      관리자 강제 탈퇴도 같은 판정 (확인 없이 닫는다). 남은 유료 충전 크레딧은 고르기 전에는 409 paid_credits —
+ *      「환불 신청하고 탈퇴」(refund — 모두 신청된 뒤에만) · 「환불 없이 탈퇴」(forfeit). GET /delete/check 는 읽기만
  *   8) 본사 고객 줄은 프로젝트가 없을 때만 지운다. 다른 회사 고객 장부 줄은 건드리지 않는다
  *   9) database/migrations/0008 — 본사가 아닌 회사의 설계는 계약 기록이 없어도 남긴다
  *  10) 학습 표본(dataset_samples, 2026-12-09) — 이 회원의 연출컷과 지운 시공사례로 만든 줄을 계정을 지우기 전에 지운다.
@@ -49,7 +52,7 @@ const P = loadEsm('workers/account-api/src/storage-purge.js', [
   'purgeUserFiles',
   'purgeSummary',
 ]);
-const Wd = loadEsm('workers/account-api/src/withdrawal.js', ['prepareWithdrawal', 'soleOwnerCompanies', 'withdrawalDetail', 'withdrawalSummary'], {
+const Wd = loadEsm('workers/account-api/src/withdrawal.js', ['closeChanges', 'closeCompanies', 'paidCredits', 'prepareWithdrawal', 'soleOwnerCompanies', 'withdrawalDetail', 'withdrawalGate', 'withdrawalSummary'], {
   UUID_RE: P.UUID_RE,
   makePurgeContext: P.makePurgeContext,
   purgeDesignFiles: P.purgeDesignFiles,
@@ -72,9 +75,12 @@ const W = loadEsm('workers/account-api/src/worker.js', ['__default'], {
   matchCertRoute: () => null,
   runCertRoute: null,
   isPlatformReviewer: async () => false,
+  closeChanges: Wd.closeChanges,
+  closeCompanies: Wd.closeCompanies,
+  paidCredits: Wd.paidCredits,
   prepareWithdrawal: Wd.prepareWithdrawal,
-  soleOwnerCompanies: Wd.soleOwnerCompanies,
   withdrawalDetail: Wd.withdrawalDetail,
+  withdrawalGate: Wd.withdrawalGate,
   withdrawalSummary: Wd.withdrawalSummary,
 }).__default;
 
@@ -104,6 +110,8 @@ function jsonRes(body, status = 200) {
  * Supabase 흉내 — Storage 버킷(경로 목록) · list · delete · collection_posts · auth · admin_logs · is_admin.
  *   failDelete / failList: Storage 가 500 인 버킷   failPosts: { read?: true, del?: true } collection_posts 가 500
  *   owners: { collection 새 경로: 주인 회원 id } (DB 0052 owner_id)   failOwned: collection_owned_objects 가 404
+ *   탈퇴 판정: members(company_members) · companies · subs(subscriptions) · topups(credit_topups) ·
+ *             quotes { 충전 id: topup_refund_quote 한 줄 }   failClose: 팩토리 닫기(companies PATCH)가 500
  *   gens: 연출컷 행 [{ id, user_id }]   samples: 학습 표본 [{ sample_id, src_table, src_id }]
  *   failSamples: { read?: true, del?: true } 연출컷 id 읽기 · 표본 지우기가 500
  */
@@ -125,6 +133,11 @@ function fakeSupabase(
     platform = null,
     customers = CUSTOMERS(),
     projects = [],
+    companies = [],
+    subs = [],
+    topups = [],
+    quotes = {},
+    failClose = false,
     gens = [],
     samples = [],
     failSamples = {},
@@ -135,6 +148,8 @@ function fakeSupabase(
   const rows = posts.map((p) => ({ ...p }));
   const designRows = designs.map((d) => ({ ...d }));
   const customerRows = customers.map((c) => ({ ...c }));
+  const memberRows = members.map((r) => ({ ...r }));
+  const companyRows = companies.map((c) => ({ ...c }));
   const sampleRows = samples.map((s) => ({ ...s }));
   const calls = [];
   const fetchImpl = async (url, init = {}) => {
@@ -226,13 +241,66 @@ function fakeSupabase(
     if (m && method === 'GET') {
       calls.push({ kind: 'owners_mine', auth });
       if (failMembers) return jsonRes({ message: 'boom' }, 500);
-      return jsonRes(members.filter((r) => r.user_id === m[1] && r.role === 'owner' && r.status === 'active').map((r) => ({ company_id: r.company_id })));
+      return jsonRes(memberRows.filter((r) => r.user_id === m[1] && r.role === 'owner' && r.status === 'active').map((r) => ({ company_id: r.company_id })));
     }
     m = u.match(/\/rest\/v1\/company_members\?company_id=eq\.([0-9a-f-]+)&role=eq\.owner&status=eq\.active&user_id=neq\.([0-9a-f-]+)&select=user_id&limit=1$/);
     if (m && method === 'GET') {
       calls.push({ kind: 'owners_other', auth });
-      const hit = members.filter((r) => r.company_id === m[1] && r.role === 'owner' && r.status === 'active' && r.user_id !== m[2]);
+      const hit = memberRows.filter((r) => r.company_id === m[1] && r.role === 'owner' && r.status === 'active' && r.user_id !== m[2]);
       return jsonRes(hit.slice(0, 1).map((r) => ({ user_id: r.user_id })));
+    }
+    // 탈퇴 판정 — 회사 한 줄 · 다른 active 구성원(읽기 · 내보내기) · 구독 · 팩토리 닫기 · 이력
+    m = u.match(/\/rest\/v1\/companies\?id=eq\.([0-9a-f-]+)&select=id,kind,name,plan,status$/);
+    if (m && method === 'GET') {
+      calls.push({ kind: 'company_read', auth });
+      return jsonRes(companyRows.filter((c) => c.id === m[1]).map(({ id, kind, name, plan, status }) => ({ id, kind, name, plan, status })));
+    }
+    m = u.match(/\/rest\/v1\/company_members\?company_id=eq\.([0-9a-f-]+)&status=eq\.active&user_id=neq\.([0-9a-f-]+)&select=id$/);
+    if (m && (method === 'GET' || method === 'PATCH')) {
+      const hit = memberRows.filter((r) => r.company_id === m[1] && r.status === 'active' && r.user_id !== m[2]);
+      calls.push({ kind: method === 'GET' ? 'members_other' : 'members_remove', body: init.body ? JSON.parse(init.body) : undefined, auth });
+      if (method === 'PATCH') for (const r of hit) Object.assign(r, JSON.parse(init.body));
+      return jsonRes(hit.map((r) => ({ id: r.id || null })));
+    }
+    m = u.match(/\/rest\/v1\/subscriptions\?company_id=eq\.([0-9a-f-]+)&status=in\.\(active,past_due,trialing\)&select=id,user_id$/);
+    if (m && method === 'GET') {
+      calls.push({ kind: 'subs_company', auth });
+      const live = ['active', 'past_due', 'trialing'];
+      return jsonRes(subs.filter((x) => x.company_id === m[1] && live.includes(x.status)).map((x) => ({ id: x.id, user_id: x.user_id })));
+    }
+    m = u.match(/\/rest\/v1\/subscriptions\?user_id=eq\.([0-9a-f-]+)&company_id=not\.is\.null&ended_at=is\.null&select=id,company_id$/);
+    if (m && method === 'GET') {
+      calls.push({ kind: 'subs_held', auth });
+      return jsonRes(subs.filter((x) => x.user_id === m[1] && x.company_id && !x.ended_at).map((x) => ({ id: x.id, company_id: x.company_id })));
+    }
+    m = u.match(/\/rest\/v1\/companies\?id=eq\.([0-9a-f-]+)&kind=eq\.partner&status=neq\.closed&select=id$/);
+    if (m && method === 'PATCH') {
+      calls.push({ kind: 'company_close', body: JSON.parse(init.body), auth });
+      if (failClose) return jsonRes({ message: 'boom' }, 500);
+      const hit = companyRows.filter((c) => c.id === m[1] && c.kind === 'partner' && c.status !== 'closed');
+      for (const c of hit) Object.assign(c, JSON.parse(init.body));
+      return jsonRes(hit.map((c) => ({ id: c.id })));
+    }
+    if (u.endsWith('/rest/v1/company_events') && method === 'POST') {
+      calls.push({ kind: 'company_event', body: JSON.parse(init.body), auth });
+      return jsonRes([], 201);
+    }
+    // 남은 유료 충전 크레딧 — 개인 충전분 · 닫히는 팩토리 충전분, 환불 금액은 DB 함수
+    m =
+      u.match(/\/rest\/v1\/credit_topups\?company_id=is\.null&user_id=eq\.([0-9a-f-]+)&status=eq\.paid&remaining=gt\.0&select=id,company_id,remaining,expires_at,refund_requested_at&order=paid_at\.asc$/) ||
+      u.match(/\/rest\/v1\/credit_topups\?company_id=eq\.([0-9a-f-]+)(&)status=eq\.paid&remaining=gt\.0&select=id,company_id,remaining,expires_at,refund_requested_at&order=paid_at\.asc$/);
+    if (m) {
+      calls.push({ kind: 'topups_read', method, auth });
+      const personal = m[2] !== '&';
+      const hit = topups.filter(
+        (t) => t.status === 'paid' && t.remaining > 0 && (personal ? !t.company_id && t.user_id === m[1] : t.company_id === m[1])
+      );
+      return jsonRes(hit.map(({ id, company_id, remaining, expires_at, refund_requested_at }) => ({ id, company_id, remaining, expires_at, refund_requested_at })));
+    }
+    if (u.endsWith('/rest/v1/rpc/topup_refund_quote') && method === 'POST') {
+      const { p_topup } = JSON.parse(init.body);
+      calls.push({ kind: 'quote', id: p_topup, auth });
+      return jsonRes(quotes[p_topup] ? [quotes[p_topup]] : []);
     }
     // 본사 고객 줄
     if (u.endsWith('/rest/v1/companies?kind=eq.hq&select=id') && method === 'GET') {
@@ -280,7 +348,7 @@ function fakeSupabase(
     }
     throw new Error(`unexpected ${method} ${u}`);
   };
-  return { store, rows, designRows, customerRows, sampleRows, calls, fetchImpl };
+  return { store, rows, designRows, customerRows, memberRows, companyRows, sampleRows, calls, fetchImpl };
 }
 
 // 설계: D_KEEP 은 계약 기록(확인서 · 수주)이 있다 — 남긴다. D_DROP 은 없다 — 지운다. D_OTHER 는 다른 회원 것
@@ -1079,60 +1147,371 @@ describe('prepareWithdrawal — 본사 고객 줄', () => {
   });
 });
 
-describe('회사의 마지막 대표는 탈퇴하지 않는다', () => {
+// ─── 탈퇴 판정 (2026-12-09 대표님 「구성원이 있으면 대표 넘기기, 혼자면(또는 해지 · 정지면) 팩토리를 닫고 탈퇴」
+//     · 「탈퇴 창에 남은 크레딧을 보이고, 환불 규칙대로 환불 신청 뒤 탈퇴」) ───
+describe('하나뿐인 대표의 탈퇴 — 구성원이 있으면 대표 넘기기, 혼자 · 정지 · 해지면 팩토리를 닫고 탈퇴', () => {
   const TOUCH = ['list', 'delete', 'posts_read', 'posts_delete', 'designs_split', 'designs_delete', 'customers_delete', 'admin_log', 'auth_delete'];
+  const CHANGE = [...TOUCH, 'members_remove', 'company_close', 'company_event'];
+  const mine = { company_id: CO_X, user_id: UID, role: 'owner', status: 'active' };
+  const staff = { id: 'm-staff', company_id: CO_X, user_id: OTHER, role: 'staff', status: 'active' };
+  const co = (extra = {}) => ({ id: CO_X, kind: 'partner', name: '다담 협력 주방', plan: 'agent', status: 'active', ...extra });
+  const kinds = (sb) => sb.calls.map((c) => c.kind);
 
-  test('/delete — 마지막 대표면 409, 아무것도 건드리지 않는다', async () => {
-    const sb = fakeSupabase(FILES(), POSTS(), { members: [{ company_id: CO_X, user_id: UID, role: 'owner', status: 'active' }] });
+  test('/delete — 다른 active 구성원이 있으면 409 sole_owner(등급 같이), 아무것도 건드리지 않는다', async () => {
+    const sb = fakeSupabase(FILES(), POSTS(), { members: [mine, staff], companies: [co()] });
     global.fetch = sb.fetchImpl;
-    const res = await W.fetch(post('/delete', 'user-token'), ENV);
+    const res = await W.fetch(post('/delete', 'user-token', { close_company: true }), ENV);
     expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({ success: false, code: 'sole_owner' });
-    expect(sb.calls.filter((c) => TOUCH.includes(c.kind))).toHaveLength(0);
+    expect(await res.json()).toEqual({
+      success: false,
+      code: 'sole_owner',
+      error: '팩토리에 다른 구성원이 있습니다. 「내 팩토리」에서 대표를 넘긴 뒤 탈퇴할 수 있습니다.',
+      plan: 'agent',
+    });
+    expect(sb.calls.filter((c) => CHANGE.includes(c.kind))).toHaveLength(0);
   });
 
-  test('/delete — 다른 active 대표가 있으면 탈퇴한다 (removed 대표 · staff 는 세지 않는다)', async () => {
-    const members = [
-      { company_id: CO_X, user_id: UID, role: 'owner', status: 'active' },
-      { company_id: CO_X, user_id: OTHER, role: 'staff', status: 'active' },
-      { company_id: CO_X, user_id: ADMIN, role: 'owner', status: 'removed' },
-    ];
-    const blocked = fakeSupabase(FILES(), POSTS(), { members });
-    global.fetch = blocked.fetchImpl;
-    expect((await W.fetch(post('/delete', 'user-token'), ENV)).status).toBe(409);
-
+  test('/delete — 다른 active 대표가 있으면(대표를 넘겼으면) 그대로 탈퇴한다 — 팩토리는 닫지 않는다', async () => {
     const sb = fakeSupabase(FILES(), POSTS(), {
-      members: [...members, { company_id: CO_X, user_id: OTHER, role: 'owner', status: 'active' }],
+      members: [mine, staff, { company_id: CO_X, user_id: ADMIN, role: 'owner', status: 'removed' }, { company_id: CO_X, user_id: OTHER, role: 'owner', status: 'active' }],
+      companies: [co()],
     });
     global.fetch = sb.fetchImpl;
     expect((await W.fetch(post('/delete', 'user-token'), ENV)).status).toBe(200);
-    expect(sb.calls.some((c) => c.kind === 'auth_delete')).toBe(true);
+    expect(kinds(sb)).toContain('auth_delete');
+    expect(kinds(sb)).not.toContain('company_close');
+    expect(sb.companyRows[0].status).toBe('active');
   });
 
-  test('/delete — 대표인지 확인하지 못하면 503, 아무것도 건드리지 않는다', async () => {
-    const sb = fakeSupabase(FILES(), POSTS(), { failMembers: true });
-    global.fetch = sb.fetchImpl;
+  test('/delete — 혼자뿐인 팩토리: 확인(close_company) 없이는 409 company_close, 확인하면 팩토리를 해지(closed)로 닫고 탈퇴', async () => {
+    const opts = () => ({ members: [mine], companies: [co({ plan: 'manager' })] });
+    const ask = fakeSupabase(FILES(), POSTS(), opts());
+    global.fetch = ask.fetchImpl;
     const res = await W.fetch(post('/delete', 'user-token'), ENV);
-    expect(res.status).toBe(503);
-    expect(sb.calls.filter((c) => TOUCH.includes(c.kind))).toHaveLength(0);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      success: false,
+      code: 'company_close',
+      error: '탈퇴하면 팩토리도 함께 닫힙니다. 앱 설정의 회원탈퇴에서 확인한 뒤 진행해 주세요.',
+      close: [{ name: '다담 협력 주방', status: 'active', members: 0, subscription: false }],
+    });
+    expect(ask.calls.filter((c) => CHANGE.includes(c.kind))).toHaveLength(0);
+    // close_company 는 true 그 자체여야 한다
+    expect((await W.fetch(post('/delete', 'user-token', { close_company: 'true' }), ENV)).status).toBe(409);
+
+    const sb = fakeSupabase(FILES(), POSTS(), opts());
+    global.fetch = sb.fetchImpl;
+    expect((await W.fetch(post('/delete', 'user-token', { close_company: true }), ENV)).status).toBe(200);
+    expect(sb.companyRows[0].status).toBe('closed');
+    // 닫기 → 정리 → 기록 → 계정 삭제 차례
+    const order = kinds(sb).filter((k) => ['company_close', 'company_event', 'posts_read', 'admin_log', 'auth_delete'].includes(k));
+    const at = (kind) => order.findIndex((k) => k === kind);
+    expect(at('company_close')).toBeGreaterThanOrEqual(0);
+    expect(at('company_close')).toBeLessThan(at('posts_read'));
+    expect(at('admin_log')).toBeLessThan(at('auth_delete'));
+    expect(kinds(sb)).not.toContain('members_remove');
+    const event = sb.calls.find((c) => c.kind === 'company_event').body;
+    expect(event).toEqual({
+      company_id: CO_X,
+      actor_user_id: UID,
+      actor_kind: 'member',
+      type: 'company_closed',
+      subject_type: 'company',
+      subject_id: CO_X,
+      from_status: 'active',
+      to_status: 'closed',
+      payload: { by: 'withdrawal', members_removed: 0 },
+    });
+    const log = sb.calls.find((c) => c.kind === 'admin_log').body;
+    expect(log.new_value.companies).toEqual({ closed: 1, members_removed: 0 });
   });
 
-  test('/admin/delete — 대상이 마지막 대표면 409, 아무것도 건드리지 않는다', async () => {
+  test.each(['suspended', 'closed'])('/delete — %s 팩토리는 구성원이 있어도 막지 않는다: 남은 구성원을 내보내고 닫는다', async (status) => {
+    const sb = fakeSupabase(FILES(), POSTS(), { members: [mine, staff], companies: [co({ status })] });
+    global.fetch = sb.fetchImpl;
+    const ask = await W.fetch(post('/delete', 'user-token'), ENV);
+    expect(ask.status).toBe(409);
+    expect((await ask.json()).close).toEqual([{ name: '다담 협력 주방', status, members: 1, subscription: false }]);
+    expect((await W.fetch(post('/delete', 'user-token', { close_company: true }), ENV)).status).toBe(200);
+    expect(sb.memberRows.find((m) => m.user_id === OTHER).status).toBe('removed');
+    expect(sb.memberRows.find((m) => m.user_id === UID).status).toBe('active'); // 본인 줄은 계정을 지울 때 DB 가 지운다
+    expect(sb.companyRows[0].status).toBe('closed');
+    expect(kinds(sb).includes('company_close')).toBe(status !== 'closed'); // 이미 해지면 다시 쓰지 않는다
+    expect(sb.calls.find((c) => c.kind === 'company_event').body.payload).toEqual({ by: 'withdrawal', members_removed: 1 });
+  });
+
+  test('/delete — 이미 해지됐고 혼자인 팩토리는 바뀌는 것이 없어 확인 없이 탈퇴한다', async () => {
+    const sb = fakeSupabase(FILES(), POSTS(), { members: [mine], companies: [co({ status: 'closed' })] });
+    global.fetch = sb.fetchImpl;
+    expect((await W.fetch(post('/delete', 'user-token'), ENV)).status).toBe(200);
+    expect(sb.calls.filter((c) => ['members_remove', 'company_close', 'company_event'].includes(c.kind))).toHaveLength(0);
+  });
+
+  test('/delete — 내가 결제한 살아 있는 구독은 막지 않는다(계정을 지울 때 DB 가 해지) · 남이 결제한 구독이 살아 있으면 409 subscription_live', async () => {
+    const own = fakeSupabase(FILES(), POSTS(), {
+      members: [mine],
+      companies: [co()],
+      subs: [{ id: 's1', company_id: CO_X, user_id: UID, status: 'active', ended_at: null }],
+    });
+    global.fetch = own.fetchImpl;
+    const ask = await (await W.fetch(post('/delete', 'user-token'), ENV)).json();
+    expect(ask.close[0].subscription).toBe(true);
+    expect((await W.fetch(post('/delete', 'user-token', { close_company: true }), ENV)).status).toBe(200);
+
     const sb = fakeSupabase(FILES(), POSTS(), {
-      admin: true,
-      members: [{ company_id: CO_X, user_id: OTHER, role: 'owner', status: 'active' }],
+      members: [mine],
+      companies: [co()],
+      subs: [{ id: 's1', company_id: CO_X, user_id: OTHER, status: 'past_due', ended_at: null }],
     });
     global.fetch = sb.fetchImpl;
-    const res = await W.fetch(post('/admin/delete', 'admin-token', { user_id: OTHER }), ENV);
+    const res = await W.fetch(post('/delete', 'user-token', { close_company: true }), ENV);
     expect(res.status).toBe(409);
-    expect(sb.calls.filter((c) => TOUCH.includes(c.kind))).toHaveLength(0);
+    expect(await res.json()).toEqual({
+      success: false,
+      code: 'subscription_live',
+      error: '팩토리 구독이 이용 중입니다. 구독을 먼저 해지한 뒤 탈퇴해 주세요.',
+    });
+    expect(sb.calls.filter((c) => CHANGE.includes(c.kind))).toHaveLength(0);
   });
 
-  test('soleOwnerCompanies — UUID 가 아니면 묻지 않고 던진다', async () => {
+  test('/delete — 대표를 넘긴 옛 대표: 내 카드로 결제하는 팩토리 구독이 끝나지 않았으면 409 subscription_holder, 끝났으면 탈퇴', async () => {
+    const members = [
+      { company_id: CO_X, user_id: UID, role: 'manager', status: 'active' },
+      { company_id: CO_X, user_id: OTHER, role: 'owner', status: 'active' },
+    ];
+    // 해지했어도(cancelled) 이용 기간이 남았으면(ended_at 없음) 막는다 — 계정을 지우면 ended_at 이 찍혀 팩토리가 닫히지 않는다
+    for (const status of ['active', 'cancelled']) {
+      const sb = fakeSupabase(FILES(), POSTS(), { members, companies: [co()], subs: [{ id: 's1', company_id: CO_X, user_id: UID, status, ended_at: null }] });
+      global.fetch = sb.fetchImpl;
+      const res = await W.fetch(post('/delete', 'user-token'), ENV);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({
+        success: false,
+        code: 'subscription_holder',
+        error: '내 카드로 결제하는 팩토리 구독이 남아 있습니다. 팩토리 대표가 구독을 해지해 이용 기간이 끝난 뒤 탈퇴할 수 있습니다.',
+      });
+      expect(sb.calls.filter((c) => CHANGE.includes(c.kind))).toHaveLength(0);
+    }
+    const done = fakeSupabase(FILES(), POSTS(), {
+      members,
+      companies: [co()],
+      subs: [
+        { id: 's1', company_id: CO_X, user_id: UID, status: 'cancelled', ended_at: '2026-11-01T00:00:00Z' },
+        { id: 's2', company_id: null, user_id: UID, status: 'active', ended_at: null }, // 개인 구독은 막지 않는다
+      ],
+    });
+    global.fetch = done.fetchImpl;
+    expect((await W.fetch(post('/delete', 'user-token'), ENV)).status).toBe(200);
+  });
+
+  test('/delete — 다담 공장 · 본사의 하나뿐인 대표는 지금처럼 막는다 (닫지 않는다)', async () => {
+    const sb = fakeSupabase(FILES(), POSTS(), { members: [{ ...mine, company_id: HQ }], companies: [co({ id: HQ, kind: 'hq' })] });
+    global.fetch = sb.fetchImpl;
+    const res = await W.fetch(post('/delete', 'user-token', { close_company: true }), ENV);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ success: false, code: 'sole_owner_hq', error: '팩토리 대표를 다른 분께 넘긴 뒤 탈퇴할 수 있습니다.' });
+    expect(sb.calls.filter((c) => CHANGE.includes(c.kind))).toHaveLength(0);
+  });
+
+  test('/delete — 판정을 읽지 못하면 503, 팩토리를 닫지 못해도 503 — 아무것도 지우지 않는다', async () => {
+    for (const extra of [{ failMembers: true }, { members: [mine], companies: [] }, { members: [mine], companies: [co()], failClose: true }]) {
+      const sb = fakeSupabase(FILES(), POSTS(), extra);
+      global.fetch = sb.fetchImpl;
+      const res = await W.fetch(post('/delete', 'user-token', { close_company: true }), ENV);
+      expect(res.status).toBe(503);
+      expect(sb.calls.filter((c) => TOUCH.includes(c.kind))).toHaveLength(0);
+    }
+  });
+
+  test('/admin/delete — 같은 판정: 구성원이 있으면 409, 혼자 · 정지 · 해지면 확인 없이 닫고 지운다(이력은 관리자)', async () => {
+    const theirs = { company_id: CO_X, user_id: OTHER, role: 'owner', status: 'active' };
+    const blocked = fakeSupabase(FILES(), POSTS(), {
+      admin: true,
+      members: [theirs, { id: 'm2', company_id: CO_X, user_id: UID, role: 'staff', status: 'active' }],
+      companies: [co()],
+    });
+    global.fetch = blocked.fetchImpl;
+    const res = await W.fetch(post('/admin/delete', 'admin-token', { user_id: OTHER }), ENV);
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('sole_owner');
+    expect(blocked.calls.filter((c) => CHANGE.includes(c.kind))).toHaveLength(0);
+
+    const sb = fakeSupabase(FILES(), POSTS(), { admin: true, members: [theirs], companies: [co()] });
+    global.fetch = sb.fetchImpl;
+    expect((await W.fetch(post('/admin/delete', 'admin-token', { user_id: OTHER }), ENV)).status).toBe(200);
+    expect(sb.companyRows[0].status).toBe('closed');
+    expect(sb.calls.find((c) => c.kind === 'company_event').body).toMatchObject({ actor_user_id: ADMIN, actor_kind: 'admin', from_status: 'active' });
+    expect(sb.calls.find((c) => c.kind === 'auth_delete').id).toBe(OTHER);
+    expect(sb.calls.find((c) => c.kind === 'admin_log').body.new_value.companies).toEqual({ closed: 1, members_removed: 0 });
+  });
+
+  test('soleOwnerCompanies · withdrawalGate · paidCredits — UUID 가 아니면 묻지 않고 던진다', async () => {
     global.fetch = async () => {
       throw new Error('fetch 하면 안 된다');
     };
     await expect(Wd.soleOwnerCompanies(ENV, 'x')).rejects.toThrow('bad_user_id');
+    await expect(Wd.withdrawalGate(ENV, 'x')).rejects.toThrow('bad_user_id');
+    await expect(Wd.paidCredits(ENV, 'x')).rejects.toThrow('bad_user_id');
+    await expect(Wd.closeCompanies(ENV, UID, [{ id: 'x', status: 'active', members: 0 }])).rejects.toThrow('bad_company_id');
+  });
+});
+
+describe('탈퇴 때 남은 유료 충전 크레딧 — 보이고, 환불 신청하거나 사라지는 것을 확인한 뒤 탈퇴', () => {
+  const T1 = '10000000-0000-4000-8000-000000000001';
+  const T2 = '10000000-0000-4000-8000-000000000002';
+  const T3 = '10000000-0000-4000-8000-000000000003';
+  const T4 = '10000000-0000-4000-8000-000000000004';
+  const FAR = '2099-01-01T00:00:00Z';
+  const topup = (id, extra = {}) => ({ id, user_id: UID, company_id: null, status: 'paid', remaining: 120, expires_at: FAR, refund_requested_at: null, ...extra });
+  const quote = (remaining, amount, full = false) => ({ full_cancel: full, amount_krw: amount, remaining });
+  const TOUCH = ['list', 'delete', 'posts_read', 'designs_split', 'customers_delete', 'admin_log', 'auth_delete'];
+
+  test('paidCredits — 개인 충전분 가운데 쓸 수 있는 것만(paid · 남음 · 기간 안), 금액은 DB 셈(topup_refund_quote)을 그대로', async () => {
+    const sb = fakeSupabase(FILES(), POSTS(), {
+      topups: [
+        topup(T1),
+        topup(T2, { remaining: 320, refund_requested_at: '2026-12-01T00:00:00Z' }),
+        topup(T3, { expires_at: '2000-01-01T00:00:00Z' }), // 기간 끝
+        topup(T4, { status: 'refunded', remaining: 0 }),
+        topup('10000000-0000-4000-8000-000000000005', { user_id: OTHER }),
+        topup('10000000-0000-4000-8000-000000000006', { company_id: CO_X }), // 닫히지 않는 팩토리 것은 세지 않는다
+      ],
+      quotes: { [T1]: quote(120, 10125), [T2]: quote(320, 30000, true) },
+    });
+    global.fetch = sb.fetchImpl;
+    const r = await Wd.paidCredits(ENV, UID, [], Date.parse('2026-12-09T00:00:00Z'));
+    expect(r).toEqual({
+      credits: 440,
+      refund_krw: 40125,
+      items: [
+        { id: T1, scope: 'personal', remaining: 120, refund_krw: 10125, full_cancel: false, requested: false },
+        { id: T2, scope: 'personal', remaining: 320, refund_krw: 30000, full_cancel: true, requested: true },
+      ],
+    });
+    expect(sb.calls.filter((c) => c.kind === 'quote').map((c) => c.id)).toEqual([T1, T2]);
+    expect(sb.calls.every((c) => c.auth === 'Bearer service')).toBe(true);
+  });
+
+  test('/delete — 남은 충전 크레딧이 있으면 고르기 전에는 409 paid_credits (남은 양 · 환불 예상 금액), 아무것도 건드리지 않는다', async () => {
+    const sb = fakeSupabase(FILES(), POSTS(), { topups: [topup(T1)], quotes: { [T1]: quote(120, 10125) } });
+    global.fetch = sb.fetchImpl;
+    for (const body of [undefined, { credits: 'yes' }]) {
+      const res = await W.fetch(post('/delete', 'user-token', body), ENV);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({
+        success: false,
+        code: 'paid_credits',
+        error: '남은 충전 크레딧이 있습니다. 앱 설정의 회원탈퇴에서 환불 신청 여부를 고른 뒤 진행해 주세요.',
+        credits: { credits: 120, refund_krw: 10125, items: [{ id: T1, scope: 'personal', remaining: 120, refund_krw: 10125, full_cancel: false, requested: false }] },
+      });
+    }
+    expect(sb.calls.filter((c) => TOUCH.includes(c.kind))).toHaveLength(0);
+  });
+
+  test('/delete — 「환불 없이 탈퇴」(forfeit)는 그대로 탈퇴, 기록에는 수만 남긴다', async () => {
+    const sb = fakeSupabase(FILES(), POSTS(), { topups: [topup(T1)], quotes: { [T1]: quote(120, 10125) } });
+    global.fetch = sb.fetchImpl;
+    expect((await W.fetch(post('/delete', 'user-token', { credits: 'forfeit' }), ENV)).status).toBe(200);
+    const log = sb.calls.find((c) => c.kind === 'admin_log').body;
+    expect(log.new_value.paid_credits).toEqual({ credits: 120, refund_krw: 10125, topups: 1, requested: 0, choice: 'forfeit' });
+    expect(JSON.stringify(log)).not.toContain(T1);
+    expect(logs.join('\n')).not.toContain(T1);
+  });
+
+  test('/delete — 「환불 신청하고 탈퇴」(refund)는 남은 충전분이 모두 환불 신청된 뒤에만 — 아니면 409 refund_not_requested', async () => {
+    const half = fakeSupabase(FILES(), POSTS(), {
+      topups: [topup(T1, { refund_requested_at: '2026-12-09T00:00:00Z' }), topup(T2)],
+      quotes: { [T1]: quote(120, 10125), [T2]: quote(320, 30000, true) },
+    });
+    global.fetch = half.fetchImpl;
+    const res = await W.fetch(post('/delete', 'user-token', { credits: 'refund' }), ENV);
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('refund_not_requested');
+    expect(half.calls.filter((c) => TOUCH.includes(c.kind))).toHaveLength(0);
+
+    // T2 는 결제 취소로 끝났다(cancelled) — 남은 것은 신청해 둔 T1 뿐
+    const sb = fakeSupabase(FILES(), POSTS(), {
+      topups: [topup(T1, { refund_requested_at: '2026-12-09T00:00:00Z' }), topup(T2, { status: 'cancelled', remaining: 0 })],
+      quotes: { [T1]: quote(120, 10125) },
+    });
+    global.fetch = sb.fetchImpl;
+    expect((await W.fetch(post('/delete', 'user-token', { credits: 'refund' }), ENV)).status).toBe(200);
+    expect(sb.calls.find((c) => c.kind === 'admin_log').body.new_value.paid_credits).toEqual({
+      credits: 120,
+      refund_krw: 10125,
+      topups: 1,
+      requested: 1,
+      choice: 'refund',
+    });
+    // 충전 줄은 건드리지 않는다 — 계정을 지우면 DB 가 회원 칸만 비운다 (0093 ON DELETE SET NULL), 본사가 환불을 마친다
+    expect(sb.calls.filter((c) => c.kind === 'topups_read').every((c) => c.method === 'GET')).toBe(true);
+  });
+
+  test('/delete — 혼자뿐인 팩토리를 닫을 때는 팩토리 충전분도 같이 보인다 (닫기 확인 → 크레딧 고르기 차례)', async () => {
+    const opts = () => ({
+      members: [{ company_id: CO_X, user_id: UID, role: 'owner', status: 'active' }],
+      companies: [{ id: CO_X, kind: 'partner', name: '다담 협력 주방', plan: 'manager', status: 'active' }],
+      topups: [topup(T1), topup(T2, { company_id: CO_X, user_id: UID, remaining: 550 })],
+      quotes: { [T1]: quote(120, 10125), [T2]: quote(550, 45000) },
+    });
+    const sb = fakeSupabase(FILES(), POSTS(), opts());
+    global.fetch = sb.fetchImpl;
+    expect((await (await W.fetch(post('/delete', 'user-token', { credits: 'forfeit' }), ENV)).json()).code).toBe('company_close');
+    const res = await W.fetch(post('/delete', 'user-token', { close_company: true }), ENV);
+    const body = await res.json();
+    expect([res.status, body.code, body.credits.credits, body.credits.refund_krw]).toEqual([409, 'paid_credits', 670, 55125]);
+    expect(body.credits.items.map((i) => [i.id, i.scope])).toEqual([[T1, 'personal'], [T2, 'company']]);
+    expect(sb.companyRows[0].status).toBe('active'); // 아직 닫지 않았다
+    expect((await W.fetch(post('/delete', 'user-token', { close_company: true, credits: 'forfeit' }), ENV)).status).toBe(200);
+    expect(sb.companyRows[0].status).toBe('closed');
+  });
+
+  test('/delete/check — 탈퇴 창이 열릴 때: 막힘 · 함께 닫히는 팩토리 · 남은 크레딧을 읽기만 한다 (본인 토큰)', async () => {
+    const sb = fakeSupabase(FILES(), POSTS(), {
+      members: [{ company_id: CO_X, user_id: UID, role: 'owner', status: 'active' }],
+      companies: [{ id: CO_X, kind: 'partner', name: '다담 협력 주방', plan: 'manager', status: 'active' }],
+      topups: [topup(T1)],
+      quotes: { [T1]: quote(120, 10125) },
+    });
+    global.fetch = sb.fetchImpl;
+    const res = await W.fetch(new Request('https://account.test/delete/check', { headers: { Authorization: 'Bearer user-token', Origin: 'https://dadamfurniture.com' } }), ENV);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Cache-Control')).toMatch(/no-store/);
+    expect(await res.json()).toEqual({
+      success: true,
+      data: {
+        blocked: null,
+        close: [{ name: '다담 협력 주방', status: 'active', members: 0, subscription: false }],
+        credits: { credits: 120, refund_krw: 10125, items: [{ id: T1, scope: 'personal', remaining: 120, refund_krw: 10125, full_cancel: false, requested: false }] },
+      },
+    });
+    expect(sb.calls.every((c) => !['members_remove', 'company_close', 'company_event', 'admin_log', 'auth_delete', 'delete'].includes(c.kind))).toBe(true);
+
+    const blocked = fakeSupabase(FILES(), POSTS(), {
+      members: [
+        { company_id: CO_X, user_id: UID, role: 'owner', status: 'active' },
+        { id: 'm2', company_id: CO_X, user_id: OTHER, role: 'staff', status: 'active' },
+      ],
+      companies: [{ id: CO_X, kind: 'partner', name: '다담 협력 주방', plan: 'expert', status: 'active' }],
+    });
+    global.fetch = blocked.fetchImpl;
+    const b = await (await W.fetch(new Request('https://account.test/delete/check', { headers: { Authorization: 'Bearer user-token' } }), ENV)).json();
+    expect(b.data.blocked).toEqual({
+      code: 'sole_owner',
+      error: '팩토리에 다른 구성원이 있습니다. 「내 팩토리」에서 대표를 넘긴 뒤 탈퇴할 수 있습니다.',
+      plan: 'expert',
+    });
+    expect(b.data.close).toEqual([]);
+    // 로그인 없이는 401
+    global.fetch = async () => jsonRes({ message: 'no' }, 401);
+    expect((await W.fetch(new Request('https://account.test/delete/check'), ENV)).status).toBe(401);
+  });
+
+  test('/admin/delete — 남은 충전 크레딧은 막지 않고 기록에 수만 남긴다', async () => {
+    const sb = fakeSupabase(FILES(), POSTS(), { admin: true, topups: [topup(T1, { user_id: OTHER })], quotes: { [T1]: quote(120, 10125) } });
+    global.fetch = sb.fetchImpl;
+    expect((await W.fetch(post('/admin/delete', 'admin-token', { user_id: OTHER }), ENV)).status).toBe(200);
+    expect(sb.calls.find((c) => c.kind === 'admin_log').body.new_value.paid_credits).toEqual({ credits: 120, refund_krw: 10125, topups: 1, requested: 0 });
   });
 });
 
