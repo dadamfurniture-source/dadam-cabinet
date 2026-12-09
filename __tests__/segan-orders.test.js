@@ -726,6 +726,7 @@ describe('순수 함수', () => {
       customer_name: '나래 주방',
       status: 'in_production',
       ordered_at: '2026-10-20T01:00:00Z',
+      project_id: '', // 프로젝트 색 띠 — 옛 서버(칸 없음)면 빈 글자
       partner: true,
       money: true,
       contract: 3000000,
@@ -907,6 +908,23 @@ describe('계약 화면 — 수주 표', () => {
     $('orders').querySelector('[data-act="reject"]').click();
     await flush();
     expect(msg('orders')).toBe('반려했습니다. 수주는 그대로입니다.');
+  });
+});
+
+describe('프로젝트 색 띠 (2026-12-08 책갈피 개편)', () => {
+  test('수주 표 줄에 그 수주의 프로젝트 색 번호 — 프로젝트 목록이 색을 알 때만, 프로젝트를 모르는 줄(옛 서버)은 묻지 않는다', async () => {
+    const PID = '77777777-7777-4777-8777-777777777771';
+    await load({ orders: () => ok({ items: ORDERS.map((o, i) => (i === 0 ? { ...o, project_id: PID } : o)) }) });
+    const trs = () => [...$('orders').querySelectorAll('.od-row')];
+    expect(trs().some((tr) => tr.hasAttribute('data-pj-c'))).toBe(false); // 색을 모른다
+    const asked = [];
+    window.SeganPartnerProjects.colorAttr = (id) => {
+      asked.push(id);
+      return ' data-pj-c="9"';
+    };
+    await press(trs()[0]); // 줄을 열면 표를 다시 그린다
+    expect(trs().map((tr) => tr.getAttribute('data-pj-c'))).toEqual(['9', null, null]);
+    expect([...new Set(asked)]).toEqual([PID]);
   });
 });
 

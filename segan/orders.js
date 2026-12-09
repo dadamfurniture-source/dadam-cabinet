@@ -374,6 +374,8 @@
       customer_name: str(raw.customer_name),
       status: str(raw.status),
       ordered_at: str(raw.ordered_at),
+      // 그 수주의 프로젝트 — 줄에 프로젝트 색 띠를 그린다 (옛 서버면 빈 글자 = 띠 없음)
+      project_id: UUID_RE.test(str(raw.project_id)) ? str(raw.project_id) : '',
       partner: raw.price_tier === 'partner',
       money: money,
       contract: money ? num(raw.contract_amount) : null,
@@ -584,6 +586,11 @@
       '</tbody></table></div>'
     );
   }
+  /** 그 프로젝트의 색 띠 속성 — ' data-pj-c="3"' (segan/partner-projects.js 가 색을 안다. 모르면 빈 글자) */
+  function colorAttr(projectId) {
+    var pp = window.SeganPartnerProjects;
+    return pp && typeof pp.colorAttr === 'function' && projectId ? pp.colorAttr(projectId) : '';
+  }
   function rowHtml(o, cells) {
     var on = J.open && J.open.id === o.id;
     return (
@@ -591,7 +598,9 @@
       (on ? ' od-row--on' : '') +
       '" data-act="open" data-id="' +
       esc(o.id) +
-      '">' +
+      '"' +
+      colorAttr(o.project_id) +
+      '>' +
       cells.join('') +
       '</tr>'
     );

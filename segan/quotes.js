@@ -151,6 +151,8 @@
       vat: num(t.vat),
       design: str(obj(r.design).name).trim(),
       project: str(obj(r.project).title).trim(),
+      // 그 견적의 프로젝트 — 줄에 프로젝트 색 띠를 그린다
+      projectId: str(obj(r.project).id),
       customer: str(r.customer_name).trim(),
       // 그 문서의 수주 — 서버가 칸을 줄 때만 안다 (옛 서버면 null = 모름 → 단추를 내지 않는다)
       order: Object.prototype.hasOwnProperty.call(r, 'order')
@@ -315,6 +317,11 @@
     return cut >= 0 ? design.slice(cut + 3).trim() : '';
   }
 
+  /** 그 프로젝트의 색 띠 속성 — ' data-pj-c="3"' (segan/partner-projects.js 가 색을 안다. 모르면 빈 글자) */
+  function colorAttr(projectId) {
+    var pp = window.SeganPartnerProjects;
+    return pp && typeof pp.colorAttr === 'function' && projectId ? pp.colorAttr(projectId) : '';
+  }
   function rowHtml(r) {
     // 한 프로젝트에 품목 견적이 여럿일 수 있다 (2026-11-23) — 프로젝트 이름만 적으면 서로 가릴 수 없다
     var item = itemOf(r);
@@ -325,7 +332,9 @@
       (r.state === 'revoked' || r.state === 'superseded' ? ' me-cs-item--off' : '') +
       '" data-qt-row="' +
       esc(r.id) +
-      '"><div class="dr-head"><span class="me-c-main"><b>' +
+      '"' +
+      colorAttr(r.projectId) +
+      '><div class="dr-head"><span class="me-c-main"><b>' +
       esc((r.customer || TEXT.noCustomer) + ' · ' + what) +
       '</b><small>' +
       esc(subOf(r)) +

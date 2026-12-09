@@ -173,6 +173,10 @@
     doneResume: '다시 진행합니다.',
     // 지우기 — 휴지통으로 (2026-12-03 대표님 「지운 것은 30일 동안 휴지통」 — 서버 POST /company/projects/:id/trash)
     trashBtn: '지우기',
+    // 프로젝트 색 (2026-12-08 책갈피 개편 — 프로젝트마다 색 띠, 대표 · 실장이 바꾼다)
+    colorTitle: '프로젝트 색',
+    colorNo: '색 ',
+    colorFail: '색을 바꾸지 못했습니다. 잠시 후 다시 시도해 주세요.',
     trashLead:
       '이 프로젝트를 휴지통으로 옮깁니다. 30일 안에는 마이페이지 › 휴지통에서 되살릴 수 있고, 그 뒤에는 지워집니다. 이 프로젝트의 설계도 같이 옮겨집니다.',
     trashReason: '사유',
@@ -358,6 +362,8 @@
       elevator: d.elevator_ready === true,
       // 고객 초대 링크 — 서버가 invite_ready true 로 답할 때만 (DB 0082 전 · 옛 서버면 단추가 없다)
       invite: d.invite_ready === true,
+      // 프로젝트 색 — 서버가 color_ready true 로 답할 때만 (DB 0103 전 · 옛 서버면 색 띠 · 색 바꾸기가 없다)
+      color: d.color_ready === true,
       members: (Array.isArray(d.members) ? d.members : []).filter(function (m) {
         return m && typeof m === 'object' && UUID_RE.test(String(m.user_id || ''));
       }),
@@ -419,6 +425,98 @@
     return { body: { title: title, customer: { name: name, phone: phone || null } } };
   }
 
+  // ── 프로젝트 색 (2026-12-08 대표님 「구분되는 자료는 여러 색으로」) ──────────────
+  //   색은 번호 0 ~ 11 (서버 projects.color, DB 0103) — 값은 shell.css 의 --pj-c0 ~ 11 한 곳에만 적는다.
+  //   줄 왼쪽의 색 띠는 그 프로젝트의 것이라는 표시다 (이름이 늘 함께 있다 — 색만으로 가리지 않는다).
+  //   견적 · 계약 줄도 같은 띠를 그린다 (colorAttr — 그 줄의 프로젝트 id 로).
+  var COLOR_COUNT = 12;
+  function isColor(n) {
+    return typeof n === 'number' && n % 1 === 0 && n >= 0 && n < COLOR_COUNT;
+  }
+  /** 그 프로젝트의 색 번호 — 모르면(색 전 서버 · 없는 프로젝트 · 아직 안 정함) null */
+  function colorOf(id) {
+    var d = J.data;
+    if (!d || !d.color || typeof id !== 'string' || !id) return null;
+    for (var i = 0; i < d.items.length; i++)
+      if (d.items[i].id === id) return isColor(d.items[i].color) ? d.items[i].color : null;
+    return null;
+  }
+  /** 줄에 붙일 속성 — ' data-pj-c="3"' (색을 쓰는 서버면 색이 없는 줄도 ' data-pj-c=""' — 글이 같은 자리에서 시작한다) */
+  function colorAttr(id) {
+    if (!J.data || !J.data.color) return '';
+    var c = colorOf(id);
+    return ' data-pj-c="' + (c === null ? '' : c) + '"';
+  }
+  /** 색 고르기 — 대표 · 실장에게만 (한 건 화면 「관리」 칸 맨 위) */
+  function colorPickHtml(p) {
+    var d = J.data || {};
+    if (!d.color || !d.manage) return '';
+    var out = '';
+    for (var i = 0; i < COLOR_COUNT; i++)
+      out +=
+        '<button type="button" class="pj-sw" data-act="color" data-for="' +
+        esc(p.id) +
+        '" data-color="' +
+        i +
+        '" data-pj-c="' +
+        i +
+        '" aria-pressed="' +
+        (p.color === i) +
+        '" aria-label="' +
+        esc(TEXT.colorNo + (i + 1)) +
+        '"></button>';
+    return (
+      '<div class="pj-color" data-pj="color"><span class="pj-color-k" id="pjColor-' +
+      esc(p.id) +
+      '">' +
+      esc(TEXT.colorTitle) +
+      '</span><span class="pj-sws" role="group" aria-labelledby="pjColor-' +
+      esc(p.id) +
+      '">' +
+      out +
+      '</span></div>'
+    );
+  }
+  /** PATCH /company/projects/:id/color → { ok, status, code, message, data } */
+  async function setColor(id, color) {
+    if (!J.base || typeof id !== 'string' || !UUID_RE.test(id) || !isColor(color))
+      return { ok: false, status: 0, code: '', message: '', data: null };
+    var r = await call('PATCH', '/company/projects/' + id + '/color', { color: color });
+    return {
+      ok: r.ok,
+      status: r.status,
+      code: typeof r.body.code === 'string' ? r.body.code : '',
+      message: r.ok ? '' : errText(r),
+      data: r.ok && r.body.data && typeof r.body.data === 'object' ? r.body.data : null,
+    };
+  }
+  /** 색을 눌렀다 — 바로 그 색으로 그리고(누른 것이 곧 결과) 서버에 적는다. 못 적으면 되돌리고 알린다 */
+  async function pickColor(id, color) {
+    var d = J.data;
+    if (!d || !d.color || !d.manage || !isColor(color)) return false;
+    var p = null;
+    for (var i = 0; i < d.items.length; i++) if (d.items[i].id === id) p = d.items[i];
+    if (!p || p.color === color) return false;
+    var before = p.color;
+    var paint = function () {
+      render();
+      changed();
+      // 한 건 창의 색 띠 — 다시 읽지 않고 그리기만 (segan/project-sheet.js)
+      var sheet = window.SeganProjectSheet;
+      if (sheet && typeof sheet.repaint === 'function') sheet.repaint();
+    };
+    p.color = color;
+    J.msg = '';
+    paint();
+    var r = await setColor(id, color);
+    if (r.ok) return true;
+    if (J.data !== d) return false;
+    p.color = before;
+    J.msg = r.message || TEXT.colorFail;
+    paint();
+    return false;
+  }
+
   // ── 그리기 ─────────────────────────────────────────────
   function rowHtml(p) {
     var d = J.data || {};
@@ -452,7 +550,9 @@
     return (
       '<li class="me-pt-row pj-row" data-project="' +
       esc(p.id) +
-      '"><span class="me-pt-line"><span class="me-c-main"><b>' +
+      '"' +
+      colorAttr(p.id) +
+      '><span class="me-pt-line"><span class="me-c-main"><b>' +
       // 이름을 누르면 프로젝트 한 건 화면 (2026-11-23 대표님 「줄을 누르면 한 건 화면」 — segan/project-sheet.js 가 있을 때)
       (canPage()
         ? '<button type="button" class="pj-title" data-act="page" data-for="' +
@@ -687,12 +787,14 @@
       (inviting ? invitePanelHtml(p) : '') +
       (linking ? linkPanelHtml(p) : '') +
       (working ? '<div class="pjw" data-pj-work="' + esc(p.id) + '"></div>' : '');
-    if (!acts && !panels && !J.msg) return '';
+    var colors = colorPickHtml(p);
+    if (!acts && !panels && !J.msg && !colors) return '';
     return (
       '<div class="pj-manage" data-project="' +
       esc(p.id) +
       '">' +
       (J.msg ? '<p class="me-pt-msg" role="status">' + esc(J.msg) + '</p>' : '') +
+      colors +
       (acts ? '<div class="rd-acts" data-pj="manage">' + acts + '</div>' : '') +
       panels +
       '</div>'
@@ -2704,6 +2806,8 @@
     } else if (act === 'trash-keep') {
       closeTrash();
       render();
+    } else if (act === 'color') {
+      pickColor(el.getAttribute('data-for') || '', Number(el.getAttribute('data-color')));
     } else if (act === 'status') {
       toggleStatus(el.getAttribute('data-for') || '');
     } else if (act === 'status-form') {
@@ -2913,6 +3017,11 @@
     canTrash: canTrash,
     openStatus: openStatus,
     setStatus: setStatus,
+    COLOR_COUNT: COLOR_COUNT,
+    colorOf: colorOf,
+    colorAttr: colorAttr,
+    setColor: setColor,
+    pickColor: pickColor,
     kstParts: kstParts,
     canVisit: canVisit,
     visitText: visitText,
