@@ -25,7 +25,7 @@
 /* global self, caches, fetch, Request, Response, URL */
 'use strict';
 
-const ASSET_VERSION = '2026120911';
+const ASSET_VERSION = '2026120912';
 const CACHE_PREFIX = 'segan-shell-';
 const CACHE = CACHE_PREFIX + ASSET_VERSION;
 const SCOPE = new URL('./', self.location.href).pathname; // '/segan/'
@@ -133,6 +133,7 @@ const SHELL = [
   versioned(SCOPE + 'part-catalog.js'),
   versioned(SCOPE + 'quotes.js'),
   versioned(SCOPE + 'inbox.js'),
+  versioned(SCOPE + 'measure-marks.js'), // 실측 사진 위 선
   versioned(SCOPE + 'project-sheet.js'),
   versioned(SCOPE + 'customers.js'),
   versioned(SCOPE + 'charts.js'),

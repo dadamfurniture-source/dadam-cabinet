@@ -232,6 +232,21 @@
   function PP() {
     return window.SeganPartnerProjects || null;
   }
+  /** 실측 사진 위 선 (segan/measure-marks.js) — 그 파일을 싣지 않은 화면은 숫자 칸 그대로 */
+  function MM() {
+    var m = window.SeganMeasureMarks;
+    return m && typeof m.editHtml === 'function' ? m : null;
+  }
+  /** 사진 위 선으로 적나 — 그 파일이 있고 서버에 선 칸이 있다 (DB 0103 — size.marks_ready) */
+  function byMarks(size) {
+    return !!MM() && obj(size).marks_ready === true;
+  }
+  /** 실측 단계에 올린 사진 [{ id, url }] — 선을 긋는 사진 */
+  function measureShots(photos) {
+    return arr(photos).filter(function (p) {
+      return isUpload(p) && typeof p.id === 'string' && typeof p.url === 'string' && /^https:\/\//.test(p.url);
+    });
+  }
 
   // ── 실측 치수 · 철거 (DB 0089 — 서버 company-project-measure.js) ─────────
   var MS_WALLS_MAX = 12; // 서버 MEASURE_WALLS_MAX 와 같다
@@ -429,8 +444,11 @@
       '</button></div></div>'
     );
   }
-  /** 실측 단계의 치수 · 철거 칸 — size = 단계 자료의 size { ready, measure, tolerance }, ms = 이 창의 적기 상태 */
-  function sizeHtml(size, p, ms) {
+  /**
+   * 실측 단계의 치수 · 철거 칸 — size = 단계 자료의 size { ready, measure, tolerance, marks_ready, marks }, ms = 이 창의 적기 상태.
+   * d = 그 단계 자료 (사진 위 선으로 적을 때 올린 사진 · 올릴 자리를 본다 — 2026-12-08 「사진 위에 선」)
+   */
+  function sizeHtml(size, p, ms, d) {
     var sz = obj(size);
     if (sz.ready !== true) return '';
     var pp = PP();
@@ -442,6 +460,19 @@
       pp.canMeasure(p);
     var m = sz.measure && typeof sz.measure === 'object' ? sz.measure : null;
     var st = obj(ms);
+    var marks = byMarks(sz);
+    var shots = marks ? measureShots(obj(d).shots) : [];
+    if (st.edit && can && marks && st.mk) {
+      var u = obj(obj(d).uploads);
+      var busy = obj(S.open && S.open.up).busy === true;
+      return (
+        headHtml(TEXT.size) +
+        MM().editHtml(st, shots, {
+          canAdd: typeof pp.sendPhoto === 'function' && u.ready === true && !(Number(u.max) > 0 && Number(u.count) >= Number(u.max)),
+          uploading: busy,
+        })
+      );
+    }
     if (st.edit && can) return headHtml(TEXT.size) + measureFormHtml(st, sz.tolerance);
     var rows = arr(m && m.walls).map(function (w, i) {
       return [obj(w).name || TEXT.wall + ' ' + (i + 1), wallText(w)];
@@ -452,6 +483,7 @@
       headHtml(TEXT.size) +
       (m && arr(m.walls).length ? '' : '<p class="pg-empty">' + esc(TEXT.sizeNone) + '</p>') +
       kvHtml(rows) +
+      (marks ? MM().viewHtml(sz.marks, shots) : '') +
       (st.msg ? '<p class="mk-note" role="status">' + esc(st.msg) + '</p>' : '') +
       (can
         ? '<div class="rd-acts"><button type="button" class="mk-btn" data-act="ms-edit">' +
@@ -1333,7 +1365,7 @@
           '</button></div>'
         : '';
       var photos = photosHtml(d.photos);
-      var size = sizeHtml(d.size, p, S.open && S.open.id === p.id ? S.open.ms : null);
+      var size = sizeHtml(d.size, p, S.open && S.open.id === p.id ? S.open.ms : null, d);
       if (!info && !photos && !act && !size) return '';
       return (
         (info || act ? headHtml(TEXT.info) + info + act : '') +
@@ -1533,6 +1565,8 @@
         photos: arr(data.photos).filter(function (x) {
           return !isUpload(x);
         }),
+        // 실측 칸은 올린 사진 위에 선을 긋는다 (segan/measure-marks.js)
+        shots: arr(data.photos).filter(isUpload),
       });
       var make = PANELS[stage.key];
       inner = make ? make(own, obj(p), now) : '';
@@ -1890,6 +1924,8 @@
       d.uploads = Object.assign({}, info, { count: (Number(obj(d.uploads).count) || 0) + 1 });
       done += 1;
     }
+    // 사진 위 선을 적는 중이면 방금 올린 사진을 고른다 (바로 그 위에 긋게)
+    if (done && key === 'measure' && O.ms && O.ms.mk && O.ms.draft) O.ms.draft.file = obj(arr(d.photos)[0]).id || '';
     up.busy = false;
     up.msg = up.err
       ? ''
@@ -1926,6 +1962,7 @@
     var O = S.open;
     var el = e.target;
     if (!O || !O.ms || !O.ms.draft || !el || !el.getAttribute) return;
+    if (el.matches && el.matches('input[data-mm]') && marksInput(O, el)) return;
     var group = el.getAttribute('data-ms');
     var f = el.getAttribute('data-f');
     var dr = O.ms.draft;
@@ -1939,6 +1976,14 @@
     var got = O.got.measure && O.got.measure.data;
     var size = got ? obj(got.size) : {};
     var ms = O.ms;
+    if (act === 'ms-edit' && byMarks(size)) {
+      // 사진 위 선으로 적는다 — 가장 새 사진부터 (없으면 사진 올리기부터)
+      O.ms = { edit: true, mk: true, busy: false, err: '', msg: '', draft: MM().draftOf(size.marks, size.measure) };
+      paint();
+      var shot = O.node.querySelector('[data-ps="mm"]');
+      if (shot && shot.scrollIntoView) shot.scrollIntoView({ block: 'nearest' });
+      return;
+    }
     if (act === 'ms-edit') {
       O.ms = { edit: true, busy: false, err: '', msg: '', draft: measureDraftOf(size.measure) };
       paint();
@@ -1968,9 +2013,60 @@
     }
     paint();
   }
+  /** 사진 위 선 적기 단추 — 사진 · 그룹 고르기 · 줄 지우기 · 치수만 추가 · 철거 · 저장 · 그만 (segan/measure-marks.js) */
+  async function marksAct(O, act, btn) {
+    var mm = MM();
+    var ms = O.ms;
+    var got = O.got.measure && O.got.measure.data;
+    if (!mm || !ms || !ms.edit || !ms.mk || ms.busy) return;
+    if (act === 'mk-cancel') O.ms = null;
+    else if (act === 'mk-save') {
+      var pp = PP();
+      if (!pp || typeof pp.saveMeasure !== 'function' || !got) return;
+      ms.busy = true;
+      ms.err = '';
+      paint();
+      var r = await pp.saveMeasure(O.id, mm.bodyOf(ms.draft));
+      if (S.open !== O || O.ms !== ms) return;
+      ms.busy = false;
+      if (r && r.ok && r.data) {
+        got.size = {
+          ready: true,
+          measure: r.data.measure,
+          tolerance: r.data.tolerance,
+          marks_ready: r.data.marks_ready === true,
+          marks: arr(r.data.marks),
+        };
+        O.ms = { edit: false, msg: TEXT.sizeSaved };
+      } else ms.err = (r && r.message) || TEXT.sizeFail;
+    } else if (!mm.act(ms, act, btn)) return;
+    paint();
+    if (act === 'mk-bare') focusMark(O, ms.draft.lines.length - 1);
+  }
+  /** 그 선의 치수 칸에 초점 — 선을 긋거나 줄을 더한 바로 뒤 */
+  function focusMark(O, i) {
+    var el = O.node.querySelector('input[data-mm="mm"][data-i="' + i + '"]');
+    if (el && el.focus) el.focus({ preventScroll: false });
+  }
+  /** 사진 위 선 적기의 글 칸 · 종류 고르기 → 다뤘나 */
+  function marksInput(O, el) {
+    var mm = MM();
+    if (!mm || !O.ms || !O.ms.edit || !O.ms.mk || !el.getAttribute || !el.getAttribute('data-mm')) return false;
+    if (!el.closest || !el.closest('[data-ps="mm"]')) return false;
+    var f = el.getAttribute('data-mm');
+    var i = el.getAttribute('data-i');
+    // 철거 선이 생기거나 없어지면 철거 칸의 모양이 바뀐다 — 다시 그리고 적던 칸으로 돌아온다
+    if (mm.input(O.ms, el, O.node)) {
+      paint();
+      var back = O.node.querySelector('[data-mm="' + f + '"][data-i="' + i + '"]');
+      if (back && back.focus) back.focus();
+    }
+    return true;
+  }
   function onChange(e) {
     var O = S.open;
     var el = e.target;
+    if (O && el && el.matches && el.matches('select[data-mm="kind"]') && marksInput(O, el)) return;
     if (!O || !el || !el.matches || !el.matches('input[type="file"][data-ps="file"]')) return;
     if (O.manage && O.manage.contains(el)) return;
     var files = el.files;
@@ -2059,6 +2155,10 @@
       var pp = PP();
       if (act.indexOf('ms-') === 0) {
         measureAct(O, act, btn);
+        return;
+      }
+      if (act.indexOf('mk-') === 0) {
+        marksAct(O, act, btn);
         return;
       }
       if (act.indexOf('ci-') === 0) {
@@ -2231,11 +2331,24 @@
       tabs: null, // 단계 책갈피 막대 마디 · 막대 · 넘김 (mountTabs — 막대 파일이 없으면 셋 다 null)
       bar: null,
       pager: null,
+      undraw: null, // 사진 위 선 긋기 손잡이를 떼는 함수
       ms: null, // 실측 치수 · 철거 적기 상태 { edit, busy, err, msg, draft } (DB 0089)
       manage: document.createElement('div'), // 「관리」 칸 자리 — 다시 그려도 같은 마디를 끼운다
     };
     S.open = O;
     mountTabs(O);
+    // 실측 사진 위에 선 긋기 (segan/measure-marks.js) — 그은 뒤 그 선의 치수 칸으로
+    if (MM())
+      O.undraw = MM().draw(
+        node,
+        function () {
+          return O.ms && O.ms.edit && O.ms.mk ? O.ms : null;
+        },
+        function () {
+          paint();
+          focusMark(O, O.ms.draft.lines.length - 1);
+        }
+      );
     O.handle = window.SeganShell.sheet.open({
       title: (row && row.title) || TEXT.noTitle,
       body: node,
@@ -2243,6 +2356,7 @@
       onClose: function () {
         if (S.open === O) S.open = null;
         if (O.pager) O.pager.off();
+        if (O.undraw) O.undraw();
         var pp2 = PP();
         if (pp2 && typeof pp2.unmountDetail === 'function') pp2.unmountDetail(O.manage);
       },

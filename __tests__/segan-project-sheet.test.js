@@ -184,6 +184,9 @@ function load(options = {}) {
     (0, eval)(read('segan/motion.js'));
     (0, eval)(read('segan/bookmarks.js'));
   }
+  // 실측 사진 위 선 — 고른 시험만 싣는다 (opts.marks). 나머지는 그 파일 없이 돈다 (숫자 칸 그대로)
+  delete window.SeganMeasureMarks;
+  if (opts.marks) (0, eval)(read('segan/measure-marks.js'));
   (0, eval)(read('segan/project-sheet.js'));
   return { sheets, runNext, readProject, orderOpen };
 }
@@ -1787,6 +1790,152 @@ describe('실측 치수 · 철거 확정 (2026-12-03 대표님 「철거는 실�
     await flush();
     await pick('measure');
     expect(text(panel())).not.toContain('실측 치수 · 철거');
+  });
+
+  // ── 사진 위 선 (2026-12-08 대표님 「실측 = 사진 위에 선」 — segan/measure-marks.js · DB 0103 marks) ──
+  const F1 = 'f0000000-0000-4000-8000-000000000001';
+  const F2 = 'f0000000-0000-4000-8000-000000000002';
+  const shot = (id) => ({ id, url: `https://files.example/${id}.jpg`, kind: 'upload', label: '올린 사진', at: '2026-12-08T01:00:00Z', note: null, mine: true });
+  const marksStage = (size, photos = [shot(F1), shot(F2)]) => (key) => ({
+    ok: true,
+    status: 200,
+    data: key === 'measure' ? { ...STAGE_DATA.measure, photos, uploads: { ready: true, max: 30, count: photos.length }, size } : STAGE_DATA[key],
+  });
+  const MARKS = () => [{ file: F1, lines: [{ group: 0, kind: 'length', mm: 2400, a: [0.1, 0.2], b: [0.6, 0.2] }] }];
+  const SIZE = (extra = {}) => ({ ready: true, tolerance: 10, marks_ready: true, marks: MARKS(), measure: { walls: [{ name: '벽 A', length: 2400, ceiling: null, depth: null }], demolition: null, confirmed_at: '2026-12-08T02:00:00Z' }, ...extra });
+  const openMeasure = async (options) => {
+    const got = loadStages({ marks: true, ...options });
+    got.pp.canMeasure = () => true;
+    got.pp.sendPhoto = jest.fn();
+    got.pp.saveMeasure = jest.fn();
+    await window.SeganProjectSheet.open(P1);
+    await flush();
+    await pick('measure');
+    return got;
+  };
+
+  test('사진 위 선 — 보기: 적은 치수 아래에 선을 그은 사진 · 줄 글, 「실측 고치기」는 선 적는 칸을 연다', async () => {
+    await openMeasure({ stage: marksStage(SIZE()) });
+    expect(text(panel())).toContain('벽 A');
+    expect(panel().querySelectorAll('figure.mm-fig')).toHaveLength(1);
+    expect(text(panel().querySelector('figure.mm-fig figcaption'))).toBe('벽 A · 벽 길이 2,400');
+    panel().querySelector('[data-act="ms-edit"]').click();
+    const mm = panel().querySelector('[data-ps="mm"]');
+    expect(mm).not.toBeNull();
+    expect(panel().querySelector('[data-ps="ms-form"]')).toBeNull();
+    expect(mm.querySelectorAll('[data-act="mk-photo"]')).toHaveLength(2);
+    expect(mm.querySelector('input[data-mm="mm"]').value).toBe('2400');
+    // 올리기 칸은 한 건 창의 올리기가 듣는 그 칸
+    expect(mm.querySelectorAll('input[type="file"][data-ps="file"][data-key="measure"]')).toHaveLength(2);
+    // 그만 — 보기로 돌아온다
+    mm.querySelector('[data-act="mk-cancel"]').click();
+    expect(panel().querySelector('[data-ps="mm"]')).toBeNull();
+    expect(panel().querySelectorAll('figure.mm-fig')).toHaveLength(1);
+  });
+
+  test('사진 위 선 — 긋고 · 치수 적고 · 저장: 선을 보내고, 답의 벽 · 선으로 다시 그린다', async () => {
+    const { pp } = await openMeasure({ stage: marksStage(SIZE({ marks: [], measure: null })) });
+    pp.saveMeasure = jest.fn(async (id, body) => ({
+      ok: true,
+      status: 200,
+      data: {
+        project_id: id,
+        ready: true,
+        tolerance: 10,
+        marks_ready: true,
+        marks: body.marks,
+        measure: { walls: [{ name: '벽 A', length: 2400, ceiling: null, depth: null }], demolition: { state: 'yes', lower_mm: 1800 }, confirmed_at: '2026-12-09T01:00:00Z' },
+      },
+    }));
+    panel().querySelector('[data-act="ms-edit"]').click();
+    const at = () => panel().querySelector('[data-mm="shot"]');
+    const fire = (type, x, y) => {
+      at().getBoundingClientRect = () => ({ left: 0, top: 0, width: 300, height: 200, right: 300, bottom: 200 });
+      at().dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y }));
+    };
+    fire('pointerdown', 30, 40);
+    fire('pointermove', 180, 40);
+    fire('pointerup', 180, 40);
+    // 그은 선의 치수 칸에 초점
+    const first = panel().querySelector('input[data-mm="mm"][data-i="0"]');
+    expect(document.activeElement).toBe(first);
+    first.value = '2400';
+    first.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(text(panel().querySelector('.mm-sum-list'))).toContain('벽 A 2,400 × —');
+    expect(panel().querySelector('input[data-mm="mm"][data-i="0"]')).toBe(first);
+    // 벽 B 를 더해 같은 사진에 긋고 종류를 철거로 — 철거 칸이 메모로 바뀌고 적던 칸으로 돌아온다
+    panel().querySelector('[data-act="mk-group-add"]').click();
+    fire('pointerdown', 30, 150);
+    fire('pointermove', 180, 150);
+    fire('pointerup', 180, 150);
+    const second = panel().querySelector('input[data-mm="mm"][data-i="1"]');
+    second.value = '1800';
+    second.dispatchEvent(new Event('input', { bubbles: true }));
+    const kind = panel().querySelector('select[data-mm="kind"][data-i="1"]');
+    kind.value = 'demo_lower';
+    kind.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(panel().querySelector('[data-act="mk-demo"]')).toBeNull();
+    expect(panel().querySelector('input[data-mm="note"]')).not.toBeNull();
+    expect(document.activeElement.getAttribute('data-i')).toBe('1');
+    panel().querySelector('[data-act="mk-save"]').click();
+    await flush();
+    expect(pp.saveMeasure).toHaveBeenCalledWith(P1, {
+      marks: [
+        {
+          file: F1,
+          lines: [
+            { group: 0, kind: 'length', mm: 2400, a: [0.1, 0.2], b: [0.6, 0.2] },
+            { group: 1, kind: 'demo_lower', mm: 1800, a: [0.1, 0.75], b: [0.6, 0.75] },
+          ],
+        },
+      ],
+      demolition_state: 'yes',
+    });
+    expect(panel().querySelector('[data-ps="mm"]')).toBeNull();
+    expect(text(panel())).toContain('저장했습니다');
+    expect(text(panel())).toContain('있음 — 하부장 1,800');
+    expect(panel().querySelectorAll('figure.mm-fig line')).toHaveLength(2);
+  });
+
+  test('사진 위 선 — 저장 실패는 그 칸에 적고 적던 선은 남는다 · 사진을 올리면 그 사진을 고른다', async () => {
+    const { pp } = await openMeasure({ stage: marksStage(SIZE()) });
+    pp.saveMeasure = jest.fn(async () => ({ ok: false, status: 422, code: '', message: '1번째 벽 길이은(는) 100 ~ 30000 mm 입니다', data: null }));
+    panel().querySelector('[data-act="ms-edit"]').click();
+    panel().querySelector('[data-act="mk-save"]').click();
+    await flush();
+    expect(text(panel().querySelector('[data-ps="mm"] [role="alert"]'))).toBe('1번째 벽 길이은(는) 100 ~ 30000 mm 입니다');
+    expect(panel().querySelector('input[data-mm="mm"]').value).toBe('2400');
+    // 올리기 — 방금 올린 사진이 골라진다
+    const F3 = 'f0000000-0000-4000-8000-000000000003';
+    pp.sendPhoto = jest.fn(async () => ({ ok: true, status: 201, data: shot(F3), message: '' }));
+    const input = panel().querySelector('[data-ps="mm"] input[type="file"][multiple]');
+    Object.defineProperty(input, 'files', { value: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })] });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    for (let i = 0; i < 6; i++) await flush();
+    expect(pp.sendPhoto).toHaveBeenCalledTimes(1);
+    const picked = panel().querySelector('[data-act="mk-photo"][aria-pressed="true"]');
+    expect(picked.getAttribute('data-id')).toBe(F3);
+    expect(panel().querySelectorAll('[data-act="mk-photo"]')).toHaveLength(3);
+  });
+
+  test('사진 위 선 — 선 칸이 없거나(DB 0103 전) 그 파일을 싣지 않은 화면은 숫자 칸 그대로', async () => {
+    await openMeasure({ stage: marksStage(SIZE({ marks_ready: false, marks: [] })) });
+    panel().querySelector('[data-act="ms-edit"]').click();
+    expect(panel().querySelector('[data-ps="ms-form"]')).not.toBeNull();
+    expect(panel().querySelector('[data-ps="mm"]')).toBeNull();
+    document.body.innerHTML = '';
+    await openMeasure({ marks: false, stage: marksStage(SIZE()) });
+    expect(panel().querySelector('figure.mm-fig')).toBeNull();
+    panel().querySelector('[data-act="ms-edit"]').click();
+    expect(panel().querySelector('[data-ps="ms-form"]')).not.toBeNull();
+  });
+
+  test('사진 위 선 — 화면 · 서비스 워커에 그 파일이 한 건 창보다 먼저 실린다', () => {
+    const html = read('segan/me.html');
+    const at = (name) => html.search(new RegExp('<script src="' + name.replace('.', '\\.') + '\\?v=\\d+" defer>'));
+    expect(at('measure-marks.js')).toBeGreaterThan(-1);
+    expect(at('measure-marks.js')).toBeLessThan(at('project-sheet.js'));
+    expect(read('segan/sw.js')).toContain("versioned(SCOPE + 'measure-marks.js')");
   });
 
   test('서버 · 프로젝트 칸 — 실측 길과 저장 함수가 있다', () => {
