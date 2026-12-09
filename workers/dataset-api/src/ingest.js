@@ -3,6 +3,8 @@
  *
  * 원칙 넷:
  *   1) **워터마크**로 증분만 읽는다 (updated_at). 상태는 dataset_ingest_state 한 줄.
+ *      한 실행 안의 쪽 넘김은 (updated_at, id) 두 값으로 잇는다 (2026-12-09) — 한 문장으로 여러 줄을 고치면
+ *      updated_at 이 모두 같은 시각이라, 시각 하나로 넘기면 같은 시각의 201번째부터 건너뛴다.
  *   2) **사람이 검수한 라벨은 건드리지 않는다.** 원본 행이 다시 저장돼도 덮어쓰지 않는다 —
  *      검수 결과가 크롤러 재실행으로 날아가면 아무도 검수하지 않는다.
  *   3) **동의가 없으면 데이터셋에 넣지 않는다.** 동의를 내렸다면 이미 넣은 것도 지운다.
@@ -14,6 +16,7 @@ import { fromCollectionPost, fromGeneration, rootOf } from './adapters.js';
 const EPOCH = '1970-01-01T00:00:00Z';
 const PAGE = 200;          // 한 번에 읽는 원본 행 수
 const MAX_PAGES = 5;       // 한 실행에서 원본당 최대 쪽수 (10분마다 도니 밀려도 곧 따라잡는다)
+const ID_CHUNK = 50;       // id 를 in.(…) 으로 묶는 수 (URL 이 길어지지 않게)
 
 async function stateOf(env, table) {
   const rows = await select(env, `dataset_ingest_state?src_table=eq.${table}&select=*`);
@@ -34,6 +37,21 @@ async function humanLocked(env, table) {
 }
 
 const esc = (s) => encodeURIComponent(s);
+
+/**
+ * 원본 표의 다음 쪽 조건 — 차례는 늘 updated_at · id 오름차순이다 (2026-12-09).
+ *   처음           updated_at > 워터마크
+ *   이어 읽기      (updated_at, id) > (마지막 행의 시각, 마지막 행의 id)
+ *   같은 시각만    updated_at = 마지막 행의 시각 · id > 마지막 행의 id — 쪽수 상한을 넘긴 뒤 (ingestTable)
+ * or=(…) 안의 시각은 큰따옴표로 싼다 (PostgREST — 마침표 · 쌍점이 든 값).
+ * @param {string} watermark 저장된 워터마크
+ * @param {{at: string, id: string}|null} cursor 이번 실행에서 마지막으로 읽은 행
+ */
+function pageFilter(watermark, cursor, tieOnly) {
+  if (!cursor) return `updated_at=gt.${esc(watermark)}`;
+  if (tieOnly) return `updated_at=eq.${esc(cursor.at)}&id=gt.${cursor.id}`;
+  return `or=${esc(`(updated_at.gt."${cursor.at}",and(updated_at.eq."${cursor.at}",id.gt.${cursor.id}))`)}`;
+}
 
 /** 연출컷 → 그것에서 시작된 설계 (designs.generation_id). 사슬의 등뻐를 잊는 조회다. */
 async function designsByGeneration(env, ids) {
@@ -77,10 +95,15 @@ async function ingestTable(env, table, columns, toSamples) {
   let watermark = st.watermark || EPOCH;
   const out = { table, read: 0, written: 0, deleted: 0, skipped: 0, watermark };
 
-  for (let page = 0; page < MAX_PAGES; page++) {
+  // 이번 실행에서 마지막으로 읽은 행 — 다음 쪽은 그 (updated_at, id) 뒤부터다
+  let cursor = null;
+  for (let page = 0; ; page++) {
+    // 쪽수 상한을 채웠으면 마지막 시각과 같은 행만 마저 읽고 끝낸다. 저장하는 워터마크는 시각 하나라,
+    // 같은 시각 묶음 가운데에서 멈추면 다음 실행(updated_at > 워터마크)이 그 나머지를 건너뛴다.
+    const tieOnly = page >= MAX_PAGES;
     const rows = await select(
       env,
-      `${table}?select=${columns}&updated_at=gt.${esc(watermark)}&order=updated_at.asc&limit=${PAGE}`
+      `${table}?select=${columns}&${pageFilter(watermark, cursor, tieOnly)}&order=updated_at.asc,id.asc&limit=${PAGE}`
     );
     if (!rows.length) break;
     out.read += rows.length;
@@ -94,12 +117,16 @@ async function ingestTable(env, table, columns, toSamples) {
     out.skipped += samples.length - writable.length;
     out.written += await upsert(env, 'dataset_samples', writable, 'sample_id');
 
-    for (const r of drop) {
-      await remove(env, `dataset_samples?src_table=eq.${table}&src_id=eq.${r.id}`);
-      out.deleted++;
+    // 나눠 묶어 지운다 — 한 줄에 한 번씩 보내면 같은 시각 묶음이 클 때 하위 요청 한도에 닿는다
+    for (let i = 0; i < drop.length; i += ID_CHUNK) {
+      const ids = drop.slice(i, i + ID_CHUNK).map((r) => r.id);
+      await remove(env, `dataset_samples?src_table=eq.${table}&src_id=in.(${ids.join(',')})`);
+      out.deleted += ids.length;
     }
 
-    watermark = rows[rows.length - 1].updated_at;
+    const last = rows[rows.length - 1];
+    cursor = { at: last.updated_at, id: last.id };
+    watermark = last.updated_at;
     out.watermark = watermark;
     if (rows.length < PAGE) break;
   }

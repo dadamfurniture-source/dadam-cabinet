@@ -211,13 +211,23 @@ export async function postToCollection(env, job, ck, opts = {}) {
 /**
  * 연출컷을 지울 때 그 시공사례 게시물과 복사한 파일도 지운다 (DELETE /api/generate/:id).
  * 행은 generation_id FK ON DELETE CASCADE 로도 지워지지만 파일은 남는다 — 그래서 여기서 먼저 지운다.
+ * 게시물로 만든 학습 표본(dataset_samples — src_table 'collection_posts' · src_id 게시물 id)도 지운다 (2026-12-09).
+ * 표본은 게시물 행과 FK 로 이어져 있지 않아 행을 지워도 남는다. 표본을 못 지워도 행 · 파일 정리는 그대로다.
  * 던지지 않는다 (연출컷 삭제를 막지 않는다).
  */
 export async function removeCollectionPostsFor(env, generationId) {
   try {
-    const rows = await deleteWhere(env, 'collection_posts', { generation_id: `eq.${generationId}` }, 'storage_path');
+    const rows = await deleteWhere(env, 'collection_posts', { generation_id: `eq.${generationId}` }, 'id,storage_path');
     const paths = (rows || []).map((r) => r && r.storage_path).filter(Boolean);
     if (paths.length) await removeObjects(env, paths, COLLECTION_BUCKET);
+    const ids = (rows || []).map((r) => r && r.id).filter(Boolean);
+    if (ids.length) {
+      try {
+        await deleteWhere(env, 'dataset_samples', { src_table: 'eq.collection_posts', src_id: `in.(${ids.join(',')})` }, 'sample_id');
+      } catch (e) {
+        console.warn(`[Generate] collection post samples for ${generationId} not removed:`, e.message);
+      }
+    }
     return { removed: (rows || []).length };
   } catch (e) {
     console.warn(`[Generate] collection post cleanup for ${generationId} skipped:`, e.message);
