@@ -214,19 +214,29 @@ export async function listWorklogs(env, { user, from, companyId = null }) {
   return (await selectMany(env, 'production_worklogs', q)) || [];
 }
 
-/** 표준시간 보정 — 본사 작업 기록을 본사 설정의 표준시간과 견준다 (생산 계획이 본사 설정으로 돈다). */
-export async function getCalibration(env, { user, days = 30 }) {
+/** 표준시간 보정 계산 — 본사 작업 기록을 본사 설정의 표준시간과 견준다 (생산 계획이 본사 설정으로 돈다). 권한은 부르는 쪽이 확인한다. */
+async function calibrationOf(env, { user, hq, days = 30 }) {
   const from = kstDate(new Date(Date.now() - days * 86400000).toISOString());
-  const logs = await listWorklogs(env, { user, from, companyId: await hqCompanyId(env) });
+  const logs = await listWorklogs(env, { user, from, companyId: hq });
   const { settings } = await hqSettings(env);
   return { from, days, result: calibrate(logs, settings.standards) };
+}
+
+/**
+ * 표준시간 보정 보기 — 본사 설정의 표준시간(current)이 실린다. 보정 적용과 같이 본사 대표 · 실장 · 관리자만 (아니면 403).
+ * 예전에는 문지기가 없어 로그인한 아무 계정이 본사 표준시간을 읽었다 (2026-12-09 점검).
+ */
+export async function getCalibration(env, { user, days = 30 }) {
+  const hq = await hqCompanyId(env);
+  await assertSettingsEditor(env, user, hq);
+  return calibrationOf(env, { user, hq, days });
 }
 
 /** 보정 적용 — 본사 설정에 표준시간만 덮어쓴다. 본사 대표 · 실장 · 관리자만 (아니면 403). */
 export async function applyCalibration(env, { user, roles }) {
   const hq = await hqCompanyId(env);
   await assertSettingsEditor(env, user, hq);
-  const { result } = await getCalibration(env, { user });
+  const { result } = await calibrationOf(env, { user, hq });
   const patch = calibrationPatch(result, roles);
   if (!Object.keys(patch.standards).length) throw new ValidationError('적용할 보정값이 없습니다 (기록이 부족합니다)');
   const { saved } = await companySettings(env, hq);

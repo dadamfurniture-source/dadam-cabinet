@@ -1,0 +1,101 @@
+{
+  "title": "0110 문서 본문(design_documents.render_payload)은 서버로만 — 직원 · 대표 모두 직접(REST) 읽지 못하고, 나머지 칸 · 고객 금액(totals)은 예전처럼 그 업체 구성원이 읽는다 (scripts/rls-probe.mjs --migration database/migrations/0110_design_documents_payload_server_only.sql)",
+  "ids": [
+    "company_x",
+    "company_y",
+    "design_x",
+    "snap_x",
+    "doc_x"
+  ],
+  "users": [
+    "x_owner_user",
+    "x_staff_user",
+    "y_staff_user"
+  ],
+  "setup": [
+    "INSERT INTO public.companies (id, kind, name, plan, status) VALUES ({{company_x}}, 'partner', 'probe X', 'expert', 'active'), ({{company_y}}, 'partner', 'probe Y', 'agent', 'active')",
+    "INSERT INTO public.company_members (company_id, user_id, role, status) VALUES ({{company_x}}, {{x_owner_user}}, 'owner', 'active'), ({{company_x}}, {{x_staff_user}}, 'staff', 'active'), ({{company_y}}, {{y_staff_user}}, 'staff', 'active')",
+    "INSERT INTO public.designs (id, user_id, name, company_id) VALUES ({{design_x}}, {{x_owner_user}}, 'probe', {{company_x}})",
+    "INSERT INTO public.design_snapshots (id, design_id, rev, content_hash, design_payload, bom_payload, item_count) VALUES ({{snap_x}}, {{design_x}}, 1, 'probe', '{}', '{}', 1)",
+    "INSERT INTO public.design_documents (id, design_id, snapshot_id, doc_type, rev, doc_no, title, render_payload, totals, content_hash) VALUES ({{doc_x}}, {{design_x}}, {{snap_x}}, 'work_order', 1, 'probe-' || {{doc_x}}::text, 'probe', '{\"quote\":{\"total\":1100,\"cost\":{\"total\":700},\"margin_rate\":0.3,\"settings_used\":{},\"prices_used\":{}}}'::jsonb, '{\"total\":1100}'::jsonb, 'probe')"
+  ],
+  "roles": {
+    "anon": {
+      "role": "anon"
+    },
+    "x_owner": {
+      "role": "authenticated",
+      "user": "x_owner_user"
+    },
+    "x_staff": {
+      "role": "authenticated",
+      "user": "x_staff_user"
+    },
+    "y_staff": {
+      "role": "authenticated",
+      "user": "y_staff_user"
+    },
+    "service_role": {
+      "role": "service_role"
+    }
+  },
+  "checks": [
+    {
+      "name": "문서 본문(render_payload)은 서버만",
+      "sql": "select count(*) from (select render_payload from public.design_documents where id = {{doc_x}}) q",
+      "expect": {
+        "service_role": 1,
+        "*": "deny"
+      }
+    },
+    {
+      "name": "본문 속 원가로 거르는 것도 서버만",
+      "sql": "select count(*) from public.design_documents where id = {{doc_x}} and render_payload -> 'quote' -> 'cost' is not null",
+      "expect": {
+        "service_role": 1,
+        "*": "deny"
+      }
+    },
+    {
+      "name": "select * 는 서버만",
+      "sql": "select count(*) from (select * from public.design_documents where id = {{doc_x}}) q",
+      "expect": {
+        "service_role": 1,
+        "*": "deny"
+      }
+    },
+    {
+      "name": "나머지 칸은 그 업체 구성원이 읽음 (다른 업체는 0)",
+      "sql": "select count(doc_no) from public.design_documents where id = {{doc_x}}",
+      "expect": {
+        "anon": "deny",
+        "x_owner": 1,
+        "x_staff": 1,
+        "service_role": 1,
+        "*": 0
+      }
+    },
+    {
+      "name": "고객 금액(totals)은 예전처럼 읽음",
+      "sql": "select count(totals) from public.design_documents where id = {{doc_x}}",
+      "expect": {
+        "anon": "deny",
+        "x_owner": 1,
+        "x_staff": 1,
+        "service_role": 1,
+        "*": 0
+      }
+    },
+    {
+      "name": "줄 세기(count(*))는 예전처럼",
+      "sql": "select count(*) from public.design_documents where id = {{doc_x}}",
+      "expect": {
+        "anon": "deny",
+        "x_owner": 1,
+        "x_staff": 1,
+        "service_role": 1,
+        "*": 0
+      }
+    }
+  ]
+}
