@@ -5,6 +5,7 @@
    한 건 창(segan/project-sheet.js)의 실측 단계 칸이 이 파일을 쓴다 — 이 파일은 그리기 · 셈만 하고,
    읽기 · 저장 · 사진 올리기는 그 창이 한다 (PUT /company/projects/:id/measure { marks, demolition_state, demolition_note }).
    서버가 선에서 벽 · 철거 칸을 셈해 같이 저장한다 (workers/workflow-api/src/company-project-measure.js — 셈은 여기 summary 와 같다).
+   같은 그룹 · 같은 종류 치수가 여럿이면 보내는 차례(bundles — 묶음은 처음 나온 차례)의 마지막 것 — 화면 「셈한 값」과 저장되는 값이 같다.
 
    적는 값 (draft)
      { file   지금 고른 사진 번호 ('' = 아직 없다)
@@ -160,12 +161,37 @@
     };
   }
 
-  /** 셈 — 서버와 같다: 벽 = 그룹마다 그 종류의 마지막 치수 (길이 선이 없으면 벽이 아니다), 철거 = 종류마다 합 */
+  /**
+   * 보내는 차례 — 묶음(사진마다 하나 · 「치수만」 줄은 모아서 하나)은 처음 나온 차례, 묶음 안은 적은 차례.
+   * 서버는 받은 차례의 마지막 치수를 벽에 쓴다 — 셈(summary)도 이 차례로 해야 보이는 값이 그대로 저장된다 (2026-12-09).
+   * → [{ file(사진 번호 · null = 「치수만」), lines(draft 의 줄 그대로) }]
+   */
+  function bundles(lines) {
+    var order = [];
+    var by = {};
+    arr(lines).forEach(function (l) {
+      var key = l.file || '';
+      if (!by[key]) {
+        by[key] = [];
+        order.push(key);
+      }
+      by[key].push(l);
+    });
+    return order.map(function (key) {
+      return { file: key || null, lines: by[key] };
+    });
+  }
+
+  /** 셈 — 서버와 같다: 벽 = 그룹마다 그 종류의 마지막 치수 (보내는 차례로 — 길이 선이 없으면 벽이 아니다), 철거 = 종류마다 합 */
   function summary(draft) {
     var by = {};
     var demo = {};
     var demoSum = 0;
-    arr(obj(draft).lines).forEach(function (l) {
+    var sent = [];
+    bundles(obj(draft).lines).forEach(function (m) {
+      sent = sent.concat(m.lines);
+    });
+    sent.forEach(function (l) {
       var v = mmOf(l.mm);
       if (!v) return;
       if (DEMO[l.kind]) {
@@ -193,28 +219,18 @@
     return { groups: groups, demo: demo, demoSum: demoSum };
   }
 
-  /** 보낼 본문 — 사진마다 묶는다 (처음 나온 차례), 「치수만」 줄은 맨 뒤 한 묶음 */
+  /** 보낼 본문 — 사진마다 묶고 「치수만」 줄은 한 묶음, 묶음은 처음 나온 차례 (bundles — 셈과 같은 차례) */
   function bodyOf(draft) {
     var d = obj(draft);
-    var order = [];
-    var by = {};
-    var bare = [];
-    arr(d.lines).forEach(function (l) {
-      var mm = mmOf(l.mm) || null;
-      if (!l.file) {
-        bare.push({ group: l.group, kind: l.kind, mm: mm });
-        return;
-      }
-      if (!by[l.file]) {
-        by[l.file] = [];
-        order.push(l.file);
-      }
-      by[l.file].push({ group: l.group, kind: l.kind, mm: mm, a: l.a, b: l.b });
+    var marks = bundles(d.lines).map(function (m) {
+      return {
+        file: m.file,
+        lines: m.lines.map(function (l) {
+          var mm = mmOf(l.mm) || null;
+          return m.file ? { group: l.group, kind: l.kind, mm: mm, a: l.a, b: l.b } : { group: l.group, kind: l.kind, mm: mm };
+        }),
+      };
     });
-    var marks = order.map(function (f) {
-      return { file: f, lines: by[f] };
-    });
-    if (bare.length) marks.push({ file: null, lines: bare });
     var has = summary(d).demoSum > 0;
     var note = String(d.note || '').trim();
     var body = { marks: marks, demolition_state: has ? 'yes' : d.state === 'none' ? 'none' : null };

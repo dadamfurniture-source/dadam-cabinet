@@ -19,6 +19,8 @@
  *            lines [{ group, kind, mm, a?, b? }] 40개까지 — group 0 ~ 11 (벽 A · B …) · kind = MARK_KINDS · mm 는 아직 안 적었으면 null
  *                  a · b = 사진 위 두 끝 [x, y] (0 ~ 1). 「치수만」 줄에는 없다
  *     벽      그룹마다 한 줄 「벽 A」… — 길이 · 천장 · 깊이는 그 그룹의 그 종류 선 가운데 마지막 것. 길이 선이 없는 그룹은 벽이 아니다
+ *             「마지막」 = 받은 차례 (marks 의 묶음 차례 → 묶음 안 줄 차례). 화면(segan/measure-marks.js bundles · summary)이 같은 차례로 셈해 보여 준다 —
+ *             「치수만」 묶음도 맨 뒤로 옮기지 않고 받은 자리에 저장 · 돌려준다 (2026-12-09 — 보이는 값과 저장되는 값이 달랐다)
  *     철거    철거 종류 선의 치수를 종류마다 더한다 — 합이 있으면 「있음」. 없으면 demolition_state 가 정한다 (null 미확정 · 'none' 없음)
  *   GET · PUT 답에 marks_ready(DB 0103 적용됐나) · marks [{ file, lines }] 를 같이 준다 — 지운 사진의 선은 「치수만」 줄로 옮겨 준다 (치수는 남긴다)
  *   DB 0103 전이면 marks 를 보낸 PUT 은 409 db_pending (walls · demolition 만 보내는 예전 길은 그대로).
@@ -168,7 +170,7 @@ export function cleanMarks(list) {
   });
 }
 
-/** 선 → 벽 목록 (cleanWalls 에 넣을 모양). 그룹마다 그 종류 선 가운데 마지막 치수, 길이 선이 없는 그룹은 벽이 아니다 */
+/** 선 → 벽 목록 (cleanWalls 에 넣을 모양). 그룹마다 그 종류 선 가운데 마지막 치수 (받은 차례 — 화면 summary 와 같다), 길이 선이 없는 그룹은 벽이 아니다 */
 export function wallsOfMarks(marks) {
   const by = new Map();
   for (const m of marks)
@@ -206,15 +208,18 @@ export function demolitionOfMarks(marks, state, note) {
  */
 export function marksView(raw, liveIds) {
   const out = [];
-  const loose = [];
+  let loose = null;
   for (const m of Array.isArray(raw) ? raw : []) {
     if (!isPlainObject(m) || !Array.isArray(m.lines)) continue;
     const lines = m.lines.filter((l) => isPlainObject(l) && Number.isInteger(l.group) && MARK_KINDS.includes(l.kind));
     const file = typeof m.file === 'string' ? m.file : null;
     if (file && (!liveIds || liveIds.has(file))) out.push({ file, lines: lines.map((l) => ({ group: l.group, kind: l.kind, mm: l.mm ?? null, a: l.a, b: l.b })) });
-    else loose.push(...lines.map((l) => ({ group: l.group, kind: l.kind, mm: l.mm ?? null })));
+    else if (lines.length) {
+      // 「치수만」 묶음은 처음 나온 자리에 둔다 — 저장한 차례가 곧 셈한 차례다 (wallsOfMarks). 맨 뒤로 보내면 다시 저장할 때 벽 치수가 바뀐다
+      if (!loose) out.push((loose = { file: null, lines: [] }));
+      loose.lines.push(...lines.map((l) => ({ group: l.group, kind: l.kind, mm: l.mm ?? null })));
+    }
   }
-  if (loose.length) out.push({ file: null, lines: loose });
   return out;
 }
 

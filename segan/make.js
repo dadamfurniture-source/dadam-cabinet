@@ -1582,6 +1582,8 @@
   var REF_FULL = '최대 ' + MAX_REFS + '장까지 고를 수 있습니다';
   var REF_ID_RE = /^(c:[0-9a-f-]{36}|t:[0-9a-f-]{36}|s:[a-z0-9-]{1,40})$/i;
   var STATIC_STEM_RE = /^[a-z0-9-]{1,40}$/i;
+  // 게시물로 들어간 AI 연출 사진의 주소 (DB 0076 · 0105 · 0108 — source 'ai_render') → 파일 이름. segan/collection-view.js PORTFOLIO_RE 와 같다
+  var PORTFOLIO_RE = /^https:\/\/dadamfurniture\.com\/app\/portfolio\/([a-z0-9-]{1,40})\.jpg$/i;
 
   // 생성 API — ai-design.html 과 같은 주소 · 같은 흐름 (POST → 202 + id, GET 으로 3초마다 읽기)
   var API =
@@ -2246,11 +2248,17 @@
     return S.cases ? caseScope().list : null;
   }
 
-  /** 내가 좋아요한 시공사례 id ('c:' + 게시물 id) — 읽기 전 · 로그인 전에는 빈 것 */
+  /**
+   * 내가 좋아요한 시공사례 id ('c:' + 게시물 id) — 읽기 전 · 로그인 전에는 빈 것.
+   * AI 연출 사진은 줄에 's:' + 파일 이름으로 들어간다 (그 게시물은 source 'ai_render' 라 loadCases 가 뺀다) —
+   * 좋아요한 게시물의 사진 주소가 그 파일이면 's:' + 파일 이름에도 하트를 단다 (2026-12-09 — 시공사례에서 ♡ 한 AI 연출 사진에 하트가 없었다).
+   */
   function likedSet() {
     var o = {};
     (S.likes || []).forEach(function (r) {
       o[r.id] = true;
+      var m = PORTFOLIO_RE.exec(r.src);
+      if (m) o['s:' + m[1]] = true;
     });
     return o;
   }

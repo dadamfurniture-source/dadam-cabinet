@@ -20,6 +20,7 @@
      POST /public/project/install/:id/confirm | change  { token, note? } → { customer_confirmed_at, customer_change_requested_at, … }
      POST /public/project/confirmations/pending         { token } → { items[{id, title, total, expires_at}], pin_skipped, max }
      POST /public/project/confirmations/decide-all      { token, ids, signer_name } → { results[{id, ok, code?, message?}] }
+          ids 는 한 번에 max 장까지 (넘으면 422) — 화면이 max 장씩 잘라 차례로 보낸다. 중간에 막히면 거기서 멈추고 몇 장이 됐는지 알린다
 
    「모두 확인」 (2026-12-09 대표님 「설계가 여러 개면 확인서 발행시 하나의 프로젝트 기준으로 여러설계가 같이 발행」 → 질문 창 「한 번에 여러 장」):
    답하지 않은 · 접근 번호 없는 확인서가 둘 이상이면 확인서 목록 아래 「모두 확인 (n장)」 — 누르면 확인서마다 이름 · 금액 · 합계 + 성함 + 「모두 확인합니다」.
@@ -125,6 +126,8 @@
     allGo: '모두 확인합니다',
     allDone: '{n}장 확인이 끝났습니다',
     allFailed: '확인하지 못한 확인서',
+    // 여러 번에 나눠 보내다 중간에 막혔다 (2026-12-09 — 서버는 한 번에 8장까지)
+    allStopped: '나머지 {n}장은 아직 확인되지 않았습니다. 진행 화면으로 돌아가 다시 확인해 주세요.',
   };
 
   var S = {
@@ -932,6 +935,13 @@
         '</h2><p class="cu-note">' +
         esc(TEXT.doneHint) +
         '</p>' +
+        (a.stopped
+          ? '<p class="mk-error" role="alert" data-cu="all-stopped">' +
+            esc(TEXT.allStopped.replace('{n}', a.stopped.left)) +
+            '</p><p class="cu-note">' +
+            esc(a.stopped.message) +
+            '</p>'
+          : '') +
         (bad.length
           ? '<p class="mk-error" role="alert">' +
             esc(TEXT.allFailed) +
@@ -993,7 +1003,7 @@
   /** 모두 확인 화면 — 지금 답할 확인서와 금액을 서버에서 다시 읽는다 (목록은 금액을 싣지 않는다) */
   async function openAll() {
     if (S.busy) return;
-    S.all = { loading: true, err: '', items: [], pinSkipped: 0, decErr: '', results: null };
+    S.all = { loading: true, err: '', items: [], pinSkipped: 0, max: 0, decErr: '', results: null, stopped: null };
     render();
     if (window.scrollTo) window.scrollTo(0, 0);
     var a = S.all;
@@ -1005,6 +1015,9 @@
         return x && UUID_RE.test(String(x.id || ''));
       });
       a.pinSkipped = Number(r.body.data.pin_skipped) || 0;
+      // 한 번에 답할 수 있는 장수 — 「모두 확인합니다」가 이 장수씩 잘라 보낸다 (없으면 0 = 한 번에)
+      var max = Number(r.body.data.max);
+      a.max = Number.isInteger(max) && max > 0 ? max : 0;
     } else a.err = errText(r);
     render();
   }
@@ -1042,23 +1055,45 @@
     buttons.forEach(function (b) {
       b.disabled = true;
     });
-    var r = await post('/public/project/confirmations/decide-all', {
-      ids: a.items.map(function (x) {
-        return x.id;
-      }),
-      signer_name: name,
+    // 서버는 한 번에 max 장까지만 받는다 (pending 답의 max — 워커 DECIDE_ALL_MAX). 그보다 많으면 max 장씩 잘라 차례로 보낸다.
+    // max 를 모르면 한 번에 보낸다 (예전 그대로).
+    var ids = a.items.map(function (x) {
+      return x.id;
     });
+    var size = a.max > 0 ? a.max : ids.length;
+    var results = [];
+    var failed = null;
+    var sent = 0;
+    while (sent < ids.length) {
+      var r = await post('/public/project/confirmations/decide-all', {
+        ids: ids.slice(sent, sent + size),
+        signer_name: name,
+      });
+      if (S.all !== a) {
+        // 보내는 사이 이 화면을 떠났다 — 남은 묶음은 보내지 않는다. 이미 답이 된 묶음이 있으면 목록을 다시 읽는다
+        S.busy = false;
+        if ((sent > 0 || r.ok) && !S.all) load();
+        return;
+      }
+      if (!r.ok || !obj(r.body.data)) {
+        failed = r;
+        break;
+      }
+      results = results.concat(list(r.body.data.results));
+      sent += size;
+    }
     S.busy = false;
-    if (S.all !== a) return;
-    if (r.ok && obj(r.body.data)) {
-      a.results = list(r.body.data.results);
-      render();
+    if (failed && !sent) {
+      buttons.forEach(function (b) {
+        b.disabled = false;
+      });
+      showErr(errText(failed));
       return;
     }
-    buttons.forEach(function (b) {
-      b.disabled = false;
-    });
-    showErr(errText(r));
+    // 중간에 막히면 거기서 멈춘다 — 앞 묶음은 이미 답이 됐으니 결과 화면에 몇 장이 됐는지 · 몇 장이 남았는지 알린다
+    a.results = results;
+    a.stopped = failed ? { left: ids.length - sent, message: errText(failed) } : null;
+    render();
   }
 
   function printDoc() {
