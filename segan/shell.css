@@ -49,9 +49,14 @@
   --sg-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --sg-spring-ms: 520ms;
 
-  /* 영업 파랑 — 업무 달력(.cal)의 「영업」 색. 출처 태그 「영업 의뢰」(.src-tag--sales)도 같이 쓰려고 여기 둔다.
-     달력의 나머지 색과 한 묶음으로 색각 검사를 통과한 값이다 — 바꾸면 다시 검사한다 (.cal 의 설명) */
+  /* 종류 색 다섯 — 업무 달력(.cal)의 영업 · 설계 · 생산 · 설치 · A/S. 흰 바탕에서 모든 짝이 색각 검사를 통과한 한 묶음이다 —
+     바꾸면 다시 검사한다 (.cal 의 설명). 출처 태그 「영업 의뢰」(.src-tag--sales) · 프로젝트 관리의 작은 색 책갈피(.me-part[data-tone])도
+     같이 쓰려고 여기 둔다 */
   --cal-sales: #2f6fb0;
+  --cal-design: #8a7ff4;
+  --cal-make: #c96a2b;
+  --cal-install: #1f9a86;
+  --cal-as: #9b3b3b;
 }
 
 /* 폰 · 태블릿 — 기기 글꼴 (2026-12-08 대표님 「기기 기본 글꼴로」). 한글 웹폰트를 기다리지 않아 들어올 때 글자 모양이
@@ -1080,6 +1085,21 @@ a.sg-row.ad-row::after {
   font-size: 14px;
 }
 
+/* 프로젝트 관리 — 책갈피 (2026-12-08). 메뉴에는 이름 한 줄만: ▾ · 하위 줄을 보이지 않는다 (하위 줄은 어느 책갈피를 낼지 ·
+   그 수를 정하는 자리로만 남는다 — segan/me.js renderTabs). 이름 오른쪽에 다른 줄과 같은 화살표 */
+.me-menu.me-menu-bm .me-chev,
+.me-menu.me-menu-bm > .me-subs {
+  display: none;
+}
+
+.me-menu-bm .me-menu-name::after {
+  content: '›';
+  margin-left: auto;
+  padding-right: 2px;
+  color: var(--v5-ink-32);
+  font-size: 18px;
+}
+
 .me-subs li:last-child .sg-row {
   border-bottom: 0;
 }
@@ -1102,7 +1122,136 @@ a.sg-row.ad-row::after {
   color: var(--v5-ink-45);
 }
 
-/* 구역 단추 (#meParts) — 프로젝트 관리 하위 줄이 묶은 화면들 · 설계의 플래너 */
+/* 책갈피 막대 (#meTabs — segan/bookmarks.js, 2026-12-08 대표님 「프로젝트 메뉴를 책갈피 형식으로」).
+   서류철의 색인 책갈피 — 막대는 한 톤 어두운 바탕(--v5-well), 지금 장의 책갈피만 화면 바탕(--v5-invert)으로 채워 아래 종이와 이어진다.
+   채움은 표시(.bm-mark) 하나가 옮겨 다닌다: 넘기는 만큼 transform 만 움직인다 (자리 translate · 너비 scaleX — 채운 네모라 늘려도 같다).
+   책갈피의 가는 선 · 글은 표시 위에 있어 그대로다. 각진 모서리 · 그림자 없음 · 유리 아님 (위 막대 바로 아래 붙는 불투명 띠) */
+.bm-bar {
+  position: sticky;
+  top: calc(var(--sg-bar) + env(safe-area-inset-top));
+  z-index: 5;
+  margin: 12px calc(-1 * var(--sg-px)) 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  background: var(--v5-well);
+}
+
+.bm-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.bm-in {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: flex-end;
+  width: max-content;
+  min-width: 100%;
+  height: 54px;
+  padding: 0 var(--sg-px);
+}
+
+.bm-in::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 0;
+  height: 1px;
+  background: var(--v5-line-18);
+}
+
+.bm-mark {
+  position: absolute;
+  top: 10px;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  width: 1px;
+  background: var(--v5-invert);
+  transform-origin: 0 50%;
+  pointer-events: none;
+}
+
+.bm-tab {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 52px;
+  height: 44px;
+  margin-right: -1px;
+  padding: 0 14px;
+  border: 1px solid var(--v5-line-12);
+  border-bottom: 0;
+  color: var(--v5-ink-60);
+  font-size: 14px;
+  font-weight: 300;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.bm-tab[aria-current='page'] {
+  border-color: var(--v5-line-25);
+  color: var(--v5-ink);
+  font-weight: 400;
+}
+
+.bm-n {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--v5-ink-45);
+}
+
+.bm-n:empty {
+  display: none;
+}
+
+.bm-tab[aria-current='page'] .bm-n {
+  color: var(--v5-tan);
+}
+
+/* 막대 끝의 작은 책갈피 (휴지통) — 넘김 차례 밖, 테 없이 */
+.bm-tab-end {
+  margin-left: auto;
+  border-color: transparent;
+  color: var(--v5-ink-45);
+  font-size: 13px;
+}
+
+.bm-tab-end[aria-current='page'] {
+  border-color: transparent;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+/* 넘기기 (segan/motion.js pager) — 막대는 제자리, 그 아래 칸만 손가락을 따라가며 옅어진다. 멈추면 이 규칙이 풀린다 */
+.me-pane.is-paging > :not(.bm-bar) {
+  transform: translate3d(var(--bm-x, 0), 0, 0);
+  opacity: var(--bm-o, 1);
+  will-change: transform, opacity;
+}
+
+/* 책갈피가 보이는 동안 — 이 칸의 가로 끌기는 넘김이 듣는다 (세로 스크롤 · 두 손가락 확대는 그대로,
+   옆으로 스크롤되는 표 · 막대 안에서는 그 칸의 스크롤이 먼저) */
+.me-pane.me-pane-bm {
+  touch-action: pan-y pinch-zoom;
+}
+
+/* 손가락으로 넘기는 기기 — 내용이 짧은 장도 화면 아래까지 이 칸이다 (빈 곳에서 끌어도 넘어간다. 꼬리말은 그 아래) */
+@media (hover: none), (pointer: coarse) {
+  .me-pane.me-pane-bm {
+    min-height: calc(100dvh - var(--sg-bar) - var(--sg-tab) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+}
+
+/* 작은 색 책갈피 (#meParts) — 책갈피 한 장이 묶은 화면들 · 설계의 플래너. 화면마다 색(data-tone — 종류 색 다섯 + 회색),
+   왼쪽 색 띠로 가르고 지금 화면은 그 색을 옅게 깐다. 이름이 늘 함께 있다 (색만으로 가리지 않는다). 수는 data-n */
 .me-parts {
   display: flex;
   flex-wrap: wrap;
@@ -1111,21 +1260,60 @@ a.sg-row.ad-row::after {
 }
 
 .me-part {
+  --tone: var(--v5-line-25);
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   min-height: 40px;
-  padding: 0 16px;
+  padding: 0 14px 0 12px;
   border: 1px solid var(--v5-line-18);
+  border-left: 4px solid var(--tone);
   background: var(--v5-paper);
   color: var(--v5-ink-60);
   font-size: 13px;
   text-decoration: none;
 }
 
+.me-part[data-tone='sales'] {
+  --tone: var(--cal-sales);
+}
+
+.me-part[data-tone='design'] {
+  --tone: var(--cal-design);
+}
+
+.me-part[data-tone='make'] {
+  --tone: var(--cal-make);
+}
+
+.me-part[data-tone='install'] {
+  --tone: var(--cal-install);
+}
+
+.me-part[data-tone='as'] {
+  --tone: var(--cal-as);
+}
+
+.me-part[data-tone='mute'] {
+  --tone: var(--v5-ink-45);
+}
+
+.me-part[data-n]::after {
+  content: attr(data-n);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--v5-ink-45);
+}
+
 .me-part[aria-current='page'] {
   border-color: var(--v5-navy);
   color: var(--v5-ink);
   font-weight: 400;
+}
+
+.me-part[data-tone][aria-current='page'] {
+  border-color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 10%, var(--v5-paper));
 }
 
 .me-part-soon {
@@ -1193,11 +1381,7 @@ a.sg-row.ad-row::after {
    종류 색 다섯은 흰 바탕에서 모든 짝이 색각 검사를 통과한 값이다 (영업 · 설계 · 생산 · 설치 · A/S) — 바꾸면 다시 검사한다.
    색만으로 가리지 않는다: 단추 · 줄에는 이름이 있고, 폰 월 달력의 네모는 종류마다 자리가 정해져 있다 */
 .cal {
-  /* --cal-sales 는 :root 에 있다 (출처 태그와 같이 쓴다) */
-  --cal-design: #8a7ff4;
-  --cal-make: #c96a2b;
-  --cal-install: #1f9a86;
-  --cal-as: #9b3b3b;
+  /* 종류 색 다섯(--cal-sales … --cal-as)은 :root 에 있다 (출처 태그 · 작은 색 책갈피와 같이 쓴다) */
   margin: 0 0 24px;
 }
 
@@ -2545,6 +2729,14 @@ button.sm-num[aria-pressed='true'] {
     font-weight: 400;
   }
 
+  .bm-bar {
+    margin: 0 0 20px;
+  }
+
+  .bm-in {
+    padding: 0;
+  }
+
   .me-parts {
     margin-top: 0;
     margin-bottom: 16px;
@@ -2895,22 +3087,6 @@ button.sm-num[aria-pressed='true'] {
 
 .me-pt-group {
   margin-top: 20px;
-}
-
-/* 생산 화면 — 우리 생산 단계 프로젝트를 제작 의뢰함 위에 (2026-12-08 대표님 「생산메뉴에 프로젝트가 없음」).
-   칸 차례(me.html)는 다른 화면이 쓰므로 그대로 두고 이 화면에서만 앞으로 */
-.me-main[data-me-screen='p-make'] #partner:not(.me-off):not([hidden]) {
-  display: flex;
-  flex-direction: column;
-}
-
-.me-main[data-me-screen='p-make'] #partner > #mePartnerTitle,
-.me-main[data-me-screen='p-make'] #partner > #mePartner {
-  order: -2;
-}
-
-.me-main[data-me-screen='p-make'] #partner > #partnerProjects {
-  order: -1;
 }
 
 .me-pt-sub {
@@ -8446,6 +8622,11 @@ body.sg-locked .sg-tabbar {
   .sg-header {
     min-height: 88px;
     padding: 0 48px;
+  }
+
+  /* 책갈피 막대는 위 막대 바로 아래에 붙는다 */
+  .bm-bar {
+    top: 88px;
   }
 
   .sg-brand img {

@@ -19,6 +19,9 @@
      grow(el, scale, axis, delay)      막대 자라기 (transform scaleX · scaleY — 멈춘 모습은 scale 그대로)
      draw(path, delay)                 선 그리기 (stroke-dashoffset)
      rubber(over, dim) · project(v)    끌기 — 끝에서 고무줄 · 놓은 속도로 멈출 곳 (애플 WWDC 2018 식)
+     velocity(hist, t)                 끌기 기록 [[x, ms], …] → 놓는 순간의 빠르기 (px/s)
+     pageTarget(x, v, width)           넘기다 놓았다 — 넘길 쪽 (1 다음 · -1 앞 · 0 제자리)
+     pager(host, o)                    넘기기 — 한 번에 한 장만 그리는 곳의 좌우 넘김 (책갈피) { go(i), rest(), busy(), off() }
      navType(from, to)                 화면 바꾸기 방향 — 'sg-forward' · 'sg-back' · '' (흐려지기)
 
    화면 바꾸기 (문서 사이 — segan/shell.css 「화면 바꾸기」 칸과 짝)
@@ -291,6 +294,212 @@
     return ((velocity / 1000) * d) / (1 - d);
   }
 
+  // ── 넘기기 (책갈피) ─────────────────────────────────────
+  var FLICK = 200; // 이보다 빠르게 놓았으면 던진 것 (px/s) — 그때만 감쇠 0.8
+  var PAGE_DECEL = 0.99; // 넘김은 스크롤보다 짧게 간다 (놓은 속도의 0.1초만큼)
+  var SLOP = 10; // 이만큼 움직인 뒤에야 방향을 정한다 (px)
+
+  /** 끌기 기록 [[x, ms], …] → 놓는 순간의 빠르기 (px/s). 마지막 0.1초만 본다 — 멈췄다 놓으면 0 */
+  function velocity(hist, at) {
+    if (!hist || hist.length < 2) return 0;
+    var last = hist[hist.length - 1];
+    if (at != null && at - last[1] > 100) return 0;
+    var first = last;
+    for (var i = hist.length - 2; i >= 0; i--) {
+      if (last[1] - hist[i][1] > 100) break;
+      first = hist[i];
+    }
+    var dt = (last[1] - first[1]) / 1000;
+    return dt > 0 ? (last[0] - first[0]) / dt : 0;
+  }
+
+  /** 넘기다 놓았다 — 놓은 자리 x(왼쪽으로 끌면 음수) · 빠르기로 멈출 곳을 셈해 넘길 쪽 (1 = 다음 장 · -1 = 앞 장 · 0 = 제자리) */
+  function pageTarget(x, v, width) {
+    var land = x + project(v, PAGE_DECEL);
+    if (!(width > 0) || Math.abs(land) <= width / 2) return 0;
+    return land < 0 ? 1 : -1;
+  }
+
+  /**
+   * 넘기기 — 화면을 한 번에 한 장만 그릴 수 있는 곳의 좌우 넘김.
+   *   끄는 동안 지금 장이 손가락을 1:1 로 따라가고, 놓으면 놓은 속도로 멈출 곳을 셈해 넘길지 정한다.
+   *   넘기면 반쯤 나갔을 때 내용을 바꾸고(o.set) 새 장이 반대쪽에서 그 속도 그대로 들어온다. 끝 장에서는 고무줄.
+   *   움직이는 중에 다시 잡으면 지금 자리에서 이어 간다. 손가락 · 펜만 듣는다 (마우스는 책갈피를 누른다).
+   *   동작 줄이기 · 화면 주기가 없으면 움직임 없이 바로 바꾼다 (흐려지기는 부르는 쪽이 한다).
+   * o: index() 지금 장 · count() 장 수 · set(i) 그 장으로 바꾼다 · move(x, t) 그린다 (x px · t 0 ~ 1 = 반쯤 나간 만큼, 멈추면 0 · 0) ·
+   *    mark(p) 책갈피 표시 자리 (소수) · width() 장 너비 · allow(e) 이 누름으로 넘겨도 되나
+   */
+  function pager(host, o) {
+    var x = 0;
+    var from = 0;
+    var to = 0;
+    var swapped = false; // 내용을 이미 바꿨다 (새 장이 들어오는 중)
+    var flying = null; // { target, dir, thrown }
+    var d = null; // 끌기
+    var sp = spring(
+      function (v) {
+        x = v;
+        step();
+      },
+      { value: 0, response: 0.3, eps: 0.5 }
+    );
+    function width() {
+      var w = Number(o.width());
+      return w > 0 ? w : 1;
+    }
+    function paint() {
+      var w = width();
+      var t = Math.min(1, Math.abs(x) / w);
+      o.move(x, Math.min(1, Math.abs(x) / (w / 2)));
+      if (o.mark) o.mark(from + (to - from) * (swapped ? 1 - t : t));
+    }
+    function rest() {
+      sp.halt();
+      swapped = false;
+      flying = null;
+      from = to = o.index();
+      sp.x = x = 0;
+      paint();
+    }
+    function done() {
+      if (!sp.running && !d) rest();
+    }
+    function step() {
+      var f = flying;
+      if (f && !swapped && Math.abs(x) >= width() / 2) {
+        swapped = true;
+        o.set(f.target);
+        sp.x = x = x + f.dir * width(); // 새 장은 반대쪽에서
+        sp.to(0, { damping: f.thrown ? 0.8 : 1 });
+      }
+      paint();
+    }
+    function settle(v) {
+      flying = null;
+      sp.x = x;
+      sp.to(0, { velocity: v || 0, response: 0.3, damping: Math.abs(v || 0) > FLICK ? 0.8 : 1 }).then(done);
+    }
+    function fly(target, v) {
+      var i = o.index();
+      if (!(target >= 0 && target < o.count()) || (target === i && !x)) return;
+      if (target === i) {
+        settle(v);
+        return;
+      }
+      if (reduced() || !hasFrames()) {
+        o.set(target);
+        rest();
+        return;
+      }
+      from = i;
+      to = target;
+      swapped = false;
+      flying = { target: target, dir: target > i ? 1 : -1, thrown: Math.abs(v || 0) > FLICK };
+      sp.x = x;
+      sp.to(-flying.dir * width(), { velocity: v || 0, response: 0.3, damping: 1 }).then(done);
+    }
+    function down(e) {
+      if (d || e.pointerType === 'mouse' || e.isPrimary === false) return;
+      if (o.allow && !o.allow(e)) return;
+      sp.halt(); // 움직이는 중이면 지금 자리에서 잡는다
+      if (swapped) {
+        swapped = false;
+        flying = null;
+        from = to = o.index();
+      }
+      d = { id: e.pointerId, sx: e.clientX, sy: e.clientY, x0: e.clientX - x, hist: [[e.clientX, e.timeStamp]], on: false };
+    }
+    function move(e) {
+      if (!d || e.pointerId !== d.id) return;
+      var dx = e.clientX - d.sx;
+      var dy = e.clientY - d.sy;
+      if (!d.on) {
+        // 세로로 움직였다 — 스크롤에 맡긴다
+        if (Math.abs(dy) > SLOP && Math.abs(dy) > Math.abs(dx)) {
+          d = null;
+          if (x) settle(0);
+          return;
+        }
+        if (Math.abs(dx) < SLOP) return;
+        d.on = true;
+        d.x0 = e.clientX - x; // 여기서부터 1:1 (방향을 정하느라 움직인 만큼 튀지 않게)
+        try {
+          host.setPointerCapture(d.id);
+        } catch {
+          /* 못 잡아도 이 칸 안에서는 따라간다 */
+        }
+      }
+      var i = o.index();
+      var n = o.count();
+      var w = width();
+      var nx = e.clientX - d.x0;
+      if (nx > 0 && i <= 0) nx = rubber(nx, w);
+      else if (nx < 0 && i >= n - 1) nx = -rubber(-nx, w);
+      x = nx;
+      from = i;
+      to = Math.max(0, Math.min(n - 1, i + (x < 0 ? 1 : -1)));
+      swapped = false;
+      flying = null;
+      paint();
+      d.hist.push([e.clientX, e.timeStamp]);
+      if (d.hist.length > 8) d.hist.shift();
+      if (e.cancelable) e.preventDefault();
+    }
+    function muteClick() {
+      var stop = function (ev) {
+        ev.stopPropagation();
+        ev.preventDefault();
+      };
+      host.addEventListener('click', stop, true);
+      window.setTimeout(function () {
+        host.removeEventListener('click', stop, true);
+      }, 80);
+    }
+    function up(e) {
+      if (!d || (e && e.pointerId !== d.id)) return;
+      var q = d;
+      d = null;
+      if (!q.on) {
+        if (x) settle(0);
+        return;
+      }
+      muteClick(); // 끌다 놓은 자리의 단추가 눌리지 않게
+      var v = e && e.type === 'pointercancel' ? 0 : velocity(q.hist, e ? e.timeStamp : null);
+      var target = o.index() + pageTarget(x, v, width());
+      if (target !== o.index() && target >= 0 && target < o.count()) fly(target, v);
+      else settle(v);
+    }
+    var evs = [
+      ['pointerdown', down],
+      ['pointermove', move],
+      ['pointerup', up],
+      ['pointercancel', up],
+    ];
+    evs.forEach(function (ev) {
+      host.addEventListener(ev[0], ev[1], ev[0] === 'pointermove' ? { passive: false } : undefined);
+    });
+    return {
+      /** 그 장으로 넘긴다 (책갈피를 눌렀을 때) */
+      go: function (i) {
+        if (d) return;
+        fly(i, 0);
+      },
+      /** 밖에서 화면이 바뀌었다 — 제자리로 */
+      rest: function () {
+        if (!d && !sp.running) rest();
+      },
+      busy: function () {
+        return !!d || sp.running;
+      },
+      off: function () {
+        sp.halt();
+        evs.forEach(function (ev) {
+          host.removeEventListener(ev[0], ev[1]);
+        });
+      },
+    };
+  }
+
   // ── 화면 바꾸기 (문서 사이) ─────────────────────────────
   var TAB_ORDER = ['', 'make', 'collection', 'blog', 'me']; // 폰 아래 탭 차례 — '' = 홈 (/segan/ · index)
   var WIDE = '(min-width: 1024px)'; // shell.css — 위 메뉴가 보이는 폭 (PC 는 흐려지기만)
@@ -371,5 +580,8 @@
     draw: draw,
     rubber: rubber,
     project: project,
+    velocity: velocity,
+    pageTarget: pageTarget,
+    pager: pager,
   };
 })();

@@ -1159,11 +1159,10 @@
         '</span></button>'
       );
     };
-    var out = chip(TEXT.viewAll, count({}), {});
-    stripOf().forEach(function (s) {
-      if (s[0] === 'done') return; // 끝난 것은 단계로 고르지 않는다 (전체에 있다)
-      out += chip(s[1], count({ stage: s[0] }), { stage: s[0] });
-    });
+    // 단계는 화면 위 책갈피가 고른다 (2026-12-08 책갈피 — segan/me.js). 여기에는 단계와 따로 보는 것만 남긴다:
+    //   멈춘 것 · 보류 · 담당자 없음. 책갈피가 단계를 고른 화면(v.stage)에서는 보기 고르기를 내지 않는다
+    if (v.stage) return '';
+    var out = '';
     var hasStay = items.some(function (p) {
       return !!p.stay;
     });
@@ -1171,6 +1170,8 @@
     var held = count({ pick: 'held' });
     if (held || v.pick === 'held') out += chip(TEXT.viewHeld, held, { pick: 'held' });
     if (d.assignee && d.manage) out += chip(TEXT.viewUnassigned, count({ pick: 'unassigned' }), { pick: 'unassigned' });
+    if (!out) return '';
+    out = chip(TEXT.viewAll, count({}), {}) + out;
     return '<div class="pj-chips" role="group" aria-label="' + esc(TEXT.viewLabel) + '">' + out + '</div>';
   }
 

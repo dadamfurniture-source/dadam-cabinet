@@ -25,7 +25,7 @@
 /* global self, caches, fetch, Request, Response, URL */
 'use strict';
 
-const ASSET_VERSION = '2026120903';
+const ASSET_VERSION = '2026120904';
 const CACHE_PREFIX = 'segan-shell-';
 const CACHE = CACHE_PREFIX + ASSET_VERSION;
 const SCOPE = new URL('./', self.location.href).pathname; // '/segan/'
@@ -91,6 +91,7 @@ const SHELL = [
   versioned(SCOPE + 'notifications.js'), // 위 막대의 종 · 앱 안 알림함 (셸이 로그인한 화면에서 늦게 싣는다)
   versioned(SCOPE + 'collection.js'),
   versioned(SCOPE + 'renders.js'),
+  versioned(SCOPE + 'bookmarks.js'), // 프로젝트 관리 책갈피 막대
   versioned(SCOPE + 'me.js'),
   versioned(SCOPE + 'settings.js'),
   versioned(SCOPE + 'billing.js'),

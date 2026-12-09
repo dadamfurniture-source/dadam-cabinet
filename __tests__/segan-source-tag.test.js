@@ -121,15 +121,18 @@ describe('모양 (segan/shell.css)', () => {
     expect(tan).not.toBe(blue);
   });
 
-  test('--cal-sales 는 :root 에 한 번만 — 업무 달력(.cal)은 그 값을 그대로 쓴다 (달력 모습 그대로)', () => {
+  test('종류 색 다섯은 :root 에 한 번만 — 업무 달력(.cal)은 그 값을 그대로 쓴다 (달력 모습 그대로)', () => {
     expect(CSS.split('--cal-sales:').length - 1).toBe(1);
     const root = CSS.slice(CSS.indexOf(':root {'), CSS.indexOf('\n}', CSS.indexOf(':root {')));
     expect(root).toContain('--cal-sales: #2f6fb0;');
     const cal = rule('.cal');
     expect(cal).not.toContain('--cal-sales:');
-    // 달력의 나머지 넷은 그 자리에
-    for (const name of ['--cal-design', '--cal-make', '--cal-install', '--cal-as'])
-      expect(cal).toContain(name + ':');
+    // 나머지 넷도 :root 로 옮겼다 (2026-12-08 — 프로젝트 관리의 작은 색 책갈피가 같이 쓴다). 달력이 다시 적지 않는다
+    for (const name of ['--cal-design', '--cal-make', '--cal-install', '--cal-as']) {
+      expect(CSS.split(name + ':').length - 1).toBe(1);
+      expect(root).toContain(name + ':');
+      expect(cal).not.toContain(name + ':');
+    }
     // 달력이 쓰는 곳은 그대로
     expect(CSS).toContain('background: var(--cal-sales);');
   });

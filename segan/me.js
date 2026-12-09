@@ -17,10 +17,16 @@
                         두 칸 다 못 읽었으면(고객 · 본사 · 서버 403) 큰 메뉴째 없다 (MENU_PARTS)
          홈            관리자 — 오늘 현황 · 경영 대시보드 조각(이익 · 목표 · 손익 분석 · 현금 · 미수 · 매출 예측은 앱 화면
                         segan/hq-board.html#조각, 고객 흐름 · 공정 · 품질은 PC 화면 admin/management.html?part=)
-         프로젝트 관리  상담 · 설계 · 견적 · 계약 · 생산 · 설치 · A/S — 일 차례대로 (2026-11-21 대표님 「설계 먼저」, 옛 「영업」 줄을 나눴다).
-                        줄 하나가 화면 여럿을 묶는다 (SUBS, 화면 위 구역 단추 #meParts). 줄 오른쪽에 그 단계의 수 (ROW_COUNT · paintCounts):
-                        상담 = #p-consult, 견적 · 계약 = 견적 #p-quote · 계약 · 수금 · 고객(수금 · 고객은 업체만), 설계 = #p-design (+ 플래너 단추),
-                        생산 = #p-make · 생산 계획 #p-plan (다담 공장) · 외주 발주 #p-outsource · 생산 설정 #p-config, 설치 = #p-install, A/S = #p-as,
+         프로젝트 관리  책갈피 (2026-12-08 대표님 「프로젝트 메뉴 자체를 책갈피 형식으로」). 메뉴에는 이름 한 줄만 보이고(▾ · 하위 줄 없음),
+                        누르면 화면 위 책갈피 막대(#meTabs — segan/bookmarks.js)로 단계를 고른다:
+                        전체(#dash-project) · 상담 요청 · 설계 · 견적 · 계약 · 생산 · 설치 · A/S, 막대 끝에 휴지통. 책갈피마다 그 단계의 수.
+                        폰 · 태블릿은 화면을 좌우로 끌어 넘긴다 (segan/motion.js pager — 손가락 · 펜만, 끝 장은 고무줄, 기록은 늘리지 않는다).
+                        메뉴의 하위 줄(#meSubProject)은 보이지 않지만 그대로 둔다 — 어느 책갈피를 낼지(hidden) · 수(data-me-count)를 정하는 자리다.
+                        책갈피 한 장이 화면 여럿을 묶으면 그 장 위에 작은 색 책갈피(#meParts, SUBS · TONE)가 나온다 — 화면마다 색이 다르다:
+                        상담 요청 = 상담 #p-consult(팩토리는 「홈페이지 요청」) · 실측 #p-measure(서버가 실측 단계를 쓸 때),
+                        견적 · 계약 = 견적 #p-quote · 계약 · 수금 · 고객(수금 · 고객은 업체만), 설계 = #p-design (+ 플래너 단추),
+                        생산 = 프로젝트 #p-make · 제작 의뢰(함) #p-requests · 생산 계획 #p-plan (다담 공장) · 외주 발주 #p-outsource · 생산 설정 #p-config,
+                        설치 = #p-install, A/S = #p-as,
                         휴지통 = #p-trash (지운 프로젝트 · 설계 30일 · 되살리기 — #trashList, segan/trash.js, 프로젝트 목록을 보는 업체 구성원). 고객은 「상담 · 계약」 · 「제작」 이라 적는다 (data-customer).
                         고객: 상담 = 내 상담 내역, 견적 ~ 설치 = 내 프로젝트를 그 단계로 거름, A/S = 내 A/S 접수
                         업체: 상담 = 배정 상담 · 상담 단계 프로젝트 · 상담 설정 (팩토리 = 다담 공장 · Expert · Agent,
@@ -618,6 +624,8 @@
     'p-quote': { title: '견적', pick: stageScreen('quote') },
     'p-contract': { title: '계약', pick: stageScreen('contract') },
     'p-make': { title: '제작', pick: stageScreen('make') },
+    // 생산 › 제작 의뢰 — 팩토리 = 받은 제작 의뢰함, 영업 사원 업체 = 내가 낸 제작 의뢰 (2026-12-08 책갈피 — 생산 장의 작은 책갈피)
+    'p-requests': { title: '제작 의뢰', pick: requestsScreen },
     'p-install': { title: '설치', pick: stageScreen('install') },
     'p-as': { title: 'A/S', pick: stageScreen('as') },
     // 생산 › 생산 계획 (다담 공장) — 추천 · 일정 · 부하 · 지시 · 월 손익 (segan/production-plan.js)
@@ -823,30 +831,57 @@
   // 옛 주소로 왔을 때 메뉴 · 구역에서 밝힐 화면
   var ALIAS = {
     'partner-consults': 'p-consult',
-    'factory-requests': 'p-make',
+    'factory-requests': 'p-requests',
     consults: 'p-consult',
-    'production-requests': 'p-make',
+    'production-requests': 'p-requests',
     as: 'p-as',
     'as-mine': 'p-as',
   };
-  // 프로젝트 관리 하위 줄(data-me-item) → 묶은 화면 (차례 = 화면 위 구역 단추 차례, 첫 화면이 줄의 주소)
-  // 2026-11-21 대표님 「설계 먼저」 — 줄을 일 차례대로: 상담 · 설계 · 견적 · 계약 · 생산 · 설치 · A/S (옛 「영업」 줄을 둘로 나눴다)
+  // 프로젝트 관리 책갈피(하위 줄 data-me-item) → 묶은 화면 (차례 = 장 위 작은 색 책갈피 차례, 첫 화면이 책갈피의 주소)
+  // 2026-11-21 대표님 「설계 먼저」 — 일 차례대로: 상담 요청 · 설계 · 견적 · 계약 · 생산 · 설치 · A/S
+  // 2026-12-08 책갈피 — 실측은 「상담 요청」 장 안으로, 생산 장은 프로젝트와 제작 의뢰(함)를 나눴다
   var SUBS = {
-    'pj-consult': ['p-consult'],
-    'pj-measure': ['p-measure'],
+    'pj-consult': ['p-consult', 'p-measure'],
     'pj-design': ['p-design'],
     'pj-deal': ['p-quote', 'p-contract', 'p-collect', 'p-customers'],
-    'pj-make': ['p-make', 'p-plan', 'p-outsource', 'p-config'],
+    'pj-make': ['p-make', 'p-requests', 'p-plan', 'p-outsource', 'p-config'],
     'pj-install': ['p-install'],
     'pj-as': ['p-as'],
     'pj-trash': ['p-trash'],
   };
   var MEMBER_PARTS = ['p-collect', 'p-customers']; // 업체 구성원만 (수금 = 수금 표 · 고객 = 고객 목록)
-  // 왼쪽 메뉴 줄의 수 — 프로젝트 관리 하위 줄마다 셀 단계 (2026-11-21 대표님 「숫자를 왼쪽 패널에」 — 대시보드 단계 칸을 대신한다).
-  //   상담 = 상담 단계 프로젝트 + 답을 기다리는 배정 상담, A/S = 처리 중 접수
+  // 작은 색 책갈피의 색 — 화면마다 (shell.css .me-part[data-tone] — 업무 달력의 종류 색 다섯 + 회색을 그대로 쓴다).
+  //   한 장 안에서 서로 다른 자료가 색으로 갈린다 (2026-12-08 대표님 「구분 가능한 자료가 있으면 여러 색상」). 이름이 늘 함께 있다 (색만으로 가리지 않는다)
+  var TONE = {
+    'p-consult': 'sales',
+    'p-measure': 'install',
+    'p-quote': 'sales',
+    'p-contract': 'make',
+    'p-collect': 'install',
+    'p-customers': 'design',
+    'p-make': 'make',
+    'p-requests': 'sales',
+    'p-plan': 'install',
+    'p-outsource': 'design',
+    'p-config': 'mute',
+  };
+  // 작은 색 책갈피의 수 — 그 화면이 보이는 단계 (업체 구성원만, 상담은 답을 기다리는 배정 상담도)
+  var PART_COUNT = {
+    'p-consult': { stages: ['consult'], waiting: true },
+    'p-measure': { stages: ['measure'] },
+    'p-quote': { stages: ['quote'] },
+    'p-contract': { stages: ['contract'] },
+    'p-make': { stages: ['make'] },
+  };
+  var TAB_ALL = 'all'; // 첫 책갈피 「전체」 = 프로젝트 관리 대시보드 (#dash-project)
+  var TAB_END = ['pj-trash']; // 막대 끝의 작은 책갈피 — 넘김 차례에 들지 않는다
+  // 이 안에서 시작한 끌기로는 넘기지 않는다 — 글 칸 · 지도(카카오맵이 끈다) · 따로 표시한 칸
+  var NO_SWIPE = '[data-no-swipe], input, select, textarea, [contenteditable], .sm-map';
+  var EDGE = 24; // 화면 끝 이만큼은 기기의 뒤로 가기 끌기에 둔다 (px)
+  // 책갈피의 수 — 책갈피(하위 줄)마다 셀 단계 (2026-11-21 대표님 「숫자를 왼쪽 패널에」 → 2026-12-08 책갈피 위로).
+  //   상담 요청 = 상담 · 실측 단계 프로젝트 + 답을 기다리는 배정 상담, A/S = 처리 중 접수
   var ROW_COUNT = {
-    'pj-consult': { stages: ['consult'], waiting: true },
-    'pj-measure': { stages: ['measure'] },
+    'pj-consult': { stages: ['consult', 'measure'], waiting: true },
     'pj-design': { stages: ['design'] },
     'pj-deal': { stages: ['quote', 'contract'] },
     'pj-make': { stages: ['make'] },
@@ -930,6 +965,7 @@
     'p-quote',
     'p-contract',
     'p-make',
+    'p-requests',
     'p-install',
     'p-as',
     'p-collect',
@@ -968,6 +1004,10 @@
     likesMore: '더 보기',
     likesRetry: '다시 불러오기',
     planner: '플래너 열기',
+    tabAll: '전체',
+    partHome: '홈페이지 요청', // 상담 요청 › 팩토리가 받은 배정 상담
+    partProjects: '프로젝트', // 생산 › 우리 생산 단계 프로젝트
+    requestsBox: '제작 의뢰함', // 생산 › 팩토리가 받은 제작 의뢰 (segan/factory-requests.js 머리글과 같다)
     dashEmpty: '이 메뉴에서 볼 수 있는 화면이 없습니다.',
     open: '열기',
   };
@@ -990,6 +1030,9 @@
     syncId: null, // 미뤄 둔 메뉴 맞추기 (syncSoon)
     loadRest: null, // 나중 차례 모듈을 지금 읽는다 (start — 프로젝트 관리 밖의 화면을 열면)
     told: '', // 지난번에 알린 화면 (segan-me-screen — 보이는 화면이 바뀔 때만 알린다)
+    bar: null, // 책갈피 막대 (segan/bookmarks.js)
+    pager: null, // 좌우 넘김 (segan/motion.js pager)
+    subOf: {}, // 책갈피마다 마지막에 본 작은 책갈피 (이 화면을 떠날 때까지)
   };
 
   /** 움직임 — segan/motion.js 를 실은 화면만 (없으면 움직이지 않는다) */
@@ -1054,7 +1097,7 @@
    * 프로젝트 관리 하위 화면 — 고객은 내 상담 · 내 프로젝트 · 내 A/S, 업체 구성원은 업체 칸.
    *   상담: 팩토리 = 배정 상담 · 상담 단계 프로젝트 · 상담 설정, Manager = 상담 단계 프로젝트
    *   계약: 수주 표 · 계약 단계 프로젝트
-   *   제작: 팩토리 = 받은 제작 의뢰 · 제작 단계 프로젝트, Manager = 제작 의뢰 · 제작 단계 프로젝트
+   *   제작: 우리 생산 단계 프로젝트 (제작 의뢰는 옆 작은 책갈피 #p-requests — requestsScreen)
    *   설치: 설치 현장 지도 + 표 · 설치 단계 프로젝트
    *   A/S: 팩토리 = A/S 현장 지도 + 표 · A/S함, Manager = 준비 중
    */
@@ -1072,8 +1115,6 @@
       var tools = [];
       // 상담 = 받은 상담 · 상담 설정 (segan/partner-consults.js)
       if (stage === 'consult' && v.factory) tools = ['partner-consults', 'partnerConsultSettings'];
-      // 생산 = 받은 제작 의뢰함(팩토리) · 내가 낸 제작 의뢰(영업 사원 업체)
-      if (stage === 'make') tools = [v.factory ? 'factory-requests' : 'production-requests'];
       // 계약 = 수주 표(누르면 상세 시트) (segan/orders.js)
       if (stage === 'contract') tools = ['orders'];
       // 견적 = 보낸 견적서 목록 (segan/quotes.js)
@@ -1084,12 +1125,21 @@
         return v.factory
           ? { title: title, section: 'partner', parts: ['siteAs', 'as'], label: 'asTitle' }
           : { title: title, soon: TEXT.managerAs };
-      // 생산 = 의뢰함 + 우리 생산 단계 프로젝트 (2026-12-08 대표님 「생산메뉴에 프로젝트가 없음」 — 의뢰함은 남이 보낸 것만이라
-      //   계약금 받고 생산을 시작한 우리 프로젝트가 안 보였다). 목록이 의뢰함 위다 (segan/shell.css p-make)
-      if (stage === 'make') return { title: title, section: 'partner', parts: tools.concat(['partnerProjects']), stage: stage };
       if (tools.some(shown)) return { title: title, section: 'partner', parts: tools };
-      // 도구가 없는 단계(실측 · 설계)와 도구를 못 읽은 때 — 그 단계로 고른 프로젝트 목록
+      // 도구가 없는 단계(실측 · 설계 · 생산)와 도구를 못 읽은 때 — 그 단계로 고른 프로젝트 목록.
+      //   생산 = 우리 생산 단계 프로젝트 (2026-12-08 대표님 「생산메뉴에 프로젝트가 없음」) — 제작 의뢰(함)은 옆 작은 책갈피
       return { title: title, section: 'partner', parts: ['partnerProjects'], stage: stage };
+    };
+  }
+
+  /** 생산 › 제작 의뢰 — 팩토리는 받은 제작 의뢰함 (segan/factory-requests.js), 영업 사원 업체는 내가 낸 제작 의뢰 (segan/production-requests.js) */
+  function requestsScreen() {
+    var f = viewer().factory;
+    return {
+      title: f ? TEXT.requestsBox : SCREENS['p-requests'].title,
+      section: 'partner',
+      parts: [f ? 'factory-requests' : 'production-requests'],
+      label: f ? 'factoryRequestsTitle' : 'productionTitle',
     };
   }
 
@@ -1252,8 +1302,44 @@
     linkTargets(el);
   }
 
+  /** 실측 화면을 쓰나 — 업체 프로젝트를 읽었고 서버가 실측 단계를 쓸 때만 (DB 0079 전에는 없다). 고객에게는 없다 */
+  function measureOn(v) {
+    var PP = window.SeganPartnerProjects;
+    var d = PP && PP.state ? PP.state.data : null;
+    return v.member && !v.platform && shown('partnerProjects') && !!d && d.visit === true;
+  }
+
+  /** 책갈피 한 장(하위 줄)이 묶은 화면 가운데 이 사람이 볼 것 — 수금 · 고객은 업체 구성원만, 실측은 서버가 쓸 때만 */
+  function partsOf(key, v) {
+    return (own(SUBS, key) ? SUBS[key] : []).filter(function (p) {
+      if (MEMBER_PARTS.indexOf(p) >= 0) return v.member;
+      if (p === 'p-measure') return measureOn(v);
+      return available(p);
+    });
+  }
+
+  /** 작은 색 책갈피의 이름 — 화면 제목 그대로, 팩토리의 상담 = 「홈페이지 요청」 · 업체의 생산 = 「프로젝트」 */
+  function partLabel(p, s, v) {
+    if (p === 'p-consult' && v.factory) return TEXT.partHome;
+    if (p === 'p-make' && v.member) return TEXT.partProjects;
+    return s.title;
+  }
+
+  /** 작은 색 책갈피의 수 — 업체 구성원만, 모르면 null */
+  function partCount(p, v) {
+    var c = own(PART_COUNT, p) ? PART_COUNT[p] : null;
+    if (!c || !v.member) return null;
+    var n = stageCounts(v);
+    if (!n) return null;
+    return (
+      c.stages.reduce(function (sum, k) {
+        return sum + (n[k] || 0);
+      }, 0) + (c.waiting ? waitingConsults(v) : 0)
+    );
+  }
+
   /**
-   * 화면 위 구역 단추 — 그 화면을 묶은 하위 줄의 화면들 (수금 · 고객은 업체 구성원만), 설계는 플래너 단추도.
+   * 작은 색 책갈피 — 지금 장(책갈피)이 묶은 화면들, 설계는 플래너 단추도. 화면마다 색(data-tone) · 수(data-n).
    * 둘 이상일 때만 보인다
    */
   function renderParts(name) {
@@ -1262,26 +1348,25 @@
     var n = aliasOf(name);
     var key = name ? rowKeyOf(name) : '';
     var v = viewer();
-    var html = (own(SUBS, key) ? SUBS[key] : [])
-      .filter(function (p) {
-        return MEMBER_PARTS.indexOf(p) >= 0 ? v.member : available(p);
-      })
-      .map(function (p) {
-        var s = defOf(p);
-        return (
-          '<a class="me-part' +
-          (s.soon ? ' me-part-soon' : '') +
-          '" href="#' +
-          p +
-          '" data-me-part="' +
-          p +
-          '"' +
-          (p === n ? ' aria-current="page"' : '') +
-          '>' +
-          esc(s.title) +
-          '</a>'
-        );
-      });
+    var html = partsOf(key, v).map(function (p) {
+      var s = defOf(p);
+      var count = partCount(p, v);
+      return (
+        '<a class="me-part' +
+        (s.soon ? ' me-part-soon' : '') +
+        '" href="#' +
+        p +
+        '" data-me-part="' +
+        p +
+        '"' +
+        (own(TONE, p) ? ' data-tone="' + TONE[p] + '"' : '') +
+        (count === null ? '' : ' data-n="' + count + '"') +
+        (p === n ? ' aria-current="page"' : '') +
+        '>' +
+        esc(partLabel(p, s, v)) +
+        '</a>'
+      );
+    });
     var href = key === 'pj-design' && (H.roles || {}).planner === true ? plannerHref() : '';
     if (href)
       html.push(
@@ -1293,6 +1378,183 @@
       );
     paint(nav, html.length > 1 ? html.join('') : '');
     nav.hidden = html.length < 2;
+  }
+
+  // ── 책갈피 막대 (#meTabs) ────────────────────────────────
+  /** 그 화면이 프로젝트 관리 장인가 (책갈피 막대를 보일 화면) */
+  function inProject(name) {
+    return !!name && menuOf(name) === 'project';
+  }
+
+  /** 화면 → 그 화면이 든 책갈피 ('all' = 전체) */
+  function tabOf(name) {
+    var s = own(SCREENS, name) ? SCREENS[name] : null;
+    return s && s.dash === 'project' ? TAB_ALL : rowKeyOf(name);
+  }
+
+  /** 책갈피 → 열 화면: 그 장에서 마지막에 본 작은 책갈피, 없으면 볼 수 있는 첫 화면 */
+  function tabScreen(key, v) {
+    if (key === TAB_ALL) return 'dash-project';
+    var list = partsOf(key, v || viewer());
+    var last = H.subOf[key];
+    if (last && list.indexOf(last) >= 0) return last;
+    return list[0] || (own(SUBS, key) ? SUBS[key][0] : '');
+  }
+
+  /** 진행 중인 프로젝트 수 (끝난 것은 세지 않는다) — 모르면 null */
+  function allCount(v) {
+    var n = stageCounts(v);
+    if (!n) return null;
+    var sum = 0;
+    for (var k in n) if (own(n, k) && k !== 'done') sum += n[k];
+    return sum;
+  }
+
+  /** 책갈피 차례 — 전체 + 메뉴의 보이는 하위 줄 (이름 · 수는 그 줄에서), 휴지통은 막대 끝 */
+  function tabList(v) {
+    var m = menuEl('project');
+    if (!m || m.hidden) return [];
+    var kept = H.kept;
+    var all = allCount(v);
+    if (all === null && kept && own(kept.counts, TAB_ALL)) all = kept.counts[TAB_ALL];
+    var tabs = [{ key: TAB_ALL, label: TEXT.tabAll, href: '#dash-project', count: all }];
+    [].forEach.call(m.querySelectorAll('li[data-me-item]:not([hidden]) > a[data-me-go]'), function (a) {
+      var key = a.parentNode.getAttribute('data-me-item');
+      var label = a.querySelector('[data-row-label]') || a;
+      var c = a.querySelector('[data-me-count]');
+      var n = c ? c.getAttribute('data-n') : '';
+      tabs.push({
+        key: key,
+        label: label.textContent,
+        href: '#' + (tabScreen(key, v) || a.getAttribute('data-me-go')),
+        count: n ? Number(n) : null,
+        end: TAB_END.indexOf(key) >= 0,
+      });
+    });
+    return tabs;
+  }
+
+  /** 책갈피 막대를 지금 화면에 맞춘다 — 프로젝트 관리 장에서만 보인다 */
+  function renderTabs(name) {
+    var nav = $('meTabs');
+    if (!nav) return;
+    var on = !!H.bar && inProject(name);
+    var tabs = on ? tabList(viewer()) : [];
+    on = tabs.length > 1;
+    nav.hidden = !on;
+    var pane = $('mePane');
+    if (pane) pane.classList.toggle('me-pane-bm', on); // 가로 끌기는 넘김이 듣는다 (shell.css)
+    if (!on) {
+      if (H.pager) H.pager.rest();
+      return;
+    }
+    var key = tabOf(name);
+    if (own(SUBS, key)) H.subOf[key] = aliasOf(name);
+    // 넘기는 중에는 표시를 넘김이 옮긴다 (모듈이 읽기를 끝내 메뉴를 다시 맞춰도 표시가 튀지 않게)
+    H.bar.set(tabs, key, !!(H.pager && H.pager.busy()));
+  }
+
+  /** 넘김 없이 바꾼 뒤 — 0.2초 흐려지기 (PC · 동작 줄이기 · 움직임 파일이 없을 때는 그대로) */
+  function fadePane() {
+    var M = motion();
+    var pane = $('mePane');
+    if (!M || !pane) return;
+    [].forEach.call(pane.children, function (el) {
+      if (el.id === 'meTabs' || el.hidden || el.classList.contains('me-off')) return;
+      M.enter(el, { opacity: 0.4 });
+    });
+  }
+
+  /** 그 책갈피의 화면으로 — 같은 기록 안에서 (뒤로 가기는 책갈피마다가 아니라 메뉴로) */
+  function openTab(key) {
+    var name = tabScreen(key, viewer());
+    if (!name || name === askedScreen()) return;
+    H.shown = name; // apply 의 화면 바꾸기 움직임 대신 넘김 · 흐려지기
+    go(name, true);
+  }
+
+  /** 책갈피를 눌렀다 — 폰 · 태블릿은 넘김과 같은 움직임으로, PC · 동작 줄이기는 흐려지기 */
+  function onTabPick(key, i) {
+    var M = motion();
+    var cur = H.bar ? H.bar.index() : -1;
+    if (H.pager && i >= 0 && cur >= 0 && !isWide() && M && !M.reduced()) {
+      H.pager.go(i);
+      return;
+    }
+    if (tabScreen(key, viewer()) === askedScreen()) return;
+    openTab(key);
+    fadePane();
+  }
+
+  /** 넘기는 만큼 장을 옮긴다 — 막대는 제자리 (shell.css .me-pane.is-paging). 멈추면 아무것도 남기지 않는다 */
+  function movePane(x, t) {
+    var pane = $('mePane');
+    if (!pane) return;
+    if (!x) {
+      pane.classList.remove('is-paging');
+      pane.style.removeProperty('--bm-x');
+      pane.style.removeProperty('--bm-o');
+      return;
+    }
+    pane.classList.add('is-paging');
+    pane.style.setProperty('--bm-x', x.toFixed(1) + 'px');
+    pane.style.setProperty('--bm-o', (1 - 0.7 * t).toFixed(3));
+  }
+
+  /** 옆으로 스크롤되는 칸인가 (표 · 달력 — 그 칸의 스크롤이 먼저다) */
+  function scrollsX(el) {
+    if (!el || el.nodeType !== 1 || !(el.scrollWidth > el.clientWidth + 1)) return false;
+    try {
+      var o = window.getComputedStyle(el).overflowX;
+      return o === 'auto' || o === 'scroll';
+    } catch {
+      return false;
+    }
+  }
+
+  /** 이 누름으로 넘겨도 되나 — 넘김 차례의 장에서, 글 칸 · 지도 · 옆 스크롤 칸 · 화면 끝이 아닐 때 */
+  function swipeOk(e) {
+    var nav = $('meTabs');
+    var pane = $('mePane');
+    if (!H.bar || !nav || nav.hidden || H.bar.index() < 0) return false;
+    var t = e.target;
+    if (!t || !t.closest || t.closest(NO_SWIPE)) return false;
+    var w = window.innerWidth || 0;
+    if (e.clientX < EDGE || (w && e.clientX > w - EDGE)) return false;
+    for (var el = t; el && el !== pane; el = el.parentNode) if (scrollsX(el)) return false;
+    return true;
+  }
+
+  /** 책갈피 막대 · 넘김을 만든다 (한 번) — 그 파일을 싣지 않은 화면은 책갈피 없이 그대로 */
+  function initTabs() {
+    var nav = $('meTabs');
+    var pane = $('mePane');
+    var BK = window.SeganBookmarks;
+    if (!nav || !pane || !BK || typeof BK.bar !== 'function') return;
+    H.bar = BK.bar(nav, { pick: onTabPick });
+    var M = motion();
+    if (window.__seganMePager) window.__seganMePager.off();
+    window.__seganMePager = H.pager = null;
+    if (!M || typeof M.pager !== 'function') return;
+    window.__seganMePager = H.pager = M.pager(pane, {
+      index: function () {
+        return H.bar.index();
+      },
+      count: function () {
+        return H.bar.keys().length;
+      },
+      set: function (i) {
+        openTab(H.bar.keys()[i]);
+      },
+      move: movePane,
+      mark: function (p) {
+        H.bar.mark(p);
+      },
+      width: function () {
+        return pane.clientWidth || window.innerWidth || 1;
+      },
+      allow: swipeOk,
+    });
   }
 
   /** 프로젝트 단계별 수 — 고객은 내 프로젝트, 업체는 업체 프로젝트 (읽지 못했으면 null) */
@@ -1483,6 +1745,7 @@
     off('meStockNumbers', !(open && s.dash === 'stock')); // 재고 한눈에 — 구매 · 재고 대시보드에서만 (segan/stock-moves.js)
     off('meStockNeedsNumbers', !(open && s.dash === 'stock')); // 진행 중 작업 자재 — 구매 · 재고 대시보드에서만 (segan/stock-needs.js)
     renderParts(name);
+    renderTabs(name);
     var note = $('mePaneNote');
     if (note) {
       var text = '';
@@ -1509,8 +1772,11 @@
     if (back) back.hidden = !asked;
     var title = $('meTitle');
     var askedTitle = asked ? (defOf(asked) || {}).title || '' : '';
-    // PC 는 왼쪽 메뉴가 늘 보여 「마이페이지」 그대로, 폰 · 태블릿은 그 화면 이름
-    if (title) title.textContent = asked && !wide ? askedTitle : HUB_TITLE;
+    // PC 는 왼쪽 메뉴가 늘 보여 「마이페이지」 그대로, 폰 · 태블릿은 그 화면 이름.
+    //   책갈피가 보이는 프로젝트 관리 장은 넘겨도 제목이 그대로다 (「프로젝트 관리」 — 어느 장인지는 책갈피가 말한다)
+    var tabsOn = !!$('meTabs') && !$('meTabs').hidden;
+    var shownTitle = tabsOn ? SCREENS['dash-project'].title : askedTitle;
+    if (title) title.textContent = asked && !wide ? shownTitle : HUB_TITLE;
     document.title = (asked ? askedTitle + ' · ' : '') + HUB_TITLE + ' · SEGAN';
     if (open && name === 'likes' && !LK.started) loadLikes(); // 좋아요 — 처음 열 때 읽는다
     // AI 상담 기록 — 처음 열 때 읽는다 (segan/consult-notes.js 가 한 번만)
@@ -1739,12 +2005,6 @@
         return !v.platform && (v.member ? available('p-consult') : true);
       case 'pj-deal': // 견적 · 계약 (· 수금 · 고객) — 업체는 그 화면 가운데 하나라도 열렸을 때, 고객은 내 프로젝트를 읽었을 때
         return v.member ? !v.platform && SUBS['pj-deal'].some(available) : staged;
-      case 'pj-measure': {
-        // 실측 — 업체 프로젝트를 읽었고 서버가 실측 단계를 쓸 때만 (DB 0079 전에는 줄이 없다)
-        var PPm = window.SeganPartnerProjects;
-        var dm = PPm && PPm.state ? PPm.state.data : null;
-        return staged && v.member && !!dm && dm.visit === true;
-      }
       case 'pj-design':
       case 'pj-make':
       case 'pj-install':
@@ -2039,6 +2299,8 @@
     document.querySelectorAll('#meHub [data-menu]').forEach(function (m) {
       if (!m.hidden) menus.push(m.getAttribute('data-menu'));
     });
+    var all = allCount(v); // 책갈피 「전체」의 수
+    if (all !== null) counts[TAB_ALL] = all;
     try {
       window.localStorage.setItem(
         HUB_KEY,
@@ -2098,6 +2360,7 @@
       pane.addEventListener('click', onPaneClick);
     }
     if ($('meDash')) $('meDash').hidden = false; // 대시보드 칸은 이 파일이 그린다 (보이기는 me-off 로)
+    initTabs();
     var back = $('meBack');
     if (back && !back.getAttribute('data-bound')) {
       back.setAttribute('data-bound', '1');
@@ -2345,6 +2608,7 @@
     SCREENS: SCREENS,
     ALIAS: ALIAS,
     SUBS: SUBS,
+    TONE: TONE,
     MENU_STAGES: MENU_STAGES,
     menuStage: menuStage,
     defOf: defOf,

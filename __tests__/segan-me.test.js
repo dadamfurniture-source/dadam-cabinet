@@ -409,7 +409,7 @@ describe('내 프로젝트 — GET /me/projects', () => {
       ]);
     // 고객 — 상담 내역 · 내 프로젝트(단계로 거름) · A/S 접수가 프로젝트 관리 하위 줄로, 일 차례대로 (2026-11-21)
     expect(rowsOf('#meSubProject')).toEqual([
-      ['상담', '#p-consult'],
+      ['상담 요청', '#p-consult'],
       ['설계', '#p-design'],
       ['견적 · 계약', '#p-quote'],
       ['제작', '#p-make'],
