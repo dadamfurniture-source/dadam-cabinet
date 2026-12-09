@@ -105,6 +105,7 @@ export const NEWS_LABEL = Object.freeze({
   request_recommended: '본사 추천이 도착했습니다',
   request_accepted: '팩토리가 제작 의뢰를 받았습니다',
   request_held: '팩토리가 제작 의뢰를 미리 받았습니다 (제작 대기)',
+  request_reasked: '설치일이 바뀌어 팩토리에 다시 물었습니다',
   request_declined: '팩토리가 제작 의뢰를 못 받았습니다',
   request_expired: '팩토리가 제작 의뢰에 답하지 않았습니다',
   request_received: '제작 의뢰를 받았습니다',

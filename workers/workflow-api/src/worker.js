@@ -364,6 +364,7 @@ import {
 import { deleteSeed, listSeeds, panelOf, putSeed, rebuildPanel, runDailyPanelRebuild } from './planner-panel.js';
 import { createRequest, listMyRequests, getMyRequest, chooseFactory, startRequest, cancelMyRequest } from './production-requests/manager.js';
 import { printMakeOrder } from './production-requests/order.js';
+import { syncInstallOfDesign } from './production-requests/install-sync.js';
 import { listRequestsAdmin, reviewRequest, suggestionsFor, recommendFactories } from './production-requests/admin.js';
 import {
   listFactoryRequests,
@@ -1536,6 +1537,8 @@ async function afterInstallSet(env, ctx, user, designId, install) {
     ctx,
     notifyCustomer(env, { designId, change: 'install', at: install.scheduled_at, refId: install.id, dedupeSuffix: 'set' })
   );
+  // 열린 제작 의뢰의 설치일 — 제작 시작 전이면 고른 팩토리에 다시 묻는다 (DB 0104, 던지지 않는다)
+  if (install.scheduled_at) await afterResponse(ctx, syncInstallOfDesign(env, ctx, designId, install.scheduled_at));
 }
 
 async function handleCreateSchedules(request, env, { params, user, ctx }) {
@@ -1586,6 +1589,9 @@ async function handleUpdateSchedule(request, env, { params, user, ctx }) {
         dedupeSuffix: `${cancelled ? 'cancelled' : 'moved'}:${row.updated_at || new Date().toISOString()}`,
       })
     );
+    // 열린 제작 의뢰의 설치일 — 제작 시작 전이면 고른 팩토리에 다시 묻는다 (DB 0104, 던지지 않는다)
+    if (moved && !cancelled && row.scheduled_at && row.status !== 'cancelled')
+      await afterResponse(ctx, syncInstallOfDesign(env, ctx, row.design_id, row.scheduled_at));
     // 고객 앱 알림 — 설치 날이 바뀌었다 (취소는 업체가 직접 연락 — 2026-12-07 D5)
     if (moved && !cancelled)
       await afterResponse(

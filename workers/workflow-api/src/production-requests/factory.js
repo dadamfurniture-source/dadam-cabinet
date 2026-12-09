@@ -507,7 +507,8 @@ async function holdOffer(env, { rec, req, companyId, user, ctx }) {
       kind: 'production_answered',
       params: { answer: 'held' },
       refId: rec.id,
-      dedupeSuffix: 'held',
+      // 설치일이 바뀌어 다시 물은 뒤 또 미리 받으면 또 알린다 (고른 때가 새로 찍힌다 — DB 0104)
+      dedupeSuffix: `held:${rec.chosen_at || ''}`,
     })
   );
   await logProject(env, ctx, {
@@ -690,7 +691,8 @@ export async function declineFactoryRequest(env, { user, params, body, ctx, nowM
     ).catch((e) =>
       console.warn('[production] 못 받음 기록 실패:', e && e.statusCode ? e.statusCode : 'error')
     );
-    if (held) await discardPreview(env, companyId, req.id);
+    // 미리 보기 사본 — 제작 대기에서, 또는 설치일이 바뀌어 다시 물은 뒤(사본이 남아 있다 — DB 0104) 못 받으면 치운다
+    await discardPreview(env, companyId, req.id);
     await later(ctx, noticeReturned(env, req, rec, 'declined'));
     await logProject(env, ctx, {
       companyId: req.company_id,
@@ -747,7 +749,7 @@ export async function runProductionOfferReminder(env, { nowMs = Date.now() } = {
           kind: 'production_offered',
           params: { item: req.item, hoursLeft: REMIND_LEFT_HOURS },
           refId: rec.id,
-          dedupeSuffix: 'remind',
+          dedupeSuffix: `remind:${rec.chosen_at || ''}`,
         }),
         notifyHq(env, 'late', req, companies.get(req.company_id) || null, {
           factoryName: (companies.get(rec.company_id) || {}).name || '',
@@ -820,6 +822,8 @@ export async function runProductionOfferExpiry(
         { id: `eq.${rec.id}`, response: 'is.null', select: 'id' },
         { response: 'expired' }
       );
+      // 다시 물은 뒤 답이 없으면 남아 있던 미리 보기 사본을 치운다 (DB 0104 — 없으면 그대로 지나간다)
+      await discardPreview(env, rec.company_id, req.id);
       await noticeReturned(env, req, rec, 'expired');
       await logProject(env, null, {
         companyId: req.company_id,

@@ -362,15 +362,16 @@ describe('(다) C찬넬 — 목찬넬과 같은 자리 · 조각, 철물 행 (�
     expect(C.CATEGORY).toBe('C찬넬');
     expect([C.TOP, C.MID]).toEqual(['C찬넬', 'C찬넬(중간)']);
     expect(X.bomChannelHandleOf({ handle: C.AS_WOOD })).toBe('wood');
-    expect(SB.C_CHANNEL_BAR.NOTE).toContain('C찬넬 막대 길이 = 2026-12-08 목찬넬과 같게');
+    // 2026-12-09 대표님: 막대 = 사 오는 길이 3000 (목찬넬 막대와 떼어 냄 — bom-c-channel-notch.test.js)
+    expect(SB.C_CHANNEL_BAR.NOTE).toContain('막대 = 사 오는 길이 3000');
   });
 
   test.each(['sink15', 'sinkCorner', 'warehouse'])('%s — C찬넬 조각 = 목찬넬 전면 조각 (길이 · 수량 · 모듈 키)', (name) => {
     const wood = fixtureBom(name, '찬넬 (목찬넬)');
     const c = fixtureBom(name, 'C찬넬');
     const want = wood.materials.filter(isWoodFront)
-      .map((r) => [r.part === '목찬넬(중간 전면)' ? C.MID : C.TOP, `${r.h}mm`, r.qty, r.moduleKey]);
-    const got = c.hardware.filter((h) => h.category === C.CATEGORY).map((h) => [h.item, h.spec, h.qty, h.moduleKey]);
+      .map((r) => [r.part === '목찬넬(중간 전면)' ? C.MID : C.TOP, `${r.h}mm · 실버`, r.qty, r.moduleKey]);
+    const got = c.hardware.filter((h) => h.category === C.CATEGORY && h.cChannel).map((h) => [h.item, h.spec, h.qty, h.moduleKey]);
     expect(want.length).toBeGreaterThan(0);
     expect(got).toEqual(want);
     // 목찬넬 품목엔 C찬넬 조각이 없다
@@ -380,7 +381,7 @@ describe('(다) C찬넬 — 목찬넬과 같은 자리 · 조각, 철물 행 (�
   });
 
   test('sink15 C찬넬 — 줄 조각 1800 · 1700 + 서랍장 중간 800 (모듈 몫), 줄 조각은 품목 -ep 키 · 모듈 몫은 모듈 이름', () => {
-    const rows = fixtureBom('sink15', 'C찬넬').hardware.filter((h) => h.category === C.CATEGORY);
+    const rows = fixtureBom('sink15', 'C찬넬').hardware.filter((h) => h.category === C.CATEGORY && h.cChannel);
     expect(rows.map((h) => [h.item, h.cChannel.len, h.qty, h.moduleKey])).toEqual([
       ['C찬넬(중간)', 800, 1, '0-l2'], ['C찬넬', 1800, 1, '0-ep'], ['C찬넬', 1700, 1, '0-ep'],
     ]);
@@ -407,23 +408,25 @@ describe('(다) C찬넬 — 목찬넬과 같은 자리 · 조각, 철물 행 (�
   test('키큰장 아래 단 (C찬넬 품목) — 모듈 몫 한 조각 + 옆 하부장 줄 조각 · (가) 푸쉬 줄도 C찬넬에 든다', () => {
     const c = tall(null, { lower: 2, specs: { handle: 'C찬넬' } });
     const w = tall(null, { lower: 2 });
-    const want = w.materials.filter(isWoodFront).map((r) => [`${r.h}mm`, r.qty, r.moduleKey]);
-    expect(c.hardware.filter((h) => h.category === C.CATEGORY).map((h) => [h.spec, h.qty, h.moduleKey])).toEqual(want);
+    const want = w.materials.filter(isWoodFront).map((r) => [`${r.h}mm · 실버`, r.qty, r.moduleKey]);
+    expect(c.hardware.filter((h) => h.category === C.CATEGORY && h.cChannel).map((h) => [h.spec, h.qty, h.moduleKey])).toEqual(want);
     expect(want.some((x) => x[2] === tierKey(0))).toBe(true);
     expect(handlesOf(c)).toEqual([['C찬넬', 3], ['푸쉬', 2]]);
   });
 
-  test('C찬넬 막대 — 목찬넬 막대와 같은 셈 (막대 수 같음) · 종류마다 한 행 · 다른 철물은 그대로', () => {
+  test('C찬넬 막대 — 목찬넬 막대와 같은 셈 (큰 것부터 채우기 · 톱날 4), 막대 길이는 3000 (2026-12-09) · 종류마다 한 행 · 다른 철물은 그대로', () => {
     ['sink15', 'sinkCorner', 'warehouse'].forEach((name) => {
-      const wood = fixtureBom(name, '찬넬 (목찬넬)');
       const c = fixtureBom(name, 'C찬넬');
-      const woodBars = SB.siteBarsOf(wood.materials, { barLen: 2420 }).bars;
       const cb = SB.cChannelBarsOf(c.hardware, { barLen: 2420 });
-      const qtyOf = (rows, test) => rows.filter(test).reduce((a, r) => a + r.qty, 0);
-      expect(qtyOf(cb.bars, (b) => b.item === 'C찬넬 막대')).toBe(qtyOf(woodBars, (b) => b.part === '목찬넬 막대'));
-      expect(qtyOf(cb.bars, (b) => b.item === 'C찬넬(중간) 막대')).toBe(qtyOf(woodBars, (b) => b.part === '중간 목찬넬 막대'));
+      const lensOf = (item) => c.hardware.filter((h) => h.category === C.CATEGORY && h.item === item && h.cChannel)
+        .flatMap((h) => Array(h.qty).fill(h.cChannel.len));
+      const qtyOf = (rows, item) => rows.filter((b) => b.item === item).reduce((a, r) => a + r.qty, 0);
+      [C.TOP, C.MID].forEach((item) => {
+        const pk = SB.packBars(lensOf(item), 3000, 4);
+        expect(qtyOf(cb.bars, `${item} 막대`)).toBe(pk.bars.length + pk.over.length);
+      });
       expect(cb.rows.filter((h) => h.category !== C.CATEGORY)).toEqual(c.hardware.filter((h) => h.category !== C.CATEGORY));
-      cb.bars.forEach((b) => { expect(b.spec).toBe('2420mm'); expect(b.note).toContain('C찬넬 막대 길이 = 2026-12-08 목찬넬과 같게'); });
+      cb.bars.forEach((b) => { expect(b.siteBar.barLen).toBe(3000); expect(b.note).toContain('막대 = 사 오는 길이 3000'); });
     });
     // sink15 — 줄 1800 + 1700 → 막대 2 · 중간 800 → 막대 1
     const s = SB.cChannelBarsOf(fixtureBom('sink15', 'C찬넬').hardware, { barLen: 2420 }).bars;
@@ -432,25 +435,25 @@ describe('(다) C찬넬 — 목찬넬과 같은 자리 · 조각, 철물 행 (�
 
   test('막대보다 긴 조각은 [확인 필요] · 조각이 없으면 막대 행도 없다', () => {
     const piece = (len, qty) => ({ category: 'C찬넬', item: 'C찬넬', spec: `${len}mm`, qty, unit: 'EA', cChannel: { len, kind: 'top' } });
-    const r = SB.cChannelBarsOf([piece(2500, 1), piece(1000, 2)], { barLen: 2420 });
+    const r = SB.cChannelBarsOf([piece(3100, 1), piece(1000, 2)], { barLen: 2420 });
     expect(r.bars).toHaveLength(1);
-    expect(r.bars[0].qty).toBe(2);   // 1000 + 1000 한 막대 · 2500 은 넘침 하나
-    expect(r.bars[0].note).toContain('[확인 필요] 2420 보다 긴 조각 2500');
+    expect(r.bars[0].qty).toBe(2);   // 1000 + 1000 한 막대 · 3100 은 넘침 하나 (막대 3000 — 2026-12-09)
+    expect(r.bars[0].note).toContain('[확인 필요] 3000 보다 긴 조각 3100');
     expect(SB.cChannelBarsOf([{ category: '경첩', qty: 2 }]).bars).toEqual([]);
   });
 });
 
-describe('(다) C찬넬 측판 따내기 — 2026-12-08 대표님 Q7 ② 「65,28」 (엔진 적용 대기)', () => {
+describe('(다) C찬넬 측판 따내기 — 2026-12-08 대표님 Q7 ② 「65,28」 (2026-12-09 엔진 적용 — bom-c-channel-notch.test.js)', () => {
   test('상수 — 목찬넬 70 × 40 과 같은 차례 (높이 65 · 깊이 28)', () => {
     expect(X.BOM_C_CHANNEL_NOTCH).toEqual({ H: 65, D: 28 });
     const DR = require('../js/detaildesign/bom-drawer-rules.js').DRAWER_RULES;
     expect([DR.CHANNEL_TOP_NOTCH_H, DR.CHANNEL_BASE_W]).toEqual([70, 40]);
   });
 
-  test('아직 C찬넬 품목엔 따내기를 내지 않는다 — 측판 비고 · 처짐방지목 길이 그대로 (앞 밴드 · 처짐방지목 셈 답 대기)', () => {
+  test('2026-12-09 대표님 「1. 추천」 — C찬넬 품목도 따내기 65×28 (목찬넬과 같은 짜임, 자세한 셈은 bom-c-channel-notch.test.js)', () => {
     const c = fixtureBom('sink15', 'C찬넬');
     const sides = c.materials.filter((r) => r.part === '측판' && r.moduleKey === '0-l1');
     expect(sides.length).toBeGreaterThan(0);
-    sides.forEach((r) => expect(String(r.note || '')).not.toMatch(/따내기/));
+    sides.forEach((r) => expect(String(r.note || '')).toBe('C찬넬 따내기 상단 65×28'));
   });
 });
