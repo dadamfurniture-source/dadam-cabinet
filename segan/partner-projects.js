@@ -1472,10 +1472,11 @@
     }
   }
   /** 그 프로젝트의 한 건 화면을 연다 (이미 그 프로젝트로 열려 있으면 그대로) → 열었나 */
-  function openPage(id) {
+  function openPage(id, opts) {
     if (detailLive() && J.detail.id === id) return true;
     if (!canPage()) return false;
-    window.SeganProjectSheet.open(id);
+    if (opts) window.SeganProjectSheet.open(id, opts);
+    else window.SeganProjectSheet.open(id);
     return true;
   }
 
