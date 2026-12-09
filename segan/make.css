@@ -1832,30 +1832,46 @@
   font-size: 15px;
 }
 
+/* 이름만 — 꾹 누르면 이름 · 지우기 (옆 표시 없음, 12-09). 누르는 동안 옅어진다 */
 .sm-edit {
   display: flex;
   align-items: baseline;
-  gap: 8px;
   min-height: 36px;
   padding: 4px 0;
   border: 0;
   background: none;
   color: var(--v5-ink);
   font: inherit;
-  cursor: pointer;
+  cursor: default;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
 }
 
 .sm-name {
   font-size: 20px;
   font-weight: 400;
+  transition: opacity 0.5s ease;
 }
 
-.sm-edit-mark {
-  font-size: 11.5px;
-  font-weight: 300;
-  color: var(--mk-dim);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.sm-edit.is-holding .sm-name {
+  opacity: 0.45;
+}
+
+.sm-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sm-name {
+    transition: none;
+  }
 }
 
 .sm-acts {

@@ -872,9 +872,53 @@
     };
   }
 
+  // 공간 이름은 꾹 눌러야 이름 · 지우기 시트 (12-09 대표님 「제목을 꾹 누르면 변경 · 옆에 기능 달지 말고」).
+  // 누르는 동안 이름이 옅어지고, 0.5초 넘기면 연다. 10px 넘게 움직이거나 떼면 취소. 키보드(Enter · Space)는 바로 연다.
+  var HOLD_MS = 500;
+  function bindHold(el, fire) {
+    var timer = 0;
+    var x0 = 0;
+    var y0 = 0;
+    var fired = false;
+    function stop() {
+      clearTimeout(timer);
+      timer = 0;
+      el.classList.remove('is-holding');
+    }
+    el.addEventListener('pointerdown', function (e) {
+      if (e.button) return;
+      fired = false;
+      x0 = e.clientX;
+      y0 = e.clientY;
+      el.classList.add('is-holding');
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        stop();
+        fired = true;
+        if (navigator.vibrate) navigator.vibrate(10);
+        fire();
+      }, HOLD_MS);
+    });
+    el.addEventListener('pointermove', function (e) {
+      if (timer && Math.hypot(e.clientX - x0, e.clientY - y0) > 10) stop();
+    });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (t) {
+      el.addEventListener(t, stop);
+    });
+    el.addEventListener('contextmenu', function (e) {
+      e.preventDefault();
+    });
+    el.addEventListener('click', function (e) {
+      e.preventDefault();
+      // 짧게 누름은 아무 일 없음 · 키보드로 누름(detail 0)만 바로 연다
+      if (!fired && e.detail === 0) fire();
+      fired = false;
+    });
+  }
+
   function bindButtons() {
     $('smAdd').onclick = addSheet;
-    $('smEdit').onclick = editSheet;
+    bindHold($('smEdit'), editSheet);
     $('smCamera').onclick = function () {
       $('mkCamera').click();
     };

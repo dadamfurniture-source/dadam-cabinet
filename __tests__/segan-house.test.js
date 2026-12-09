@@ -411,11 +411,40 @@ describe('맵 — house-map.js 를 연출컷 화면에', () => {
     expect(camera).toHaveBeenCalledTimes(1);
     expect(album0).toHaveBeenCalledTimes(1);
     $('mkAlbumInput').removeEventListener('click', album0);
-    // 이름 누르면 이름 · 지우기 시트
+    // 이름은 꾹 눌러야 이름 · 지우기 시트 — 옆 표시 없음 · 짧게 누름은 아무 일 없음 (12-09 「제목을 꾹 누르면 변경」)
+    expect(document.querySelector('.sm-edit-mark')).toBeNull();
+    expect($('smEdit').textContent.replace($('smEditHow').textContent, '').trim()).toBe('주방');
     const opened = jest.fn(() => ({ close() {} }));
     window.SeganShell = { sheet: { open: opened } };
-    $('smEdit').click();
-    expect(opened).toHaveBeenCalledWith(expect.objectContaining({ title: '주방' }));
+    const ptr = (type, x = 10) => {
+      const ev = new MouseEvent(type, { bubbles: true, clientX: x, clientY: 10, button: 0 });
+      $('smEdit').dispatchEvent(ev);
+    };
+    jest.useFakeTimers();
+    try {
+      ptr('pointerdown');
+      jest.advanceTimersByTime(200);
+      ptr('pointerup');
+      $('smEdit').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+      jest.advanceTimersByTime(1000);
+      expect(opened).not.toHaveBeenCalled();
+      ptr('pointerdown');
+      ptr('pointermove', 40); // 끌면 취소
+      jest.advanceTimersByTime(1000);
+      expect(opened).not.toHaveBeenCalled();
+      ptr('pointerdown');
+      expect($('smEdit').classList.contains('is-holding')).toBe(true);
+      jest.advanceTimersByTime(500);
+      expect(opened).toHaveBeenCalledTimes(1);
+      expect(opened).toHaveBeenCalledWith(expect.objectContaining({ title: '주방' }));
+      ptr('pointerup');
+      $('smEdit').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+      expect(opened).toHaveBeenCalledTimes(1); // 뗀 뒤 click 으로 두 번 열지 않는다
+    } finally {
+      jest.useRealTimers();
+    }
+    $('smEdit').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 })); // 키보드 Enter
+    expect(opened).toHaveBeenCalledTimes(2);
     // 맵 모드에서는 ① 의 제목 · 올리기 칸 · 파일 줄을 숨긴다 (make.css)
     const css = read('segan/make.css');
     const rule = css.match(/\.mk--map \.mk-steps,[^{]*\{/)[0];
