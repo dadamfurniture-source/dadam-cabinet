@@ -5,6 +5,11 @@
  *   - Storage: generations 전부(방 사진 · 참고 이미지 · 결과 · 중간 산출물), design-images 전부,
  *     collection 에서 공개 AI 연출컷 복사본을 뺀 나머지(직접 올린 시공사례 사진 등)        — storage-purge.js
  *   - 직접 올린 시공사례 행 (collection_posts.source = 'upload')
+ *   - 사업자등록증 사진 (Storage business-certs — 줄은 FK CASCADE)                              — storage-purge.js
+ *   - 학습 표본 (dataset_samples) — 이 회원의 연출컷과 위에서 지운 시공사례로 만든 줄 (2026-12-09).
+ *     표본은 원본 행과 FK 로 이어져 있지 않다(src_table · src_id 만). 계정을 지우면 연출컷 행은 CASCADE 로 사라지고
+ *     표본(방 사진 주소 · 요청 글)만 남아 찾을 길이 없어진다 — 그래서 계정을 지우기 전에 지운다.
+ *     남기는 공개 AI 연출컷 게시물(ai_render)로 만든 표본은 여기서 건드리지 않는다 (게시물 행이 남는다)
  *   - 계약 기록이 없는 설계 — 행(딸린 품목 · 도면 스냅샷 · 렌더 기록 · 현장 정보 등은 FK CASCADE)과
  *     그 설계의 renders · cad 파일
  *   - 가입 고객 줄 (customers, 이 계정) — 다담 공장(hq) · 다담 본사(platform) 줄 중 프로젝트가 딸리지 않은 것만
@@ -36,6 +41,10 @@ import { UUID_RE, makePurgeContext, purgeDesignFiles, purgeSummary, purgeUserFil
 
 /** 설계 행을 한 번에 지우는 수 (URL 길이) */
 export const DESIGN_DELETE_CHUNK = 100;
+/** 학습 표본을 지울 때 원본 id 를 한 번에 묶는 수 (URL 길이) */
+export const SAMPLE_DELETE_CHUNK = 100;
+/** 연출컷 id 를 한 번에 읽는 수 */
+export const GENERATION_ID_PAGE = 1000;
 
 function serviceHeaders(env) {
   return {
@@ -312,11 +321,43 @@ async function deleteDesigns(env, userId, ids) {
   return { deleted, failed };
 }
 
+/** 이 회원의 연출컷 id 전부 — id 차례로 이어 읽는다. 읽지 못하면 던진다. */
+async function generationIds(env, userId) {
+  const ids = [];
+  for (let after = ''; ; ) {
+    const rows = await rest(
+      env,
+      `generations?user_id=eq.${userId}${after ? `&id=gt.${after}` : ''}&select=id&order=id.asc&limit=${GENERATION_ID_PAGE}`,
+      'GET'
+    );
+    const page = rows.map((r) => r && r.id).filter((id) => typeof id === 'string' && UUID_RE.test(id));
+    ids.push(...page);
+    if (rows.length < GENERATION_ID_PAGE || !page.length) break;
+    after = page[page.length - 1];
+  }
+  return ids;
+}
+
+/**
+ * 원본 행(srcTable 의 ids)으로 만든 학습 표본을 지운다. 지운 표본 수를 돌려준다. 못 지우면 던진다.
+ * 사람이 검수한 표본도 지운다 (수집이 동의를 내린 행의 표본을 지울 때와 같다 — workers/dataset-api/src/ingest.js).
+ */
+async function deleteSamples(env, srcTable, ids) {
+  let deleted = 0;
+  for (let i = 0; i < ids.length; i += SAMPLE_DELETE_CHUNK) {
+    const chunk = ids.slice(i, i + SAMPLE_DELETE_CHUNK);
+    const rows = await rest(env, `dataset_samples?src_table=eq.${srcTable}&src_id=in.(${chunk.join(',')})&select=sample_id`, 'DELETE');
+    deleted += rows.length;
+  }
+  return deleted;
+}
+
 /**
  * @returns {Promise<{complete: boolean, errors: string[],
  *   posts: {upload_deleted: number, ai_render_kept: number},
  *   designs: {deleted: number, kept: number, failed: number},
  *   customers: {deleted: number, kept: number},
+ *   samples: {deleted: number},
  *   files: object|null, designFiles: object|null}>}
  */
 export async function prepareWithdrawal(env, userId) {
@@ -326,6 +367,7 @@ export async function prepareWithdrawal(env, userId) {
     posts: { upload_deleted: 0, ai_render_kept: 0 },
     designs: { deleted: 0, kept: 0, failed: 0 },
     customers: { deleted: 0, kept: 0 },
+    samples: { deleted: 0 },
     files: null,
     designFiles: null,
   };
@@ -345,11 +387,22 @@ export async function prepareWithdrawal(env, userId) {
   }
 
   // 2) 직접 올린 시공사례 행 — 행을 먼저 지운다 (파일을 먼저 지우면 행만 남아 이미지가 깨진다)
+  let gonePosts = [];
   try {
     const rows = await rest(env, `collection_posts?user_id=eq.${userId}&source=eq.upload&select=id`, 'DELETE');
     out.posts.upload_deleted = rows.length;
+    gonePosts = rows.map((r) => r && r.id).filter((id) => typeof id === 'string' && UUID_RE.test(id));
   } catch {
     out.errors.push('upload_delete');
+  }
+
+  // 2-1) 학습 표본 — 이 회원의 연출컷과 방금 지운 시공사례로 만든 줄. 연출컷 행은 계정을 지울 때 사라지니 그 전에 id 를 읽는다.
+  //   못 하면 표본이 남고 기록에 남긴다 (탈퇴는 한다).
+  try {
+    out.samples.deleted += await deleteSamples(env, 'generations', await generationIds(env, userId));
+    out.samples.deleted += await deleteSamples(env, 'collection_posts', gonePosts);
+  } catch {
+    out.errors.push('samples');
   }
 
   // 3) 설계 — 계약 기록이 없는 것만 지운다. 나누지 못하면 하나도 지우지 않는다.
@@ -415,6 +468,7 @@ export function withdrawalDetail(w) {
     posts: { ...((w && w.posts) || {}) },
     designs: { ...((w && w.designs) || {}) },
     customers: { ...((w && w.customers) || {}) },
+    samples: { ...((w && w.samples) || {}) },
     files,
     ...(w && w.companies ? { companies: { ...w.companies } } : {}),
     ...(w && w.paid_credits ? { paid_credits: { ...w.paid_credits } } : {}),
@@ -430,10 +484,12 @@ export function withdrawalSummary(w) {
   const p = w.posts || {};
   const d = w.designs || {};
   const c = w.customers || {};
+  const s = w.samples || {};
   return (
     `posts: upload_deleted=${p.upload_deleted || 0} ai_render_kept=${p.ai_render_kept || 0}` +
     ` designs: deleted=${d.deleted || 0} kept=${d.kept || 0}${d.failed ? ` failed=${d.failed}` : ''}` +
     ` customers: deleted=${c.deleted || 0} kept=${c.kept || 0}` +
+    ` samples: deleted=${s.deleted || 0}` +
     `${w.errors && w.errors.length ? ` errors=${w.errors.join(',')}` : ''} ${purgeSummary(w.files)}` +
     ` design-${purgeSummary(w.designFiles)} complete=${!!w.complete}`
   );

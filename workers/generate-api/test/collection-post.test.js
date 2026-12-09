@@ -10,7 +10,9 @@
  *      가리키는 행이 있다고 확인될 때만 남긴다), 던지지 않는다
  *   4) 잡: done 패치를 보낸 뒤에 올리고, 게시가 실패해도 done 은 그대로 · 재시도 없음. 플래너 모드는 올리지 않는다.
  *      fail() 의 기본안 있는 done 도 올리고, done 패치가 실패했으면 올리지 않는다
- *   5) 연출컷 삭제(DELETE /api/generate/:id)는 게시물 행과 복사본을 먼저 지운다
+ *   5) 연출컷 삭제(DELETE /api/generate/:id)는 게시물 행과 복사본을 먼저 지운다.
+ *      학습 표본(dataset_samples)도 지운다 (2026-12-09) — 연출컷의 표본을 맨 먼저(못 지우면 아무것도 지우지 않고 멈춘다),
+ *      게시물의 표본은 게시물을 지운 뒤에(못 지워도 삭제는 간다)
  *   6) 사진 정보 (DB 0049): place_label = 품목 이름, door_color = 문짝 색 이름 (모르면 null), company_id = 올린 사람의
  *      active 업체 (없으면 null) — 업체는 파일을 올리기 전에 읽고, 못 읽으면 아무것도 올리지 않는다.
  *      이름 표는 화면 글 · DB 0049 채우기 표와 같다
@@ -45,6 +47,7 @@ const ENV = {
 };
 const BASE = { label: '신발장 · 기본안', path: `${USER_ID}/${ROW_ID}/base.png`, url: 'stored' };
 const COMPANY_ID = '33333333-3333-4333-8333-333333333333';
+const POST_ID = '44444444-4444-4444-8444-444444444444';
 const JOB = { id: ROW_ID, userId: USER_ID, category: 'shoe', options: { design_style: 'modern', door_color: 'walnut woodgrain' } };
 const CK = { images: { base: BASE, v1: { path: `${USER_ID}/${ROW_ID}/v1.jpg` } } };
 
@@ -66,8 +69,9 @@ const b64 = (s) => Buffer.from(s).toString('base64');
  * Supabase 흉내. collection 쪽 호출을 calls 에 차례로 남긴다.
  *   insert: 'ok' | 'dup' | 'error'   existing: 정리 때 보이는 행
  *   members: company_members 읽기 결과 (기본 없음 = 고객) | 'error'
+ *   samples: 학습 표본 지우기가 실패하는 원본 표 이름들 (기본 없음)
  */
-function installSupabase({ insert = 'ok', existing = [], baseRead = 'ok', patchFail = false, members = [] } = {}) {
+function installSupabase({ insert = 'ok', existing = [], baseRead = 'ok', patchFail = false, members = [], samples = [] } = {}) {
   const calls = [];
   globalThis.fetch = async (url, init = {}) => {
     const u = String(url);
@@ -99,6 +103,12 @@ function installSupabase({ insert = 'ok', existing = [], baseRead = 'ok', patchF
       }
       calls.push({ kind: 'select', url: decodeURIComponent(u) });
       return jsonRes(existing);
+    }
+    if (u.startsWith(`${SB}/rest/v1/dataset_samples`)) {
+      const d = decodeURIComponent(u);
+      calls.push({ kind: 'sample-delete', url: d, method });
+      if (samples.some((t) => d.includes(`src_table=eq.${t}&`))) return jsonRes({ message: 'boom' }, 500);
+      return jsonRes([{ sample_id: 'x' }]);
     }
     // 잡·경로가 쓰는 나머지
     if (u.includes('/storage/v1/object/')) {
@@ -424,19 +434,37 @@ test('잡 fail(): 기본안이 없으면(failed) 올리지 않는다', async () 
 
 // ─── 5) 연출컷 삭제 ───
 
-test('removeCollectionPostsFor: 행을 지우고 그 파일을 collection 버킷에서 지운다', async () => {
-  const calls = installSupabase({ existing: [{ storage_path: `${USER_ID}/gen-${ROW_ID}.png` }] });
+test('removeCollectionPostsFor: 행을 지우고 그 파일을 collection 버킷에서 지운다 — 게시물의 학습 표본도', async () => {
+  const calls = installSupabase({ existing: [{ id: POST_ID, storage_path: `${USER_ID}/gen-${ROW_ID}.png` }] });
   const out = await removeCollectionPostsFor(ENV, ROW_ID);
   assert.deepEqual(out, { removed: 1 });
   assert.equal(calls[0].kind, 'row-delete');
-  assert.match(calls[0].url, /collection_posts\?generation_id=eq\.22222222-2222-4222-8222-222222222222&select=storage_path$/);
+  assert.match(calls[0].url, /collection_posts\?generation_id=eq\.22222222-2222-4222-8222-222222222222&select=id,storage_path$/);
   assert.equal(calls[1].kind, 'file-delete');
   assert.deepEqual(JSON.parse(calls[1].body), { prefixes: [`${USER_ID}/gen-${ROW_ID}.png`] });
+  assert.equal(calls[2].kind, 'sample-delete');
+  assert.equal(calls[2].method, 'DELETE');
+  assert.match(calls[2].url, /dataset_samples\?src_table=eq\.collection_posts&src_id=in\.\(44444444-4444-4444-8444-444444444444\)&select=sample_id$/);
+  assert.equal(calls.length, 3);
+});
+
+test('removeCollectionPostsFor: 게시물이 없으면 표본 지우기를 보내지 않는다 · 표본을 못 지워도 행 · 파일 정리는 그대로', async () => {
+  const none = installSupabase({ existing: [] });
+  assert.deepEqual(await removeCollectionPostsFor(ENV, ROW_ID), { removed: 0 });
+  assert.deepEqual(none.map((c) => c.kind), ['row-delete']);
+
+  const warns = [];
+  console.warn = (...a) => warns.push(a.join(' '));
+  const calls = installSupabase({ existing: [{ id: POST_ID, storage_path: `${USER_ID}/gen-${ROW_ID}.png` }], samples: ['collection_posts'] });
+  assert.deepEqual(await removeCollectionPostsFor(ENV, ROW_ID), { removed: 1 });
+  assert.deepEqual(calls.map((c) => c.kind), ['row-delete', 'file-delete', 'sample-delete']);
+  assert.equal(warns.length, 1);
+  assert.match(warns[0], /samples .* not removed/);
 });
 
 test('DELETE /api/generate/:id — 게시물 행·복사본을 먼저 지우고 연출컷을 지운다', async () => {
   const row = { id: ROW_ID, user_id: USER_ID, status: 'done', inputs: INPUTS, images: [{ slot: 'base', path: BASE.path }] };
-  const calls = installSupabase({ existing: [{ storage_path: `${USER_ID}/gen-${ROW_ID}.png` }] });
+  const calls = installSupabase({ existing: [{ id: POST_ID, storage_path: `${USER_ID}/gen-${ROW_ID}.png` }] });
   const inner = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
     const u = String(url);
@@ -451,12 +479,60 @@ test('DELETE /api/generate/:id — 게시물 행·복사본을 먼저 지우고 
   );
   assert.equal(res.status, 200);
   const kinds = calls.map((c) => c.kind);
-  assert.deepEqual(kinds.filter((k) => ['row-delete', 'file-delete', 'gen-file-delete', 'gen-delete'].includes(k)), [
+  // 학습 표본(2026-12-09): 연출컷의 표본을 맨 먼저, 게시물의 표본은 게시물 행 · 복사본 뒤에
+  assert.deepEqual(kinds.filter((k) => ['sample-delete', 'row-delete', 'file-delete', 'gen-file-delete', 'gen-delete'].includes(k)), [
+    'sample-delete',
     'row-delete',
     'file-delete',
+    'sample-delete',
     'gen-file-delete',
     'gen-delete',
   ]);
+  const samples = calls.filter((c) => c.kind === 'sample-delete');
+  assert.match(samples[0].url, /dataset_samples\?src_table=eq\.generations&src_id=eq\.22222222-2222-4222-8222-222222222222&select=sample_id$/);
+  assert.match(samples[1].url, /dataset_samples\?src_table=eq\.collection_posts&src_id=in\.\(44444444-4444-4444-8444-444444444444\)&select=sample_id$/);
+  assert.ok(samples.every((c) => c.method === 'DELETE'));
+});
+
+test('DELETE /api/generate/:id — 연출컷의 학습 표본을 못 지우면 멈춘다 (행 · 파일 · 게시물은 그대로 — 다시 지울 수 있다)', async () => {
+  console.error = () => {};
+  const row = { id: ROW_ID, user_id: USER_ID, status: 'done', inputs: INPUTS, images: [{ slot: 'base', path: BASE.path }] };
+  const calls = installSupabase({ existing: [{ id: POST_ID, storage_path: `${USER_ID}/gen-${ROW_ID}.png` }], samples: ['generations'] });
+  const inner = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.includes('/rest/v1/generations') && (init.method || 'GET') === 'GET') {
+      return jsonRes(u.includes('parent_id=') ? [] : [row]);
+    }
+    return inner(url, init);
+  };
+  const res = await worker.fetch(
+    new Request(`https://api.test/api/generate/${ROW_ID}`, { method: 'DELETE', headers: { Authorization: 'Bearer t' } }),
+    { ...ENV }
+  );
+  assert.equal(res.status, 500);
+  const kinds = calls.map((c) => c.kind);
+  assert.deepEqual(kinds.filter((k) => ['sample-delete', 'row-delete', 'file-delete', 'gen-file-delete', 'gen-delete'].includes(k)), ['sample-delete']);
+});
+
+test('DELETE /api/generate/:id — 게시물의 학습 표본을 못 지워도 연출컷 삭제는 간다', async () => {
+  console.warn = () => {};
+  const row = { id: ROW_ID, user_id: USER_ID, status: 'done', inputs: INPUTS, images: [{ slot: 'base', path: BASE.path }] };
+  const calls = installSupabase({ existing: [{ id: POST_ID, storage_path: `${USER_ID}/gen-${ROW_ID}.png` }], samples: ['collection_posts'] });
+  const inner = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.includes('/rest/v1/generations') && (init.method || 'GET') === 'GET') {
+      return jsonRes(u.includes('parent_id=') ? [] : [row]);
+    }
+    return inner(url, init);
+  };
+  const res = await worker.fetch(
+    new Request(`https://api.test/api/generate/${ROW_ID}`, { method: 'DELETE', headers: { Authorization: 'Bearer t' } }),
+    { ...ENV }
+  );
+  assert.equal(res.status, 200);
+  assert.equal(calls.filter((c) => c.kind === 'gen-delete').length, 1);
 });
 
 test('DELETE /api/generate/:id — 게시물 정리가 실패해도 연출컷 삭제는 간다', async () => {
@@ -468,6 +544,7 @@ test('DELETE /api/generate/:id — 게시물 정리가 실패해도 연출컷 �
     const method = init.method || 'GET';
     if (u.includes('/auth/v1/user')) return jsonRes({ id: USER_ID });
     if (u.includes('/rest/v1/collection_posts')) return jsonRes({ message: 'column "generation_id" does not exist' }, 400);
+    if (u.includes('/rest/v1/dataset_samples') && method === 'DELETE') return jsonRes([]);
     if (u.includes('/rest/v1/generations') && method === 'GET') return jsonRes(u.includes('parent_id=') ? [] : [row]);
     if (u.includes('/rest/v1/generations') && method === 'DELETE') {
       calls.push('gen-delete');

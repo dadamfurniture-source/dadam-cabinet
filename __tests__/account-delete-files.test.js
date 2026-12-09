@@ -4,7 +4,8 @@
  * 회원탈퇴 — 지울 것은 지우고, 남길 것은 회원과 떼어 남긴다 (2026-10-27, workers/account-api).
  *
  * 고정하는 것:
- *   1) purgeUserFiles — generations · design-images · collection 의 '{user_id}/' 폴더를 끝까지 따라가 지운다.
+ *   1) purgeUserFiles — generations · design-images · collection · business-certs(사업자등록증 사진, 2026-12-09) 의
+ *      '{user_id}/' 폴더를 끝까지 따라가 지운다.
  *      keep 으로 준 경로는 남기고, skip 한 버킷은 건드리지 않는다. 다른 회원 · 다른 버킷은 그대로. UUID 가 아니면 아무것도 안 한다.
  *      회원 폴더가 없는 collection 새 경로('p/…' · 'ai/…', DB 0052)는 owned 로 받은 파일 하나 모양만 지운다
  *   2) prepareWithdrawal — 공개 AI 연출컷(ai_render) 행 · 파일은 남기고, 직접 올린 시공사례(upload) 행과 나머지 파일은 지운다.
@@ -21,6 +22,8 @@
  *      「환불 신청하고 탈퇴」(refund — 모두 신청된 뒤에만) · 「환불 없이 탈퇴」(forfeit). GET /delete/check 는 읽기만
  *   8) 본사 고객 줄은 프로젝트가 없을 때만 지운다. 다른 회사 고객 장부 줄은 건드리지 않는다
  *   9) database/migrations/0008 — 본사가 아닌 회사의 설계는 계약 기록이 없어도 남긴다
+ *  10) 학습 표본(dataset_samples, 2026-12-09) — 이 회원의 연출컷과 지운 시공사례로 만든 줄을 계정을 지우기 전에 지운다.
+ *      표본은 원본 행과 FK 로 이어져 있지 않아 계정을 지우면 찾을 길이 없다. 못 지우면 기록에 남기고 탈퇴는 한다
  *
  * ESM 을 jest(CJS) 에서 읽기 위해 import · export 를 떼고, import 하던 것은 인자로 넣어 평가한다.
  */
@@ -109,6 +112,8 @@ function jsonRes(body, status = 200) {
  *   owners: { collection 새 경로: 주인 회원 id } (DB 0052 owner_id)   failOwned: collection_owned_objects 가 404
  *   탈퇴 판정: members(company_members) · companies · subs(subscriptions) · topups(credit_topups) ·
  *             quotes { 충전 id: topup_refund_quote 한 줄 }   failClose: 팩토리 닫기(companies PATCH)가 500
+ *   gens: 연출컷 행 [{ id, user_id }]   samples: 학습 표본 [{ sample_id, src_table, src_id }]
+ *   failSamples: { read?: true, del?: true } 연출컷 id 읽기 · 표본 지우기가 500
  */
 function fakeSupabase(
   files,
@@ -133,6 +138,9 @@ function fakeSupabase(
     topups = [],
     quotes = {},
     failClose = false,
+    gens = [],
+    samples = [],
+    failSamples = {},
   } = {}
 ) {
   const store = {};
@@ -142,6 +150,7 @@ function fakeSupabase(
   const customerRows = customers.map((c) => ({ ...c }));
   const memberRows = members.map((r) => ({ ...r }));
   const companyRows = companies.map((c) => ({ ...c }));
+  const sampleRows = samples.map((s) => ({ ...s }));
   const calls = [];
   const fetchImpl = async (url, init = {}) => {
     const u = decodeURIComponent(String(url));
@@ -183,6 +192,25 @@ function fakeSupabase(
       const hit = rows.filter((r) => r.user_id === uid && r.source === source);
       if (method === 'DELETE') for (const r of hit) rows.splice(rows.indexOf(r), 1);
       return jsonRes(hit.map((r) => ({ id: r.id, storage_path: r.storage_path })));
+    }
+    // 학습 표본 — 이 회원의 연출컷 id 를 id 차례로 읽고, 원본 id 묶음으로 표본을 지운다
+    m = u.match(/\/rest\/v1\/generations\?user_id=eq\.([0-9a-f-]+)(?:&id=gt\.([0-9a-f-]+))?&select=id&order=id\.asc&limit=(\d+)$/);
+    if (m && method === 'GET') {
+      calls.push({ kind: 'gens_read', after: m[2] || null, auth });
+      if (failSamples.read) return jsonRes({ message: 'boom' }, 500);
+      const hit = gens
+        .filter((g) => g.user_id === m[1] && (!m[2] || g.id > m[2]))
+        .sort((a, b) => (a.id < b.id ? -1 : 1));
+      return jsonRes(hit.slice(0, Number(m[3])).map((g) => ({ id: g.id })));
+    }
+    m = u.match(/\/rest\/v1\/dataset_samples\?src_table=eq\.(\w+)&src_id=in\.\(([^)]*)\)&select=sample_id$/);
+    if (m && method === 'DELETE') {
+      const ids = m[2].split(',');
+      calls.push({ kind: 'samples_delete', table: m[1], ids, auth });
+      if (failSamples.del) return jsonRes({ message: 'boom' }, 500);
+      const hit = sampleRows.filter((s) => s.src_table === m[1] && ids.includes(s.src_id));
+      for (const s of hit) sampleRows.splice(sampleRows.indexOf(s), 1);
+      return jsonRes(hit.map((s) => ({ sample_id: s.sample_id })));
     }
     // collection 새 경로('p/…' · 'ai/…')의 주인 — DB 0052 collection_owned_objects
     if (u.endsWith('/rest/v1/rpc/collection_owned_objects')) {
@@ -320,7 +348,7 @@ function fakeSupabase(
     }
     throw new Error(`unexpected ${method} ${u}`);
   };
-  return { store, rows, designRows, customerRows, memberRows, companyRows, calls, fetchImpl };
+  return { store, rows, designRows, customerRows, memberRows, companyRows, sampleRows, calls, fetchImpl };
 }
 
 // 설계: D_KEEP 은 계약 기록(확인서 · 수주)이 있다 — 남긴다. D_DROP 은 없다 — 지운다. D_OTHER 는 다른 회원 것
@@ -340,6 +368,8 @@ const FILES = () => ({
   renders: [`${D_KEEP}/1/front.png`, `${D_DROP}/1/front.png`, `${D_DROP}/2/iso.png`, `${D_OTHER}/1/front.png`],
   cad: [`${D_KEEP}/s1/body-a.glb`, `${D_DROP}/s1/body-b.glb`, `exterior/${D_DROP}/s1/ext-c.glb`, `exterior/${D_KEEP}/s1/ext-d.glb`],
   'furniture-images': [`${UID}/not-a-user-folder.jpg`],
+  // 사업자등록증 사진 — '{user_id}/{연도}/{id}.{ext}' (biz-cert.js). 둘째는 새로 올려 옛 것이 된 줄의 사진
+  'business-certs': [`${UID}/2026/cert-a.jpg`, `${UID}/2026/cert-b.png`, `${OTHER}/2026/cert-z.jpg`],
 });
 // gen-g1 은 공개 AI 연출컷(남긴다). gen-g2 는 고객이 이미 내린 것(행 없음 → 지운다). 1700000000-a 는 직접 올린 사진
 const POSTS = () => [
@@ -367,18 +397,21 @@ afterEach(() => {
 });
 
 describe('purgeUserFiles', () => {
-  test('세 버킷의 회원 폴더를 끝까지 따라가 지운다 — 다른 회원 · 다른 버킷은 그대로', async () => {
+  test('네 버킷의 회원 폴더를 끝까지 따라가 지운다 — 다른 회원 · 다른 버킷은 그대로', async () => {
     const sb = fakeSupabase(FILES(), []);
     global.fetch = sb.fetchImpl;
     const r = await P.purgeUserFiles(ENV, UID);
-    expect(P.USER_FOLDER_BUCKETS).toEqual(['generations', 'design-images', 'collection']);
+    expect(P.USER_FOLDER_BUCKETS).toEqual(['generations', 'design-images', 'collection', 'business-certs']);
     expect(r.ok).toBe(true);
     expect(r.buckets).toEqual({
       generations: { found: 5, deleted: 5, kept: 0, failed: 0 },
       'design-images': { found: 2, deleted: 2, kept: 0, failed: 0 },
       collection: { found: 3, deleted: 3, kept: 0, failed: 0 },
+      'business-certs': { found: 2, deleted: 2, kept: 0, failed: 0 },
     });
     expect([...sb.store.generations]).toEqual([`${OTHER}/g9/room.jpg`]);
+    // 사업자등록증 사진 (2026-12-09) — 연도 폴더 아래까지 이 회원 것만. 다른 회원 사진은 그대로
+    expect([...sb.store['business-certs']]).toEqual([`${OTHER}/2026/cert-z.jpg`]);
     expect([...sb.store.renders]).toHaveLength(FILES().renders.length); // 설계 폴더는 회원 정리가 건드리지 않는다
     expect([...sb.store.cad]).toHaveLength(FILES().cad.length);
     expect([...sb.store['furniture-images']]).toHaveLength(1);
@@ -582,10 +615,12 @@ describe('/delete — 본인 탈퇴', () => {
       posts: { upload_deleted: 1, ai_render_kept: 1 },
       designs: { deleted: 1, kept: 1, failed: 0 },
       customers: { deleted: 1, kept: 0 },
+      samples: { deleted: 0 },
       files: {
         generations: { deleted: 5, failed: 0 },
         'design-images': { deleted: 2, failed: 0 },
         collection: { deleted: 2, failed: 0, kept: 1 },
+        'business-certs': { deleted: 2, failed: 0 },
         renders: { deleted: 2, failed: 0 },
         cad: { deleted: 2, failed: 0 },
       },
@@ -596,7 +631,7 @@ describe('/delete — 본인 탈퇴', () => {
     expect(text).not.toContain(D_DROP);
     expect(logs.join('\n')).not.toContain(UID);
     expect(logs.join('\n')).toMatch(
-      /posts: upload_deleted=1 ai_render_kept=1 designs: deleted=1 kept=1 customers: deleted=1 kept=0 .*collection=2\/3 kept=1 .*renders=2\/2 cad=2\/2 .*complete=true/
+      /posts: upload_deleted=1 ai_render_kept=1 designs: deleted=1 kept=1 customers: deleted=1 kept=0 samples: deleted=0 .*collection=2\/3 kept=1 business-certs=2\/2 .*renders=2\/2 cad=2\/2 .*complete=true/
     );
   });
 
@@ -697,6 +732,118 @@ describe('purgeDesignFiles — renders · cad', () => {
     const r = await P.purgeDesignFiles(ENV, [D_DROP], { ctx });
     expect(r.truncated).toBe(true);
     expect(ctx.calls).toBe(3);
+  });
+});
+
+describe('prepareWithdrawal — 학습 표본 (2026-12-09)', () => {
+  const G1 = '0000a001-0000-4000-8000-000000000001';
+  const G2 = '0000a002-0000-4000-8000-000000000002';
+  const G_OTHER = '0000a009-0000-4000-8000-000000000009';
+  const P_UP = '0000b001-0000-4000-8000-000000000001';
+  const P_AI = '0000b002-0000-4000-8000-000000000002';
+  const P_OTHER = '0000b009-0000-4000-8000-000000000009';
+  const GENS = () => [
+    { id: G1, user_id: UID },
+    { id: G2, user_id: UID },
+    { id: G_OTHER, user_id: OTHER },
+  ];
+  const MY_POSTS = () => [
+    { id: P_AI, user_id: UID, source: 'ai_render', storage_path: `${UID}/gen-g1.png` },
+    { id: P_UP, user_id: UID, source: 'upload', storage_path: `${UID}/1700000000-a.jpg` },
+    { id: P_OTHER, user_id: OTHER, source: 'upload', storage_path: `${OTHER}/x.jpg` },
+  ];
+  const SAMPLES = () => [
+    { sample_id: `dadam:gen:${G1}:base`, src_table: 'generations', src_id: G1 },
+    { sample_id: `dadam:gen:${G1}:room`, src_table: 'generations', src_id: G1 },
+    { sample_id: `dadam:gen:${G2}:room`, src_table: 'generations', src_id: G2 },
+    { sample_id: `dadam:gen:${G_OTHER}:room`, src_table: 'generations', src_id: G_OTHER },
+    { sample_id: `dadam:post:${P_UP}`, src_table: 'collection_posts', src_id: P_UP },
+    { sample_id: `dadam:post:${P_AI}`, src_table: 'collection_posts', src_id: P_AI },
+    { sample_id: `dadam:post:${P_OTHER}`, src_table: 'collection_posts', src_id: P_OTHER },
+    // 플래너 표본 — 회원이 아니라 업체 자료다. 건드리지 않는다
+    { sample_id: 'planner-lite:design:x', src_table: 'planner_lite', src_id: null },
+  ];
+
+  test('이 회원의 연출컷 · 지운 시공사례의 표본만 지운다 — 다른 회원 · 남기는 공개 AI 연출컷 게시물 · 플래너 표본은 그대로', async () => {
+    const sb = fakeSupabase(FILES(), MY_POSTS(), { gens: GENS(), samples: SAMPLES() });
+    global.fetch = sb.fetchImpl;
+    const w = await Wd.prepareWithdrawal(ENV, UID);
+    expect(w.complete).toBe(true);
+    expect(w.samples).toEqual({ deleted: 4 });
+    expect(sb.sampleRows.map((s) => s.sample_id).sort()).toEqual(
+      [`dadam:gen:${G_OTHER}:room`, `dadam:post:${P_AI}`, `dadam:post:${P_OTHER}`, 'planner-lite:design:x'].sort()
+    );
+    const dels = sb.calls.filter((c) => c.kind === 'samples_delete');
+    expect(dels.map((c) => [c.table, c.ids])).toEqual([
+      ['generations', [G1, G2]],
+      ['collection_posts', [P_UP]],
+    ]);
+    expect(dels.every((c) => c.auth === 'Bearer service')).toBe(true);
+    expect(Wd.withdrawalDetail(w).samples).toEqual({ deleted: 4 });
+    expect(Wd.withdrawalSummary(w)).toMatch(/ samples: deleted=4 /);
+  });
+
+  test('계정을 지우기 전에 지운다 — 연출컷 행은 계정을 지울 때 사라진다', async () => {
+    const sb = fakeSupabase(FILES(), MY_POSTS(), { gens: GENS(), samples: SAMPLES() });
+    global.fetch = sb.fetchImpl;
+    const res = await W.fetch(post('/delete', 'user-token'), ENV);
+    expect(res.status).toBe(200);
+    const kinds = sb.calls.map((c) => c.kind);
+    const pos = (k) => kinds.findIndex((x) => x === k);
+    expect(pos('gens_read')).toBeGreaterThan(pos('posts_delete'));
+    expect(pos('samples_delete')).toBeGreaterThan(pos('gens_read'));
+    expect(kinds.lastIndexOf('samples_delete')).toBeLessThan(pos('auth_delete'));
+    expect(kinds.lastIndexOf('samples_delete')).toBeLessThan(pos('admin_log'));
+    expect(sb.calls.find((c) => c.kind === 'admin_log').body.new_value.samples).toEqual({ deleted: 4 });
+    // 기록에는 수만 — 표본 id · 연출컷 id 는 없다
+    const text = JSON.stringify(sb.calls.find((c) => c.kind === 'admin_log').body.new_value) + logs.join('\n');
+    expect(text).not.toContain(G1);
+    expect(text).not.toContain('dadam:gen');
+  });
+
+  test('연출컷이 많으면 id 차례로 이어 읽고, 100개씩 묶어 지운다', async () => {
+    const many = Array.from({ length: 1250 }, (_, i) => ({
+      id: `0000c000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+      user_id: UID,
+    }));
+    const sb = fakeSupabase(FILES(), [], {
+      gens: many,
+      samples: many.map((g) => ({ sample_id: `dadam:gen:${g.id}:room`, src_table: 'generations', src_id: g.id })),
+    });
+    global.fetch = sb.fetchImpl;
+    const w = await Wd.prepareWithdrawal(ENV, UID);
+    expect(w.complete).toBe(true);
+    expect(w.samples).toEqual({ deleted: 1250 });
+    expect(sb.sampleRows).toHaveLength(0);
+    expect(sb.calls.filter((c) => c.kind === 'gens_read').map((c) => c.after)).toEqual([null, many[999].id]);
+    expect(sb.calls.filter((c) => c.kind === 'samples_delete').map((c) => c.ids.length)).toEqual([...Array(12).fill(100), 50]);
+  });
+
+  test('연출컷도 지운 시공사례도 없으면 표본 지우기를 보내지 않는다', async () => {
+    const sb = fakeSupabase(FILES(), [], { samples: SAMPLES() });
+    global.fetch = sb.fetchImpl;
+    const w = await Wd.prepareWithdrawal(ENV, UID);
+    expect(w.complete).toBe(true);
+    expect(w.samples).toEqual({ deleted: 0 });
+    expect(sb.calls.filter((c) => c.kind === 'gens_read')).toHaveLength(1);
+    expect(sb.calls.some((c) => c.kind === 'samples_delete')).toBe(false);
+    expect(sb.sampleRows).toHaveLength(SAMPLES().length);
+  });
+
+  test('연출컷 id 를 못 읽거나 표본을 못 지우면 기록에 남기고 나머지 정리는 한다 — 탈퇴는 한다', async () => {
+    for (const failSamples of [{ read: true }, { del: true }]) {
+      const sb = fakeSupabase(FILES(), MY_POSTS(), { gens: GENS(), samples: SAMPLES(), failSamples });
+      global.fetch = sb.fetchImpl;
+      const res = await W.fetch(post('/delete', 'user-token'), ENV);
+      expect(res.status).toBe(200);
+      expect(sb.calls.some((c) => c.kind === 'auth_delete')).toBe(true);
+      const v = sb.calls.find((c) => c.kind === 'admin_log').body.new_value;
+      expect(v.complete).toBe(false);
+      expect(v.errors).toEqual(['samples']);
+      expect(v.samples).toEqual({ deleted: 0 });
+      expect(v.posts).toEqual({ upload_deleted: 1, ai_render_kept: 1 });
+      expect([...sb.store.generations]).toEqual([`${OTHER}/g9/room.jpg`]);
+    }
   });
 });
 
@@ -862,8 +1009,26 @@ describe('연출컷 삭제는 게시물을 먼저 지운다 (FK 가 SET NULL 이
     expect(del).toBeGreaterThan(rm);
     // removeCollectionPostsFor 는 generation_id 로 행을 지우고 그 파일을 collection 버킷에서 지운다
     const cp = read('workers/generate-api/src/collection-post.js');
-    expect(cp).toMatch(/deleteWhere\(env, 'collection_posts', \{ generation_id: `eq\.\$\{generationId\}` \}, 'storage_path'\)/);
+    expect(cp).toMatch(/deleteWhere\(env, 'collection_posts', \{ generation_id: `eq\.\$\{generationId\}` \}, 'id,storage_path'\)/);
     expect(cp).toMatch(/removeObjects\(env, paths, COLLECTION_BUCKET\)/);
+  });
+
+  test('워커 deleteGeneration — 그 연출컷의 학습 표본(dataset_samples)을 행 · 파일 · 게시물보다 먼저 지운다 (2026-12-09)', () => {
+    const src = read('workers/generate-api/src/worker.js');
+    const from = src.search(/async function deleteGeneration\(/);
+    const fn = src.slice(from, from + src.slice(from).search(/\n}\n/));
+    const sm = fn.search(/await deleteWhere\(env, 'dataset_samples', \{ src_table: 'eq\.generations', src_id: `eq\.\$\{id\}` \}, 'sample_id'\);/);
+    expect(sm).toBeGreaterThan(-1);
+    expect(fn.search(/await removeCollectionPostsFor\(env, id\);/)).toBeGreaterThan(sm);
+    expect(fn.search(/await removeObjects\(env, toRemove\);/)).toBeGreaterThan(sm);
+    expect(fn.search(/await deleteById\(env, 'generations', id\);/)).toBeGreaterThan(sm);
+    // 수집이 넣는 키와 같다 — src_table 'generations' · src_id 연출컷 id (workers/dataset-api/src/adapters.js)
+    const ad = read('workers/dataset-api/src/adapters.js');
+    expect(ad).toMatch(/src_table: 'generations',\n\s+src_id: row\.id,/);
+    expect(ad).toMatch(/src_table: 'collection_posts',\n\s+src_id: row\.id,/);
+    // 게시물의 표본은 removeCollectionPostsFor 가 지운다
+    const cp = read('workers/generate-api/src/collection-post.js');
+    expect(cp).toMatch(/deleteWhere\(env, 'dataset_samples', \{ src_table: 'eq\.collection_posts', src_id: `in\.\(\$\{ids\.join\(','\)\}\)` \}, 'sample_id'\)/);
   });
 });
 
@@ -876,13 +1041,14 @@ describe('mypage.html 탈퇴 안내', () => {
     return [...list.matchAll(/<li>([^<]+)<\/li>/g)].map((m) => m[1]);
   };
 
-  test('지우는 것 — 정리하는 세 버킷 · 직접 올린 시공사례와 짝', () => {
+  test('지우는 것 — 정리하는 네 버킷 · 직접 올린 시공사례와 짝', () => {
     expect(items(/<ul class="withdraw-list">/)).toEqual([
       '프로필과 로그인 정보',
       '저장한 설계와 도면',
       '설계에 올린 사진', // design-images
       'AI 연출컷 (원본 사진 · 결과 이미지)', // generations
       '직접 올린 시공사례 사진', // collection (source upload)
+      '올린 사업자등록증 사진', // business-certs (2026-12-09)
       '저장한 추천 업체',
     ]);
   });
