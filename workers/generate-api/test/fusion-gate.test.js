@@ -64,7 +64,7 @@ const jsonRes = (body, status = 200) => new Response(JSON.stringify(body), { sta
  * @param {object} o  admin(역할) · members · run · items · gens · missing(표 없음) · noAuth
  */
 function install(o = {}) {
-  const seen = { inserts: [], patches: [], deletes: [], uploads: [], removed: [], rpc: [], genQueries: [], colQueries: [], jobs: [], claude: [] };
+  const seen = { inserts: [], patches: [], deletes: [], uploads: [], removed: [], rpc: [], genQueries: [], colQueries: [], jobs: [], claude: [], reads: [] };
   let claudeN = 0;
   let genSeq = 0;
   globalThis.fetch = async (url, init = {}) => {
@@ -113,6 +113,10 @@ function install(o = {}) {
       if (u.includes(`id=eq.${ITEM}`)) return jsonRes((o.items || []).length || o.item !== null ? [{ id: ITEM, run_id: RUN }] : []);
       return jsonRes(o.items || []);
     }
+    if (u.includes('/rest/v1/site_archive_photos')) {
+      if (o.archiveMissing) return jsonRes({ code: '42P01', message: 'relation "public.site_archive_photos" does not exist' }, 404);
+      return jsonRes(o.archive || []);
+    }
     if (u.includes('/rest/v1/collection_posts')) {
       seen.colQueries.push(u);
       return jsonRes(o.posts || []);
@@ -144,6 +148,7 @@ function install(o = {}) {
         seen.removed.push(...JSON.parse(init.body).prefixes);
         return jsonRes([]);
       }
+      seen.reads.push(u.split('/storage/v1/object/')[1]);
       return new Response(o.realJpeg ? REAL_JPEG : Buffer.from('JPEGBYTES'), { headers: { 'Content-Type': o.roomMime || 'image/jpeg' } });
     }
     if (u.includes('/app/portfolio/')) return new Response(Buffer.from('PORTFOLIO'), { headers: { 'Content-Type': 'image/jpeg' } });
@@ -339,6 +344,32 @@ test('「AI 학습 허용」을 켠 연출컷의 방 사진만 복사한다 — 
   }
   install({ admin: 'admin', run: runRow({ photos: { sites: [], refs: [] } }), gens: gen(), roomMime: 'image/png' });
   assert.equal((await (await call(`/runs/${RUN}/photos`, { method: 'POST', body: { role: 'site', generation_id: GEN, categories: ['wardrobe'] } })).json()).code, 'bad_image_type');
+});
+
+test('현장 자료 사진 (DB 0107) — 버킷 site-archive 에서 관문 자리로 복사 · 이름은 사진 설명 · 현장 사진에만 · 없는 사진 · 0107 전 거절', async () => {
+  const AP = '66666666-6666-4666-8666-666666666666';
+  const row = [{ id: AP, path: 'p/abc.jpg', description: '주방 전경' }];
+  let seen = install({ admin: 'admin', run: runRow({ photos: { sites: [], refs: [] } }), archive: row });
+  const ok = await call(`/runs/${RUN}/photos`, { method: 'POST', body: { role: 'site', archive_photo_id: AP, space: 'kitchen', categories: ['sink'] } });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(seen.reads, ['site-archive/p/abc.jpg'], '현장 자료 버킷에서 읽는다');
+  assert.deepEqual(seen.uploads, [`gate/${RUN}/s01.jpg`], '관문 자리로 복사');
+  const site = seen.patches[0].body.photos.sites[0];
+  assert.equal(site.source, `archive:${AP}`);
+  assert.equal(site.label, '주방 전경');
+  assert.equal(site.space, 'kitchen');
+  for (const [o, body, code, status] of [
+    [{ archive: row }, { role: 'ref', archive_photo_id: AP }, 'bad_source', 400],
+    [{ archive: row }, { role: 'site', archive_photo_id: 'nope', categories: ['sink'] }, 'bad_source', 400],
+    [{ archive: [] }, { role: 'site', archive_photo_id: AP, categories: ['sink'] }, 'not_archive', 400],
+    [{ archiveMissing: true }, { role: 'site', archive_photo_id: AP, categories: ['sink'] }, 'db_pending', 409],
+  ]) {
+    seen = install({ admin: 'admin', run: runRow({ photos: { sites: [], refs: [] } }), ...o });
+    const r = await call(`/runs/${RUN}/photos`, { method: 'POST', body });
+    assert.equal(r.status, status);
+    assert.equal((await r.json()).code, code);
+    assert.deepEqual(seen.uploads, []);
+  }
 });
 
 test('동의한 연출컷 목록 — 「AI 학습 허용」 켠 것 · 관문 행 아닌 것만 묻고, 회원 번호 · 버킷 경로를 내보내지 않는다', async () => {

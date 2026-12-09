@@ -73,6 +73,7 @@ import {
 import { OWNER_SIGNED_TTL_SEC, signImageUrls, toStorageRef } from './storage-urls.js';
 import { removeCollectionPostsFor } from './collection-post.js';
 import { fusionGate } from './fusion-gate.js';
+import { siteArchive } from './site-archive.js';
 import { sharedQuote } from './quote.js';
 import {
   assertHqPicker,
@@ -305,6 +306,11 @@ export default {
       // 2026-12-02: 퓨전 관문 — 본사 전용 도구 (fusion-gate.js, DB 0085). 고객용 POST /api/generate 는 퓨전을 받지 않는다
       if (url.pathname === '/api/admin/fusion-gate' || url.pathname.startsWith('/api/admin/fusion-gate/')) {
         return json(await fusionGate(request, env, url), 200, headers);
+      }
+
+      // 2026-12-09: 현장 자료 — 지난 현장 사진 · 실측 치수, 본사 전용 (site-archive.js, DB 0107). 시공사례와 따로다
+      if (url.pathname === '/api/admin/site-archive' || url.pathname.startsWith('/api/admin/site-archive/')) {
+        return json(await siteArchive(request, env, url), 200, headers);
       }
 
       // 2026-11-20: 본사가 고른 연출컷만 시공사례에 (hq-collection.js, DB 0075)
