@@ -14,7 +14,7 @@ import { ForbiddenError, NotFoundError, TooLargeError, ValidationError, clearHqC
 import { clearAdminCache } from '../src/reports/admin.js';
 import {
   PART_IMPORT_BODY_MAX_BYTES, PART_IMPORT_MAX, PART_JSON_MAX, PART_PHOTOS_BUCKET, PART_PHOTO_MAX_BYTES, PART_PRICE_MAX, PART_SIZE_MAX, PART_TEXT_MAX,
-  PART_LEDGER_UPDATE_MAX, PLANNER_PARTS_MAX, PLANNER_PART_KINDS, RAIL_TYPE_VALUES, railTypeOf, plannerParts, addPartPhoto, catalogCompanyOf, cleanPartItem, importParts, importPartsFromLedger, kstDay, ledgerNameKey, ledgerSupplierOf, partCatalog, partLedgerSuppliers, patchPartItem,
+  PART_LEDGER_UPDATE_MAX, PLANNER_PARTS_MAX, PLANNER_PART_KINDS, RAIL_TYPE_VALUES, railTypeOf, plannerParts, sortPlannerParts, addPartPhoto, catalogCompanyOf, cleanPartItem, importParts, importPartsFromLedger, kstDay, ledgerNameKey, ledgerSupplierOf, partCatalog, partLedgerSuppliers, patchPartItem,
 } from '../src/part-catalog.js';
 
 const ENV = { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 's' };
@@ -561,6 +561,18 @@ test('플래너 설비 상품 — 분류 낱말로 고르고 · 글로 찾고 ·
     assert.deepEqual(found.items.map((x) => x.name), ['시험 사각볼 850', '백조 DS850 (분류 없음)']);
     assert.deepEqual(names(await plannerParts(ENV, { user: u(OWNER), query: { kind: 'sink', q: '나다 ds850' } })), ['백조 DS850 (분류 없음)']);
     assert.equal((await plannerParts(ENV, { user: u(OWNER), query: { kind: 'sink', q: '숨긴' } })).total, 0);
+
+    // 가격순 (2026-12-09) — 참고가 낮은 순 · 높은 순, 값 없는 상품은 어느 쪽이든 맨 뒤, 모르는 값은 하던 차례
+    const byPrice = async (sort, extra = {}) => (await plannerParts(ENV, { user: u(OWNER), query: { kind: 'sink', sort, ...extra } })).items.map((x) => [x.name, x.ref_price]);
+    const base = await byPrice('');
+    const asc = await byPrice('price_asc');
+    assert.deepEqual(asc.map((x) => x[1]), [...asc.map((x) => x[1])].sort((x, y) => x - y));
+    assert.deepEqual(await byPrice('price_desc'), [...asc].reverse());
+    assert.deepEqual(await byPrice('toString'), base);
+    assert.deepEqual((await byPrice('price_asc', { q: '백조' })).map((x) => x[0]), ['시험 사각볼 850', '백조 DS850 (분류 없음)']);
+    assert.deepEqual((await byPrice('price_desc', { q: '백조' })).map((x) => x[0]), ['시험 사각볼 850', '백조 DS850 (분류 없음)']);
+    assert.deepEqual(sortPlannerParts([{ id: 'a', ref_price: null }, { id: 'b', ref_price: 300 }, { id: 'c', ref_price: 100 }, { id: 'd', ref_price: 300 }, { id: 'e' }], 'price_asc').map((x) => x.id), ['c', 'b', 'd', 'a', 'e']);
+    assert.deepEqual(sortPlannerParts([{ id: 'a', ref_price: null }, { id: 'b', ref_price: 300 }, { id: 'c', ref_price: 100 }, { id: 'd', ref_price: 300 }, { id: 'e' }], 'price_desc').map((x) => x.id), ['b', 'd', 'c', 'a', 'e']);
 
     // 직원 — 매입가는 안 온다. 확인한 치수는 온다
     s1.specs_checked = true;
