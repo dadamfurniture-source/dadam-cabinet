@@ -1700,8 +1700,10 @@ describe('책갈피 — 프로젝트 관리 (segan/bookmarks.js · segan/motion.
     ])
       expect(rule(".me-part[data-tone='" + tone + "']")).toContain('--tone: var(' + v + ');');
     expect(read('segan/sw.js')).toContain("versioned(SCOPE + 'bookmarks.js')");
-    const html = read('segan/me.html');
-    expect(html.indexOf('src="bookmarks.js')).toBeGreaterThan(-1);
-    expect(html.indexOf('src="bookmarks.js')).toBeLessThan(html.indexOf('src="me.js'));
+    // 책갈피 파일은 마이페이지 스크립트보다 먼저 싣는다
+    const scripts = [...read('segan/me.html').matchAll(/<script src="([\w./-]+)\?v=/g)].map((m) => m[1]);
+    const at = (name) => scripts.findIndex((x) => x === name);
+    expect(at('bookmarks.js')).toBeGreaterThan(-1);
+    expect(at('bookmarks.js')).toBeLessThan(at('me.js'));
   });
 });
