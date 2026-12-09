@@ -950,6 +950,81 @@
         return runs.filter((r) => r.w > 0).map((r) => ({ w: r.w }));
       }
       /**
+       * 모듈마다 상판 (2026-12-09 대표님 「하부장의 경우 모든 하부장 모듈이 상판을 선택할 수 있도록」 → 그림 질문 「② 있음 · 없음 + 재질 · 두께도 모듈마다」,
+       *   「모든 모듈의 높이 … 변경」 — 높이가 옆과 같으면 이어진 한 장, 다르면 따로 한 장).
+       *   브리지가 구조 s.top 을 mod.top 으로 싣는다: { on: false } = 그 모듈 위에 상판 없음 · { material, t } = 그 모듈만 다른 재질 · 두께 ·
+       *   { y } = 그 모듈 상판 윗면 높이 (바닥에서 mm — 모듈 높이를 따로 적었을 때). 적지 않은 값은 품목 사양(base)을 따른다.
+       *   mod.top 이 하나도 없으면 null — 예전 그대로 (품목당 한 장 · bomTopRunsOf).
+       *   있으면 장 목록 [{ w, material, t, y }] — 벽마다(bomWallKeyOf), 줄 차례로 붙어 있고(1mm 안) 재질 · 두께 · 윗면 높이가 같은 모듈끼리 한 장.
+       *   상판 없는 칸 · 하부장 위 수납장 칸(cabinetOnTop)에서 끊긴다. 하부 도면 마감재는 bomTopRunsOf 와 같이 붙은 장에 더한다. 멍장 벽 띄움도 그 장에.
+       * @param {object[]} mods 상판이 지나가는 하부 모듈 (키큰장 단 뺀, 배열 순서)
+       * @param {object[]} fins specs.drawnFinishes
+       * @param {{material:string, t:number}} base 품목 상판 (재질 · 두께) — 없으면(t 0) 재질 · 두께를 다 적은 모듈만 상판이 있다
+       */
+      const bomModuleTopOf = (m) => (m && m.top && typeof m.top === 'object' ? m.top : null);
+      function bomTopPiecesOf(mods, fins, base) {
+        const list = (mods || []).filter(Boolean);
+        if (!list.some(bomModuleTopOf)) return null;
+        const specOf = (m) => {
+          const o = bomModuleTopOf(m) || {};
+          if (o.on === false || bomCabinetOnTop(m)) return null;
+          const own = Object.prototype.hasOwnProperty.call(BOM_TOP_MATERIALS, o.material);
+          const material = own ? o.material : base && base.material;
+          const t = Number(o.t) > 0 ? Number(o.t) : own && o.material !== (base && base.material) ? BOM_TOP_MATERIALS[o.material][0] : Number(base && base.t) || 0;
+          if (!material || !(t > 0)) return null;
+          const y = Number.isFinite(Number(o.y)) && Number(o.y) > 0 ? Math.round(Number(o.y)) : null;
+          return { material, t, y };
+        };
+        const xs = list.every((m) => m._x != null && Number.isFinite(Number(m._x)));
+        const order = [];
+        const byWall = new Map();
+        list.forEach((m) => {
+          const k = bomWallKeyOf(m);
+          if (!byWall.has(k)) { byWall.set(k, []); order.push(k); }
+          byWall.get(k).push(m);
+        });
+        const pieces = [];
+        order.forEach((wall) => {
+          const segs = byWall.get(wall).map((m, i) => {
+            const w = bomWidthOf(m);
+            const a = xs ? Number(m._x) : bomPlacedOf(m) ? bomRunSegOf(m).a : NaN;
+            return { m, i, w, a, b: a + w };
+          });
+          if (segs.every((g) => Number.isFinite(g.a))) segs.sort((p, q) => p.a - q.a || p.i - q.i);
+          let cur = null, end = NaN;
+          segs.forEach((g) => {
+            const sp = specOf(g.m);
+            const touch = !Number.isFinite(g.a) || !Number.isFinite(end) || Math.abs(g.a - end) <= 1;
+            if (!sp) { cur = null; end = g.b; return; }
+            if (!cur || !touch || cur.material !== sp.material || cur.t !== sp.t || cur.y !== sp.y) {
+              cur = { w: 0, material: sp.material, t: sp.t, y: sp.y, x0: xs ? g.a : NaN, x1: xs ? g.a : NaN };
+              pieces.push(cur);
+            }
+            cur.w += g.w + bomBlindTopGapOf(g.m);
+            if (xs) cur.x1 = g.b;
+            end = g.b;
+          });
+        });
+        (Array.isArray(fins) ? fins : []).filter((f) => f && f.area === 'lower' && Number(f.W) > 0).forEach((f) => {
+          let piece = null;
+          if (xs && Number.isFinite(Number(f.x))) {
+            const fx0 = Number(f.x), fx1 = fx0 + Number(f.W);
+            piece = pieces.find((r) => Math.abs(fx1 - r.x0) <= 1 || Math.abs(fx0 - r.x1) <= 1) || null;
+          } else if (pieces.length) {
+            piece = f.edge === 'left' ? pieces[0] : pieces[pieces.length - 1];
+          }
+          if (piece) piece.w += Number(f.W);
+        });
+        return pieces.filter((r) => r.w > 0).map((r) => ({ w: r.w, material: r.material, t: r.t, y: r.y }));
+      }
+      /** 모듈마다 상판 행의 비고 — 장 번호 · 끊긴 까닭 · 윗면 높이 */
+      const bomTopPieceNoteOf = (r, k, n) => `하부 라인 ${k + 1}/${n} 장 — 모듈마다 상판 (재질 · 두께 · 높이가 다르거나 상판 없는 자리에서 끊김, 2026-12-09 대표님)${r.y != null ? ` · 윗면 ${r.y}` : ''} · 도면 마감재 폭 포함`;
+      /** 상판 두께가 그 재질 목록에 없으면 [확인 필요] */
+      const bomTopPieceWarnOf = (r) => {
+        const ts = BOM_TOP_MATERIALS[r.material];
+        return ts && ts.includes(r.t) ? '' : ` [확인 필요] ${r.material} 상판 두께 목록 ${ts ? ts.join(' · ') : '없음'} — 지정 값 ${r.t}`;
+      };
+      /**
        * 하부장 위 수납장 도어 아래 끝 — 2026-11-03 사장님 「아랫장이 목찬넬이면 5내림, 아니면 몸통과 같게」.
        *   목찬넬은 품목 손잡이(specs.handle)다 — 아래 하부장이 같은 품목이라 같은 손잡이.
        * 2026-11-21 사장님 「하부장 위 수납장은 상판위에 올라가는 모듈」 — 수납장 밑이 상판 윗면이라 도어가 몸통 밑으로 내려갈 자리가 없다:
@@ -3258,7 +3333,16 @@
             .filter((m) => m.pos === 'lower' && !bomTallTierOf(m) && !bomCabinetOnTop(m))
             .reduce((sum, m) => sum + (parseFloat(m.w) || 0) + bomBlindTopGapOf(m), 0)
             || (lowerModules.length || noTopFallback ? 0 : effectiveW);
-          if (topLineW > 0) {
+          // 2026-12-09 대표님: 모듈마다 상판 (있음 · 없음 · 재질 · 두께 · 윗면 높이) — mod.top 이 있으면 장마다 한 행 (bomTopPiecesOf), 없으면 아래 예전 그대로
+          const topPieces = bomTopPiecesOf((item.modules || []).filter((m) => m.pos === 'lower' && !bomTallTierOf(m)), specs.drawnFinishes, {
+            material: Object.prototype.hasOwnProperty.call(BOM_TOP_MATERIALS, specs.topMaterial) ? specs.topMaterial : '인조대리석',
+            t: parseFloat(specs.topThickness) || 12,
+          });
+          if (topPieces) {
+            const topD = parseFloat(item.d) || 650;
+            topPieces.forEach((r, k) => this.add(materials, `${prefix}상판`, '상판', r.material, r.t, r.w, topD, 1, '-',
+              `${bomTopPieceNoteOf(r, k, topPieces.length)} · 깊이 = 도면 · 이음은 상판 업체 판단` + bomTopPieceWarnOf(r)));
+          } else if (topLineW > 0) {
             const topT = parseFloat(specs.topThickness) || 12;
             const topD = parseFloat(item.d) || 650;
             // 2026-10-24 D9: 상판은 하부 배치 공간의 도면 마감재(비움 포함) 위도 지나간다 — 그 공간 폭(W)을 더한다 (3D addTopPanel = 영역 전폭)
@@ -3943,7 +4027,17 @@
           //   폭 = 하부 라인(키큰장 단 제외) + 하부 도면 마감재 (싱크와 같다), 깊이 = 몸통 + 앞 자리 (사장님 "380 = 몸통 + 앞 자리").
           //   2026-11-03 사장님: 위에 수납장이 올라간 하부장 칸은 상판이 없다 (bomCabinetOnTop — 싱크와 같다)
           const topLineW = lineLowerModules.filter((m) => !bomCabinetOnTop(m)).reduce((sum, m) => sum + (parseFloat(m.w) || 0) + bomBlindTopGapOf(m), 0);
-          if (specs.topMaterial && topT > 0 && topLineW > 0) {
+          // 2026-12-09 대표님: 모듈마다 상판 — mod.top 이 있으면 장마다 한 행 (싱크와 같다 — bomTopPiecesOf). 품목에 상판이 없어도 재질 · 두께를 적은 모듈은 낸다
+          const topPieces = bomTopPiecesOf(lineLowerModules, specs.drawnFinishes, { material: specs.topMaterial ? String(specs.topMaterial) : '', t: topT > 0 ? topT : 0 });
+          if (topPieces) {
+            if (topPieces.length) {
+              const bodyD = Math.max(...lineLowerModules.map((m) => bomSimpleDepthOf(m, 'lower', item, rules)));
+              const itemD = parseFloat(item && item.d);
+              const topD = Number.isFinite(itemD) && itemD > bodyD + BOM_SIMPLE_TOP_FRONT ? itemD : bodyD + BOM_SIMPLE_TOP_FRONT;
+              topPieces.forEach((r, k) => this.add(materials, `${prefix}상판`, '상판', r.material, r.t, r.w, topD, 1, '-',
+                `${bomTopPieceNoteOf(r, k, topPieces.length)} · 깊이 ${topD}` + bomTopPieceWarnOf(r)));
+            }
+          } else if (specs.topMaterial && topT > 0 && topLineW > 0) {
             const topW = topLineW + (Array.isArray(specs.drawnFinishes) ? specs.drawnFinishes : [])
               .filter((f) => f && f.area === 'lower').reduce((s, f) => s + (Number(f.W) > 0 ? Number(f.W) : 0), 0);
             const bodyD = Math.max(...lineLowerModules.map((m) => bomSimpleDepthOf(m, 'lower', item, rules)));
