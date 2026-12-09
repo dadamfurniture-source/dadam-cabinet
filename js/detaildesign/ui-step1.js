@@ -1876,6 +1876,16 @@
             //   위 수납장(상부 짜임 상자) = 구조 s.stackBox — 도어 내림은 BOM 이 손잡이로 정한다 (「아랫장이 목찬넬이면 5내림, 아니면 몸통과 같게」).
             //   표시가 없는 모듈의 payload 는 예전과 같다.
             if (m.cabinetOnTop === true && pos === 'lower') out[out.length - 1].cabinetOnTop = true;
+            // 2026-12-09 대표님 (모듈마다 상판 — 있음 · 없음 · 재질 · 두께 · 윗면 높이): 구조 s.top { on?: false, material?, t?, y? } 를 아는 값만 그대로 싣는다.
+            //   BOM 이 장마다 상판 행을 낸다 (extractors bomTopPiecesOf). 표시가 없는 모듈의 payload 는 예전과 같다.
+            if (pos === 'lower' && !isTall && s && s.top && typeof s.top === 'object') {
+              const tp = {};
+              if (s.top.on === false) tp.on = false;
+              if (typeof s.top.material === 'string' && s.top.material) tp.material = s.top.material;
+              if (Number(s.top.t) > 0) tp.t = Number(s.top.t);
+              if (Number(s.top.y) > 0) tp.y = Number(s.top.y);
+              if (Object.keys(tp).length) out[out.length - 1].top = tp;
+            }
             if (pos === 'upper' && s && s.stackBox === true) out[out.length - 1].stackBox = true;
             // 2026-11-03 사장님 (하부장 전자제품): 콘센트 — 구조 s.outlet { h: 바닥에서 mm | null } (모듈마다 2구 하나, BOM 자재 + 뒤판 타공)
             //   모듈마다 하나 (사장님 「모듈마다 1개 (2구)」) — 칸이 여럿으로 나뉘어도 첫 칸에만
