@@ -111,6 +111,15 @@
     CHANNEL_TOP_NOTCH_H: 70,      // 18 + 52
     CHANNEL_MID_FACE_H: 72,       // 중간 전면판 = 20 + 30 + 22
     CHANNEL_MID_NOTCH_H: 90,      // 18 + 72
+    // 2026-12-09 대표님 「1. 추천」 (①): C찬넬 손잡이도 측판 앞 위를 따낸다 — 목찬넬과 같은 짜임, 높이 65 × 깊이 28 (2026-12-08 Q7 ②).
+    //   목찬넬 70 × 40 자리에 그대로 들어간다: 앞 밴드는 따내기 아래 · 처짐방지목 H − 2T − 65 · 세로칸막이 · 속서랍 윗선 65 ·
+    //   서랍 박스 칸 「위 따내기 65 + 밴드」 밑부터. C찬넬은 알루미늄 — MDF 전면 · 지면판은 없다 (channelNotchOf).
+    C_CHANNEL_TOP_NOTCH_H: 65,
+    C_CHANNEL_NOTCH_D: 28,
+    // 2026-12-09 대표님 (다시 여쭘 답): 서랍장 중간 따내기도 65 — 목찬넬 90 자리, 같은 짜임 (서랍 박스 칸 셈도 65).
+    //   깊이는 대표님이 높이만 말씀하셔서 위 따내기와 같은 C_CHANNEL_NOTCH_D 28 로 둔다.
+    //   null 로 비우면 C찬넬 중간 따내기 없음 (측판 비고 · 조립 명세에 중간 따내기가 없고, 서랍 칸은 목찬넬 90 셈).
+    C_CHANNEL_MID_NOTCH_H: 65,
     // 2026-11-21 사장님 「목찬넬은 40+52+여유로 100으로 재단 … 60이하는 엣지바르기가 너무 어려워. 100으로 엣지를 바른 후 재단」
     //   · 질문 창 「공장에서 켬」 · 중간 목찬넬 「120」(40 + 72): 재단은 이 폭의 막대, 엣지를 바른 뒤 공장에서 켠다.
     CHANNEL_BAR_W: Object.freeze({ top: 100, mid: 120 }),
@@ -360,7 +369,11 @@
     });
 
     // 위치
-    const channels = [{ kind: 'top', y: 0, notchH: R.CHANNEL_TOP_NOTCH_H, notchD: R.CHANNEL_BASE_W, faceH: R.CHANNEL_TOP_FACE_H, baseW: R.CHANNEL_BASE_W }];
+    // 2026-12-09 대표님: 따내기 크기는 손잡이 찬넬을 따른다 (o.channelNotch — channelNotchOf). 없으면 목찬넬 (예전 그대로)
+    const cn = (o.channelNotch && o.channelNotch.topH > 0) ? o.channelNotch : channelNotchOf('wood');
+    const topNotch = { h: cn.topH, d: cn.d };
+    const midNotch = cn.midH > 0 ? { h: cn.midH, d: cn.d } : { h: R.CHANNEL_MID_NOTCH_H, d: R.CHANNEL_BASE_W };
+    const channels = [{ kind: 'top', y: 0, notchH: topNotch.h, notchD: topNotch.d, faceH: R.CHANNEL_TOP_FACE_H, baseW: R.CHANNEL_BASE_W }];
     let y = R.TOP_SLOT;
     fronts.forEach((f, i) => {
       f.y0 = y;
@@ -369,7 +382,7 @@
       f.channelBelow = i < n - 1 && midBelow[i] ? 'mid' : null;
       if (f.channelBelow === 'mid') {
         const S = f.y1 - R.UPPER_DROP;
-        channels.push({ kind: 'mid', y: S, notchH: R.CHANNEL_MID_NOTCH_H, notchD: R.CHANNEL_BASE_W, faceH: R.CHANNEL_MID_FACE_H, baseW: R.CHANNEL_BASE_W });
+        channels.push({ kind: 'mid', y: S, notchH: midNotch.h, notchD: midNotch.d, faceH: R.CHANNEL_MID_FACE_H, baseW: R.CHANNEL_BASE_W });
         y = S + R.UPPER_DROP + R.MID_SLOT;
       } else {
         y = f.y1 + frontGap;
@@ -400,8 +413,8 @@
       const spec = specs[drawerK] || null;
       let top;
       // 2026-10-24: 맨 위 서랍은 상단 따내기 아래 앞 밴드(몸통 두께) 밑부터 — 박스가 밴드와 겹치지 않는다 (사장님 "설치 가능한 공간")
-      if (f.channelAbove === 'top') top = R.CHANNEL_TOP_NOTCH_H + T;
-      else if (f.channelAbove === 'mid') top = (f.y0 - R.MID_SLOT - R.UPPER_DROP) + R.CHANNEL_MID_NOTCH_H;
+      if (f.channelAbove === 'top') top = topNotch.h + T;
+      else if (f.channelAbove === 'mid') top = (f.y0 - R.MID_SLOT - R.UPPER_DROP) + midNotch.h;
       else top = f.y0 - frontGap / 2;
       if (split && i === 1) top += T;   // 서랍 모듈 위 앞 밴드 밑부터 (2026-10-25 두 몸통)
       let bottom;
@@ -590,12 +603,30 @@
     return { groups, bottoms };
   }
 
-  /** 측판 따내기 설명 — BOM 비고용. */
-  function notchNote(layout) {
+  /**
+   * 손잡이 찬넬의 측판 따내기 — 'wood' 목찬넬 70 × 40 (중간 90) · 'c' C찬넬 65 × 28 (중간 65, 2026-12-09 대표님 「목찬넬과 같은 짜임」). 그 밖은 null.
+   * @returns {{kind:string, label:string, topH:number, d:number, midH:(number|null)}|null}  midH null = 서랍장 중간 따내기 없음
+   */
+  function channelNotchOf(kind) {
     const R = DRAWER_RULES;
+    if (kind === 'wood') return { kind, label: '목찬넬', topH: R.CHANNEL_TOP_NOTCH_H, d: R.CHANNEL_BASE_W, midH: R.CHANNEL_MID_NOTCH_H };
+    if (kind === 'c') return { kind, label: 'C찬넬', topH: R.C_CHANNEL_TOP_NOTCH_H, d: R.C_CHANNEL_NOTCH_D, midH: R.C_CHANNEL_MID_NOTCH_H > 0 ? R.C_CHANNEL_MID_NOTCH_H : null };
+    return null;
+  }
+  /** 측판 비고(notchNote · splitNotchNotes 가 쓴 글)의 상단 따내기 — 조립 명세가 읽는다. 없으면 null */
+  function channelNotchOfNote(note) {
+    const s = String(note || '');
+    if (/목찬넬 따내기 상단/.test(s)) return channelNotchOf('wood');
+    if (/C찬넬 따내기 상단/.test(s)) return channelNotchOf('c');
+    return null;
+  }
+
+  /** 측판 따내기 설명 — BOM 비고용. notch = channelNotchOf 결과 (없으면 목찬넬 — 예전 그대로) */
+  function notchNote(layout, notch) {
+    const cn = notch && notch.topH > 0 ? notch : channelNotchOf('wood');
     const mids = layout && layout.midCount ? layout.midCount : 0;
-    let s = `목찬넬 따내기 상단 ${R.CHANNEL_TOP_NOTCH_H}×${R.CHANNEL_BASE_W}`;
-    if (mids > 0) s += ` + 중간 ${R.CHANNEL_MID_NOTCH_H}×${R.CHANNEL_BASE_W} ×${mids}`;
+    let s = `${cn.label} 따내기 상단 ${cn.topH}×${cn.d}`;
+    if (mids > 0 && cn.midH > 0) s += ` + 중간 ${cn.midH}×${cn.d} ×${mids}`;
     return s;
   }
 
@@ -605,20 +636,23 @@
    *   서랍 모듈  도어 밑 중간 목찬넬로 나눴으면 그 따내기 90×40 이 서랍 모듈 상단, 남은 중간 목찬넬은 그대로
    * @returns {{door:string, drawer:string}|null}  layout.split 이 없으면 null
    */
-  function splitNotchNotes(layout) {
-    const R = DRAWER_RULES;
+  function splitNotchNotes(layout, notch) {
+    const cn = notch && notch.topH > 0 ? notch : channelNotchOf('wood');
     const sp = layout && layout.split;
     if (!sp) return null;
     const rest = (layout.midCount || 0) - (sp.viaMid ? 1 : 0);
     const parts = [];
-    if (sp.viaMid) parts.push(`상단 ${R.CHANNEL_MID_NOTCH_H}×${R.CHANNEL_BASE_W}`);
-    if (rest > 0) parts.push(`중간 ${R.CHANNEL_MID_NOTCH_H}×${R.CHANNEL_BASE_W} ×${rest}`);
+    // 중간 따내기 값이 없는 찬넬이면 (C_CHANNEL_MID_NOTCH_H null) 서랍 모듈 위 · 중간 따내기도 없다
+    if (cn.midH > 0) {
+      if (sp.viaMid) parts.push(`상단 ${cn.midH}×${cn.d}`);
+      if (rest > 0) parts.push(`중간 ${cn.midH}×${cn.d} ×${rest}`);
+    }
     return {
-      door: `목찬넬 따내기 상단 ${R.CHANNEL_TOP_NOTCH_H}×${R.CHANNEL_BASE_W}`,
-      drawer: parts.length ? `목찬넬 따내기 ${parts.join(' + ')}` : '',
+      door: `${cn.label} 따내기 상단 ${cn.topH}×${cn.d}`,
+      drawer: parts.length ? `${cn.label} 따내기 ${parts.join(' + ')}` : '',
     };
   }
 
-  return { DRAWER_RULES, layoutDrawerModule, layoutDrawerTop, splitNotchNotes, layoutByGrades, distributeFronts, frontAreaOf, channelCountFor, gradeOf,
+  return { DRAWER_RULES, channelNotchOf, channelNotchOfNote, layoutDrawerModule, layoutDrawerTop, splitNotchNotes, layoutByGrades, distributeFronts, frontAreaOf, channelCountFor, gradeOf,
     assignChannels, pickBox, autoGradeFor, gradesFromRatio, ratioOf, railOf, railKeyOf, railHardwareOf, notchNote, railLengthFor, drawerBoxDims, boxGroupsOf, railFitOf };
 });

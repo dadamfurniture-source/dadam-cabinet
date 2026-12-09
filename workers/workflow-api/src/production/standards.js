@@ -152,9 +152,15 @@ export const DEFAULT_QUOTE = Object.freeze({
   slidingRail: 0, // 슬라이딩 상·하레일 1조
   slidingFitting: 0, // 슬라이딩 상부속 · 하부속 1개
   benchPipe: 0, // 벤치 받침 각파이프 1개
-  // C찬넬 막대 (2026-12-08 대표님 「막대 1개 단가 칸을 생산 설정에 만들어 붙임」) — 엔진 「C찬넬 막대」 · 「C찬넬(중간) 막대」 철물 줄(bom-site-bar-rules.js cChannelBarsOf)
-  //   수량 × 이 값. 조각 줄(C찬넬 | <길이>mm)은 값을 매기지 않는다 — 막대로 한 번만 센다. 0 = 아직 안 적음 → 「단가 없음」
-  cChannelBar: 0, // C찬넬 막대 1개
+  // C찬넬 (2026-12-08 대표님 「막대 1개 단가 칸을 생산 설정에 만들어 붙임」 · 2026-12-09 「3000mm 당 실버 · 흑니켈 · 골드 · 화이트, 꺽쇠 1개, 마감캡」)
+  //   막대 줄(「C찬넬 막대」 · 「C찬넬(중간) 막대」, 규격 '3000mm · <색>') 수량 × 그 색 칸 (모르는 색 · 색 없음 = 실버 칸) · 꺽쇠 · 마감캡 줄 수량 × 칸.
+  //   조각 줄은 값을 매기지 않는다 — 막대로 한 번만 센다 (quote-sheet.js hardwarePriceKeyOf). 0 = 아직 안 적음 → 「단가 없음」
+  cChannelBar: 0, // C찬넬 막대 (3000mm) — 실버
+  cChannelBarBlackNickel: 0, // C찬넬 막대 (3000mm) — 흑니켈
+  cChannelBarGold: 0, // C찬넬 막대 (3000mm) — 골드
+  cChannelBarWhite: 0, // C찬넬 막대 (3000mm) — 화이트
+  cChannelBracket: 0, // C찬넬 꺽쇠 1개
+  cChannelCap: 0, // C찬넬 마감캡 1개
   fastenerPerBox: 1800, // 미니픽스·피스
   cutterMonthly: 3500000, // 재단 기사 월급 (4대보험 포함)
   workDays: 22,
