@@ -7284,6 +7284,15 @@ a.ch-row:focus-visible .ch-label {
   color: var(--v5-tan);
 }
 
+/* 「설치」 칸 — 어느 품목의 설치 완료 보고인지 고르는 줄 (남길 수 있는 수주가 둘 이상일 때 — segan/project-sheet.js) */
+.ps-rep-pick {
+  padding: 12px 0 14px;
+}
+
+.ps-rep-pick .mk-note {
+  margin: 0 0 10px;
+}
+
 .pg-empty {
   margin: 0;
   padding: 10px 12px;

@@ -81,6 +81,7 @@
     reports: '완료 보고',
     // 설치 완료 보고 남기기 — 수주 창에서 이리로 옮겼다 (2026-12-08 대표님 「견적, 계약서에서 … 완료보고 남기기는 빼라」)
     repAdd: '설치 완료 보고 남기기',
+    repPick: '어느 품목의 설치 완료 보고인지 골라 주세요.',
     repLead: '설치를 마치면 사진과 함께 남깁니다. 고객에게 알림이 가고, 잔금까지 받았으면 수주가 완료로 바뀝니다.',
     repPhotos: '사진 (한 장 이상)',
     repNote: '메모',
@@ -1854,23 +1855,55 @@
     });
   }
 
-  /** 설치 완료 보고를 남길 수주 — 살아 있고 생산 중 · 설치 중인 가장 최근 수주 (없으면 null) */
-  function reportOrderOf(data) {
+  /** 설치 완료 보고를 남길 수 있는 수주 — 살아 있고 생산 중 · 설치 중인 수주, 새 것부터 (없으면 빈 목록) */
+  function reportOrdersOf(data) {
     var live = arr(obj(data).orders).filter(function (o) {
       return o && typeof o.id === 'string' && o.id && (o.status === 'in_production' || o.status === 'delivered');
     });
     live.sort(function (a, b) {
       return String(b.ordered_at || '').localeCompare(String(a.ordered_at || ''));
     });
-    return live[0] || null;
+    return live;
   }
-  /** 보고 양식 — 한 번 만들어 같은 마디를 쓴다 (다시 그려도 고른 사진 · 적던 메모가 남는다) */
-  function buildReport(O) {
+  /** 그 수주의 품목 이름 — 서버 project.items 의 order_id 로 찾는다 (workflow-api pipeline-items.js). 모르면 「수주 번호 A-002」 */
+  function reportLabelOf(data, order) {
+    var item = arr(obj(obj(data).project).items).filter(function (x) {
+      return x && x.order_id === order.id && typeof x.label === 'string' && x.label;
+    })[0];
+    return item ? item.label : TEXT.orderNo + ' ' + (order.order_no || TEXT.noOrderNo);
+  }
+  /** 어느 품목의 보고인지 고르는 줄 — 남길 수 있는 수주가 둘 이상일 때. 고른 것은 눌린 모양 */
+  function reportPickHtml(data, orders, pickedId) {
+    return (
+      '<p class="mk-note" id="psRepPickTitle">' +
+      esc(TEXT.repPick) +
+      '</p><span class="pj-press-row" role="group" aria-labelledby="psRepPickTitle">' +
+      orders
+        .map(function (o) {
+          return (
+            '<button type="button" class="pj-chip" data-act="report-pick" data-id="' +
+            esc(o.id) +
+            '" aria-pressed="' +
+            (o.id === pickedId) +
+            '">' +
+            esc(reportLabelOf(data, o)) +
+            '</button>'
+          );
+        })
+        .join('') +
+      '</span>'
+    );
+  }
+  /**
+   * 보고 양식 — 한 번 만들어 같은 마디를 쓴다 (다시 그려도 고른 사진 · 적던 메모가 남는다).
+   * label = 어느 품목의 보고인지 (품목이 여럿인 프로젝트에서만 — 제목 앞에 적는다)
+   */
+  function buildReport(O, label) {
     var SO = window.SeganOrders;
     var noteMax = Number(SO.REPORT_NOTE_MAX) > 0 ? Number(SO.REPORT_NOTE_MAX) : 2000;
     O.report.innerHTML =
       '<details class="od-add" data-ps="report-add"><summary>' +
-      esc(TEXT.repAdd) +
+      esc(label ? label + ' · ' + TEXT.repAdd : TEXT.repAdd) +
       '</summary><form class="od-form" data-ps="report-form" novalidate><p class="mk-note">' +
       esc(TEXT.repLead) +
       '</p><label class="mk-input"><span>' +
@@ -1923,38 +1956,73 @@
   /**
    * 「설치」 칸 맨 위에 보고 양식을 끼운다 — 남길 수 있는 사람(GET /orders/:id/reports 의 can_report — 대표 · 실장 · 담당자,
    * 받은 팩토리가 이끄는 수주는 팩토리가 남긴다)에게만. 수주 창 파일(segan/orders.js)이 사진 줄이기 · 올리기를 한다
+   *
+   * 어느 수주에 남기나 (2026-12-09 점검 — 품목이 여럿인 프로젝트에서 다른 품목 수주로 들어갔다):
+   *   · 줄에서 누른 수주(open 의 opts.order) · 여기서 고른 수주(O.repPick)가 있으면 그 수주
+   *   · 남길 수 있는 수주가 하나뿐이면 그 수주 (예전 그대로 바로)
+   *   · 둘 이상인데 고르지 않았으면 양식을 내지 않고 어느 품목인지 고르게 한다 — 저절로 고르지 않는다
+   * 누른 수주에 남길 수 없으면(생산 중 · 설치 중이 아님 · 남길 사람이 아님) 다른 수주의 양식을 대신 펼치지 않는다.
    */
   function mountReport(O, body) {
     var SO = window.SeganOrders;
     var panel = body.querySelector('[data-ps="stage"][data-key="install"]');
-    var order = reportOrderOf(O.data);
-    if (!panel || !obj(O.got.install).data || !order || !SO || typeof SO.sendReport !== 'function' || typeof SO.canReport !== 'function') return;
-    if (!O.rep || O.rep.orderId !== order.id) {
-      var rep = (O.rep = { orderId: order.id, can: null, busy: false });
-      O.report.innerHTML = '';
-      Promise.resolve(SO.canReport(order.id))
+    var orders = reportOrdersOf(O.data);
+    if (!panel || !obj(O.got.install).data || !orders.length || !SO || typeof SO.sendReport !== 'function' || typeof SO.canReport !== 'function') return;
+    // 남길 수 있는 사람인가 — 수주마다 한 번만 묻는다. 다 물은 뒤에 그린다
+    var asking = false;
+    orders.forEach(function (o) {
+      if (Object.prototype.hasOwnProperty.call(O.repCan, o.id)) {
+        if (O.repCan[o.id] === null) asking = true;
+        return;
+      }
+      asking = true;
+      O.repCan[o.id] = null;
+      Promise.resolve(SO.canReport(o.id))
         .catch(function () {
           return false;
         })
         .then(function (ok) {
-          if (S.open !== O || O.rep !== rep) return;
-          rep.can = ok === true;
-          if (rep.can) buildReport(O);
-          else O.wantReport = false;
-          paint();
+          O.repCan[o.id] = ok === true;
+          if (S.open === O) paint();
         });
-    }
-    if (O.rep.can !== true) return;
-    panel.insertBefore(O.report, panel.firstChild);
-    if (O.wantReport) {
-      // 다음 할 일 「설치 완료 보고」로 왔다 — 양식을 펼치고 그리로
+    });
+    if (asking) return;
+    var can = orders.filter(function (o) {
+      return O.repCan[o.id] === true;
+    });
+    if (!can.length) {
       O.wantReport = false;
-      var box = O.report.querySelector('details');
-      box.open = true;
-      if (typeof O.report.scrollIntoView === 'function') O.report.scrollIntoView({ block: 'start' });
-      var first = O.report.querySelector('input[type="file"]');
-      if (first && first.focus) first.focus({ preventScroll: true });
+      return;
     }
+    var picked =
+      can.filter(function (o) {
+        return o.id === O.repPick;
+      })[0] || null;
+    if (O.repPick && !picked) {
+      O.repPick = '';
+      O.wantReport = false;
+    }
+    var target = picked || (can.length === 1 ? can[0] : null);
+    if (target) {
+      if (!O.rep || O.rep.orderId !== target.id) {
+        O.rep = { orderId: target.id, busy: false };
+        var named = can.length > 1 || arr(obj(obj(O.data).project).items).length > 1;
+        buildReport(O, named ? reportLabelOf(O.data, target) : '');
+      }
+      panel.insertBefore(O.report, panel.firstChild);
+    }
+    if (can.length > 1) {
+      O.repPickBox.innerHTML = reportPickHtml(O.data, can, target ? target.id : '');
+      panel.insertBefore(O.repPickBox, panel.firstChild);
+    }
+    if (!O.wantReport) return;
+    // 다음 할 일 「설치 완료 보고」로 왔다 — 양식을 펼치고 그리로. 아직 고르지 않았으면 고르는 줄로
+    O.wantReport = false;
+    var to = target ? O.report : O.repPickBox;
+    if (target) O.report.querySelector('details').open = true;
+    if (typeof to.scrollIntoView === 'function') to.scrollIntoView({ block: 'start' });
+    var first = to.querySelector(target ? 'input[type="file"]' : 'button');
+    if (first && first.focus) first.focus({ preventScroll: true });
   }
 
   /** 「관리」 칸에서 한 일로 프로젝트가 바뀌었다 — 띠 · 다음 할 일 · 단계 칸을 다시 읽는다 */
@@ -2283,6 +2351,13 @@
         showStage(O, key);
         var again = O.node.querySelector('[data-act="stage"][data-key="' + key + '"]');
         if (again && again.focus) again.focus();
+      } else if (act === 'report-pick') {
+        // 어느 품목의 설치 완료 보고인가 — 고르면 그 수주의 양식을 펼친다 (보내는 중에는 바꾸지 않는다)
+        if (id && !(O.rep && O.rep.busy)) {
+          O.repPick = id;
+          O.wantReport = true;
+          paint();
+        }
       } else if (act === 'photo-del') {
         if (!obj(O.up).busy) {
           O.up = { key: O.stage, busy: false, msg: '', err: '', ask: id };
@@ -2403,16 +2478,21 @@
   /**
    * 한 건 창을 연다. opts(2026-12-08 책갈피 개편 — 줄의 단추가 그 일을 하는 단계로 바로 데려간다):
    *   stage = 처음 펼칠 단계 (그 프로젝트에 없는 단계면 지금 단계) · focus = true 단계 책갈피가 보이게 창을 내려 준다 ·
-   *   'report' 「설치」 칸의 완료 보고 양식을 펼치고 그리로.
+   *   'report' 「설치」 칸의 완료 보고 양식을 펼치고 그리로 · order = 그 보고를 남길 수주 (줄에서 누른 다음 할 일의 수주 —
+   *   없으면 남길 수 있는 수주가 하나일 때만 바로, 둘 이상이면 어느 품목인지 고르게 한다).
    *   이미 그 프로젝트로 열려 있으면 그 단계로만 넘긴다.
    */
   async function open(id, opts) {
     if (!canOpen() || typeof id !== 'string' || !id) return false;
     var want = obj(opts);
     var wantStage = typeof want.stage === 'string' ? want.stage : '';
+    var wantOrder = want.focus === 'report' && typeof want.order === 'string' ? want.order : '';
     if (S.open && S.open.id === id) {
       var live = S.open;
-      if (want.focus === 'report') live.wantReport = true;
+      if (want.focus === 'report') {
+        live.wantReport = true;
+        if (wantOrder) live.repPick = wantOrder;
+      }
       if (wantStage && wantStage !== live.stage && hasStage(stagesOf(live.data), wantStage))
         showStage(live, wantStage);
       else if (want.focus === 'report') paint();
@@ -2451,9 +2531,15 @@
       ms: null, // 실측 치수 · 철거 적기 상태 { edit, busy, err, msg, draft } (DB 0089)
       manage: document.createElement('div'), // 「관리」 칸 자리 — 다시 그려도 같은 마디를 끼운다
       report: document.createElement('div'), // 설치 완료 보고 양식 — 같은 마디 (고른 사진 · 메모가 남게)
-      rep: null, // 보고 상태 { orderId, can: null(묻는 중) | true | false, busy }
+      rep: null, // 보고 상태 { orderId, busy } — 양식이 향하는 수주
+      repCan: {}, // 수주 id → 남길 수 있나 (null 묻는 중 | true | false — GET /orders/:id/reports 의 can_report)
+      repPick: wantOrder, // 보고를 남길 수주 — 줄에서 누른 것(opts.order) · 고르는 줄에서 고른 것 ('' = 아직)
+      repPickBox: document.createElement('div'), // 어느 품목인지 고르는 줄 (남길 수 있는 수주가 둘 이상일 때)
       wantReport: want.focus === 'report', // 다음 할 일 「설치 완료 보고」로 열었다 — 양식을 펼친다
     };
+    O.repPickBox.className = 'pj-press ps-rep-pick';
+    O.repPickBox.setAttribute('data-ps', 'report-pick');
+    O.repPickBox.setAttribute('data-no-swipe', '');
     S.open = O;
     mountTabs(O);
     // 실측 사진 위에 선 긋기 (segan/measure-marks.js) — 그은 뒤 그 선의 치수 칸으로

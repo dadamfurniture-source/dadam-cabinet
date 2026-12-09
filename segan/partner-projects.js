@@ -1004,9 +1004,10 @@
   function runNext(act, id, focus, key, projectId, total) {
     if (J.busy || !J.data) return;
     if (act === 'next-sheet' && own(NEXT_DIRECT, key || '')) return askDirect(id, key, projectId);
-    // 설치 완료 보고 — 한 건 화면의 「설치」 칸에서 남긴다 (2026-12-08 — 수주 창의 남기기 칸은 뺐다). 못 열면 수주 창으로
+    // 설치 완료 보고 — 한 건 화면의 「설치」 칸에서 남긴다 (2026-12-08 — 수주 창의 남기기 칸은 뺐다). 못 열면 수주 창으로.
+    //   누른 줄의 수주(id)를 같이 넘긴다 — 품목이 여럿인 프로젝트에서 다른 품목 수주에 보고가 들어가지 않게 (2026-12-09 점검)
     if (act === 'next-sheet' && focus === 'report' && projectId && canPage()) {
-      window.SeganProjectSheet.open(projectId, { stage: 'install', focus: 'report' });
+      window.SeganProjectSheet.open(projectId, { stage: 'install', focus: 'report', order: id });
       return;
     }
     if (act === 'next-sheet') return nextSheet(id, focus);

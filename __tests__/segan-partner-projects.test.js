@@ -1024,7 +1024,38 @@ describe('프로젝트 관리 — 단계로 거른 보기 (segan/me.js 가 setVi
     open.mockClear();
     rowOf(P4).querySelector('[data-act="next-sheet"]').click();
     await flush();
-    expect(sheetOpen).toHaveBeenCalledWith(P4, { stage: 'install', focus: 'report' });
+    // 누른 줄의 수주를 같이 넘긴다 — 품목이 여럿인 프로젝트에서 다른 품목 수주에 보고가 들어가지 않게 (2026-12-09 점검)
+    expect(sheetOpen).toHaveBeenCalledWith(P4, { stage: 'install', focus: 'report', order: ORD });
+    expect(open).not.toHaveBeenCalled();
+    // 품목 줄(한 건 화면의 「품목」 칸 — itemFlowsOf)의 단추도 그 품목의 수주를 싣고, 눌린 길(runNext)이 그 수주를 넘긴다
+    const ORD_B = '44444444-4444-4444-8444-4444444444b2';
+    const flows = window.SeganPartnerProjects.itemFlowsOf({
+      id: P4,
+      status: 'active',
+      items: [
+        { key: 'a', label: '싱크대', step: 'install', next: next('report', '완료 보고', `order:${ORD}`), order_id: ORD },
+        { key: 'b', label: '붙박이장', step: 'install', next: next('report', '완료 보고', `order:${ORD_B}`), order_id: ORD_B },
+      ],
+    });
+    const probe = document.createElement('div');
+    probe.innerHTML = flows.map((x) => x.act).join('');
+    const btns = [...probe.querySelectorAll('[data-act="next-sheet"]')];
+    expect(btns.map((b) => [b.getAttribute('data-id'), b.getAttribute('data-focus'), b.getAttribute('data-project')])).toEqual([
+      [ORD, 'report', P4],
+      [ORD_B, 'report', P4],
+    ]);
+    for (const b of btns) {
+      sheetOpen.mockClear();
+      window.SeganPartnerProjects.runNext(
+        'next-sheet',
+        b.getAttribute('data-id'),
+        b.getAttribute('data-focus'),
+        b.getAttribute('data-next'),
+        b.getAttribute('data-project'),
+        ''
+      );
+      expect(sheetOpen).toHaveBeenCalledWith(P4, { stage: 'install', focus: 'report', order: b.getAttribute('data-id') });
+    }
     expect(open).not.toHaveBeenCalled();
     rowOf(P3).querySelector('[data-act="next-sheet"]').click();
     await flush();
