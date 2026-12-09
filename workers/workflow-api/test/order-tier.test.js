@@ -72,7 +72,7 @@ test('수주 만들기: 거래처용 확인서면 거래처, 고객용이면 고
   await withFetch(createRoute(DOC('partner')), async (calls) => {
     const { order } = await createOrderFromDocument(ENV, { documentId: 'DOC1', user: { id: 'U1' } });
     assert.equal(order.price_tier, 'partner');
-    assert.equal(calls.filter((c) => c.method === 'POST').length, 1);
+    assert.equal(calls.filter((c) => c.method === 'POST' && c.url.endsWith('/orders')).length, 1);
   });
   await withFetch(createRoute(DOC(null)), async () => {
     const { order } = await createOrderFromDocument(ENV, { documentId: 'DOC1', user: { id: 'U1' } });
@@ -86,7 +86,7 @@ test('수주 만들기: 구분 칸이 아직 DB 에 없어도 수주는 막히�
     assert.equal(reused, false);
     assert.equal(order.id, 'O1');
     assert.equal(order.price_tier, undefined);
-    const posts = calls.filter((c) => c.method === 'POST');
+    const posts = calls.filter((c) => c.method === 'POST' && c.url.endsWith('/orders'));
     assert.equal(posts.length, 2);
     assert.equal(posts[1].body.contract_amount, 1100000);
   });
@@ -180,6 +180,6 @@ test('수주 만들기: 거래처 금액 확인서에 적힌 거래처를 수주
   await withFetch(fkRoute, async (calls) => {
     const { order } = await createOrderFromDocument(ENV, { documentId: 'DOC1', user: { id: 'U1' } });
     assert.equal(order.price_tier, 'partner');
-    assert.deepEqual(calls.filter((c) => c.method === 'POST').map((c) => c.body.partner_id), [CP, undefined]);
+    assert.deepEqual(calls.filter((c) => c.method === 'POST' && c.url.endsWith('/orders')).map((c) => c.body.partner_id), [CP, undefined]);
   });
 });

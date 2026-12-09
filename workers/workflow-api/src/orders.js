@@ -27,7 +27,7 @@ import {
 } from './supabase.js';
 import { assertCounterparty, NEED_SQL as COUNTERPARTY_NEED_SQL } from './counterparties.js';
 import { assertDepositFor } from './order-events.js';
-import { assertBalanceFor } from './order-balance.js';
+import { assertBalanceFor, installDayOfOrder } from './order-balance.js';
 import { assertNotFactoryLed, factoryLeadOf } from './order-factory.js';
 import { isMissingRelation } from './work-order-data.js';
 import { createSchedules } from './schedules.js';
@@ -92,6 +92,9 @@ function buildOrderNo(designId) {
   const short = String(designId).replace(/-/g, '').slice(0, 4).toUpperCase();
   return `SO-${todayCompact()}-${short}`;
 }
+
+/** 계약 금액 위 끝 — 100억 원 (잘못 누른 자릿수를 막는다) */
+const CONTRACT_MAX = 10_000_000_000;
 
 function toAmount(v, field) {
   const n = Number(v);
@@ -162,8 +165,14 @@ async function requestInstallDay(env, design) {
  *   (넣기는 일정 규칙 그대로 대표 · 실장만 — 아니면 403 not_manager, 모양 검사도 createSchedules).
  *   이미 있는 수주(같은 문서)는 그대로 돌려준다. 일정 표가 없는 옛 DB 면 묻지 않는다.
  *   돌려주는 install = 이번에 넣은 일정 (알림은 부르는 쪽 — worker.js handleCreateOrder 가 일정 넣기와 같은 길로).
+ *
+ * 계약 금액 · 수금 일정 (2026-12-08 대표님 「계약 만들기」 창):
+ *   contractAmount 를 보내면 그 금액으로 계약한다 (1원 이상 정수). 확인서 합계와 다른 금액은 대표 · 실장만 — 아니면 403 not_manager.
+ *   보내지 않으면 확인서 합계 그대로.
+ *   새 수주에는 수금 일정 두 줄을 저절로 넣는다 — 계약금 = 계약 금액의 절반(원 아래 버림) · 받기로 한 날 오늘,
+ *   잔금 = 나머지 · 받기로 한 날 설치일(없으면 오늘). 수금 표가 없는 옛 DB 면 넣지 않는다. 줄은 수금 칸에서 고칠 수 있다.
  */
-export async function createOrderFromDocument(env, { documentId, user, installAt = null, installNotes = null, ctx = null }) {
+export async function createOrderFromDocument(env, { documentId, user, installAt = null, installNotes = null, contractAmount = null, ctx = null, nowMs = Date.now() }) {
   const doc = await selectOne(env, 'design_documents', { id: `eq.${documentId}`, select: '*' });
   if (!doc) throw new NotFoundError('문서를 찾을 수 없습니다');
   // 수주는 업체 구성원 누구나 만든다 — 응답의 계약금 · 수금액은 원가 · 수금 권한으로 가린다
@@ -182,9 +191,19 @@ export async function createOrderFromDocument(env, { documentId, user, installAt
   }
 
   const totals = doc.totals || {};
-  const contract = toAmount(totals.total || 0, 'contract_amount');
-  if (contract <= 0) {
+  const total = toAmount(totals.total || 0, 'contract_amount');
+  if (total <= 0) {
     throw new ValidationError('확인서에 금액이 없어 수주로 전환할 수 없습니다');
+  }
+  // 계약 금액 — 따로 적지 않으면 확인서 합계. 다른 금액으로 고쳐 적기는 대표 · 실장만
+  let contract = total;
+  if (contractAmount !== null && contractAmount !== undefined && contractAmount !== '') {
+    const n = Number(contractAmount);
+    if (!Number.isInteger(n) || n <= 0 || n > CONTRACT_MAX) {
+      throw new ValidationError('계약 금액은 1원 이상의 정수여야 합니다', { field: 'contract_amount' });
+    }
+    if (n !== total && !money) throw installError('계약 금액은 팩토리 대표 · 실장이 고칩니다', 'not_manager');
+    contract = n;
   }
 
   let install = null;
@@ -236,7 +255,27 @@ export async function createOrderFromDocument(env, { documentId, user, installAt
       order = await insertOne(env, 'orders', row);
     }
   }
+  await seedPayments(env, order, user, nowMs);
   return { order: orderForViewer(order, money, view), reused: false, install };
+}
+
+/**
+ * 새 수주의 수금 일정 두 줄 — 계약금(절반, 원 아래 버림 · 오늘) · 잔금(나머지 · 설치일, 없으면 오늘). 던지지 않는다 —
+ * 수주는 이미 만들어졌다 (같은 문서로 다시 불러도 기존 수주가 돌아와 줄을 두 번 넣지 않는다). 못 넣으면 수금 칸에서 손으로 넣는다.
+ */
+async function seedPayments(env, order, user, nowMs) {
+  const contract = Math.max(0, Number(order && order.contract_amount) || 0);
+  const deposit = Math.floor(contract / 2);
+  const balance = contract - deposit;
+  const today = new Date(nowMs + 9 * 3600 * 1000).toISOString().slice(0, 10);
+  try {
+    const installDay = (await installDayOfOrder(env, order.id)) || today;
+    const base = { order_id: order.id, created_by: (user && user.id) || null };
+    if (deposit > 0) await insertOne(env, 'order_payments', { ...base, stage: 'deposit', amount: deposit, due_on: today });
+    if (balance > 0) await insertOne(env, 'order_payments', { ...base, stage: 'balance', amount: balance, due_on: installDay });
+  } catch (e) {
+    if (!isMissingRelation(e)) console.warn('[orders] 수금 일정 넣기 실패:', e && (e.code || e.statusCode) ? e.code || e.statusCode : 'error');
+  }
 }
 
 /** 원가 · 수금 권한이 있을 때만 싣는 수주 칸 — 계약금 · 수금액 */

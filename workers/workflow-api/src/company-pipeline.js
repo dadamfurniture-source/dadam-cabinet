@@ -245,6 +245,10 @@ export async function pipelineOf(env, { company, viewer, projects, designs, stag
         completedIds.push(o.id);
         // 완료 보고를 물을 수주 — 4차 배포 뒤에 완료된 것만 (대표님 12-04 「이제부터 완료된 것만」)
         if (o.completed_at && Date.parse(o.completed_at) >= REPORT_FROM_MS) reportIds.push(o.id);
+      } else if (o.status === 'delivered') {
+        // 설치 중 — 설치 완료 보고 → 잔금이 끝나면 저절로 완료된다 (2026-12-08 대표님, src/order-auto.js). 남은 일을 묻는다
+        completedIds.push(o.id);
+        reportIds.push(o.id);
       }
     }
   }

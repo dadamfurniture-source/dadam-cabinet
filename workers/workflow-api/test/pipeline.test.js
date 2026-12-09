@@ -270,9 +270,15 @@ test('잔금 — 설치를 끝낸 수주에 안 받은 잔금 줄이 있으면 �
   assert.deepEqual(brief(done({ balance: 'unpaid', as_open: 1 })), ['as', 'p-as', false, true]);
   // 영업 사원 업체는 A/S 를 받지 않으니 잔금부터
   assert.deepEqual(brief(done({ balance: 'unpaid', as_open: 1, factory: false }), owner), ['balance', `order:${O}`, false, true]);
-  // 아직 끝나지 않은 수주에서는 잔금을 묻지 않는다
-  const delivered = base({ designs: 1, stage: 'order', order: order('delivered'), balance: 'unpaid' });
-  assert.equal(next(delivered).key, 'complete');
+  // 설치 중 — 완료는 저절로 된다 (2026-12-08 대표님 「설치 완료 보고 + 잔금 → 완료」): 완료 보고 → 잔금 → 예전 단추
+  const delivered = (extra = {}) => base({ designs: 1, stage: 'order', order: order('delivered'), ...extra });
+  assert.equal(next(delivered({ balance: 'unpaid', reported: false })).key, 'report');
+  assert.equal(next(delivered({ balance: 'unpaid', reported: true })).key, 'balance');
+  assert.equal(next(delivered({ balance: 'unpaid' })).key, 'balance');
+  assert.equal(next(delivered({ balance: 'paid', reported: true })).key, 'complete');
+  assert.equal(next(delivered()).key, 'complete');
+  // 생산 중에는 잔금을 묻지 않는다
+  assert.notEqual(next(base({ designs: 1, stage: 'order', order: order('in_production'), balance: 'unpaid' })).key, 'balance');
 });
 
 test('팩토리가 받은 제작 의뢰 프로젝트 — 받은 설계 열기(대표 · 실장) → 앱으로 보낸 뒤 생산 화면', () => {

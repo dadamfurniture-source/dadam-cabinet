@@ -216,8 +216,8 @@ test('수주 만들기 — 업체 · 프로젝트를 설계에서 그대로 옮�
 test('수주 만들기 — staff 도 만든다 (상태는 보고, 계약금 · 수금액은 빠진다)', async () => {
   await withFetch(orderCreateRoute('d-p'), async (calls) => {
     const { order } = await createOrderFromDocument(ENV, { documentId: 'DOC1', user: { id: P_STAFF } });
-    assert.equal(calls.filter((c) => c.method === 'POST').length, 1);
-    assert.equal(calls.find((c) => c.method === 'POST').body.contract_amount, 1100000, '계약금은 저장한다');
+    assert.equal(calls.filter((c) => c.method === 'POST' && c.url.endsWith('/orders')).length, 1);
+    assert.equal(calls.find((c) => c.method === 'POST' && c.url.endsWith('/orders')).body.contract_amount, 1100000, '계약금은 저장한다');
     assert.equal(order.status, 'confirmed');
     assert.ok(!('contract_amount' in order));
     assert.ok(!('received_amount' in order));
