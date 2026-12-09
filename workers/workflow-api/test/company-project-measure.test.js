@@ -4,7 +4,8 @@
  * 고정하는 것
  *   1) 철거 줄 — 실측 전(미확정) 금액 없는 줄 · 없음 줄 없음 · 있음 = 부위 길이 합 × m당 · 실측 표가 없으면 예전 셈 · 도어교체만은 늘 없음
  *   2) 검사 — 벽 12개 · 길이 꼭 · 범위 · 철거 상태 · 있음이면 길이 하나 이상 · 메모 200자
- *   3) 어긋남 — 플래너가 실측으로 시작한 벽(items[].wall.measure)만, 길이 · 천장 차이 > 허용 차이(기본 10mm)
+ *   3) 어긋남 — 플래너가 실측으로 시작한 벽(items[].wall.measure)만, 길이 · 천장 차이 > 허용 차이(기본 10mm) ·
+ *      실측 벽 이름(measureName)이 오면 이름으로 맞춘다 — 그룹이 빠져 차례가 당겨져도 같은 벽 (2026-12-10 r10)
  *   5) 사진 위 선(DB 0103 marks) — 검사 · 선 → 벽(그룹마다, 마지막 치수) · 선 → 철거(종류마다 합) · 지운 사진의 선은 「치수만」 줄로 ·
  *      marks 를 보내면 벽 · 철거를 같이 저장 · 남의 사진 422 · DB 0103 전 409 · 단계 칸에도 같이 싣는다
  *   4) 길 — DB 0089 전 GET ready false · PUT 409 db_pending, 누가(대표 · 실장 · 담당자), 진행 중만, 남의 업체 404, 보낸 칸만 바꾼다
@@ -27,6 +28,7 @@ import {
   wallsOfMarks,
   cleanWalls,
   measureMismatches,
+  measureWallIndexOf,
   measureUsedOf,
   pinnedDemolitionOf,
 } from '../src/company-project-measure.js';
@@ -130,6 +132,43 @@ test('어긋남 — 실측으로 시작한 벽만, 허용 차이보다 클 때',
   assert.equal(measureMismatches(design, measure, 30).length, 0);
   assert.equal(measureMismatches(design, measure, 5).length, 2);
   assert.deepEqual(measureMismatches(design, null, 10), []);
+});
+
+test('어긋남 — 실측 벽 이름(measureName)이 오면 이름으로 맞춘다: 그룹이 빠져 차례가 당겨져도 같은 벽 (2026-12-10 r10)', () => {
+  // 처음 실측: 벽 A · B · C → 플래너가 셋째 벽을 「벽 C」(차례 2)에 이었다
+  const line = (group, kind, mm) => ({ group, kind, mm });
+  const first = cleanWalls(wallsOfMarks(cleanMarks([{ file: null, lines: [line(0, 'length', 3000), line(1, 'length', 1800), line(2, 'length', 2400), line(2, 'ceiling', 2400)] }])));
+  assert.deepEqual(first.map((w) => w.name), ['벽 A', '벽 B', '벽 C']);
+  // 다시 실측: 벽 B 의 길이 선을 지웠다 → 벽 목록 [벽 A, 벽 C] — 벽 C 가 차례 1 로 당겨진다
+  const again = cleanWalls(wallsOfMarks(cleanMarks([{ file: null, lines: [line(0, 'length', 3000), line(1, 'ceiling', 2400), line(2, 'length', 2400), line(2, 'ceiling', 2400)] }])));
+  assert.deepEqual(again.map((w) => [w.name, w.length]), [['벽 A', 3000], ['벽 C', 2400]]);
+  const measure = { walls: again };
+  const named = { items: [{ wall: { length: 2400, ceiling: 2400, measure: 2, measureName: '벽 C' } }] };
+  assert.deepEqual(measureMismatches(named, measure, 10), [], '이름으로 벽 C 와 견준다 — 차이 없음');
+  const off = { items: [{ wall: { length: 2450, ceiling: 2400, measure: 2, measureName: '벽 C' } }] };
+  assert.deepEqual(measureMismatches(off, measure, 10), [{ wall: '벽 C', item: 0, field: 'length', design: 2450, measured: 2400, diff: 50 }]);
+  // 옛 플래너(이름 없음)는 예전 그대로 차례 — 차례 2 가 없어졌으니 보지 않는다, 차례 1 이면 지금 그 자리의 벽(벽 C)
+  assert.deepEqual(measureMismatches({ items: [{ wall: { length: 9999, ceiling: 2400, measure: 2 } }] }, measure, 10), []);
+  assert.equal(measureMismatches({ items: [{ wall: { length: 1800, ceiling: 2400, measure: 1 } }] }, measure, 10)[0].wall, '벽 C');
+  // 이름의 벽이 이제 없다(벽 B — 길이 선을 지움) → 차례 1 의 다른 벽(벽 C)과 견주지 않는다
+  assert.deepEqual(measureMismatches({ items: [{ wall: { length: 1800, ceiling: 2400, measure: 1, measureName: '벽 B' } }] }, measure, 10), []);
+  // 이름이 차례 자리에 그대로 있으면 그 자리 — 같은 이름이 둘이어도 (옛 숫자 칸으로 적은 실측) 가리킨 자리를 먼저
+  const twin = { walls: [{ name: '창 쪽', length: 1000, ceiling: 2400 }, { name: '창 쪽', length: 2000, ceiling: 2400 }] };
+  assert.deepEqual(measureMismatches({ items: [{ wall: { length: 2000, ceiling: 2400, measure: 1, measureName: '창 쪽' } }] }, twin, 10), []);
+  // 빈 이름은 이름이 없는 것과 같다 (차례)
+  assert.deepEqual(measureMismatches({ items: [{ wall: { length: 3000, ceiling: 2400, measure: 0, measureName: '  ' } }] }, measure, 10), []);
+});
+
+test('measureWallIndexOf — 이름 먼저 · 없으면 차례 · 없는 벽은 -1', () => {
+  const walls = [{ name: '벽 A' }, { name: '벽 C' }, { name: null }];
+  assert.equal(measureWallIndexOf(walls, { measure: 2, measureName: '벽 C' }), 1);
+  assert.equal(measureWallIndexOf(walls, { measure: 1, measureName: '벽 C' }), 1);
+  assert.equal(measureWallIndexOf(walls, { measure: 1, measureName: '벽 B' }), -1);
+  assert.equal(measureWallIndexOf(walls, { measure: 2 }), 2);
+  assert.equal(measureWallIndexOf(walls, { measure: 3 }), -1);
+  assert.equal(measureWallIndexOf(walls, { measureName: '벽 A' }), 0, '차례 없이 이름만 와도 맞춘다');
+  assert.equal(measureWallIndexOf(walls, {}), -1);
+  assert.equal(measureWallIndexOf(null, { measure: 0 }), -1);
 });
 
 test('철거 지시서의 철거 범위 칸 — 있음 = 부위 · 합계 · 메모, 미확정 = 현장 확인, 옛 문서 = 없음', () => {
