@@ -6785,6 +6785,38 @@ a.ch-row:focus-visible .ch-label {
 
 /* 한 건 화면의 단계 띠 · 단계 칸 (2026-11-23 「프로젝트 관리 새 틀」) — 칸을 누르면 그 단계의 정보 · 사진 · 문서.
    끝난 단계 ✓ · 지금 단계 ● · 아직 ○ 는 글로도 적는다 (색만으로 알리지 않는다) */
+/* 한 건 창의 단계 책갈피 (2026-12-08) — 프로젝트 관리와 같은 막대. 창 안이라 붙박지 않고 창 폭에 맞춘다 */
+.ps-bm {
+  position: static;
+  margin: 12px 0 0;
+}
+
+/* 막대 아래 한 줄 — 고른 단계의 상태 · 들어온 날 · 일수 */
+.ps-stage-note {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--v5-ink-60);
+}
+
+.ps-stage-note.pg-now {
+  color: var(--v5-ink);
+}
+
+/* 넘기기 (segan/motion.js pager) — 단계 칸만 손가락을 따라가며 옅어진다. 멈추면 이 규칙이 풀린다 */
+.ps.is-paging .pg-panel {
+  transform: translate3d(var(--bm-x, 0), 0, 0);
+  opacity: var(--bm-o, 1);
+  will-change: transform, opacity;
+}
+
+/* 손가락으로 넘기는 기기 — 단계 칸의 가로 끌기는 넘김이 듣는다 (세로 스크롤은 그대로) */
+@media (hover: none), (pointer: coarse) {
+  .ps .pg-panel {
+    touch-action: pan-y pinch-zoom;
+    min-height: 240px;
+  }
+}
+
 /* 창(시트 · 옆 패널)이 좁아 한 줄에 여덟 칸이 안 들어간다 — 네 칸씩 두 줄로, 왼쪽 위에서 차례대로 */
 .pg-strip {
   display: grid;

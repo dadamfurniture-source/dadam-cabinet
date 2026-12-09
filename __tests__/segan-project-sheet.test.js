@@ -177,6 +177,13 @@ function load(options = {}) {
       cancelled: '취소',
     },
   };
+  // 단계 책갈피 · 넘김 — 고른 시험만 싣는다 (opts.bookmarks). 나머지는 그 파일 없이 돈다 (예전 단계 띠 그대로)
+  delete window.SeganBookmarks;
+  delete window.SeganMotion;
+  if (opts.bookmarks) {
+    (0, eval)(read('segan/motion.js'));
+    (0, eval)(read('segan/bookmarks.js'));
+  }
   (0, eval)(read('segan/project-sheet.js'));
   return { sheets, runNext, readProject, orderOpen };
 }
@@ -1451,6 +1458,125 @@ describe('품목 칸 · 단계 칸의 품목 이름', () => {
       NOW
     );
     expect(text(document.body.querySelector('.od-h'))).toBe('계약');
+  });
+});
+
+describe('단계 책갈피 (2026-12-08 책갈피 개편 — segan/bookmarks.js 막대 + segan/motion.js pager)', () => {
+  let media;
+  beforeEach(() => {
+    media = window.matchMedia;
+    // PC(마우스) — 누르면 바로 바꾼다 (손으로 넘기는 기기의 넘김은 보이지 않는 Chrome 으로 확인한다)
+    window.matchMedia = (q) => ({ matches: /pointer: fine/.test(q), addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+  });
+  afterEach(() => {
+    window.matchMedia = media;
+    delete window.SeganBookmarks;
+    delete window.SeganMotion;
+    delete window.SeganPartnerConsults;
+  });
+  const tabs = () => [...node().querySelectorAll('.bm-tab')];
+  const labels = () => tabs().map((a) => a.querySelector('.bm-label').textContent);
+  const current = () => node().querySelector('.bm-tab[aria-current="page"]').getAttribute('data-bm');
+  const panelKey = () => node().querySelector('[data-ps="stage"]').getAttribute('data-key');
+  const start = async () => {
+    const got = loadStages({ bookmarks: true });
+    await window.SeganProjectSheet.open(P1);
+    await flush();
+    await flush();
+    return got;
+  };
+
+  test('단계마다 책갈피 하나 — 끝난 단계 ✓ · 지금 단계 ● 를 이름 앞에 글자로, 지금 단계가 펼쳐져 있다. 예전 단계 띠는 없다', async () => {
+    await start();
+    expect(node().querySelector('.pg-strip')).toBeNull();
+    expect(labels()).toEqual(['✓ 상담', '✓ 실측', '✓ 설계', '● 견적', '계약', '생산', '설치', 'A/S']);
+    expect(current()).toBe('quote');
+    expect(panelKey()).toBe('quote');
+    const bar = node().querySelector('nav.bm-bar.ps-bm');
+    expect(bar.getAttribute('aria-label')).toBe('단계');
+    // 막대 아래 한 줄 — 상태 · 들어온 날 · 일수 (단계 띠의 칸에 적던 것)
+    expect(text(sec('stage-note'))).toBe('● 지금 · 11.05 · 16일째');
+    // 프로젝트 전체의 것(관리 칸) 아래, 그 단계의 칸 바로 위
+    const strip = sec('strip');
+    expect(strip.contains(bar)).toBe(true);
+    expect(sec('manage').compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(strip.nextElementSibling).toBe(sec('stage-note'));
+    expect(sec('stage-note').nextElementSibling).toBe(node().querySelector('[data-ps="stage"]'));
+  });
+
+  test('책갈피를 누르면 그 단계의 칸 — 막대는 같은 마디 그대로(다시 그려도 초점이 남는다), 그 단계 자료를 읽는다', async () => {
+    const { pp } = await start();
+    const bar = node().querySelector('nav.bm-bar');
+    const reads = () => pp.readStage.mock.calls.map((c) => c[1]);
+    expect(reads()).toEqual(['quote']);
+    tabs()[0].click();
+    await flush();
+    expect(current()).toBe('consult');
+    expect(panelKey()).toBe('consult');
+    expect(text(sec('stage-note'))).toBe('✓ 끝 · 11.01 · 1일');
+    expect(node().querySelector('nav.bm-bar')).toBe(bar);
+    expect(document.activeElement).toBe(tabs()[0]);
+    expect(reads()).toEqual(['quote', 'consult']);
+    // 아직 안 온 단계 · 같은 책갈피를 다시 눌러도 그대로
+    tabs()[5].click();
+    await flush();
+    expect(panelKey()).toBe('make');
+    expect(text(sec('stage-note'))).toBe('○ 아직');
+    const n = pp.readStage.mock.calls.length;
+    tabs()[5].click();
+    await flush();
+    expect(pp.readStage.mock.calls.length).toBe(n);
+  });
+
+  test('open(id, { stage, focus }) — 그 단계로 바로 연다 · 없는 단계면 지금 단계 · 열려 있으면 그 단계로만 넘긴다', async () => {
+    loadStages({ bookmarks: true });
+    const seen = [];
+    const real = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (o) {
+      seen.push([this.getAttribute('data-ps'), o && o.block]);
+    };
+    try {
+      expect(await window.SeganProjectSheet.open(P1, { stage: 'measure', focus: true })).toBe(true);
+      await flush();
+      expect(current()).toBe('measure');
+      expect(panelKey()).toBe('measure');
+      expect(seen).toEqual([['strip', 'start']]);
+      // 열려 있는 창 — 다시 열지 않고 그 단계로만
+      const sheet = node();
+      expect(await window.SeganProjectSheet.open(P1, { stage: 'design' })).toBe(true);
+      expect(node()).toBe(sheet);
+      expect(panelKey()).toBe('design');
+      // 없는 단계 · 단계 없이 — 그대로
+      await window.SeganProjectSheet.open(P1, { stage: 'nope' });
+      await window.SeganProjectSheet.open(P1);
+      expect(panelKey()).toBe('design');
+      expect(seen).toHaveLength(1);
+    } finally {
+      Element.prototype.scrollIntoView = real;
+    }
+  });
+
+  test('open 의 단계가 그 프로젝트에 없으면 지금 단계를 편다 (막대 파일이 없는 화면의 단계 띠도 같다)', async () => {
+    loadStages();
+    await window.SeganProjectSheet.open(P1, { stage: 'nope' });
+    await flush();
+    expect(node().querySelector('.bm-bar')).toBeNull();
+    expect(stepOf('quote').getAttribute('aria-pressed')).toBe('true');
+    await window.SeganProjectSheet.open(P1, { stage: 'consult' });
+    expect(stepOf('consult').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  test('닫으면 넘김 손잡이를 뗀다 · 모양(shell.css) — 창 안이라 붙박지 않고, 넘길 때 단계 칸만 움직인다', async () => {
+    const { sheets } = await start();
+    const O = window.SeganProjectSheet.state.open;
+    const off = jest.spyOn(O.pager, 'off');
+    await sheets[0].close();
+    expect(off).toHaveBeenCalledTimes(1);
+    expect(window.SeganProjectSheet.state.open).toBeNull();
+    const css = read('segan/shell.css');
+    expect(css).toMatch(/\.ps-bm \{[^}]*position: static;/);
+    expect(css).toMatch(/\.ps\.is-paging \.pg-panel \{[^}]*transform: translate3d\(var\(--bm-x, 0\), 0, 0\);[^}]*opacity: var\(--bm-o, 1\);/);
+    expect(css).toMatch(/\.ps \.pg-panel \{[^}]*touch-action: pan-y pinch-zoom;/);
   });
 });
 

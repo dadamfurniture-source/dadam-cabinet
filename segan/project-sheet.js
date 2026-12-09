@@ -786,6 +786,147 @@
     );
   }
 
+  // ── 단계 책갈피 · 좌우 넘김 (2026-12-08 책갈피 개편 — segan/bookmarks.js 막대 + segan/motion.js pager) ──
+  //   프로젝트 관리의 책갈피와 같은 막대다: 단계마다 책갈피 하나, 누르거나 단계 칸을 좌우로 끌어 넘긴다.
+  //   끝난 단계 ✓ · 지금 단계 ● 는 책갈피 이름 앞에 글자로 (색만으로 알리지 않는다). 날 · 일수는 막대 아래 한 줄로.
+  var NO_SWIPE = '[data-no-swipe], input, select, textarea, [contenteditable]';
+  var EDGE = 24; // 화면 끝 이만큼은 기기의 뒤로 가기 끌기에 둔다 (px)
+  var TAB_MARK = { done: '✓ ', now: '● ', todo: '' };
+
+  /** 책갈피 줄 — 단계마다 { key, label } (수는 없다) */
+  function tabsOf(stages) {
+    return stages.map(function (s) {
+      return { key: s.key, label: (TAB_MARK[s.state] || '') + stageLabel(s), href: '#', count: null };
+    });
+  }
+
+  /** 막대 아래 한 줄 — 고른 단계의 상태 · 들어온 날 · 일수 (예전 단계 띠의 칸에 적던 것) */
+  function stageNoteHtml(s) {
+    var when = s.state === 'todo' ? '' : shortDay(s.from);
+    var days = typeof s.days === 'number' ? s.days + (s.state === 'now' ? TEXT.dayth : TEXT.day) : '';
+    return (
+      '<p class="ps-stage-note pg-' +
+      s.state +
+      '" data-ps="stage-note">' +
+      esc([MARK[s.state], when, days, asUntilText(s)].filter(Boolean).join(' · ')) +
+      '</p>'
+    );
+  }
+
+  function hasStage(stages, key) {
+    return (
+      !!key &&
+      stages.some(function (s) {
+        return s.key === key;
+      })
+    );
+  }
+
+  /** 단계 책갈피(없으면 단계 띠)가 보이게 창을 내려 준다 — 움직임 없이 바로 (멈춘 모습이 곧 최종 모습) */
+  function focusStage(O) {
+    var at = O.node.querySelector('[data-ps="strip"]');
+    if (at && typeof at.scrollIntoView === 'function') at.scrollIntoView({ block: 'start' });
+  }
+
+  /** 그 단계를 보인다 — 책갈피를 눌렀거나 넘겼다 */
+  function showStage(O, key) {
+    if (!key) return;
+    // 못 읽은 단계는 다시 고르면 다시 읽는다
+    if (O.got[key] && O.got[key].failed) delete O.got[key];
+    O.stage = key;
+    O.ci = null;
+    if (!obj(O.up).busy) O.up = null;
+    paint();
+  }
+
+  /** 넘기는 만큼 단계 칸을 옮긴다 — 막대 · 머리는 제자리 (shell.css .ps.is-paging). 멈추면 아무것도 남기지 않는다 */
+  function movePanel(O, x, t) {
+    var n = O.node;
+    if (!x) {
+      n.classList.remove('is-paging');
+      n.style.removeProperty('--bm-x');
+      n.style.removeProperty('--bm-o');
+      return;
+    }
+    n.classList.add('is-paging');
+    n.style.setProperty('--bm-x', x.toFixed(1) + 'px');
+    n.style.setProperty('--bm-o', (1 - 0.7 * t).toFixed(3));
+  }
+
+  /** 이 누름으로 넘겨도 되나 — 단계 칸 안에서, 글 칸 · 따로 표시한 칸 · 옆으로 스크롤되는 칸 · 화면 끝이 아닐 때 */
+  function swipeOk(O, e) {
+    var t = e.target;
+    if (!O.bar || O.bar.index() < 0 || !t || !t.closest) return false;
+    if (!t.closest('[data-ps="stage"]') || t.closest(NO_SWIPE)) return false;
+    var w = window.innerWidth || 0;
+    if (e.clientX < EDGE || (w && e.clientX > w - EDGE)) return false;
+    for (var el = t; el && el !== O.node; el = el.parentNode) {
+      if (el.nodeType !== 1 || !(el.scrollWidth > el.clientWidth + 1)) continue;
+      try {
+        var ox = window.getComputedStyle(el).overflowX;
+        if (ox === 'auto' || ox === 'scroll') return false;
+      } catch {
+        // 모르면 넘김에 맡긴다
+      }
+    }
+    return true;
+  }
+
+  /** 책갈피 막대 · 넘김을 만든다 (창을 열 때 한 번) — 막대 파일을 싣지 않은 화면은 단계 띠 그대로 */
+  function mountTabs(O) {
+    var BK = window.SeganBookmarks;
+    var M = window.SeganMotion;
+    if (!BK || typeof BK.bar !== 'function') return;
+    var nav = document.createElement('nav');
+    nav.className = 'bm-bar ps-bm';
+    nav.setAttribute('aria-label', TEXT.stages);
+    nav.setAttribute('data-ps', 'tabs');
+    O.tabs = nav;
+    O.bar = BK.bar(nav, {
+      pick: function (key, i) {
+        if (key === O.stage) return;
+        // 손으로 넘기는 기기 — 그 장까지 넘긴다. PC · 동작 줄이기는 바로 바꾼다 (움직임은 0.2초 흐려지기 — shell.css)
+        var fine = false;
+        try {
+          fine = typeof window.matchMedia === 'function' && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+        } catch {
+          fine = false;
+        }
+        if (O.pager && i >= 0 && O.bar.index() >= 0 && M && !M.reduced() && !fine) {
+          O.pager.go(i);
+          return;
+        }
+        showStage(O, key);
+        var cur = O.tabs.querySelector('.bm-tab[aria-current="page"]');
+        if (cur && cur.focus) cur.focus();
+      },
+    });
+    if (!M || typeof M.pager !== 'function') return;
+    O.pager = M.pager(O.node, {
+      index: function () {
+        return O.bar.index();
+      },
+      count: function () {
+        return O.bar.keys().length;
+      },
+      set: function (i) {
+        showStage(O, O.bar.keys()[i]);
+      },
+      move: function (x, t) {
+        movePanel(O, x, t);
+      },
+      mark: function (p) {
+        O.bar.mark(p);
+      },
+      width: function () {
+        return O.node.clientWidth || window.innerWidth || 1;
+      },
+      allow: function (e) {
+        return swipeOk(O, e);
+      },
+    });
+  }
+
   function kvHtml(rows) {
     var live = rows.filter(function (r) {
       return r[1] !== null && r[1] !== undefined && r[1] !== '';
@@ -1467,7 +1608,8 @@
         stages.filter(function (s) {
           return s.key === firstStage(stages);
         })[0];
-      html += stripHtml(stages, picked.key);
+      // 막대 파일이 없는 화면은 예전 단계 띠 그대로 (맨 위). 책갈피 막대는 아래 — 단계 칸 바로 위
+      if (!v.tabs) html += stripHtml(stages, picked.key);
       if (flow)
         html +=
           (flow.note || '') +
@@ -1477,6 +1619,9 @@
       // 「관리」 칸 — 실측 일정 · 담당자 · 작업 배정 · 보류/그만둠 · 지우기. 프로젝트 칸(segan/partner-projects.js)이 그리고 듣는다
       html += orderButtonHtml(data);
       html += '<div data-ps="manage"></div>';
+      // 단계 책갈피(2026-12-08) — 프로젝트 전체의 것(다음 할 일 · 품목 · 관리) 아래, 그 단계의 칸 바로 위.
+      //   막대는 같은 마디를 끼운다(paint). 막대 아래 한 줄에 고른 단계의 상태 · 날 · 일수
+      if (v.tabs) html += '<div data-ps="strip"></div>' + stageNoteHtml(picked);
       html += panelHtml(picked, obj(v.got)[picked.key], p, history, now, v.up);
       if (history.length)
         html +=
@@ -1621,10 +1766,25 @@
     if (tone === null) O.node.removeAttribute('data-pj-c');
     else O.node.setAttribute('data-pj-c', String(tone));
     var stages = stagesOf(O.data);
-    if (stages.length && !O.stage) O.stage = firstStage(stages);
+    if (stages.length && !O.stage) {
+      O.stage = hasStage(stages, O.want) ? O.want : firstStage(stages);
+      O.want = '';
+    }
+    var tabFocus = O.tabs && O.tabs.contains(document.activeElement) ? document.activeElement : null;
     body.innerHTML = O.data
-      ? bodyHtml(O.data, Date.now(), { stage: O.stage, got: O.got, up: O.up })
+      ? bodyHtml(O.data, Date.now(), { stage: O.stage, got: O.got, up: O.up, tabs: !!O.bar })
       : '';
+    // 단계 책갈피 — 같은 마디를 제자리에 (넘기는 중이면 표시는 넘김이 옮긴다)
+    var strip = O.bar ? body.querySelector('[data-ps="strip"]') : null;
+    if (strip) {
+      strip.appendChild(O.tabs);
+      O.bar.set(tabsOf(stages), O.stage, !!O.pager && O.pager.busy());
+      // 다시 그리느라 막대를 뗐다 붙였다 — 책갈피에 있던 초점을 돌려 둔다 (자판으로 넘기는 사람)
+      if (tabFocus) {
+        var back = O.tabs.contains(tabFocus) ? tabFocus : O.tabs.querySelector('.bm-tab[aria-current="page"]');
+        if (back && back.focus) back.focus();
+      }
+    }
     var Shell = window.SeganShell || {};
     if (Shell.applyLinkTarget)
       body.querySelectorAll('a[data-desktop-tab]').forEach(function (a) {
@@ -1907,11 +2067,7 @@
       }
       if (act === 'stage') {
         var key = btn.getAttribute('data-key') || '';
-        // 못 읽은 단계는 다시 누르면 다시 읽는다
-        if (O.got[key] && O.got[key].failed) delete O.got[key];
-        O.stage = key;
-        if (!obj(O.up).busy) O.up = null;
-        paint();
+        showStage(O, key);
         var again = O.node.querySelector('[data-act="stage"][data-key="' + key + '"]');
         if (again && again.focus) again.focus();
       } else if (act === 'photo-del') {
@@ -2031,9 +2187,22 @@
       });
   }
 
-  async function open(id) {
+  /**
+   * 한 건 창을 연다. opts(2026-12-08 책갈피 개편 — 줄의 단추가 그 일을 하는 단계로 바로 데려간다):
+   *   stage = 처음 펼칠 단계 (그 프로젝트에 없는 단계면 지금 단계) · focus = 단계 책갈피가 보이게 창을 내려 준다.
+   *   이미 그 프로젝트로 열려 있으면 그 단계로만 넘긴다.
+   */
+  async function open(id, opts) {
     if (!canOpen() || typeof id !== 'string' || !id) return false;
-    if (S.open && S.open.id === id) return true;
+    var want = obj(opts);
+    var wantStage = typeof want.stage === 'string' ? want.stage : '';
+    if (S.open && S.open.id === id) {
+      var live = S.open;
+      if (wantStage && wantStage !== live.stage && hasStage(stagesOf(live.data), wantStage))
+        showStage(live, wantStage);
+      if (want.focus === true) focusStage(live);
+      return true;
+    }
     var pp = PP();
     var items = pp.state && pp.state.data ? arr(pp.state.data.items) : [];
     var row = items.filter(function (x) {
@@ -2053,20 +2222,27 @@
       data: row ? { project: row } : null,
       note: TEXT.loading,
       stage: '', // 펼친 단계
+      want: wantStage, // 처음 펼칠 단계 (open 의 opts.stage — 단계 줄이 온 뒤 한 번 쓴다)
+      focus: want.focus === true, // 단계 줄이 오면 책갈피가 보이게 한 번 내려 준다
       got: {}, // 단계 → { loading | failed | data }
       shots: {}, // 상담 id → 연출컷 blob 주소 ('' = 못 받음)
       up: null, // 사진 올리기 · 지우기 상태 { key, busy, msg, err, ask }
       ci: null, // 상담 품목 고치기 상태 { id, items, busy, err }
+      tabs: null, // 단계 책갈피 막대 마디 · 막대 · 넘김 (mountTabs — 막대 파일이 없으면 셋 다 null)
+      bar: null,
+      pager: null,
       ms: null, // 실측 치수 · 철거 적기 상태 { edit, busy, err, msg, draft } (DB 0089)
       manage: document.createElement('div'), // 「관리」 칸 자리 — 다시 그려도 같은 마디를 끼운다
     };
     S.open = O;
+    mountTabs(O);
     O.handle = window.SeganShell.sheet.open({
       title: (row && row.title) || TEXT.noTitle,
       body: node,
       kind: 'sheet',
       onClose: function () {
         if (S.open === O) S.open = null;
+        if (O.pager) O.pager.off();
         var pp2 = PP();
         if (pp2 && typeof pp2.unmountDetail === 'function') pp2.unmountDetail(O.manage);
       },
@@ -2081,6 +2257,10 @@
       O.note = r && r.status === 404 && !row ? TEXT.none : TEXT.failed;
     }
     paint();
+    if (O.focus && stagesOf(O.data).length) {
+      O.focus = false;
+      focusStage(O);
+    }
     return true;
   }
 
