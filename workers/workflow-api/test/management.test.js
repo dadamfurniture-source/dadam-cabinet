@@ -229,6 +229,29 @@ test('AI 플랫폼: 연출컷을 못 읽었으면 null — 0 으로 지어내지
   assert.equal(p.consultedPeople, null);
 });
 
+test('AI 플랫폼: 상담 신청한 사람 — 다담 본사(platform) 줄의 신청자도 같이 본다 (공장 줄 사본에는 회원 id 가 없다, DB 0017)', () => {
+  const base = { generations: GENS, designs: GEN_DESIGNS, documents: DOCS, orders: DESIGN_ORDERS };
+  // 공장 줄: 배정 사본 · 직접 넣은 상담뿐 (회원 id 없음) → 공장 줄만 보면 0명
+  const copies = [{ created_at: '2026-10-05T05:00:00Z', user_id: null }, { created_at: '2026-10-06T05:00:00Z', user_id: null }];
+  assert.equal(platformOf({ ...base, consultations: copies }, '2026-10').consultedPeople, 0);
+  // 본사 줄: u2 가 두 번, 연출컷을 안 만든 u5 한 번 → u2 한 명
+  const applicants = [
+    { created_at: '2026-10-05T04:00:00Z', user_id: 'u2' },
+    { created_at: '2026-10-07T04:00:00Z', user_id: 'u2' },
+    { created_at: '2026-10-08T04:00:00Z', user_id: 'u5' },
+  ];
+  assert.equal(platformOf({ ...base, consultations: copies, applicants }, '2026-10').consultedPeople, 1);
+  // 0017 전 공장 줄에 남은 신청자(u1)와 합쳐 센다 — 같은 사람은 한 번
+  assert.equal(platformOf({ ...base, consultations: CONSULTS_U, applicants: [...applicants, { created_at: '2026-10-09T04:00:00Z', user_id: 'u1' }] }, '2026-10').consultedPeople, 2);
+  // 본사 줄을 못 읽었으면 비운다 (공장 줄만으로 적게 세지 않는다). 다른 칸은 그대로
+  const p = platformOf({ ...base, consultations: CONSULTS_U, applicants: null }, '2026-10');
+  assert.deepEqual([p.consultedPeople, p.people, p.generations], [null, 2, 3]);
+  // 요약에도 실린다 — 상담 수(tree.leads)는 공장 줄 그대로
+  const s = buildManagementSummary({ orders: [], snapshotsById: new Map(), documents: DOCS, consultations: copies, applicants, generations: GENS, designs: GEN_DESIGNS, settings: SETTINGS, month: '2026-10' });
+  assert.equal(s.platform.value.consultedPeople, 1);
+  assert.equal(s.tree.leads.value, 2);
+});
+
 test('경영 요약에 퍼널과 플랫폼(이달 · 지난 달)이 실린다', () => {
   const s = buildManagementSummary({
     orders: [...ORDERS, ...DESIGN_ORDERS.map((o, i) => ({ id: `x${i}`, snapshot_id: null, contract_amount: 0, ordered_at: '2026-10-07T01:00:00Z', ...o }))],

@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import worker from '../src/worker.js';
 import { clearHqCompanyCache } from '../src/supabase.js';
 import { clearAdminCache } from '../src/reports/admin.js';
-import { boardKey, hardwareKey, boardNeeds, hardwareNeeds, allocate, offcutCandidates, linkInput, issueInput, ISSUE_LINES_MAX } from '../src/stock-needs.js';
+import { boardKey, hardwareKey, boardNeeds, hardwareNeeds, allocate, offcutCandidates, linkInput, issueInput, ISSUE_LINES_MAX, NEEDS_PAGE, NEEDS_ORDERS_MAX } from '../src/stock-needs.js';
 import { createFake, callWorker } from './helpers/distribution-fake.js';
 
 beforeEach(() => {
@@ -283,6 +283,79 @@ test('자재 상태 — 진행 중 수주만, 납기 빠른 차례로 재고를 
   assert.deepEqual(d.counts, { ok: 0, expected: 0, short: 1, unlinked: 1, nodoc: 1, issued: 0 });
   const text = JSON.stringify(r.json);
   for (const secret of ['김고객', '박고객', 'W-2610-009', 'B-1', ITEM_B, 'contract']) assert.equal(text.includes(secret), false, secret);
+});
+
+/** 먼저 수주한 진행 중 수주 n 건을 더 넣는다 (9월 — 기본 세 건보다 앞). withDesign 이면 건마다 설계도 */
+function withOlderOrders(fake, n, { withDesign = false } = {}) {
+  for (let i = 0; i < n; i += 1) {
+    const design = withDesign ? rid(50000 + i) : null;
+    if (design) fake.db.designs.push({ id: design, name: `옛 설계 ${i + 1}`, company_id: A });
+    fake.db.orders.push({
+      id: rid(10000 + i),
+      company_id: A,
+      order_no: `W-2609-${String(i + 1).padStart(3, '0')}`,
+      design_id: design,
+      status: 'confirmed',
+      // 같은 때 수주한 것도 섞는다 (쪽 사이에서 겹치거나 빠지지 않아야 한다)
+      ordered_at: new Date(Date.parse('2026-09-01T00:00:00Z') + Math.floor(i / 3) * 3600000).toISOString(),
+    });
+  }
+  return fake;
+}
+const orderReads = (fake) => fake.calls.filter((c) => c.method === 'GET' && c.table === 'orders' && c.params.get('status'));
+
+test('자재 상태 — 진행 중 수주가 40건을 넘어도 모두 읽는다: 나중에 수주한 것도 목록 · 재고 채우기에 든다 (예전에는 먼저 수주한 40건만)', async () => {
+  const fake = withOlderOrders(fakeOf(), 45);
+  const r = await call(fake, '/stock/needs', STAFF_A);
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const d = r.json.data;
+  assert.equal(d.truncated, false);
+  assert.equal(d.orders.length, 48);
+  // 가장 나중에 수주한 세 건 — 예전에는 41번째 뒤라 빠졌다. 재고 채우기도 앞 시험과 같다 (납기 빠른 O1 이 PB 를 먼저)
+  const by = new Map(d.orders.map((o) => [o.order_no, o]));
+  assert.deepEqual(['W-2611-001', 'W-2611-002', 'W-2611-003'].map((no) => by.get(no) && by.get(no).state), ['unlinked', 'short', 'nodoc']);
+  assert.deepEqual(by.get('W-2611-002').lines.slice(0, 2).map((l) => [l.label, l.need, l.state]), [
+    ['PB 15T', 2, 'short'],
+    ['경첩 · 문주 H052W-5 105도 저압 경첩', 6, 'expected'],
+  ]);
+  assert.deepEqual(d.counts, { ok: 0, expected: 0, short: 1, unlinked: 1, nodoc: 46, issued: 0 });
+  assert.equal(new Set(d.orders.map((o) => o.id)).size, 48);
+  // 한 쪽으로 끝났다 — 먼저 수주한 것부터, 같은 때면 id 차례
+  const reads = orderReads(fake);
+  assert.deepEqual(reads.map((c) => [c.params.get('order'), c.params.get('limit'), c.params.get('offset')]), [['ordered_at.asc,id.asc', String(NEEDS_PAGE), '0']]);
+});
+
+test('자재 상태 — 쪽 나눠 읽기: 한 쪽을 넘으면 다음 쪽까지, 설계 · 일정도 나눠 읽어 이름이 붙는다', async () => {
+  const fake = withOlderOrders(fakeOf(), NEEDS_PAGE + 5, { withDesign: true });
+  const d = (await call(fake, '/stock/needs', STAFF_A)).json.data;
+  assert.equal(d.truncated, false);
+  assert.equal(d.orders.length, NEEDS_PAGE + 8);
+  assert.equal(new Set(d.orders.map((o) => o.id)).size, NEEDS_PAGE + 8);
+  assert.deepEqual(orderReads(fake).map((c) => c.params.get('offset')), ['0', String(NEEDS_PAGE)]);
+  const by = new Map(d.orders.map((o) => [o.order_no, o]));
+  assert.equal(by.get('W-2609-001').name, '옛 설계 1');
+  assert.equal(by.get(`W-2609-${NEEDS_PAGE + 5}`).name, `옛 설계 ${NEEDS_PAGE + 5}`);
+  // 마지막 쪽에 든 수주 — 설치 일정(납기)도 그대로 붙는다
+  assert.deepEqual([by.get('W-2611-001').name, by.get('W-2611-001').due], ['싱크대 ㄱ자', '2026-11-20T01:00:00Z']);
+  // id 를 한 번에 100개까지만 묻는다
+  for (const c of fake.calls.filter((x) => x.method === 'GET' && x.table === 'designs' && /^in\./.test(x.params.get('id') || '')))
+    assert.ok(ids(c.params.get('id')).length <= 100);
+});
+
+test(`자재 상태 — 상한(${NEEDS_ORDERS_MAX}건): 꼭 상한만큼이면 모두 · truncated false, 넘으면 먼저 수주한 것부터 상한까지만 셈하고 truncated true`, async () => {
+  const exact = withOlderOrders(fakeOf(), NEEDS_ORDERS_MAX - 3);
+  const a = (await call(exact, '/stock/needs', STAFF_A)).json.data;
+  assert.deepEqual([a.orders.length, a.truncated], [NEEDS_ORDERS_MAX, false]);
+  assert.ok(a.orders.some((o) => o.order_no === 'W-2611-003'));
+
+  const over = withOlderOrders(fakeOf(), NEEDS_ORDERS_MAX);
+  const b = (await call(over, '/stock/needs', STAFF_A)).json.data;
+  assert.deepEqual([b.orders.length, b.truncated], [NEEDS_ORDERS_MAX, true]);
+  // 넘친 세 건은 가장 나중에 수주한 것 — 목록에 없다
+  assert.ok(!b.orders.some((o) => /^W-2611-/.test(o.order_no)));
+  // 더 있는지는 한 줄만 본다
+  const last = orderReads(over).pop();
+  assert.deepEqual([last.params.get('select'), last.params.get('limit'), last.params.get('offset')], ['id', '1', String(NEEDS_ORDERS_MAX)]);
 });
 
 test('자재 목록 — 자재마다 필요한 양 · 수주 수 · 짝. 지금 수주에 안 나오는 짝도 싣는다', async () => {

@@ -629,3 +629,17 @@ test('일 지역 — 현장 주소가 없으면 그 프로젝트 상담의 시 �
     assert.equal(await regionOf(ENV, D(9)), null); // 상담 없음
   });
 });
+
+test('휴지통에 넣은 프로젝트(DB 0096) — 작업 배정 읽기 · 배정 · 모집 · 날짜 모두 404, 아무것도 만들지 않는다. 되살리면 다시 열린다', async () => {
+  const fake = world();
+  assert.equal((await view(fake, 't_owner')).status, 200);
+  fake.db.projects.find((x) => x.id === P(1)).trashed_at = iso('2026-11-10T09:00:00');
+  const jobs = fake.db.work_jobs.length;
+  assert.equal((await view(fake, 't_owner')).status, 404);
+  assert.equal((await assign(fake, 't_owner', { kind: 'demolition', link_ids: [L(1)] })).status, 404);
+  assert.equal((await post(fake, 't_owner', `/company/projects/${P(1)}/work/recruit`, { kind: 'cutting', people: 1, at: iso('2026-11-18T09:00:00') })).status, 404);
+  assert.equal((await call(fake, 't_owner', `/company/projects/${P(1)}/work/cutting`, { method: 'PATCH', body: { at: '2026-11-20T09:00:00+09:00' } })).status, 404);
+  assert.equal(fake.db.work_jobs.length, jobs);
+  fake.db.projects.find((x) => x.id === P(1)).trashed_at = null;
+  assert.equal((await view(fake, 't_owner')).status, 200);
+});

@@ -198,6 +198,7 @@ async function load(options = {}) {
     get: null,
     put: null,
     gate: null,
+    ledgerMe: null,
     work: WORK,
     ...options,
   };
@@ -275,6 +276,15 @@ async function load(options = {}) {
       }
       if (opts.gate) await opts.gate;
       return reply(opts.put ? await opts.put(id, body) : ok({ evaluation: {}, score: SCORE() }));
+    }
+    // 장부 보고서를 열 수 있나 — 기본은 다담 본사 대표 · 실장이 연 것 (report: true)
+    if (url.startsWith(WORK + '/ledger/me?company=')) {
+      const id = decodeURIComponent(url.split('company=')[1]);
+      return reply(
+        opts.ledgerMe
+          ? await opts.ledgerMe(id)
+          : ok({ company_id: id, role: 'owner', money: true, level: 'read', viewing: true, report: true })
+      );
     }
     if (url === PAY + '/subscription') return reply(ok({ plan: 'free', status: 'active' }));
     if (url === PAY + '/plans') return reply(ok({ client_key: 'k', plans: [] }));
@@ -619,6 +629,57 @@ describe('평가표', () => {
     expect(hist.length).toBe(2);
     expect(hist[0]).toMatch(/^2026-11-03 \d\d:\d\d등급 Aadmin@example\.com$/);
     expect(hist[1]).toMatch(/^2026-09-14 \d\d:\d\d등급 없음$/);
+  });
+
+  describe('「장부 보고서 ↗」는 그 보고서를 열 수 있는 사람에게만 — 서버(GET /ledger/me?company=)가 report: true 라고 할 때', () => {
+    const ledgerAsks = (calls) =>
+      calls.fetch
+        .filter((c) => c.url.startsWith(WORK + '/ledger/me'))
+        .map((c) => c.method + ' ' + c.url.slice(WORK.length));
+
+    test('다담 본사 대표 · 실장 — 협력 팩토리를 열 때 본인 토큰으로 묻고, 그린다. 다담 공장은 묻지 않는다', async () => {
+      const calls = await load();
+      await open(A2);
+      expect(ledgerAsks(calls)).toEqual(['GET /ledger/me?company=' + A2]);
+      expect(calls.fetch.find((c) => c.url.startsWith(WORK + '/ledger/me')).auth).toBe(
+        'Bearer ' + SESSION.access_token
+      );
+      expect(part('report')).not.toBeNull();
+      await press(q('[data-act="back"]'));
+      await open(A1);
+      expect(ledgerAsks(calls)).toHaveLength(1);
+      expect(part('report')).toBeNull();
+    });
+
+    test('본사 구성원이지만 대표 · 실장이 아니다 (서버 403 not_member) — 줄이 없다. 평가표는 그대로 열린다', async () => {
+      const calls = await load({
+        ledgerMe: () => fail(403, 'not_member', '이 팩토리 장부는 열 수 없습니다'),
+      });
+      await open(A2);
+      expect(ledgerAsks(calls)).toHaveLength(1);
+      expect(text(part('sub'))).toBe('Agent · 마지막 평가 없음');
+      expect(part('form')).not.toBeNull();
+      expect(part('report')).toBeNull();
+    });
+
+    test.each([
+      ['그 팩토리에 장부가 없다 (403 no_ledger)', () => fail(403, 'no_ledger', '이 팩토리는 장부가 없습니다')],
+      ['답에 report 가 없다', (id) => ok({ company_id: id, money: true, level: 'read', viewing: true })],
+      ['끊김', () => new Error('끊김')],
+    ])('%s — 줄이 없다', async (_name, ledgerMe) => {
+      await load({ ledgerMe });
+      await open(A2);
+      expect(part('form')).not.toBeNull();
+      expect(part('report')).toBeNull();
+    });
+
+    test('사이트 관리자지만 다담 본사 구성원이 아니다 — 묻지도 않고, 줄도 없다', async () => {
+      const calls = await load({ partner: NOBODY });
+      await open(A2);
+      expect(ledgerAsks(calls)).toEqual([]);
+      expect(part('form')).not.toBeNull();
+      expect(part('report')).toBeNull();
+    });
   });
 
   test('아직 평가하지 않은 협력 팩토리 — 빈 칸 · 안내 글 · 장부 보고서 링크', async () => {

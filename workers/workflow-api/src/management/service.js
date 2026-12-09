@@ -7,9 +7,11 @@
  * 본사 대시보드다 — 수주 · 상담 · 연출컷 · 설계 · 작업 기록(production_worklogs) · 거래처 · 공급처 ·
  * 외주 발주 보관함(work_reports)은 company_id 로, 수주 · 설계에 붙은 표
  * (원가 · 수금 · 재작업 · 설치 후 문항 · 확인서 · 일정)는 PostgREST 내장 조인(!inner)으로 본사 것만 읽는다.
+ * 하나만 다담 본사(platform) 줄을 읽는다 — 「연출컷 만든 사람 가운데 상담 신청」의 신청자(회원 id). 고객의 상담 신청은
+ * 본사 줄에 회원 id 와 함께 남고(DB 0017), 공장 줄(배정 사본 · 직접 넣은 상담)에는 회원 id 가 없다. 건수는 세지 않는다.
  * 업체 칸이 없는 표(현금 잔액 · 과거 매출 · 분기 목표)는 그대로 읽는다. 원가 설정은 본사 줄(company_settings)을 읽는다.
  */
-import { selectMany, hqCompanyId, ForbiddenError } from '../supabase.js';
+import { selectMany, hqCompanyId, platformCompanyId, ForbiddenError } from '../supabase.js';
 import { isAdmin } from '../reports/admin.js';
 import { hqSettings, kstDate } from '../production/service.js';
 import { buildManagementSummary, prevMonthOf, QUALITY_WINDOW_DAYS, PARTNER_WINDOW_DAYS, monthsOfQuarter } from './summary.js';
@@ -71,7 +73,7 @@ export async function getManagementSummary(env, { user, month }) {
   const hq = await hqCompanyId(env);
   const HQ = `eq.${hq}`;
 
-  const [orders, documents, consultations, generations, designs, settings] = await Promise.all([
+  const [orders, documents, consultations, applicants, generations, designs, settings] = await Promise.all([
     // 구분(price_tier) 칸까지 — 칸이 아직 없으면 빼고 읽는다
     selectOrders(env, {
       select: 'id,order_no,design_id,snapshot_id,customer_name,contract_amount,vat_included,status,ordered_at',
@@ -90,6 +92,10 @@ export async function getManagementSummary(env, { user, month }) {
     }, hq)),
     // 상담은 건수와 '누가' 만 — 이름 · 연락처는 읽지 않는다
     selectMany(env, 'consultations', { select: 'created_at,user_id', company_id: HQ, created_at: `gte.${since}`, limit: '5000' }).catch(() => null),
+    // 다담 본사(platform) 줄의 신청자 — 회원 id 만 (「연출컷 만든 사람 가운데 상담 신청」). 못 읽으면 null → 그 숫자는 비운다
+    platformCompanyId(env)
+      .then((platform) => selectMany(env, 'consultations', { select: 'created_at,user_id', company_id: `eq.${platform}`, user_id: 'not.is.null', created_at: `gte.${since}`, limit: '5000' }))
+      .catch(() => null),
     // 연출컷도 상태 · 사람 · 시각만 — 이미지 · 입력은 읽지 않는다.
     //   퓨전 관문 행(options.gate, generate-api fusion-gate.js — 본사 계정이 품질 검증으로 한 회차에 100건씩 만든다)은 뺀다:
     //   고객이 만든 것이 아니라, 섞이면 연출컷 수 · 실패율이 부풀고 상담 전환율이 떨어져 보인다 (2026-12-02)
@@ -257,6 +263,7 @@ export async function getManagementSummary(env, { user, month }) {
     snapshotsById: new Map(snaps.map((s) => [s.id, s])),
     documents: documents || [],
     consultations,
+    applicants,
     generations,
     designs: designs || [],
     costs: costs || [],

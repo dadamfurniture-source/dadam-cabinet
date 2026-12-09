@@ -125,6 +125,8 @@
     noCand: '남는 팩토리 없음 — 고객에게 직접 연락해 주세요. 상담은 대기로 둡니다.',
     waitingNow: '답을 기다리는 배정이 있어 지금은 배정할 수 없습니다.',
     pendingOnly: '대기 상담만 배정할 수 있습니다.',
+    // 서버가 422 no_consent 로 답하는 글과 같다 (workflow-api distribution/admin.js)
+    noConsent: '업체 제공 동의가 없는 상담입니다 — 본사가 직접 상담합니다.',
     openAssignment: '이미 답을 기다리는 배정이 있습니다. 목록을 다시 불러왔습니다.',
     generic: '처리하지 못했습니다. 잠시 후 다시 시도해 주세요.',
   };
@@ -248,9 +250,17 @@
     return Boolean(c && c.assignment && c.assignment.state === 'assigned');
   }
 
-  /** 배정할 수 있는 상담 — 대기이고 답을 기다리는 배정이 없을 때 (서버가 다시 확인한다) */
+  /**
+   * 업체 제공 동의가 없는 상담 — 서버가 목록 줄 · 순위 응답에 consent: false 로 알린다 (배정하면 422 no_consent).
+   * 칸이 없으면(옛 서버) 막지 않는다 — 서버가 다시 확인한다
+   */
+  function noConsent(c, cand) {
+    return Boolean((c && c.consent === false) || (cand && cand !== 'loading' && cand.consent === false));
+  }
+
+  /** 배정할 수 있는 상담 — 대기이고 답을 기다리는 배정이 없고 업체 제공 동의가 있을 때 (서버가 다시 확인한다) */
   function canAssign(c) {
-    return Boolean(c && c.status === 'pending' && !waiting(c));
+    return Boolean(c && c.status === 'pending' && !waiting(c) && !noConsent(c));
   }
 
   /** 점수 묶음 한 줄 — 「본사 평가 32/40 (등급 B 16/16 · 고객 만족 …)」 */
@@ -431,8 +441,15 @@
     if (C.cand === 'loading') return '<p class="sg-note">' + esc(TEXT.candLoading) + '</p>';
     if (C.cand === null) return '<p class="me-pt-msg" role="status">' + esc(TEXT.candFail) + '</p>';
     var items = C.cand.items;
-    var allow = canAssign(c);
-    var why = waiting(c) ? TEXT.waitingNow : !allow ? TEXT.pendingOnly : '';
+    var blocked = noConsent(c, C.cand);
+    var allow = canAssign(c) && !blocked;
+    var why = waiting(c)
+      ? TEXT.waitingNow
+      : !(c && c.status === 'pending')
+        ? TEXT.pendingOnly
+        : blocked
+          ? TEXT.noConsent
+          : '';
     var list = items.length
       ? '<ol class="ad-cands">' +
         items
@@ -515,7 +532,7 @@
       : '';
     return (
       '<p class="me-pt-title">순위</p>' +
-      (why ? '<p class="mk-note">' + esc(why) + '</p>' : '') +
+      (why ? '<p class="mk-note" data-why>' + esc(why) + '</p>' : '') +
       list +
       filteredHtml
     );
@@ -642,7 +659,7 @@
     var r = await call('GET', '/admin/consultations/' + encodeURIComponent(id) + '/candidates');
     var d = r.ok ? r.body.data : null;
     if (!d || typeof d !== 'object') return null;
-    return { items: arr(d.items), filtered: arr(d.filtered) };
+    return { items: arr(d.items), filtered: arr(d.filtered), consent: d.consent === false ? false : null };
   }
 
   async function reload() {
@@ -691,6 +708,13 @@
       await reload();
       return;
     }
+    if (r.body.code === 'no_consent') {
+      // 업체 제공 동의가 없다 — 서버 글 그대로 알리고 목록을 다시 읽는다 (그 줄의 배정 단추가 사라진다)
+      C.confirm = null;
+      C.msg = errText(r);
+      await reload();
+      return;
+    }
     if (r.body.code === 'not_eligible' || r.status === 422) {
       C.confirm = null;
       C.msg =
@@ -731,7 +755,7 @@
       return loadCandidates(id);
     }
     var c = current();
-    if (act === 'assign' && c && C.cand && C.cand !== 'loading' && canAssign(c)) {
+    if (act === 'assign' && c && C.cand && C.cand !== 'loading' && canAssign(c) && !noConsent(c, C.cand)) {
       var companyId = el.getAttribute('data-company');
       var x = C.cand.items.filter(function (i) {
         return i.company_id === companyId;
@@ -787,6 +811,7 @@
     SCORE_GROUPS: SCORE_GROUPS,
     state: C,
     canAssign: canAssign,
+    noConsent: noConsent,
     groupText: groupText,
     leftText: leftText,
     load: load,

@@ -522,6 +522,55 @@ describe('배정 — 화면 안에서 묻고 POST', () => {
     expect($('assignModal').classList.contains('active')).toBe(false);
   });
 
+  test('업체 제공 동의가 없는 상담(consent: false) — 배정 단추를 누를 수 없고 까닭을 적는다', async () => {
+    const calls = await start({
+      handler: defaultHandler({ '^GET /admin/consult-inbox': () => ok({ items: [{ ...C1, consent: false }] }) }),
+    });
+    await pick('c1');
+    const buttons = [...document.querySelectorAll('#candidates button[data-assign]')];
+    expect(buttons).toHaveLength(3);
+    expect(buttons.every((b) => b.disabled)).toBe(true);
+    expect(text('#candidates [data-why="no_consent"]')).toBe(
+      '업체 제공 동의가 없는 상담입니다 — 본사가 직접 상담합니다.'
+    );
+    buttons[0].click();
+    expect($('assignModal').classList.contains('active')).toBe(false);
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+  });
+
+  test('순위 응답만 consent: false 여도 막는다 · 동의한 상담에는 까닭 줄이 없다', async () => {
+    await start({ handler: defaultHandler({ '^GET .*/candidates$': () => ok({ ...CANDS, consent: false }) }) });
+    await pick('c1');
+    expect([...document.querySelectorAll('#candidates button[data-assign]')].every((b) => b.disabled)).toBe(true);
+    expect(document.querySelector('#candidates [data-why="no_consent"]')).not.toBeNull();
+    await start();
+    await pick('c1');
+    expect([...document.querySelectorAll('#candidates button[data-assign]')].some((b) => b.disabled)).toBe(false);
+    expect(document.querySelector('#candidates [data-why="no_consent"]')).toBeNull();
+  });
+
+  test('422 no_consent — 서버 글 그대로 알리고 목록을 다시 읽는다', async () => {
+    let agreed = true;
+    const calls = await start({
+      handler: defaultHandler({
+        '^GET /admin/consult-inbox': () => ok({ items: [{ ...C1, consent: agreed }] }),
+        '^POST .*/assign$': () => {
+          agreed = false;
+          return fail(422, '업체 제공 동의가 없는 상담입니다 — 본사가 직접 상담합니다', 'no_consent');
+        },
+      }),
+    });
+    await pick('c1');
+    document.querySelector('#candidates button[data-assign="p1"]').click();
+    $('assignOk').click();
+    await settle();
+    expect($('assignModal').classList.contains('active')).toBe(false);
+    expect($('statusLine').textContent).toBe('업체 제공 동의가 없는 상담입니다 — 본사가 직접 상담합니다');
+    expect($('candStatus').textContent).not.toContain('배정 조건에 맞지 않습니다');
+    expect(calls.filter((c) => c.path.startsWith('/admin/consult-inbox'))).toHaveLength(2);
+    expect([...document.querySelectorAll('#candidates button[data-assign]')].every((b) => b.disabled)).toBe(true);
+  });
+
   test('그 밖의 오류는 확인 창에 그대로 두고 알린다', async () => {
     await start({
       handler: defaultHandler({ '^POST .*/assign$': () => fail(500, '잠시 뒤 다시 해 주세요') }),

@@ -32,6 +32,7 @@ import {
 } from './supabase.js';
 import { pepperedHash } from './util/hash.js';
 import { projectCompanyOf } from './company-projects.js';
+import { liveProjects } from './project-live.js';
 import { canVisit } from './company-project-visits.js';
 import { isMissingRelation } from './work-order-data.js';
 import { logProject } from './project-log.js';
@@ -78,9 +79,11 @@ export async function createCustomerInvite(env, { user, params, ctx, nowMs = Dat
   const projectId = String((params && params.id) || '');
   if (!UUID_RE.test(projectId)) throw new ValidationError('프로젝트 id 가 올바르지 않습니다');
   const { company, role } = await projectCompanyOf(env, user);
+  // 휴지통 프로젝트는 없는 것으로 (DB 0096 — 한 건 화면 company-project.js 와 같다)
   const project = await selectOne(env, 'projects', {
     id: `eq.${projectId}`,
     company_id: `eq.${company.id}`,
+    ...(await liveProjects(env)),
     select: 'id,customer_id,status,assignee_id',
   });
   if (!project) throw new NotFoundError('프로젝트를 찾을 수 없습니다');

@@ -431,6 +431,27 @@ describe('수주별', () => {
     expect(box().querySelectorAll('li[data-sn2-row]')).toHaveLength(1);
   });
 
+  test('서버가 일부만 셈했다(truncated)고 하면 그 말을 한 줄 — 수주별 화면과 대시보드 숫자 위. 아니면 없다', async () => {
+    const S = mod();
+    expect(S.dataOf({ ...DATA(), truncated: true }).truncated).toBe(true);
+    expect(S.dataOf(DATA()).truncated).toBe(false);
+    expect(S.dataOf({ ...DATA(), truncated: 'yes' }).truncated).toBe(false);
+    const partial = (el) => [...el.querySelectorAll('[data-sn2="partial"]')].map(text);
+    await load();
+    expect(partial(box())).toEqual([]);
+    await load({ needs: () => ok({ ...DATA(), truncated: true }) });
+    expect(partial(box())).toEqual([
+      '진행 중인 수주가 많아 먼저 수주한 것부터 일부만 셈했습니다. 나중에 수주한 수주는 이 목록과 숫자에 들어 있지 않습니다.',
+    ]);
+    // 짝표 보기에서도 남는다 (자재 목록도 그 수주들로 셈한 것)
+    await press(act('view', '[data-view="links"]'));
+    expect(partial(box())).toHaveLength(1);
+    await load({ hash: '#dash-stock', needs: () => ok({ ...DATA(), truncated: true }) });
+    expect(partial($('meStockNeedsNumbers'))).toHaveLength(1);
+    await load({ hash: '#dash-stock' });
+    expect(partial($('meStockNeedsNumbers'))).toEqual([]);
+  });
+
   test('줄을 누르면 자재 표 — 필요한 양 · 재고 품목(남은 수량) · 상태. 단추는 상태에 맞게', async () => {
     await load();
     await openRow('o-1');

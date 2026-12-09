@@ -22,6 +22,7 @@
 import { ConflictError, NotFoundError, ValidationError, selectOne, updateById } from './supabase.js';
 import { isMissingRelation } from './work-order-data.js';
 import { logProject } from './project-log.js';
+import { liveProjects } from './project-live.js';
 import { notifyRoles } from './push/outbox.js';
 import { buildMessage } from './push/messages.js';
 import { notifyFactoryOfDesign } from './production-requests/stage.js';
@@ -39,7 +40,8 @@ const dbPending = (no) => conflict(`DB ${no} 적용 전입니다 — 적용 뒤�
 
 /**
  * 설치 일정 + 설계 + 프로젝트 — { schedule, design, project }.
- * 설치 일정이 아니거나 프로젝트에 이어지지 않았으면 404. 열린 일정인지는 보지 않는다 (assertOpenInstall)
+ * 설치 일정이 아니거나 프로젝트에 이어지지 않았으면 404. 업체가 휴지통에 넣은 프로젝트(DB 0096)도 404 —
+ * 고객에게 없는 프로젝트다 (projects.js 고객 목록과 같다). 열린 일정인지는 보지 않는다 (assertOpenInstall)
  */
 export async function installOf(env, rawId) {
   const id = String(rawId || '');
@@ -55,6 +57,7 @@ export async function installOf(env, rawId) {
   const project = await selectOne(env, 'projects', {
     id: `eq.${design.project_id}`,
     company_id: `eq.${design.company_id}`,
+    ...(await liveProjects(env)),
     select: 'id,customer_id,assignee_id',
   });
   if (!project) throw missing();

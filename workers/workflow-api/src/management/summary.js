@@ -228,20 +228,23 @@ export function funnelOf({ documents, consultations, orders }, month) {
  *
  *   연출컷 기준  연출컷 → 설계 → 확인서 → 수주   (designs.generation_id 로 정확히 이어진다)
  *   사람 기준    연출컷 만든 사람 → 그중 상담 신청한 사람   (user_id)
+ *     고객의 상담 신청은 다담 본사(platform) 줄에 회원 id 와 함께 남는다 (DB 0017 뒤). 다담 공장 줄(배정 사본 ·
+ *     직접 넣은 상담)에는 회원 id 가 없어, 공장 줄(consultations)만 보면 0017 뒤의 신청자가 하나도 안 잡힌다.
+ *     그래서 본사 줄의 신청자(applicants)를 같이 본다. 둘 중 하나라도 못 읽었으면 null.
  *
  * 설계는 공장이 만들고 연출컷은 고객이 만드니 사람(user_id)으로는 수주까지 못 잇는다.
  * 그 대신 연출컷에서 시작한 설계에는 generation_id 가 붙는다 (persistence-init.js).
  * 그 달 만들어진 연출컷이 코호트다 — 그래서 최근 달은 숫자가 아직 자란다.
  * 연출컷을 못 읽었으면 null.
  */
-export function platformOf({ generations, designs, documents, orders, consultations }, month) {
+export function platformOf({ generations, designs, documents, orders, consultations, applicants = [] }, month) {
   if (!Array.isArray(generations)) return null;
   const gens = generations.filter((g) => inMonth(g.created_at, month));
   const done = gens.filter((g) => g.status === 'done');
   const failed = gens.filter((g) => g.status === 'failed').length;
   const people = new Set(done.map((g) => g.user_id).filter(Boolean));
-  const consulted = Array.isArray(consultations)
-    ? new Set(consultations.filter((c) => c.user_id && people.has(c.user_id)).map((c) => c.user_id))
+  const consulted = Array.isArray(consultations) && Array.isArray(applicants)
+    ? new Set([...consultations, ...applicants].filter((c) => c.user_id && people.has(c.user_id)).map((c) => c.user_id))
     : null;
   const genIds = new Set(done.map((g) => g.id));
   const designIds = new Set((designs || []).filter((d) => d.generation_id && genIds.has(d.generation_id)).map((d) => d.id));
@@ -1196,6 +1199,7 @@ const pair = (value, prev) => ({ value, prev });
  * @param {Map}    p.snapshotsById  snapshot_id → { quote_payload }
  * @param {Array}  p.documents      고객 확인서 (design_id · doc_type · status · decision · created_at)
  * @param {Array|null} p.consultations 상담 (created_at · user_id). 못 읽었으면 null
+ * @param {Array|null} [p.applicants]  다담 본사(platform) 줄의 상담 신청자 (created_at · user_id) — 「연출컷 만든 사람 가운데 상담 신청」에만 쓴다. 못 읽었으면 null
  * @param {Array|null} p.generations   AI 연출컷 (id · user_id · status · created_at). 못 읽었으면 null
  * @param {Array}  p.designs        연출컷에서 시작한 설계 (id · generation_id)
  * @param {Array}  p.costs          실적 원가 (order_id · category · amount)
@@ -1224,7 +1228,7 @@ const pair = (value, prev) => ({ value, prev });
  * @param {Object} p.settings       mergeSettings 결과 (+ source)
  * @param {string} p.month          'YYYY-MM'
  */
-export function buildManagementSummary({ orders, snapshotsById, documents, consultations, generations = null, designs = [], costs = [], worklogs = [], paceLogs = [], reworks = null, installed = [], feedback = null, counterparties = null, partnerOrders = null, supplierCosts = [], outsource = [], balances = null, payments = null, dueCosts = [], cashOrders = [], installs = new Map(), schedules = null, leadOrders = [], doneOrders = [], cutLogs = [], history = null, sysOrders = [], okrs = null, settings, month, today = null }) {
+export function buildManagementSummary({ orders, snapshotsById, documents, consultations, applicants = [], generations = null, designs = [], costs = [], worklogs = [], paceLogs = [], reworks = null, installed = [], feedback = null, counterparties = null, partnerOrders = null, supplierCosts = [], outsource = [], balances = null, payments = null, dueCosts = [], cashOrders = [], installs = new Map(), schedules = null, leadOrders = [], doneOrders = [], cutLogs = [], history = null, sysOrders = [], okrs = null, settings, month, today = null }) {
   const prev = prevMonthOf(month);
   const overheadMonthly = num(settings && settings.quote && settings.quote.overheadMonthly);
   const cur = financeOf(orders, snapshotsById, { month, overheadMonthly });
@@ -1253,8 +1257,8 @@ export function buildManagementSummary({ orders, snapshotsById, documents, consu
     channels: channelsOf(cur.rows, orders, snapshotsById),
     funnel: funnelOf({ documents, consultations, orders }, month),
     platform: {
-      value: platformOf({ generations, designs, documents, orders, consultations }, month),
-      prev: platformOf({ generations, designs, documents, orders, consultations }, prev),
+      value: platformOf({ generations, designs, documents, orders, consultations, applicants }, month),
+      prev: platformOf({ generations, designs, documents, orders, consultations, applicants }, prev),
     },
     process: processOf({ orders, snapshotsById, costs, worklogs, paceLogs, settings }, month),
     scenario: scenarioBase(orders, snapshotsById, settings, month),

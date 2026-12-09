@@ -520,6 +520,41 @@ test('할 일 — 설치 날 변경 요청: 고객이 바꿔 달라고 한 열�
   assert.equal(await pick('t_staff'), null);
 });
 
+test('할 일 — 휴지통에 넣은 프로젝트(DB 0096)의 설치 일정은 「설치 날 고객 확인」 · 「설치 날 변경 요청」에 세지 않는다. 되살리면 다시 센다', async () => {
+  const at = (days) => new Date(AT + days * 86400000).toISOString();
+  const S = (i, extra = {}) => ({
+    id: id('0d', 100 + i),
+    design_id: D(1),
+    type: 'installation',
+    status: 'scheduled',
+    scheduled_at: at(3),
+    customer_confirmed_at: null,
+    customer_change_requested_at: null,
+    ...extra,
+  });
+  const t = tables();
+  t.design_schedules = [
+    S(1), // 프로젝트 1 의 설계 · 확인 전
+    S(2, { scheduled_at: at(2), customer_change_requested_at: at(-1) }), // 프로젝트 1 의 설계 · 변경 요청
+    S(3, { design_id: D(2), scheduled_at: at(5) }), // 프로젝트에 잇지 않은 설계 · 확인 전
+    S(4, { design_id: D(2), scheduled_at: at(6), customer_change_requested_at: at(-1) }), // 프로젝트에 잇지 않은 설계 · 변경 요청
+  ];
+  const fake = world(t);
+  const pick = async () => {
+    const todo = (await call(fake, 't_owner')).json.data.todo;
+    return ['install_confirm', 'install_change'].map((k) => {
+      const x = todo.find((y) => y.kind === k);
+      return x ? [x.count, x.due] : null;
+    });
+  };
+  assert.deepEqual(await pick(), [[4, at(2)], [2, at(2)]]);
+  // 프로젝트 1 을 휴지통에 — 그 설계의 일정은 빠지고, 프로젝트 없는 설계의 일정만 남는다
+  fake.db.projects.find((x) => x.id === P(1)).trashed_at = at(0);
+  assert.deepEqual(await pick(), [[2, at(5)], [1, at(6)]]);
+  fake.db.projects.find((x) => x.id === P(1)).trashed_at = null;
+  assert.deepEqual(await pick(), [[4, at(2)], [2, at(2)]]);
+});
+
 // ── 출처 (project-source.js, 2026-12-07 「연출컷 상담 / 영업 제작 의뢰 구분」) ──
 
 const C = (i) => id('0c', i);

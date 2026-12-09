@@ -51,6 +51,7 @@ import { PHOTOS_BUCKET } from './planner-drafts.js';
 import { isUneditedMeasureCopy } from './work/job-sheet.js';
 import { SCHEDULE_LABELS } from './slack.js';
 import { stageUploads } from './company-project-files.js';
+import { liveProjects } from './project-live.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DAY_MS = 86400000;
@@ -636,7 +637,13 @@ export async function getCompanyProjectStage(env, { user, params }) {
   if (typeof key !== 'string' || !STEPS.includes(key)) throw new ValidationError('단계 이름이 올바르지 않습니다', { field: 'key' });
   const { company, role } = await projectCompanyOf(env, user);
   const co = `eq.${company.id}`;
-  const project = await selectOne(env, 'projects', { id: `eq.${projectId}`, company_id: co, select: 'id,status,created_at' });
+  // 휴지통 프로젝트는 없는 것으로 (DB 0096 — 한 건 화면 company-project.js 와 같다)
+  const project = await selectOne(env, 'projects', {
+    id: `eq.${projectId}`,
+    company_id: co,
+    ...(await liveProjects(env)),
+    select: 'id,status,created_at',
+  });
   if (!project) throw new NotFoundError('프로젝트를 찾을 수 없습니다');
   const [body, up] = await Promise.all([
     LOADERS[key]({

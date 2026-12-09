@@ -364,6 +364,73 @@ describe('상담 열기', () => {
   });
 });
 
+describe('업체 제공 동의가 없는 상담', () => {
+  const NO_CONSENT = '업체 제공 동의가 없는 상담입니다 — 본사가 직접 상담합니다.';
+  const why = (id) => [...item(id).querySelectorAll('[data-why]')].map((p) => p.textContent);
+  const buttons = (id) => item(id).querySelectorAll('[data-act="assign"]').length;
+
+  test('순수 — consent: false 면 배정할 수 없다. 칸이 없으면(옛 서버) 막지 않는다', async () => {
+    await load();
+    const A = window.SeganAdminConsults;
+    expect(A.canAssign({ status: 'pending', consent: false })).toBe(false);
+    expect(A.canAssign({ status: 'pending', consent: true })).toBe(true);
+    expect(A.canAssign({ status: 'pending' })).toBe(true);
+    expect(A.noConsent({ status: 'pending' }, { items: [], consent: false })).toBe(true);
+    expect(A.noConsent({ status: 'pending' }, { items: [], consent: null })).toBe(false);
+    expect(A.noConsent({ status: 'pending' }, 'loading')).toBe(false);
+    expect(A.noConsent(null, null)).toBe(false);
+  });
+
+  test('목록 줄이 consent: false — 「이 팩토리에 배정」 단추가 없고 까닭을 한 줄 적는다. 동의한 상담은 그대로', async () => {
+    await load({
+      inbox: () => ok({ items: [consult(C1, { consent: false }), consult(C2, { name: '이고객', consent: true })] }),
+    });
+    await pick(C1);
+    expect(item(C1).querySelectorAll('.ad-cand')).toHaveLength(2);
+    expect(buttons(C1)).toBe(0);
+    expect(why(C1)).toEqual([NO_CONSENT]);
+    await pick(C2);
+    expect(buttons(C2)).toBe(2);
+    expect(why(C2)).toEqual([]);
+  });
+
+  test('순위 응답만 consent: false 여도 단추를 감추고 까닭을 적는다 (목록을 읽은 뒤 바뀐 경우)', async () => {
+    await load({
+      candidates: () => ok({ consent: false, items: [cand(1, CO_A, '가나 인테리어', 'partner', 79.5)], filtered: [] }),
+    });
+    await pick(C1);
+    expect(buttons(C1)).toBe(0);
+    expect(why(C1)).toEqual([NO_CONSENT]);
+  });
+
+  test('422 no_consent — 서버 글 그대로 알리고 목록을 다시 읽는다 (「조건에 맞지 않습니다」로 바꿔 말하지 않는다)', async () => {
+    let agreed = true;
+    const calls = await load({
+      inbox: () => ok({ items: [consult(C1, { consent: agreed })] }),
+      assign: () => {
+        agreed = false;
+        return fail(422, 'no_consent', '업체 제공 동의가 없는 상담입니다 — 본사가 직접 상담합니다');
+      },
+    });
+    await pick(C1);
+    await act(`[data-consult="${C1}"] [data-company="${CO_A}"] [data-act="assign"]`);
+    await act('[data-act="assign-yes"]');
+    expect(body().querySelector('.me-pt-msg').textContent).toBe(
+      '업체 제공 동의가 없는 상담입니다 — 본사가 직접 상담합니다'
+    );
+    expect(body().textContent).not.toContain('배정 조건에 맞지 않습니다');
+    expect(inboxCalls(calls)).toHaveLength(2);
+    // 다시 읽은 목록 줄에 동의 없음 — 단추가 사라지고 까닭이 남는다
+    expect(buttons(C1)).toBe(0);
+    expect(why(C1)).toEqual([NO_CONSENT]);
+  });
+
+  test('까닭 글이 PC 상담 분배와 같다', () => {
+    expect(read('admin/consult-distribution.html')).toContain(NO_CONSENT);
+    expect(read('segan/admin-consults.js')).toContain("noConsent: '" + NO_CONSENT + "'");
+  });
+});
+
 describe('배정', () => {
   test('「이 팩토리에 배정」 → 화면 안 되묻기 → 보내고 목록을 다시 읽어 알린다', async () => {
     let sent = null;

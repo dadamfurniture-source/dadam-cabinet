@@ -11,6 +11,11 @@
                                                         docs_ok, settings_ok }] } — 활동 중인 Expert · Agent 팩토리 · 다담 공장
                GET /admin/companies/:id/evaluation    { company, evaluation, score, catalog, metrics, history }
                PUT /admin/companies/:id/evaluation    평가표 저장 — 등급은 서버가 평가표 점수로 매긴다 (본문에 싣지 않는다)
+               GET /ledger/me?company=<팩토리 id>     { report } — 「장부 보고서 ↗」 줄을 보일지 (아래)
+   장부 보고서  협력 팩토리의 평가표 머리에 「장부 보고서 ↗」(ledger-report.html?company=) — 그 보고서를 열 수 있는 사람에게만.
+             보고서 화면이 묻는 것과 같은 주소로 서버에 물어 report: true 일 때만 그린다: 다담 본사 대표 · 실장이고
+             그 팩토리에 장부가 있을 때 (workflow-api ledger/access.js reportablePartner). 본사 구성원(platform_member)이
+             아니면 묻지도 않는다 — 사이트 관리자라도 본사 대표 · 실장이 아니면 눌러도 못 여는 줄이라 감춘다.
    화면      목록 — 팩토리마다 이름 · 종류 · 지역 · 평가일 · 등급 · 서류 · 상담 설정.
              누르면 그 팩토리의 평가표 (같은 화면 안 — 「‹ 팩토리 평가」 로 목록):
                설비 · 인력 · 마감 · 자재(거래 회사 줄 + 분야별 메모) · 설계 · 가격대 · 품질 · 서비스 · 신뢰 · 서류 ·
@@ -128,6 +133,8 @@
     companies: [],
     id: '', // 연 팩토리 ('' = 목록)
     data: null, // 그 팩토리의 평가표 답
+    me: null, // /partner/me (본사 구성원인지 — 장부 보고서 줄)
+    canReport: false, // 연 팩토리의 장부 보고서를 열 수 있나 (서버 답)
     failed: '', // 평가표를 못 읽은 까닭
     dirty: false,
     busy: false,
@@ -313,6 +320,21 @@
 
   function box() {
     return $('partnerEvalBody');
+  }
+
+  /** 다담 본사 구성원 — /partner/me 가 platform_member 로 준다 (segan/hq-companies.js 와 같다) */
+  function platformMember(me) {
+    return !!me && typeof me === 'object' && !Array.isArray(me) && me.platform_member === true;
+  }
+
+  /**
+   * 이 팩토리의 장부 보고서를 열 수 있나 — 보고서 화면(segan/ledger-report.js)이 묻는 것과 같은 주소로 서버에 묻는다.
+   * 협력 팩토리가 아니거나 본사 구성원이 아니면 묻지 않는다. 못 읽으면 못 여는 것으로 친다 (줄을 그리지 않는다)
+   */
+  async function askReport(c) {
+    if (!c || c.kind !== 'partner' || !platformMember(E.me)) return false;
+    var r = await call('GET', '/ledger/me?company=' + encodeURIComponent(c.id));
+    return r.ok && obj(r.body.data).report === true;
   }
 
   function companyOf(id) {
@@ -848,8 +870,8 @@
           (ev.evaluated_at ? fmtDateTime(ev.evaluated_at) : TEXT.none)
       ) +
       '</p>' +
-      // 협력 팩토리만 — 그 팩토리의 월 회계 보고서 (본사 보기 · 보고서만)
-      (c.kind === 'partner'
+      // 협력 팩토리만 — 그 팩토리의 월 회계 보고서 (본사 보기 · 보고서만). 서버가 열 수 있다고 한 사람에게만 (askReport)
+      (c.kind === 'partner' && E.canReport
         ? '<p class="pe-links"><a class="mk-link" data-pe="report" href="' +
           esc(LEDGER_REPORT + '?company=' + encodeURIComponent(c.id)) +
           '" target="_blank" rel="noopener">' +
@@ -1091,9 +1113,11 @@
   }
 
   async function open(id) {
-    if (!companyOf(id) || E.busy) return;
+    var c = companyOf(id);
+    if (!c || E.busy) return;
     E.id = id;
     E.data = null;
+    E.canReport = false;
     E.failed = '';
     E.dirty = false;
     E.asking = false;
@@ -1102,8 +1126,11 @@
     render();
     toTop();
     focusOn('[data-act="back"]');
-    var r = await call('GET', evalPath(id));
+    // 평가표와 같이 묻는다 — 평가표를 그린 뒤 다시 그리면 적던 값이 지워진다
+    var got = await Promise.all([call('GET', evalPath(id)), askReport(c)]);
     if (E.id !== id) return; // 그 사이 다른 곳으로 갔다
+    var r = got[0];
+    E.canReport = got[1] === true;
     if (r.ok) E.data = obj(r.body.data);
     else E.failed = errText(r);
     render();
@@ -1113,6 +1140,7 @@
     var id = E.id;
     E.id = '';
     E.data = null;
+    E.canReport = false;
     E.failed = '';
     E.dirty = false;
     E.asking = false;
@@ -1270,9 +1298,11 @@
     E.base = conf && conf.url ? String(conf.url).replace(/\/+$/, '') : '';
     E.sb = sb || null;
     E.session = session || null;
+    E.me = me || null;
     E.companies = [];
     E.id = '';
     E.data = null;
+    E.canReport = false;
     E.failed = '';
     E.dirty = false;
     E.busy = false;

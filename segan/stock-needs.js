@@ -8,7 +8,8 @@
              출고 · 자투리 후보 등록은 구성원 누구나, 짝 정하기는 서버가 can_manage 라고 한 사람(대표 · 실장)만.
              segan/me.js 가 업체 칸을 읽은 뒤 SeganStockNeeds.load(sb, session, partnerMe) 를 부른다.
    서버      workflow-api (본인 토큰 · 응답은 { success, data } · 오류는 { success:false, message, code })
-               GET  /stock/needs                      { can_manage, counts, orders[…], materials[…] }
+               GET  /stock/needs                      { can_manage, truncated, counts, orders[…], materials[…] }
+                 truncated — 진행 중 수주가 서버 상한을 넘어 먼저 수주한 것부터 일부만 셈했다. 화면 · 대시보드에 그 말을 한 줄 적는다
                PUT  /stock/links                      { key, label, item_id } | { key, label, ignored: true } | { key }
                POST /stock/needs/:orderId/issue       { lines[{ item_id, qty }] } — 같은 수주는 한 번만
                GET  /stock/needs/:orderId/offcuts     { items[{ material, thickness_mm, width_mm, height_mm, sheet_no }] }
@@ -54,6 +55,8 @@
     title: '작업 자재',
     generic: '처리하지 못했습니다. 잠시 뒤 다시 해 주세요.',
     note: '진행 중인 수주마다 작업지시서의 자재가 재고에 있는지 봅니다. 재고는 납기 빠른 수주부터 채웁니다.',
+    partial:
+      '진행 중인 수주가 많아 먼저 수주한 것부터 일부만 셈했습니다. 나중에 수주한 수주는 이 목록과 숫자에 들어 있지 않습니다.',
     view: { orders: '수주별', links: '짝표' },
     tab: {
       all: '전체',
@@ -113,6 +116,7 @@
     me: null,
     ready: false,
     canManage: false,
+    truncated: false,
     orders: [],
     materials: [],
     counts: {},
@@ -236,6 +240,7 @@
     if (!Array.isArray(d.orders) || !Array.isArray(d.materials)) return null;
     return {
       canManage: d.can_manage === true,
+      truncated: d.truncated === true,
       orders: d.orders.map(orderOf).filter(Boolean),
       materials: d.materials.map(materialOf).filter(Boolean),
     };
@@ -673,6 +678,11 @@
     });
   }
 
+  /** 서버가 일부만 셈했다고 했을 때의 한 줄 (수주별 화면 · 대시보드 숫자 위) */
+  function partialHtml() {
+    return J.truncated ? '<p class="mk-note" data-sn2="partial" role="note">' + esc(TEXT.partial) + '</p>' : '';
+  }
+
   function render() {
     var b = box();
     if (!b || !J.ready) return;
@@ -681,7 +691,9 @@
       esc(TEXT.title) +
       '</h3><p class="mk-note">' +
       esc(TEXT.note) +
-      '</p><div class="cs-choices sn2-view" role="group" aria-label="보기">' +
+      '</p>' +
+      partialHtml() +
+      '<div class="cs-choices sn2-view" role="group" aria-label="보기">' +
       ['orders', 'links']
         .map(function (v) {
           var on = J.view === v;
@@ -756,6 +768,7 @@
       '<h3 class="me-pt-sub" id="meStockNeedsNumbersTitle">' +
       esc(TEXT.dash) +
       '</h3>' +
+      partialHtml() +
       (J.orders.length
         ? '<dl class="od-kpi as-kpi">' +
           cell('short', ORDER_NAME.short, 'short', true) +
@@ -818,6 +831,7 @@
       return m.kind !== 'band';
     });
     J.canManage = d.canManage;
+    J.truncated = d.truncated;
     return true;
   }
 
@@ -1055,6 +1069,7 @@
     J.cands = null;
     J.stock = null;
     J.canManage = false;
+    J.truncated = false;
     J.busy = false;
     clearNote();
     if (!J.base || !session || !canSee(me)) return;

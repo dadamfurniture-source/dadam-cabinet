@@ -286,11 +286,26 @@ test('읽기만 한다 — 조회는 업체로 거르고, 쓰는 요청이 없�
   assert.equal(docs.params.get('limit'), String(COMPANY_QUOTES_LIMIT));
   assert.equal(docs.params.get('design_id'), `in.(${D_A_FREE},${D_A_LINKED})`);
   assert.equal(docs.params.get('select').includes('render_payload'), false);
-  const projects = fake.calls.find((c) => c.method === 'GET' && c.table === 'projects');
+  // 프로젝트 이름 읽기 (휴지통 칸이 있는지 묻는 한 줄 — project-live.js — 은 id 로 거르지 않는다)
+  const projects = fake.calls.find((c) => c.method === 'GET' && c.table === 'projects' && c.params.get('id'));
   assert.equal(projects.params.get('company_id'), `eq.${A}`);
   const customers = fake.calls.find((c) => c.method === 'GET' && c.table === 'customers');
   assert.equal(customers.params.get('company_id'), `eq.${A}`);
   assert.equal(customers.params.get('select'), 'id,name');
+});
+
+test('휴지통에 넣은 프로젝트(DB 0096)의 견적은 목록에서 빠진다 — 프로젝트에 잇지 않은 설계의 견적은 그대로, 되살리면 다시 나온다', async () => {
+  const fake = fakeOf();
+  fake.db.projects.find((x) => x.id === PRJ_A1).trashed_at = at(30);
+  const r = await call(fake, OWNER_A);
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual(r.json.data.items.map((x) => x.id), [DOC_A3]);
+  const text = JSON.stringify(r.json);
+  for (const gone of ['김고객', '예시 싱크대 A', PRJ_A1]) assert.equal(text.includes(gone), false, gone);
+  // 다른 업체의 목록은 그대로
+  assert.deepEqual((await call(fake, OWNER_B)).json.data.items.map((x) => x.id), [DOC_B1]);
+  fake.db.projects.find((x) => x.id === PRJ_A1).trashed_at = null;
+  assert.deepEqual((await call(fake, OWNER_A)).json.data.items.map((x) => x.id), [DOC_A3, DOC_A2, DOC_A1]);
 });
 
 test('다른 방법(POST)은 없다 — 405', async () => {

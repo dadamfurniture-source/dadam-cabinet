@@ -27,6 +27,7 @@ import {
 import { projectCompanyOf } from './company-projects.js';
 import { isMissingRelation } from './work-order-data.js';
 import { STEPS } from './pipeline.js';
+import { liveProjects } from './project-live.js';
 import { uploadObject, removeObjects, createSignedUrls } from './storage.js';
 import { readBodyCapped } from './ledger/documents.js';
 import { sniffImage, PHOTO_MAX_BYTES, PHOTO_MAX_EDGE, PHOTO_MAX_PIXELS } from './ledger/checks.js';
@@ -50,7 +51,13 @@ const isMissingBucket = (e) => e instanceof DbError && /bucket|not found|404/i.t
 async function projectOf(env, user, rawId) {
   if (typeof rawId !== 'string' || !UUID_RE.test(rawId)) throw new ValidationError('프로젝트 번호가 올바르지 않습니다');
   const { company, role } = await projectCompanyOf(env, user);
-  const project = await selectOne(env, 'projects', { id: `eq.${rawId}`, company_id: `eq.${company.id}`, select: 'id' });
+  // 휴지통 프로젝트는 없는 것으로 (DB 0096 — 한 건 화면 company-project.js 와 같다)
+  const project = await selectOne(env, 'projects', {
+    id: `eq.${rawId}`,
+    company_id: `eq.${company.id}`,
+    ...(await liveProjects(env)),
+    select: 'id',
+  });
   if (!project) throw new NotFoundError('프로젝트를 찾을 수 없습니다');
   return { company, role, project };
 }

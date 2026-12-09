@@ -37,6 +37,7 @@
 
 import { ConflictError, NotFoundError, ValidationError, insertOne, selectMany, selectOne } from '../supabase.js';
 import { isMissingRelation } from '../work-order-data.js';
+import { liveProjects } from '../project-live.js';
 import { SCHEDULE_LABELS } from '../slack.js';
 import { assertAssignable } from './access.js';
 import { inviteWorkerCore } from './assignments.js';
@@ -83,10 +84,15 @@ const msOf = (iso) => {
   return Number.isFinite(t) ? t : null;
 };
 
-/** 내 팩토리의 프로젝트 한 줄 — 없거나 남의 것이면 404 */
+/** 내 팩토리의 프로젝트 한 줄 — 없거나 남의 것 · 휴지통에 넣은 것(DB 0096)이면 404 */
 async function loadProject(env, company, rawId) {
   const id = assertUuid(rawId, '프로젝트 id');
-  const row = await selectOne(env, 'projects', { id: `eq.${id}`, company_id: `eq.${company.id}`, select: 'id,title,status' });
+  const row = await selectOne(env, 'projects', {
+    id: `eq.${id}`,
+    company_id: `eq.${company.id}`,
+    ...(await liveProjects(env)),
+    select: 'id,title,status',
+  });
   if (!row) throw new NotFoundError('프로젝트를 찾을 수 없습니다');
   return row;
 }

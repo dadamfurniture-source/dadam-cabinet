@@ -4,13 +4,15 @@
  * (2026-11-12 사장님 결정 — 판재는 재질 + 두께로 짝짓는다 · 출고는 사람이 누를 때 · 재단에서 남는 조각은 후보로만)
  *
  *   GET  /stock/needs                       진행 중 수주(계약 확정 · 제작 중)의 자재 상태 (구성원)
- *     { can_manage, counts { ok, expected, short, unlinked, nodoc, issued },
+ *     { can_manage, truncated, counts { ok, expected, short, unlinked, nodoc, issued },
  *       orders [{ id, order_no, name, status, due, issued, has_doc, has_plan, state,
  *                 lines [{ key, kind, label, need, unit, state, item { id, name, spec, unit, qty } | null }] }],
  *       materials [{ key, kind, label, unit, need, orders, ignored, item { id, name, spec, unit } | null }] }
  *     줄 state: ok 재고 있음 · expected 입고 예정까지 치면 됨 · short 없음 · unlinked 짝 없음 · ignored 재고에서 다루지 않음
  *     수주 state: 줄 가운데 가장 나쁜 것 (short > unlinked > expected > ok), 작업지시서가 없으면 nodoc, 이미 출고했으면 issued
  *     재고는 납기(설치 일정, 없으면 수주한 날) 빠른 수주부터 채운다. 이미 출고한 수주는 채우는 데서 뺀다.
+ *     진행 중 수주는 쪽 나눠 모두 읽는다 (NEEDS_PAGE 건씩 · NEEDS_ORDERS_MAX 건까지 — 예전에는 먼저 수주한 40건만 읽어
+ *     새 수주가 납기가 빨라도 목록 · 모자람 셈에서 빠졌다). 상한을 넘으면 먼저 수주한 것부터 상한까지만 셈하고 truncated true
  *   PUT  /stock/links                       짝 정하기 (대표 · 실장) { key, label, item_id } | { key, label, ignored: true } | { key } (짝 풀기)
  *   POST /stock/needs/:orderId/issue        수주 자재 출고 (구성원 — 출고는 누구나) { lines [{ item_id, qty }] (1 ~ ISSUE_LINES_MAX) }
  *     한 번에 뺀다. 같은 수주는 한 번만(409 issued), 모자라면 422(아무것도 안 바뀜). 기록에 수주 번호가 남는다.
@@ -39,8 +41,14 @@ const isUuid = (v) => typeof v === 'string' && UUID_RE.test(v);
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
-/** 한 번에 보는 진행 중 수주 수 */
-export const NEEDS_ORDERS = 40;
+/**
+ * 진행 중 수주를 한 쪽에 읽는 수 · 모두 합쳐 읽는 상한 (넘으면 응답의 truncated).
+ * 상한은 워커 한 요청의 하위 요청 수 때문에 둔다 — 수주 100건마다 문서 · 스냅샷 · 설계 · 일정 · 출고를 한 번씩 더 읽는다
+ */
+export const NEEDS_PAGE = 200;
+export const NEEDS_ORDERS_MAX = 400;
+/** id 를 한 번에 묻는 수 (주소 줄이 길어지지 않게) */
+const IN_CHUNK = 100;
 export const ISSUE_LINES_MAX = 100;
 export const KEY_MAX = 200;
 /** 자재 상태를 보는 수주 상태 — 계약 확정 · 제작 중 */
@@ -233,13 +241,45 @@ export function issueInput(body) {
 
 const inList = (ids) => `in.(${ids.join(',')})`;
 
+/** id 가 많으면 나눠 읽는다 (주소 줄이 길어지지 않게) — 차례는 묶음 안에서만 맞는다 */
+async function selectIn(env, table, column, ids, query) {
+  const out = [];
+  for (let i = 0; i < ids.length; i += IN_CHUNK) {
+    const rows = await selectMany(env, table, { ...query, [column]: inList(ids.slice(i, i + IN_CHUNK)) });
+    out.push(...(rows || []));
+  }
+  return out;
+}
+
+/**
+ * 진행 중 수주 전부 — 먼저 수주한 것부터 NEEDS_PAGE 건씩 끊어 읽는다 → { list, truncated }.
+ * NEEDS_ORDERS_MAX 건을 넘으면 거기까지만 (truncated true)
+ */
+async function openOrdersOf(env, companyId) {
+  const query = {
+    company_id: `eq.${companyId}`,
+    status: inList(OPEN_STATUSES),
+    select: 'id,order_no,design_id,status,ordered_at',
+    // 같은 때 수주한 것이 쪽 사이에서 겹치거나 빠지지 않게 id 로 한 번 더
+    order: 'ordered_at.asc,id.asc',
+  };
+  const list = [];
+  for (let offset = 0; offset < NEEDS_ORDERS_MAX; offset += NEEDS_PAGE) {
+    const rows = (await selectMany(env, 'orders', { ...query, limit: String(NEEDS_PAGE), offset: String(offset) })) || [];
+    list.push(...rows);
+    if (rows.length < NEEDS_PAGE) return { list, truncated: false };
+  }
+  // 상한까지 꽉 찼다 — 더 있는지 한 줄만 본다
+  const more = (await selectMany(env, 'orders', { ...query, select: 'id', limit: '1', offset: String(NEEDS_ORDERS_MAX) })) || [];
+  return { list, truncated: more.length > 0 };
+}
+
 /** 설계마다 지금 작업지시서 — Map(design_id → { snapshot_id, sheets }) */
 async function docsOf(env, designIds) {
   const out = new Map();
   if (!designIds.length) return out;
   const rows =
-    (await selectMany(env, 'design_documents', {
-      design_id: inList(designIds),
+    (await selectIn(env, 'design_documents', 'design_id', designIds, {
       doc_type: 'eq.work_order',
       superseded_by: 'is.null',
       status: 'neq.revoked',
@@ -257,8 +297,7 @@ async function snapshotsOf(env, ids) {
   const out = new Map();
   if (!ids.length) return out;
   const rows =
-    (await selectMany(env, 'design_snapshots', {
-      id: inList(ids),
+    (await selectIn(env, 'design_snapshots', 'id', ids, {
       select: 'id,hardware:hardware_payload->hardware,sheets:cut_plan_payload->summary->sheetsByMaterial,bands:cut_plan_payload->bandStock->groups',
       limit: '500',
     })) || [];
@@ -269,32 +308,29 @@ async function snapshotsOf(env, ids) {
 /** GET /stock/needs */
 export async function listStockNeeds(env, { user }) {
   const { company, canAct } = await stockCompanyOf(env, user);
-  const [orders, links, items] = await Promise.all([
-    selectMany(env, 'orders', {
-      company_id: `eq.${company.id}`,
-      status: inList(OPEN_STATUSES),
-      select: 'id,order_no,design_id,status,ordered_at',
-      order: 'ordered_at.asc',
-      limit: String(NEEDS_ORDERS),
-    }),
+  const [open, links, items] = await Promise.all([
+    openOrdersOf(env, company.id),
     db(() => selectMany(env, 'stock_links', { company_id: `eq.${company.id}`, select: 'match_key,kind,label,item_id,ignored', limit: '2000' })),
     itemsWithBands(env, company.id),
   ]);
-  const list = orders || [];
+  const list = open.list;
   const designIds = [...new Set(list.map((o) => o.design_id).filter(isUuid))];
   const orderIds = list.map((o) => o.id);
   const [docs, designs, installs, issues] = await Promise.all([
     docsOf(env, designIds),
-    designIds.length ? selectMany(env, 'designs', { id: inList(designIds), select: 'id,name', limit: '500' }) : [],
-    designIds.length
-      ? selectMany(env, 'design_schedules', { design_id: inList(designIds), type: 'eq.installation', status: 'neq.cancelled', select: 'design_id,scheduled_at', order: 'scheduled_at.asc', limit: '500' })
-      : [],
-    orderIds.length ? db(() => selectMany(env, 'stock_issues', { company_id: `eq.${company.id}`, order_id: inList(orderIds), select: 'order_id', limit: '500' })) : [],
+    selectIn(env, 'designs', 'id', designIds, { select: 'id,name', limit: '500' }),
+    selectIn(env, 'design_schedules', 'design_id', designIds, { type: 'eq.installation', status: 'neq.cancelled', select: 'design_id,scheduled_at', order: 'scheduled_at.asc', limit: '500' }),
+    db(() => selectIn(env, 'stock_issues', 'order_id', orderIds, { company_id: `eq.${company.id}`, select: 'order_id', limit: '500' })),
   ]);
   const snaps = await snapshotsOf(env, [...new Set([...docs.values()].map((d) => d.snapshot_id).filter(isUuid))]);
   const nameBy = new Map((designs || []).map((d) => [d.id, d.name]));
   const dueBy = new Map();
-  for (const s of installs || []) if (!dueBy.has(s.design_id) && s.scheduled_at) dueBy.set(s.design_id, s.scheduled_at);
+  // 설계마다 가장 이른 설치 일정 (나눠 읽으면 묶음끼리는 차례가 없다 — 이른 것을 고른다)
+  for (const s of installs || []) {
+    if (!s.scheduled_at) continue;
+    const had = dueBy.get(s.design_id);
+    if (!had || Date.parse(s.scheduled_at) < Date.parse(had)) dueBy.set(s.design_id, s.scheduled_at);
+  }
   const issued = new Set((issues || []).map((i) => i.order_id));
 
   const rows = list
@@ -349,6 +385,8 @@ export async function listStockNeeds(env, { user }) {
 
   return {
     can_manage: canAct,
+    // 진행 중 수주가 상한(NEEDS_ORDERS_MAX)을 넘어 먼저 수주한 것부터 상한까지만 셈했다 — 화면이 「일부만」이라고 알린다
+    truncated: open.truncated,
     counts,
     orders: done.map((o) => ({
       id: o.id,
