@@ -405,8 +405,9 @@ test('승인 — 만들기 · 새 줄은 X-Idempotency-Key act:<카드 id>, 받�
   }));
   await approve(w, row.id);
   call = w.workflow.calls.find((c) => c.method === 'PATCH');
-  assert.deepEqual(call.body, { paid_on: '2026-11-05', expect_unpaid: true });
+  assert.deepEqual(call.body, { paid_on: '2026-11-05', expect_unpaid: true, expect_amount: 500000 });
   assert.equal(call.idem, null);
+  assert.deepEqual(w.db.actions[0].expect, { paid_on: null, amount: 500000 });
 
   ({ w, row } = await propose('propose_payment_received', {
     order_id: O,
@@ -428,6 +429,43 @@ test('승인 — 만들기 · 새 줄은 X-Idempotency-Key act:<카드 id>, 받�
   call = w.workflow.calls.find((c) => c.method === 'POST' && c.path.endsWith('/post'));
   assert.equal(call.body.ready, true);
   assert.equal(call.body.entry.counterparty_name, '가나목재');
+});
+
+test('승인 — 수금 받음: 카드를 만든 뒤 금액이 바뀌었으면 실행하지 않는다 (failed · stale · 서버 문구), 금액 대조 전 카드는 전처럼', async () => {
+  const STALE = '그 사이 이 수금 일정의 금액이 바뀌었습니다 — 새로 불러온 뒤 다시 해 주세요';
+  let seen = null;
+  let { w, row } = await propose(
+    'propose_payment_received',
+    { order_id: O, payment_id: P1, paid_on: '2026-11-05' },
+    {
+      over: {
+        // workflow-api 는 지금 금액(700,000)과 카드가 본 금액(500,000)이 달라 막는다
+        payPatch: (call) => {
+          seen = call.body;
+          return call.body.expect_amount === 700000
+            ? json({ payment: { id: P1 }, received: 700000 })
+            : json({ success: false, message: STALE, code: 'stale' }, 409);
+        },
+      },
+    }
+  );
+  assert.equal(row.card.fields.find((x) => x.label === '금액').value, '500,000원');
+  const r = await approve(w, row.id);
+  assert.equal(seen.expect_amount, 500000, '카드에 적힌 금액을 싣는다');
+  assert.equal(r.body.data.action.state, 'failed');
+  assert.equal(r.body.data.action.result.message, STALE);
+  assert.equal(w.db.actions[0].result.code, 'stale');
+
+  // 금액 대조 전에 만든 카드 (expect 에 amount 가 없다) — expect_amount 없이 보낸다
+  ({ w, row } = await propose('propose_payment_received', {
+    order_id: O,
+    payment_id: P1,
+    paid_on: '2026-11-05',
+  }));
+  w.db.actions[0].expect = { paid_on: null };
+  await approve(w, row.id);
+  const call = w.workflow.calls.find((c) => c.method === 'PATCH');
+  assert.deepEqual(call.body, { paid_on: '2026-11-05', expect_unpaid: true });
 });
 
 test('승인 — 기한 24시간이 지나면 409 expired 로 닫는다, 거절한 카드 · 초안은 승인하지 않는다', async () => {
