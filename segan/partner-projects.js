@@ -125,16 +125,6 @@
     // 실측 (2026-11-21 뒤 공정 2차 — 서버 PUT · PATCH /company/projects/:id/visit, DB 0079)
     visitMine: '대표 · 실장 · 담당자가 합니다',
     visitBtn: '실측 일정',
-    // 고객 초대 링크 (2026-11-23 뒤 공정 3차, DB 0082 — 워커 customer-invites.js)
-    inviteBtn: '고객 초대',
-    inviteLead:
-      '고객에게 보낼 링크를 만듭니다. 고객이 링크로 로그인하면 앱 「내 프로젝트」에서 진행 · 설치 날 · 결제 · A/S 를 봅니다. 링크는 지금 한 번만 보이고 14일 동안 씁니다. 다시 만들면 앞의 링크는 쓸 수 없습니다.',
-    inviteMake: '링크 만들기',
-    inviteRemake: '새 링크 만들기',
-    inviteCopy: '복사',
-    inviteCopied: '링크를 복사했습니다. 문자 · 메신저로 고객에게 보내 주세요.',
-    inviteCopyFail: '복사하지 못했습니다. 칸의 링크를 길게 눌러 복사해 주세요.',
-    inviteMade: '링크를 만들었습니다. 지금 복사해 고객에게 보내 주세요.',
     customerApp: '고객 앱 연결',
     itemDone: '끝', // 품목 줄 — 그 품목의 수주가 완료됐다
     visitPlan: '실측 일정 잡기',
@@ -203,7 +193,9 @@
     // 고객 링크 (2026-12-04 대표님 「고객 링크는 별도로 고객 전용으로 고객 확인서와 진행 사항 알 수 있도록」 — 워커 customer-link.js, DB 0099)
     linkBtn: '고객 링크',
     //   2026-12-07 대표님 「같은 주소를 언제든 다시 복사」 — 서버가 주소를 다시 주면(live.url) 언제든 복사 · 새 링크는 한 번 더 묻는다
-    linkLead: '고객이 로그인 없이 진행 단계 · 일정 · 확인서 · 완료 보고를 보는 링크입니다.',
+    //   2026-12-08 대표님 「고객 단추는 고객 링크 하나만」 — 「고객 초대」 단추를 없앴다. 고객이 그 화면의 「앱에서 보기」로 로그인하면 앱 계정과 이어진다
+    linkLead:
+      '고객이 로그인 없이 진행 단계 · 일정 · 확인서 · 완료 보고를 보는 링크입니다. 고객이 그 화면의 「앱에서 보기」로 로그인하면 앱 「내 프로젝트」에도 이어집니다.',
     linkSame: '확인서를 새로 내도 · 단계가 바뀌어도 고객 링크 주소는 그대로이고, 고객이 보는 내용만 바뀝니다.',
     linkAnytime: '이 주소는 언제든 다시 복사해 보낼 수 있습니다.',
     linkLegacy:
@@ -391,7 +383,7 @@
       visit: d.visit_ready === true,
       // 실측 엘리베이터 — 서버가 elevator_ready true 로 답할 때만 (DB 0090 전 · 옛 서버면 칸이 없다)
       elevator: d.elevator_ready === true,
-      // 고객 초대 링크 — 서버가 invite_ready true 로 답할 때만 (DB 0082 전 · 옛 서버면 단추가 없다)
+      // 고객 줄에 앱 계정 칸이 있다 (DB 0082 — 서버 invite_ready) — 「고객 앱 연결」 글을 보일 때만 쓴다
       invite: d.invite_ready === true,
       // 프로젝트 색 — 서버가 color_ready true 로 답할 때만 (DB 0103 전 · 옛 서버면 색 띠 · 색 바꾸기가 없다)
       color: d.color_ready === true,
@@ -623,7 +615,7 @@
       (sub ? '<small>' + sub + '</small>' : '') +
       (holdNote ? '<small class="pj-hold">' + esc(holdNote) + '</small>' : '') +
       (visitNote ? '<small class="pj-visit-line" data-pj="visit">' + esc(visitNote) + '</small>' : '') +
-      // 고객이 앱 계정과 이어졌다 (고객 초대 링크 · 앱 상담) — 초대 단추는 한 건 화면의 「관리」 칸에
+      // 고객이 앱 계정과 이어졌다 (고객 링크의 「앱에서 보기」 · 앱 상담)
       (c && c.app === true && d.invite
         ? '<small class="pj-visit-line pj-app" data-pj="app">' + esc(TEXT.customerApp) + '</small>'
         : '') +
@@ -746,9 +738,6 @@
     var holding = canHold && J.statusFor === p.id;
     var canMeasure = canVisit(p);
     var measuring = canMeasure && J.visitFor === p.id;
-    // 고객 초대 — 앱 계정과 이어지지 않은 고객의 진행 중 프로젝트 (대표 · 실장 · 담당자)
-    var canInv = canInvite(p);
-    var inviting = canInv && J.inviteFor === p.id;
     var canAssign = d.assignee && d.manage;
     var canWork = canWorkOn(p);
     var working = canWork && J.workFor === p.id;
@@ -767,17 +756,6 @@
           measuring +
           '">' +
           esc(TEXT.visitBtn) +
-          '</button>'
-        : '') +
-      (canInv
-        ? '<button type="button" class="mk-btn' +
-          (inviting ? ' mk-btn--solid' : '') +
-          '" data-act="invite" data-for="' +
-          esc(p.id) +
-          '" aria-expanded="' +
-          inviting +
-          '">' +
-          esc(TEXT.inviteBtn) +
           '</button>'
         : '') +
       (canAssign
@@ -840,7 +818,6 @@
       (holding ? statusPanelHtml(p) : '') +
       (trashing ? trashPanelHtml(p) : '') +
       (measuring ? visitPanelHtml(p) : '') +
-      (inviting ? invitePanelHtml(p) : '') +
       (linking ? linkPanelHtml(p) : '') +
       (working ? '<div class="pjw" data-pj-work="' + esc(p.id) + '"></div>' : '');
     var colors = colorPickHtml(p);
@@ -1455,8 +1432,6 @@
     J.statusUi = null;
     J.visitFor = '';
     J.visitUi = null;
-    J.inviteFor = '';
-    J.inviteUi = null;
     closeTrash();
     foldLink();
     J.err = '';
@@ -1971,111 +1946,6 @@
     detailChanged();
   }
 
-  // ── 고객 초대 링크 (2026-11-23 뒤 공정 3차) ─────────────────
-  /** 그 줄에 「고객 초대」가 있나 — 서버가 invite_ready, 진행 중, 고객이 있고 아직 앱과 이어지지 않았다, 대표 · 실장 · 담당자 */
-  function canInvite(p) {
-    var d = J.data || {};
-    if (!d.invite || !p) return false;
-    var c = p.customer && typeof p.customer === 'object' ? p.customer : null;
-    if (!c || c.app === true) return false;
-    if (p.status && p.status !== 'active') return false;
-    var mine = !!myId() && !!p.assignee && p.assignee.user_id === myId();
-    return d.manage || mine;
-  }
-
-  /** 펼친 고객 초대 칸 — 링크 만들기 → 만든 링크(이 칸에서 한 번만) · 복사 */
-  function invitePanelHtml() {
-    var u = J.inviteUi || {};
-    return (
-      '<div class="pj-status pj-invite" data-pj="invite"><p class="mk-note">' +
-      esc(TEXT.inviteLead) +
-      '</p>' +
-      (u.url
-        ? '<label class="mk-input"><span>링크</span><input type="text" readonly data-pj="invite-url" value="' +
-          esc(u.url) +
-          '" /></label>'
-        : '') +
-      (u.err ? '<p class="mk-error" role="alert">' + esc(u.err) + '</p>' : '') +
-      (u.msg ? '<p class="mk-note" data-pj="invite-msg">' + esc(u.msg) + '</p>' : '') +
-      '<div class="rd-acts">' +
-      (u.url
-        ? '<button type="button" class="mk-btn mk-btn--solid" data-act="invite-copy">' + esc(TEXT.inviteCopy) + '</button>'
-        : '') +
-      '<button type="button" class="mk-btn' +
-      (u.url ? '' : ' mk-btn--solid') +
-      '" data-act="invite-make"' +
-      (J.busy ? ' disabled' : '') +
-      '>' +
-      esc(u.url ? TEXT.inviteRemake : TEXT.inviteMake) +
-      '</button></div></div>'
-    );
-  }
-
-  /** 줄의 고객 초대 칸을 펼치거나 접는다 (같은 단추). 접으면 만든 링크도 화면에서 지운다 */
-  function toggleInvite(id) {
-    if (!id) return;
-    var open = J.inviteFor !== id;
-    J.inviteFor = open ? id : '';
-    J.inviteUi = open ? { url: '', err: '', msg: '' } : null;
-    closeTrash();
-    foldLink();
-    J.open = false;
-    J.assignFor = '';
-    J.visitFor = '';
-    J.visitUi = null;
-    J.statusFor = '';
-    J.statusUi = null;
-    J.err = '';
-    J.msg = '';
-    render();
-  }
-
-  /** POST /company/projects/:id/customer-invite → 링크 (이 응답에서만 보인다) */
-  async function makeInvite() {
-    var id = J.inviteFor;
-    if (!id || !UUID_RE.test(id) || J.busy || !J.inviteUi) return;
-    J.busy = true;
-    J.inviteUi.err = '';
-    J.inviteUi.msg = '';
-    render();
-    var r = await call('POST', '/company/projects/' + id + '/customer-invite');
-    J.busy = false;
-    if (!J.inviteUi || J.inviteFor !== id) return;
-    var url = r.ok && r.body.data && typeof r.body.data.url === 'string' ? r.body.data.url : '';
-    if (url && /#customer-invite=[A-Za-z0-9_-]{20,100}$/.test(url)) {
-      J.inviteUi.url = url;
-      J.inviteUi.msg = TEXT.inviteMade;
-    } else {
-      J.inviteUi.err = r.ok ? TEXT.generic : errText(r);
-      // 그 사이 고객이 이어졌다 — 목록을 다시 읽어 단추를 뺀다
-      if (r.body && r.body.code === 'already_linked') {
-        var list = await fetchList();
-        if (list) J.data = list;
-      }
-    }
-    render();
-  }
-
-  async function copyInvite() {
-    var u = J.inviteUi;
-    if (!u || !u.url) return;
-    var ok = false;
-    try {
-      if (window.navigator && window.navigator.clipboard && window.navigator.clipboard.writeText) {
-        await window.navigator.clipboard.writeText(u.url);
-        ok = true;
-      }
-    } catch {
-      ok = false;
-    }
-    if (!ok) {
-      var el = scopeEl() && scopeEl().querySelector('[data-pj="invite-url"]');
-      if (el && el.select) el.select();
-    }
-    u.msg = ok ? TEXT.inviteCopied : TEXT.inviteCopyFail;
-    render();
-  }
-
   // ── 고객 링크 (2026-12-04 대표님 「고객 링크는 별도로 고객 전용으로 고객 확인서와 진행 사항 알 수 있도록」) ──
   //   고객이 로그인 없이 segan/customer.html#t= 로 진행 단계 · 일정 · 확인서 · 완료 보고를 본다 (워커 customer-link.js, DB 0099).
   //   펼치면 지금 상태를 읽는다 (GET — 구성원 모두). 만들기 · 닫기는 서버가 can_manage 라고 답할 때만 (대표 · 실장 · 담당자).
@@ -2208,8 +2078,6 @@
     J.linkFor = id;
     J.linkUi = ui;
     closeTrash();
-    J.inviteFor = '';
-    J.inviteUi = null;
     J.open = false;
     J.assignFor = '';
     J.statusFor = '';
@@ -2359,8 +2227,6 @@
     J.visitUi = open ? { err: '', values: null } : null;
     closeTrash();
     foldLink();
-    J.inviteFor = '';
-    J.inviteUi = null;
     J.open = false;
     J.assignFor = '';
     J.statusFor = '';
@@ -2510,8 +2376,6 @@
     J.statusUi = ui;
     closeTrash();
     foldLink();
-    J.inviteFor = '';
-    J.inviteUi = null;
     J.open = false;
     J.assignFor = '';
     J.visitFor = '';
@@ -2641,8 +2505,6 @@
     J.statusUi = null;
     J.visitFor = '';
     J.visitUi = null;
-    J.inviteFor = '';
-    J.inviteUi = null;
     J.err = '';
     J.msg = '';
     render();
@@ -2919,12 +2781,6 @@
       J.open = false;
       J.err = '';
       render();
-    } else if (act === 'invite') {
-      toggleInvite(el.getAttribute('data-for') || '');
-    } else if (act === 'invite-make') {
-      makeInvite();
-    } else if (act === 'invite-copy') {
-      copyInvite();
     } else if (act === 'clink') {
       toggleLink(el.getAttribute('data-for') || '');
     } else if (act === 'clink-make') {

@@ -121,6 +121,8 @@ async function load(options = {}) {
     act: (url) => ok({ id: A1, state: url.endsWith('/receive') ? 'received' : 'done' }),
     peek: () => ok({ company_name: '가나 팩토리', expires_at: '2026-12-07T00:00:00Z' }),
     accept: () => ok({ project_id: 'p-1', company_name: '가나 팩토리' }),
+    linkView: () => ok({ company: { name: '다라 가구' }, project: { title: '예시 주방' }, steps: [] }),
+    claim: () => ok({ project_id: 'p-1', company_name: '다라 가구', already: false }),
     sched: () => ok({}),
     workflowUrl: WORK,
     ...options,
@@ -188,6 +190,8 @@ async function load(options = {}) {
     if (url === ACC + '/partner/me') return reply(opts.partner);
     if (url === WORK + '/customer-invites/peek') return reply(await opts.peek(body, headers));
     if (url === WORK + '/customer-invites/accept') return reply(await opts.accept(body, headers));
+    if (url === WORK + '/public/project') return reply(await opts.linkView(body, headers));
+    if (url === WORK + '/public/project/claim') return reply(await opts.claim(body, headers));
     if (/\/me\/schedules\/[^/]+\/(confirm|change)$/.test(url))
       return reply(await opts.sched(url, body));
     if (url === WORK + '/me/projects') return reply(await opts.projects());
@@ -333,6 +337,79 @@ describe('고객 초대 링크', () => {
     await flush();
     expect(card().querySelector('[data-ci="gone"]')).not.toBeNull();
     expect(sessionStorage.getItem('segan.customerInvite')).toBeNull();
+  });
+});
+
+describe('고객 링크의 「앱에서 보기」 (2026-12-08 대표님 「고객 단추는 고객 링크 하나만」)', () => {
+  const LINK = '/segan/me.html#customer-link=' + TOKEN;
+
+  test('로그인 뒤 — 토큰을 주소에서 바로 지우고, 업체 이름 카드 → 「내 계정과 잇기」 → claim 후 다시 연다', async () => {
+    const reload = jest.fn();
+    const calls = await load({ url: LINK });
+    await flush();
+    expect(window.location.hash).toBe('');
+    expect(sessionStorage.getItem('segan.customerClaim')).toBe(TOKEN);
+    expect(sessionStorage.getItem('segan.customerInvite')).toBeNull();
+    const peek = calls.fetch.filter((c) => c.url === WORK + '/public/project');
+    expect(peek.map((c) => [c.method, c.body, c.auth])).toEqual([['POST', { token: TOKEN }, undefined]]);
+    expect(calls.fetch.filter((c) => c.url.includes('/customer-invites/'))).toEqual([]);
+    expect(card().querySelector('h2').textContent).toBe('업체가 보낸 프로젝트');
+    expect(card().textContent).toContain('다라 가구');
+    const btn = card().querySelector('[data-ci-act="accept"]');
+    expect(btn.textContent).toBe('내 계정과 잇기');
+    const realLocation = window.location;
+    Object.defineProperty(window, 'location', {
+      value: { ...window.location, hash: '', pathname: '/segan/me.html', search: '', replace: jest.fn(), reload },
+      configurable: true,
+    });
+    try {
+      btn.click();
+      await flush();
+    } finally {
+      Object.defineProperty(window, 'location', { value: realLocation, configurable: true });
+    }
+    const sent = calls.fetch.filter((c) => c.url === WORK + '/public/project/claim');
+    expect(sent.map((c) => [c.method, c.body, c.auth])).toEqual([['POST', { token: TOKEN }, 'Bearer tok-1']]);
+    expect(sessionStorage.getItem('segan.customerClaim')).toBeNull();
+    expect(sessionStorage.getItem('segan.customerInviteDone')).toBe('1');
+    expect(reload).toHaveBeenCalled();
+  });
+
+  test('로그인 전 — 로그인 칸 위에 카드 · 잇기 단추는 없다, 토큰은 저장소에 남아 로그인 뒤에 잇는다', async () => {
+    const calls = await load({ session: null, url: LINK });
+    await flush();
+    const host = document.querySelector('[data-auth-view="signed-out"]');
+    expect(host.querySelector('#meCustomerInvite')).not.toBeNull();
+    expect(card().textContent).toContain('로그인하면 이어서 잇습니다');
+    expect(card().querySelector('[data-ci-act]')).toBeNull();
+    expect(sessionStorage.getItem('segan.customerClaim')).toBe(TOKEN);
+    expect(calls.fetch.filter((c) => c.url === WORK + '/public/project/claim')).toEqual([]);
+    // 로그인하고 돌아왔다 (주소에는 토큰이 없다)
+    document.body.innerHTML = '';
+    await load({ url: '/segan/me.html', keepStorage: true });
+    await flush();
+    expect(card().querySelector('[data-ci-act="accept"]')).not.toBeNull();
+    expect(card().querySelector('h2').textContent).toBe('업체가 보낸 프로젝트');
+  });
+
+  test('서버가 이 계정과는 잇지 않는다(409) — 그 글만 보이고 단추 · 토큰을 지운다, 없는 링크(404)는 「링크가 없습니다」', async () => {
+    await load({
+      url: LINK,
+      claim: () => fail(409, 'linked_other', '이 프로젝트는 이미 다른 계정과 이어져 있습니다'),
+    });
+    await flush();
+    card().querySelector('[data-ci-act="accept"]').click();
+    await flush();
+    expect(card().querySelector('[data-ci="blocked"]').textContent).toContain('이미 다른 계정과 이어져 있습니다');
+    expect(card().querySelector('[data-ci-act]')).toBeNull();
+    expect(sessionStorage.getItem('segan.customerClaim')).toBeNull();
+    document.body.innerHTML = '';
+    sessionStorage.clear();
+    await load({ url: LINK, linkView: () => fail(404, 'not_found', '링크가 없습니다. 업체에 새 링크를 요청해 주세요.') });
+    await flush();
+    expect(card().querySelector('[data-ci="gone"] h2').textContent).toBe('링크가 없습니다');
+    expect(card().querySelector('[data-ci-act]')).toBeNull();
+    expect(sessionStorage.getItem('segan.customerClaim')).toBeNull();
   });
 });
 
