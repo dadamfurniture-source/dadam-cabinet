@@ -92,6 +92,7 @@ curl https://dadam-payments-api.dadamfurniture.workers.dev/plans
 | POST | `/issue-billing-key` | Bearer | authKey → billingKey + 첫 과금 |
 | POST | `/subscription/retry` | Bearer | 지금 다시 결제 — 결제 실패 재시도 중(`past_due`)인 본인 구독만 (아래) |
 | POST | `/subscription/card` | Bearer | 카드 바꾸기 — `{ auth_key, customer_key }` → 새 빌링키, 재시도 중이면 바로 결제 (아래) |
+| POST | `/subscription/takeover` | Bearer | 구독 이어받기 — 새 대표가 `{ auth_key, customer_key }` 로 팩토리 구독의 결제자가 된다. 결제 없음 (아래) |
 | POST | `/charge` | Bearer | 예전 경로 — `/subscription/retry` 와 같다 |
 | POST | `/cancel` | Bearer | 구독 취소 (이용 중 · 결제 실패 재시도 중) |
 | POST | `/admin/refund` | Bearer (관리자) | 결제 1건 환불 — `{ payment_id, reason?, override? }` (아래) |
@@ -131,6 +132,11 @@ curl https://dadam-payments-api.dadamfurniture.workers.dev/plans
   - `customer_key` 가 이 구독의 `provider_customer_id`(= `dadam-{user}`)와 다르면 400 `CUSTOMER_KEY_MISMATCH` — 토스를 부르지 않는다.
   - 새 빌링키로 `billing_key` 를 바꾸고, 재시도 중이면 바로 새 카드로 결제해 결과를 `data.charge` 로 돌려준다.
   - 예전 빌링키는 응답·로그 어디에도 없다.
+- **구독 이어받기** (2026-12-10 r1): 대표를 넘겨받은 새 대표가 `billing.html` → 토스 `requestBillingAuth('CARD')` → `billing.html?card=take&authKey&customerKey` → `POST /subscription/takeover`.
+  - 살아 있는(active · past_due · trialing) 팩토리 구독의 `user_id` · `provider_customer_id` · `billing_key` 를 새 대표 것으로 바꾼다. 등급 · 금액 · 기간 · 다음 결제일 · 재시도 횟수는 그대로, 결제하지 않는다.
+  - 옛 대표는 그 구독의 결제자가 아니게 되어 탈퇴 판정(account-api `withdrawalGate` 의 `subscription_holder`)에 더는 걸리지 않는다.
+  - 거절: 대표 아님 403 `not_owner` · 열기 전 관리자 아님 403 `takeover_closed` · 이미 내 카드 409 `already_payer` · 구독 없음 400 `no_subscription` · 결제 중이거나 결과를 모르는 결제 409 `BUSY` · 내 고객 키 아님 400 `CUSTOMER_KEY_MISMATCH` — 모두 토스를 부르기 전에.
+  - **열기 전에는 관리자(is_admin)만 쓴다.** 시험 카드로 확인한 뒤 `wrangler.toml` vars 에 `TAKEOVER_OPEN = "all"` 을 넣고 배포한다.
 - 응답의 구독은 `/subscription` 과 같은 공개 칸만 (`billing_key` · 잠금 · 주문번호 없음).
 
 ### 결제 잠금 (두 번 누름 · cron 과 겹침)

@@ -1298,6 +1298,8 @@ describe('하나뿐인 대표의 탈퇴 — 구성원이 있으면 대표 넘기
       subs: [
         { id: 's1', company_id: CO_X, user_id: UID, status: 'cancelled', ended_at: '2026-11-01T00:00:00Z' },
         { id: 's2', company_id: null, user_id: UID, status: 'active', ended_at: null }, // 개인 구독은 막지 않는다
+        // 새 대표가 이어받은 구독 (payments-api POST /subscription/takeover — 결제자 user_id 가 새 대표로 바뀐다, 2026-12-10 r1)
+        { id: 's3', company_id: CO_X, user_id: OTHER, status: 'active', ended_at: null },
       ],
     });
     global.fetch = done.fetchImpl;

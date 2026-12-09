@@ -685,6 +685,26 @@ test('A/S 방문 일정 — 받은 팩토리: 직원은 403, 받지 않은 업�
   assert.equal(bare.db.design_schedules.length, before);
 });
 
+test('A/S 방문 일정 — 팩토리에 넘긴 접수는 받은 팩토리만 넣는다: 수주한 업체는 403 factory_handles, 일정 · 접수는 그대로 (2026-12-10 결정 r5)', async () => {
+  const fake = takenWorld();
+  const before = fake.db.design_schedules.length;
+  const r = await put(fake, 't_mgr', `/company/as-requests/${AS(7)}/visit`, { visit_at: VISIT_AT, assignee_name: '영업 기사' });
+  assert.deepEqual([r.status, r.json.code], [403, 'factory_handles']);
+  assert.equal(fake.db.design_schedules.length, before, '일정을 만들지 않는다');
+  assert.equal(fake.db.as_requests.find((x) => x.id === AS(7)).visit_schedule_id, null);
+  assert.equal(fake.db.project_events.length, 0);
+  // 받은 팩토리가 넣은 뒤에도 수주한 업체는 고치지 못한다 — 팩토리 일정 그대로
+  const ok = await put(fake, 't_fact', `/company/as-requests/${AS(7)}/visit`, { visit_at: VISIT_AT });
+  assert.equal(ok.status, 200, JSON.stringify(ok.json));
+  const again = await put(fake, 't_mgr', `/company/as-requests/${AS(7)}/visit`, { visit_at: iso('2026-11-20T09:00:00') });
+  assert.deepEqual([again.status, again.json.code], [403, 'factory_handles']);
+  const made = fake.db.design_schedules.find((s) => s.id === ok.json.data.visit.schedule_id);
+  assert.equal(Date.parse(made.scheduled_at), Date.parse(VISIT_AT));
+  // 수주한 업체의 지도 표에는 줄이 그대로 보인다 (보기만 — handled_by factory · 받은 팩토리가 넣은 방문일)
+  const list = await call(fake, 't_mgr', '/company/sites?kind=as');
+  assert.deepEqual(list.json.data.items.map((i) => [i.key, i.handled_by, i.visit && i.visit.day]), [[`as:${AS(7)}`, 'factory', '2026-11-16']]);
+});
+
 test('A/S 목록 · 방문 일정 — 처리하는 업체 칸(DB 0082) 전이면 우리 수주의 접수만, 지금처럼', async () => {
   const fake = world();
   const inner = fake.fetch;

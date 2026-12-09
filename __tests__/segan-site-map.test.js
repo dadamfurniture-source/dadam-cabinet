@@ -1197,6 +1197,20 @@ describe('A/S 화면 (#p-as)', () => {
     expect($('siteAs').querySelector('form [name="date"]').value).toBe('2026-11-14');
   });
 
+  test('팩토리에 넘긴 A/S(handled_by factory) — 방문일 넣기 단추를 감추고 까닭 한 줄, 받은 팩토리가 넣은 방문일은 보인다 (2026-12-10 결정 r5)', async () => {
+    const set = AS.map((x, i) => (i === 1 ? { ...x, handled_by: 'factory' } : i === 0 ? { ...x, handled_by: 'mine' } : x));
+    const calls = await load({ hash: '#p-as', as: () => ok(sites('as', { items: set })) });
+    await click('siteAs', '.sm-row[data-key="as:' + A2 + '"] td');
+    expect(detail('siteAs')).toMatchObject({ 방문일: '11월 13일 (금) 15:00', 담당: '김기사' });
+    expect($('siteAs').querySelector('[data-act="edit"]')).toBeNull();
+    expect(text($('siteAs').querySelector('.sm-detail [data-sm="by-factory"]'))).toBe('팩토리에 넘긴 A/S 라 방문일은 받은 팩토리가 넣습니다.');
+    // 우리가 받는 줄은 예전 그대로
+    await click('siteAs', '.sm-row[data-key="as:' + A1 + '"] td');
+    expect(text($('siteAs').querySelector('[data-act="edit"]'))).toBe('방문일 잡기');
+    expect($('siteAs').querySelector('.sm-detail [data-sm="by-factory"]')).toBeNull();
+    expect(writes(calls)).toEqual([]);
+  });
+
   test('DB 가 아직 준비 전(ready: false)이면 표는 보이고 「방문일 넣기는 준비 중」 — 단추가 없다', async () => {
     await load({ hash: '#p-as', as: () => ok(sites('as', { ready: false })) });
     expect(rows('siteAs')).toHaveLength(3);

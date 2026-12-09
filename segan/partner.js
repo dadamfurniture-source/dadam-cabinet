@@ -53,6 +53,10 @@
      대표를 넘긴다 (나는 실장이 된다). 구성원 줄의 「대표 넘기기」 → 가운데 창(SeganShell.sheet)에서 한 번 더 확인.
      Agent 는 직원 목록(#staff)의 줄에, 직원 화면이 없는 등급은 구성원이 있을 때만 팩토리 칸 아래 「구성원」 묶음에 둔다.
      정지 · 해지된 팩토리에는 두지 않는다 (그때는 탈퇴하면 팩토리가 함께 닫힌다 — segan/settings.js).
+     확인 창의 둘째 글은 구독 이어받기(payments-api POST /subscription/takeover, 2026-12-10 대표님 r1)가 열렸는가에 따라 다르다 —
+       열림: 새 대표가 「구독 관리」에서 자기 카드로 이어받을 수 있다 · 닫힘: 지금처럼 구독이 끝나야 내가 탈퇴할 수 있다.
+       열렸는가 = payments-api GET /subscription 의 takeover.open (모두에게 열었거나 관리자). 넘길 구성원이 있는 대표만 읽는다,
+       못 읽으면 닫힌 글.
    ============================================================ */
 /* global window, document, location, history, navigator, sessionStorage, fetch */
 (function () {
@@ -70,7 +74,11 @@
   var HANDOFF = {
     title: '대표 넘기기',
     ask: '{who} 님에게 팩토리 대표를 넘길까요? 넘기면 나는 실장이 되고, 구성원 · 등급 · 결제 관리는 새 대표가 합니다.',
-    note: '구독은 지금 등록된 내 카드로 계속 결제되고, 그 구독이 끝나기 전에는 내가 탈퇴할 수 없습니다. 팩토리 크레딧 자동충전은 꺼집니다.',
+    // 둘째 글 — 구독 이어받기가 열렸으면 noteOpen, 아니면 noteClosed (handoffNote)
+    noteOpen:
+      '넘긴 뒤에도 구독은 우선 내 카드로 결제됩니다. 새 대표가 「구독 관리」에서 자기 카드를 등록해 구독을 이어받으면, 다음 결제부터 새 대표의 카드로 결제되고 나는 탈퇴할 수 있습니다. 팩토리 크레딧 자동충전은 꺼집니다.',
+    noteClosed:
+      '넘긴 뒤에도 구독은 내 카드로 결제됩니다. 새 대표가 구독을 해지하고 이용 기간이 끝나야 내가 탈퇴할 수 있습니다. 팩토리 크레딧 자동충전은 꺼집니다.',
     yes: '넘기기',
     done: '대표를 넘겼습니다.',
   };
@@ -146,6 +154,7 @@
     pay: '', // payments-api
     me: null, // GET /partner/me data
     plans: null, // GET /plans data { client_key, plans: [{ id, price_krw }] }
+    takeoverOpen: false, // 구독 이어받기가 열렸나 (GET /subscription takeover.open) — 대표 넘기기 확인 글
     credits: {}, // credit_plans tier → monthly_credits
     wallet: null, // my_credit_wallet 한 줄
     cert: null, // GET /partner/cert data { cert, trial } — 못 읽으면 null (사업자등록증 칸 없음)
@@ -946,6 +955,11 @@
     return HANDOFF.ask.replace('{who}', who || '이 구성원');
   }
 
+  /** 확인 창 둘째 글 — 구독 이어받기가 열렸나 (P.takeoverOpen, load 가 읽는다) */
+  function handoffNote() {
+    return P.takeoverOpen === true ? HANDOFF.noteOpen : HANDOFF.noteClosed;
+  }
+
   /**
    * 구성원 줄. editable = 내보내기를 둔다 (활동 중인 팩토리), handoff = 「대표 넘기기」를 둔다,
    * only = 대표를 받을 수 있는 구성원만 · 「구성원」 제목 (직원 화면이 없는 등급의 팩토리 칸)
@@ -988,7 +1002,7 @@
             ? btn('ask-remove', '내보내기', false, ' data-id="' + esc(m.user_id) + '"')
             : '') +
           '</span>' +
-          (give ? askOr(giveKey, '', handoffAsk(m.name || m.email) + ' ' + HANDOFF.note, HANDOFF.yes) : '') +
+          (give ? askOr(giveKey, '', handoffAsk(m.name || m.email) + ' ' + handoffNote(), HANDOFF.yes) : '') +
           (can
             ? askOr(
                 key,
@@ -1358,6 +1372,24 @@
     }
   }
 
+  /**
+   * 구독 이어받기가 이 사람에게 열렸나 — payments-api GET /subscription 의 takeover.open (대표에게만 온다).
+   * 대표 넘기기 확인 창의 둘째 글을 고르는 데만 쓴다. 못 읽으면 false (지금 동작의 글)
+   */
+  async function loadTakeoverOpen() {
+    if (!P.pay) return false;
+    try {
+      var res = await fetch(P.pay + '/subscription', {
+        headers: { Authorization: 'Bearer ' + (await token()) },
+        cache: 'no-store',
+      });
+      var body = await res.json();
+      return !!(res.ok && body && body.takeover && body.takeover.open === true);
+    } catch {
+      return false;
+    }
+  }
+
   async function loadCredits(sb) {
     var out = {};
     try {
@@ -1677,7 +1709,7 @@
     if (!sheet || typeof sheet.open !== 'function') return false;
     var body = document.createElement('div');
     body.className = 'mk-confirm';
-    [handoffAsk(memberName(id)), HANDOFF.note].forEach(function (text) {
+    [handoffAsk(memberName(id)), handoffNote()].forEach(function (text) {
       var p = document.createElement('p');
       p.className = 'mk-note';
       p.textContent = text;
@@ -1843,11 +1875,16 @@
         }),
         // 업체가 아직 없는 사람만 사업자등록증을 묻는다 (업체 대표 · 구성원에게는 칸이 없다)
         viewOf(P.me) === 'company' ? null : fetchCert(),
+        // 대표 넘기기 확인 글 — 넘길 구성원이 있는 대표만 묻는다
+        viewOf(P.me) === 'company' && canHandoff(P.me.company) && handoffTargets(P.me).length
+          ? loadTakeoverOpen()
+          : false,
       ]);
       P.plans = got[0];
       P.credits = got[1] || {};
       P.wallet = got[2] || null;
       P.cert = got[3] || null;
+      P.takeoverOpen = got[4] === true;
       if (failed) P.err = FAILED_MSG;
       bind();
       render();

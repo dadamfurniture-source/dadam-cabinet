@@ -83,6 +83,8 @@
     repAdd: '설치 완료 보고 남기기',
     repPick: '어느 품목의 설치 완료 보고인지 골라 주세요.',
     repLead: '설치를 마치면 사진과 함께 남깁니다. 고객에게 알림이 가고, 잔금까지 받았으면 수주가 완료로 바뀝니다.',
+    // 보고 없이 완료된 수주 (2026-12-10 결정 r11) — 수주 상태는 그대로다
+    repLeadDone: '이미 완료된 수주입니다. 설치 사진과 함께 보고를 남기면 고객에게 알림이 갑니다.',
     repPhotos: '사진 (한 장 이상)',
     repNote: '메모',
     repSend: '보고 남기기',
@@ -1855,10 +1857,38 @@
     });
   }
 
-  /** 설치 완료 보고를 남길 수 있는 수주 — 살아 있고 생산 중 · 설치 중인 수주, 새 것부터 (없으면 빈 목록) */
+  /**
+   * 다음 할 일이 「완료 보고」인 수주 id — 프로젝트 · 품목 줄의 다음 할 일(key report, go order:<수주 id>) 가운데.
+   * 서버(workflow-api pipeline.js)는 완료된 수주에 설치 완료 보고가 없을 때 이것을 낸다.
+   */
+  function reportDueOf(data) {
+    var p = obj(obj(data).project);
+    var due = {};
+    [p.next]
+      .concat(
+        arr(p.items).map(function (x) {
+          return obj(x).next;
+        })
+      )
+      .forEach(function (n) {
+        var go = obj(n).go;
+        if (obj(n).key === 'report' && typeof go === 'string' && go.indexOf('order:') === 0) due[go.slice(6)] = true;
+      });
+    return due;
+  }
+  /**
+   * 설치 완료 보고를 남길 수 있는 수주 — 살아 있고 생산 중 · 설치 중인 수주, 새 것부터 (없으면 빈 목록).
+   * 완료된 수주도 다음 할 일이 「완료 보고」면 (보고 없이 완료된 수주 — 2026-12-10 결정 r11: 전에는 다음 할 일만 뜨고 양식이 없었다)
+   */
   function reportOrdersOf(data) {
+    var due = reportDueOf(data);
     var live = arr(obj(data).orders).filter(function (o) {
-      return o && typeof o.id === 'string' && o.id && (o.status === 'in_production' || o.status === 'delivered');
+      return (
+        o &&
+        typeof o.id === 'string' &&
+        o.id &&
+        (o.status === 'in_production' || o.status === 'delivered' || (o.status === 'completed' && due[o.id] === true))
+      );
     });
     live.sort(function (a, b) {
       return String(b.ordered_at || '').localeCompare(String(a.ordered_at || ''));
@@ -1896,16 +1926,16 @@
   }
   /**
    * 보고 양식 — 한 번 만들어 같은 마디를 쓴다 (다시 그려도 고른 사진 · 적던 메모가 남는다).
-   * label = 어느 품목의 보고인지 (품목이 여럿인 프로젝트에서만 — 제목 앞에 적는다)
+   * label = 어느 품목의 보고인지 (품목이 여럿인 프로젝트에서만 — 제목 앞에 적는다) · done = 이미 완료된 수주 (안내 글이 다르다)
    */
-  function buildReport(O, label) {
+  function buildReport(O, label, done) {
     var SO = window.SeganOrders;
     var noteMax = Number(SO.REPORT_NOTE_MAX) > 0 ? Number(SO.REPORT_NOTE_MAX) : 2000;
     O.report.innerHTML =
       '<details class="od-add" data-ps="report-add"><summary>' +
       esc(label ? label + ' · ' + TEXT.repAdd : TEXT.repAdd) +
       '</summary><form class="od-form" data-ps="report-form" novalidate><p class="mk-note">' +
-      esc(TEXT.repLead) +
+      esc(done ? TEXT.repLeadDone : TEXT.repLead) +
       '</p><label class="mk-input"><span>' +
       esc(TEXT.repPhotos) +
       '</span><input type="file" name="photos" accept="image/jpeg,image/png" multiple /></label>' +
@@ -1961,7 +1991,7 @@
    *   · 줄에서 누른 수주(open 의 opts.order) · 여기서 고른 수주(O.repPick)가 있으면 그 수주
    *   · 남길 수 있는 수주가 하나뿐이면 그 수주 (예전 그대로 바로)
    *   · 둘 이상인데 고르지 않았으면 양식을 내지 않고 어느 품목인지 고르게 한다 — 저절로 고르지 않는다
-   * 누른 수주에 남길 수 없으면(생산 중 · 설치 중이 아님 · 남길 사람이 아님) 다른 수주의 양식을 대신 펼치지 않는다.
+   * 누른 수주에 남길 수 없으면(생산 중 · 설치 중 · 보고를 기다리는 완료 수주가 아님 · 남길 사람이 아님) 다른 수주의 양식을 대신 펼치지 않는다.
    */
   function mountReport(O, body) {
     var SO = window.SeganOrders;
@@ -2007,7 +2037,7 @@
       if (!O.rep || O.rep.orderId !== target.id) {
         O.rep = { orderId: target.id, busy: false };
         var named = can.length > 1 || arr(obj(obj(O.data).project).items).length > 1;
-        buildReport(O, named ? reportLabelOf(O.data, target) : '');
+        buildReport(O, named ? reportLabelOf(O.data, target) : '', target.status === 'completed');
       }
       panel.insertBefore(O.report, panel.firstChild);
     }
