@@ -8,6 +8,9 @@
  *   generations     '{user_id}/{generation_id}/{file}'      AI 연출컷 입력·결과·중간 산출물 전부 (workers/generate-api)
  *   design-images   '{user_id}/{type}/{file}'               설계 사진 (js/supabase-utils.js 등)
  *   collection      '{user_id}/{file}'                      직접 올린 시공사례 사진 · 연출컷 자동 게시 복사본 (옛 경로)
+ *   business-certs  '{user_id}/{연도}/{id}.{ext}'            사업자등록증 사진 (biz-cert.js, 2026-12-09) — 줄(business_certificates)은
+ *                                                           계정을 지울 때 FK CASCADE 로 지워지지만 사진은 남는다. 폴더로 찾으니
+ *                                                           줄을 먼저 읽을 필요가 없고, 줄을 못 넣고 남은 사진도 같이 지워진다
  *   카탈로그 버킷은 회원 것이 아니다.
  * 회원 폴더가 없는 경로 — 부르는 쪽이 opts.owned[bucket] 으로 준다 (2026-11-09, DB 0052):
  *   collection      'p/{uuid}.{ext}' · 'ai/{uuid}.{ext}'    새 경로 (공개 주소에 회원 id 를 넣지 않는다). 주인은
@@ -28,7 +31,7 @@
  * 이 파일은 import 가 없다 — 시험(__tests__/account-delete-files.test.js)이 export 를 떼고 평가한다.
  */
 
-export const USER_FOLDER_BUCKETS = ['generations', 'design-images', 'collection'];
+export const USER_FOLDER_BUCKETS = ['generations', 'design-images', 'collection', 'business-certs'];
 /** 목록 한 번에 읽는 수 (Storage list 의 limit) */
 export const LIST_PAGE = 1000;
 /** 삭제 한 번에 보내는 경로 수 */
