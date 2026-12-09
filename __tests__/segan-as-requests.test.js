@@ -385,6 +385,24 @@ describe('고객 — A/S 신청', () => {
 });
 
 describe('팩토리 — A/S함', () => {
+  test('줄 왼쪽에 그 프로젝트의 색 띠 — 프로젝트를 모르는 줄은 띠 없이 (2026-12-08)', async () => {
+    const PJ = '99999999-9999-4999-8999-999999999991';
+    await load({
+      partner: ok({ hq_member: true, company: null }),
+      box: () => ok({ ready: true, items: [boxItem({ project_id: PJ }), boxItem({ id: A2 })] }),
+    });
+    const rowsOf = () => [...$('as').querySelectorAll('[data-as-item]')];
+    expect(rowsOf()).toHaveLength(2);
+    // 색을 아는 것은 프로젝트 목록 (segan/partner-projects.js colorAttr) — 그 프로젝트 id 로만 묻는다
+    const colorAttr = jest.fn((id) => (id === PJ ? ' data-pj-c="3"' : ''));
+    window.SeganPartnerProjects = { ...(window.SeganPartnerProjects || {}), colorAttr };
+    const st = window.SeganAs.state;
+    await window.SeganAs.load(st.sb, st.session, st.me);
+    await flush();
+    expect(rowsOf().map((r) => r.getAttribute('data-pj-c'))).toEqual(['3', null]);
+    expect(colorAttr.mock.calls.map((c) => c[0])).toEqual([PJ]);
+  });
+
   test('다담 공장 구성원 — 팩토리 칸을 열고, 줄마다 주문번호 · 접수 때 · 내 담당 · 내용 · https 사진만 · 받기', async () => {
     let state = 'requested';
     const calls = await load({

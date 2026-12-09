@@ -545,6 +545,12 @@
     );
   }
 
+  /** 그 프로젝트의 색 띠 속성 — ' data-pj-c="3"' (segan/partner-projects.js 가 색을 안다. 프로젝트를 모르면 빈 글자 — 2026-12-08) */
+  function colorAttr(projectId) {
+    var pp = window.SeganPartnerProjects;
+    return pp && typeof pp.colorAttr === 'function' && typeof projectId === 'string' && projectId ? pp.colorAttr(projectId) : '';
+  }
+
   function boxRowHtml(x) {
     // 처리하는 곳 (워커 handled_by) — factory: 만든 팩토리가 처리(보기만) · from_manager: 영업 사원 업체 고객의 접수를 우리가 받는다
     var by =
@@ -563,7 +569,9 @@
     return (
       '<li class="me-pt-row me-as-row" data-as-item="' +
       esc(x.id) +
-      '"><span class="me-pt-line"><span class="me-c-main"><b>' +
+      '"' +
+      colorAttr(x.project_id) +
+      '><span class="me-pt-line"><span class="me-c-main"><b>' +
       esc(x.order_no || 'A/S') +
       '</b><small>' +
       esc(sub) +
