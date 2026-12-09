@@ -249,6 +249,7 @@
       }
       const pk = partKeyOf(m);
       if (pk) mod.keys.add(pk);
+      if (/후드장 — 지판 없음/.test(String(m.note || ''))) mod.noBottom = true;
       if (m.slot === 'door') mod.doors.push(m);
       if (m.slot === 'drawerFront') mod.drawerFronts++;
     });
@@ -264,6 +265,8 @@
           ['back', '뒷판'],
         ]
           .filter(([k, , alt]) => !has(k) && !(alt && has(alt)))
+          // 2026-12-09 대표님: 후드장은 지판이 없다 (보강목 행 비고로 안다 — bom-fixture-cabinet-rules NO_BOTTOM_NOTE)
+          .filter(([k]) => !(k === 'body:bottom' && mod.noBottom))
           .map(([, n]) => n);
         if (miss.length) {
           push(

@@ -391,6 +391,10 @@
     const keyed = keyedAll.filter((x) => !isInnerRow(x));
     const one = (fam) => keyed.filter((x) => x.key && x.key.family === fam);
     const sides = one('body:side'), bottoms = one('body:bottom');
+    // 2026-12-09 대표님 「후드장은 지판 없이 · 앞쪽, 뒷쪽에 각 1개 씩 가로목대」 — 지판 없는 후드장은 보강목 행 비고로 안다 (bom-fixture-cabinet-rules NO_BOTTOM_NOTE).
+    //   폭은 천판에서 읽는다 (천판 = 지판과 같은 W − 2T).
+    const hoodOpen = !!(FixtureRules && FixtureRules.isNoBottomNote) && keyed.some((x) => x.key && x.key.family === 'body:band' && FixtureRules.isNoBottomNote(x.row.note));
+    const hoodTops = hoodOpen ? one('body:top') : [];
     // 2026-10-25 사장님: 위 도어 + 아래 서랍은 두 몸통 — 서랍 모듈 행은 module 이름 끝이 `-서랍모듈` (extractors addLowerCarcassRows).
     //   서랍 모듈이 아래 (y 0 … drawerH), 도어 모듈이 그 위 (drawerH … H). 전면 · 박스 · 중간 목찬넬은 모듈 전체 좌표 그대로.
     const inDrawerMod = (r) => /-서랍모듈$/.test(String(r.module || ''));
@@ -399,10 +403,12 @@
       const us = sides.find((x) => !inDrawerMod(x.row)), ds = sides.find((x) => inDrawerMod(x.row));
       if (!us || !ds || us.row.qty !== 2 || ds.row.qty !== 2 || !bottoms.some((x) => !inDrawerMod(x.row))) return null;
       grp = { door: { y0: ds.row.h, h: us.row.h, side: us.row }, drawer: { y0: 0, h: ds.row.h, side: ds.row } };
+    } else if (hoodOpen) {
+      if (sides.length !== 1 || sides[0].row.qty !== 2 || bottoms.length !== 0 || hoodTops.length !== 1) return null;
     } else if (sides.length !== 1 || sides[0].row.qty !== 2 || bottoms.length !== 1) return null;
 
     const side = grp ? grp.door.side : sides[0].row;
-    const bottom = grp ? bottoms.find((x) => !inDrawerMod(x.row)).row : bottoms[0].row;
+    const bottom = hoodOpen ? hoodTops[0].row : grp ? bottoms.find((x) => !inDrawerMod(x.row)).row : bottoms[0].row;   // 후드장은 천판이 폭의 근거 (아래에서 지판으로 놓지 않는다)
     const T = side.thickness;
     const D = side.w, H = grp ? grp.door.h + grp.drawer.h : side.h;
     const W = bottom.w + 2 * T;
@@ -517,6 +523,14 @@
           if (row.part === '밴드(보강목)') {
             // 2026-10-20 사장님: 상부장 보강목 2장은 사쿠리 홈 뒤 — 장의 맨 뒤, 판이 서서 뒤를 본다.
             //   아래 1장은 지판 바로 위, 위 1장은 천판 바로 아래.
+            // 2026-12-09 대표님: 지판 없는 후드장은 3장 — 위 뒤(천판 바로 아래, 그대로) · 아래 뒤(측판 밑선) · 아래 앞(측판 앞선 · 측판 밑선). 모두 세운다
+            if (hoodOpen) {
+              if (!sakuri || row.qty !== 3) { skip(row, 'band-position-pending'); return; }
+              parts.push(makePart(row, 0, { o: [-W / 2 + T, H - T - row.h, zBack], u: '+x', v: '+y', n: '+z' }, [], 'interior', { mount: 'behind-groove', at: 'top-back' }));
+              parts.push(makePart(row, 1, { o: [-W / 2 + T, 0, zBack], u: '+x', v: '+y', n: '+z' }, [], 'interior', { mount: 'behind-groove', at: 'bottom-back' }));
+              parts.push(makePart(row, 2, { o: [-W / 2 + T, 0, zFront - row.thickness], u: '+x', v: '+y', n: '+z' }, [], 'interior', { at: 'bottom-front' }));
+              return;
+            }
             if (!sakuri || row.qty !== 2) { skip(row, 'band-position-pending'); return; }
             //   판은 몸통과 상관없이 15T (2026-10-20 사장님 "15T 고정") — 홈 뒤 15 자리에 맞는다.
             [T, H - T - row.h].forEach((y0, k) => {
