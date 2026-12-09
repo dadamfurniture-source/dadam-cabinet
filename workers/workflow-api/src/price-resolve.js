@@ -17,7 +17,7 @@
  * 카탈로그 「견적에 사용」 Map(분류 → { part_id, part_name, unit_price }) 도 부르는 쪽이 읽어 ctx.catalog 로 넘긴다 (없으면 빈 것).
  */
 
-import { boardAskOf, boardGroupsOf, boardPriceKeyOf, bomTopMaterials, bomTopPieces, edgeLinesOf, hardwarePriceKeyOf, isCChannelBar, pricedHardwareLinesOf, ZERO_IS_EMPTY_HW_KEYS } from './quote-sheet.js';
+import { boardAskOf, boardGroupsOf, boardPriceKeyOf, bomTopGroups, edgeLinesOf, hardwarePriceKeyOf, isCChannelBar, pricedHardwareLinesOf, ZERO_IS_EMPTY_HW_KEYS } from './quote-sheet.js';
 import { boardKey, hardwareKey } from './stock-needs.js';
 import { listBoardPrice } from './price-lists.js';
 import { topSheetsOf } from './top-sheets.js';
@@ -200,7 +200,6 @@ export const QUOTE_PRICES_VERSION = 3;
  */
 export function quotePricesOf(ctx, { bom, cutPlan, vendorCodeOf, design, fixtures = [] }) {
   const groups = boardGroupsOf(cutPlan) || [];
-  const pieces = bomTopPieces(bom);
   return {
     v: QUOTE_PRICES_VERSION,
     boards: groups.map((g) => {
@@ -210,11 +209,12 @@ export function quotePricesOf(ctx, { bom, cutPlan, vendorCodeOf, design, fixture
     }),
     hardware: pricedHardwareLinesOf(bom).map((h) => ({ category: h.category, item: h.item, ...(h.color ? { color: h.color } : {}), ...resolveHardwarePrice(ctx, h) })),
     edge: edgeLinesOf(bom).map((e) => ({ t: e.t, ...resolveEdgePrice(ctx, e) })),
-    tops: [...bomTopMaterials(bom)].map(([index, material]) => {
-      // 세라믹 장수를 셀 상판 조각 (품목마다)
+    // 품목마다 재질마다 한 칸 (2026-12-09 모듈마다 상판 — 한 재질뿐인 품목은 예전처럼 한 칸). 색은 품목 사양의 상판 색 — 그 색의 재질과 다른 재질에는 쓰이지 않는다 (resolveTopPrice)
+    tops: [...bomTopGroups(bom)].flatMap(([index, groups]) => {
       const item = design && Array.isArray(design.items) ? design.items[index] : null;
       const c = item && item.specs && typeof item.specs.topColor === 'string' ? item.specs.topColor : null;
-      return { index, material, color: c, ...resolveTopPrice(ctx, { material, color: c, pieces: pieces.get(index) }) };
+      // 세라믹 장수를 셀 상판 조각 (그 재질 줄만)
+      return groups.filter((g) => g.material).map((g) => ({ index, material: g.material, color: c, ...resolveTopPrice(ctx, { material: g.material, color: c, pieces: g.pieces.length ? g.pieces : undefined }) }));
     }),
     fixtures: Array.isArray(fixtures) ? fixtures : [],
   };

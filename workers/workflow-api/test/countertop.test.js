@@ -338,6 +338,21 @@ test('[발주 처리] 상판 — countertop_order, 업체는 재질별 설정, �
   });
 });
 
+test('[발주 처리] 상판 재질이 섞인 설계 (모듈마다 상판 — 2026-12-09) — 재질마다의 업체를 모두 적고, 하나라도 없으면 물어본다', async () => {
+  const mixed = () => { const s = sinkSnapshot(); return { ...s, bom_payload: { ...s.bom_payload, materials: [...s.bom_payload.materials, { ...TOP_ROW, partId: '0-ep-top-1', material: '세라믹', w: 1000 }] } }; };
+  await withFetch(routes({ snap: mixed(), settings: { vendors: { topMarble: '한샘스톤', topCeramic: '세라믹상사' } } }), async (calls) => {
+    await createOutsourceOrder(ENV, { user: { id: U1 }, documentId: DOC, body: { pack: 'top' } });
+    const post = calls.find((c) => c.method === 'POST').body;
+    assert.equal(post.metrics.vendor, '한샘스톤 · 세라믹상사');
+    assert.match(post.metrics.qty, /^인조대리석 12T · 세라믹 12T · 2장 · 길이 4000/);
+  });
+  await withFetch(routes({ snap: mixed(), settings: { vendors: { topMarble: '한샘스톤' } } }), async (calls) => {
+    await assert.rejects(createOutsourceOrder(ENV, { user: { id: U1 }, documentId: DOC, body: { pack: 'top' } }), /업체를 적어 주세요/);
+    await createOutsourceOrder(ENV, { user: { id: U1 }, documentId: DOC, body: { pack: 'top', vendor: '직접 적은 업체' } });
+    assert.equal(calls.find((c) => c.method === 'POST').body.metrics.vendor, '직접 적은 업체');
+  });
+});
+
 test('인쇄 자료 — 설치일 → 마감, 재질별 업체, 고른 모델', async () => {
   const snap = sinkSnapshot({ specs: { sinkModelId: SINK_M } });
   await withFetch(routes({ settings: { vendors: { topMarble: '한샘스톤' }, holidays: ['2026-10-22'] } }), async (calls) => {

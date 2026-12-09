@@ -63,7 +63,7 @@ export const TOP_CUTOUT_FRONT_MM = 100;
 function straightPlanSvg(req) {
   const W = 700;
   const padL = 30, padR = 90, padT = 46;
-  const len = Math.max(1, req.length);
+  const len = Math.max(1, req.planLength || req.length);   // 장마다 나뉜 상판은 줄 전체를 그리고 이 요청서의 장만 굵게 (planLength)
   const dep = Math.max(1, req.depth);
   const s = Math.min((W - padL - padR) / len, 200 / dep);
   const nHoles = req.cutouts.filter((c) => c.center !== null && c.kind !== 'faucet').length;
@@ -74,13 +74,19 @@ function straightPlanSvg(req) {
   const out = [];
   out.push('<defs><pattern id="tp-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#888" stroke-width="1"/></pattern></defs>');
   // 상판 바깥 (굵은 실선)
-  out.push(`<rect x="${X(0).toFixed(1)}" y="${Y(0).toFixed(1)}" width="${(len * s).toFixed(1)}" height="${(dep * s).toFixed(1)}" fill="#f8fafc" stroke="#000" stroke-width="1.6"/>`);
+  const myPieces = req.planLength && Array.isArray(req.pieces) ? req.pieces : null;
+  if (myPieces) {
+    // 줄 전체는 가는 파선, 이 요청서의 장만 굵은 실선 (모듈마다 상판 — 2026-12-09)
+    out.push(`<rect x="${X(0).toFixed(1)}" y="${Y(0).toFixed(1)}" width="${(len * s).toFixed(1)}" height="${(dep * s).toFixed(1)}" fill="none" stroke="#666" stroke-width="0.5" stroke-dasharray="4 3"/>`);
+    myPieces.forEach((p) => out.push(`<rect x="${X(p.x).toFixed(1)}" y="${Y(0).toFixed(1)}" width="${(p.w * s).toFixed(1)}" height="${(dep * s).toFixed(1)}" fill="#f8fafc" stroke="#000" stroke-width="1.6"/>`));
+  } else out.push(`<rect x="${X(0).toFixed(1)}" y="${Y(0).toFixed(1)}" width="${(len * s).toFixed(1)}" height="${(dep * s).toFixed(1)}" fill="#f8fafc" stroke="#000" stroke-width="1.6"/>`);
   // 하부장 칸 (가는 선) · 번호 · 이름
   mods.forEach((m) => {
     const x = X(m.x), w = m.w * s;
-    if (m.kind === 'onTop') out.push(`<rect x="${x.toFixed(1)}" y="${Y(0).toFixed(1)}" width="${w.toFixed(1)}" height="${(dep * s).toFixed(1)}" fill="url(#tp-hatch)" stroke="#000" stroke-width="0.8"/>`);
+    const off = m.kind === 'onTop' || m.kind === 'noTop' || m.kind === 'other';   // 이 요청서의 상판이 지나가지 않는 칸
+    if (off) out.push(`<rect x="${x.toFixed(1)}" y="${Y(0).toFixed(1)}" width="${w.toFixed(1)}" height="${(dep * s).toFixed(1)}" fill="url(#tp-hatch)" stroke="#000" stroke-width="0.8"/>`);
     else out.push(`<line x1="${x.toFixed(1)}" y1="${Y(0).toFixed(1)}" x2="${x.toFixed(1)}" y2="${Y(dep).toFixed(1)}" stroke="#666" stroke-width="0.5"/>`);
-    const label = m.kind === 'onTop' ? '상판 없음' : m.kind === 'sink' ? '개수대' : m.kind === 'cook' ? '가스대' : '';
+    const label = m.kind === 'onTop' || m.kind === 'noTop' ? '상판 없음' : m.kind === 'other' ? '다른 상판' : m.kind === 'sink' ? '개수대' : m.kind === 'cook' ? '가스대' : '';
     out.push(`<text x="${(x + w / 2).toFixed(1)}" y="${(Y(dep) + 12).toFixed(1)}" font-size="9.5" text-anchor="middle" fill="#333">${esc(`${m.no ? `${m.no} ` : ''}${label || m.name}`)}</text>`);
     if (m.kind === 'onTop') out.push(`<text x="${(x + w / 2).toFixed(1)}" y="${(Y(dep / 2) + 3).toFixed(1)}" font-size="9" text-anchor="middle" fill="#333">하부장 위 수납장</text>`);
   });
@@ -118,8 +124,8 @@ function straightPlanSvg(req) {
     // 중심 치수 — 왼쪽 끝에서
     holeRow += 1;
     const yy = Y(dep) + 52 + holeRow * 14;
-    out.push(`<line x1="${X(0).toFixed(1)}" y1="${yy.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${yy.toFixed(1)}" stroke="#1d4ed8" stroke-width="0.6"/><line x1="${cx.toFixed(1)}" y1="${(yy - 4).toFixed(1)}" x2="${cx.toFixed(1)}" y2="${(yy + 4).toFixed(1)}" stroke="#1d4ed8" stroke-width="0.6"/>`);
-    out.push(`<text x="${(cx + 4).toFixed(1)}" y="${(yy + 3.5).toFixed(1)}" font-size="9.5" fill="#1d4ed8">${KIND_ICON[c.kind] || ''} 중심 ${num(c.center)}</text>`);
+    out.push(`<line x1="${X(c.from || 0).toFixed(1)}" y1="${yy.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${yy.toFixed(1)}" stroke="#1d4ed8" stroke-width="0.6"/>${c.from ? `<line x1="${X(c.from).toFixed(1)}" y1="${(yy - 4).toFixed(1)}" x2="${X(c.from).toFixed(1)}" y2="${(yy + 4).toFixed(1)}" stroke="#1d4ed8" stroke-width="0.6"/>` : ''}<line x1="${cx.toFixed(1)}" y1="${(yy - 4).toFixed(1)}" x2="${cx.toFixed(1)}" y2="${(yy + 4).toFixed(1)}" stroke="#1d4ed8" stroke-width="0.6"/>`);
+    out.push(`<text x="${(cx + 4).toFixed(1)}" y="${(yy + 3.5).toFixed(1)}" font-size="9.5" fill="#1d4ed8">${KIND_ICON[c.kind] || ''} 중심 ${num(c.center - (c.from || 0))}${c.from ? ' (이 장 왼쪽 끝에서)' : ''}</text>`);
   });
   // 치수 — 칸 사슬(왼쪽 마감 · 칸 · 오른쪽 마감) · 전체 길이 · 깊이
   const chainY = Y(dep) + 28;
@@ -137,7 +143,7 @@ function straightPlanSvg(req) {
   });
   const totY = Y(dep) + 46;
   out.push(`<line x1="${X(0).toFixed(1)}" y1="${totY}" x2="${X(len).toFixed(1)}" y2="${totY}" stroke="#000" stroke-width="0.9"/>${tick(X(0), totY)}${tick(X(len), totY)}`);
-  out.push(`<text x="${X(len / 2).toFixed(1)}" y="${(totY - 3).toFixed(1)}" font-size="11" font-weight="700" text-anchor="middle">전체 ${num(len)}</text>`);
+  out.push(`<text x="${X(len / 2).toFixed(1)}" y="${(totY - 3).toFixed(1)}" font-size="11" font-weight="700" text-anchor="middle">${myPieces ? '하부장 줄' : '전체'} ${num(len)}</text>`);
   const dx = X(len) + 16;
   out.push(`<line x1="${dx}" y1="${Y(0).toFixed(1)}" x2="${dx}" y2="${Y(dep).toFixed(1)}" stroke="#000" stroke-width="0.9"/><line x1="${dx - 4}" y1="${Y(0).toFixed(1)}" x2="${dx + 4}" y2="${Y(0).toFixed(1)}" stroke="#000" stroke-width="0.9"/><line x1="${dx - 4}" y1="${Y(dep).toFixed(1)}" x2="${dx + 4}" y2="${Y(dep).toFixed(1)}" stroke="#000" stroke-width="0.9"/>`);
   out.push(`<text x="${dx + 6}" y="${Y(dep / 2).toFixed(1)}" font-size="11" font-weight="700">깊이 ${num(dep)}</text>`);
@@ -175,7 +181,7 @@ function requestSheet(ctx, req, k, total) {
     : `<span class="warn">${CHECK} 설치일 미정 — 설치 4근무일 전까지</span>`;
   const f = req.finishes;
   const cutRows = req.cutouts.length
-    ? req.cutouts.map((c) => `<tr><td>${KIND_ICON[c.kind] || ''} ${esc(c.label)}</td><td>${modelName(c.model, c.part)}</td><td>${c.center === null ? esc(c.at || '') : `${c.no ? `${num(c.no)}번 칸 · ` : ''}왼쪽 끝에서 중심 <b>${num(c.center)}</b>${req.shape === 'corner' ? ' <span class="muted">(펼친 길이)</span>' : ''}`}</td><td>${cutoutSize(c)}</td></tr>`).join('')
+    ? req.cutouts.map((c) => `<tr><td>${KIND_ICON[c.kind] || ''} ${esc(c.label)}</td><td>${modelName(c.model, c.part)}</td><td>${c.center === null ? esc(c.at || '') : `${c.no ? `${num(c.no)}번 칸 · ` : ''}${c.from ? '이 장 왼쪽 끝에서' : '왼쪽 끝에서'} 중심 <b>${num(c.center - (c.from || 0))}</b>${req.shape === 'corner' ? ' <span class="muted">(펼친 길이)</span>' : ''}`}</td><td>${cutoutSize(c)}</td></tr>`).join('')
     : '<tr><td colspan="4" class="muted">타공 없음 (개수대 · 가스대 모듈 없음)</td></tr>';
   const rs = f.rearShelf || {};
   const rearText = rs.on ? (rs.d > 0 && rs.h > 0 ? `있음 · 깊이 ${num(rs.d)} × 높이 ${num(rs.h)}` : `있음 · <span class="warn">${CHECK} 크기 미정</span>`) : '없음';
@@ -195,9 +201,9 @@ function requestSheet(ctx, req, k, total) {
   <dl class="kv">
     <dt>발주 마감</dt><dd>${deadline}</dd>
     <dt>시공</dt><dd>설치 당일 또는 다음 날 (현장 결정)</dd>
-    <dt>재질</dt><dd>${esc(req.material)} · 두께 <b>${num(req.thickness)}T</b></dd>
+    <dt>재질</dt><dd>${esc(req.material)} · 두께 <b>${num(req.thickness)}T</b>${req.part ? ` <span class="muted">이 설계의 상판 ${num(req.part.n)}가지 가운데 ${num(req.part.k + 1)} — 재질 · 두께마다 따로 발주</span>` : ''}</dd>
     <dt>색</dt><dd>${req.finishCode ? `<span class="mono">${esc(req.finishCode)}</span> ${esc((sw && sw.color_name) || '')}${sw && sw.vendor_code ? ` · 업체 코드 <span class="mono">${esc(sw.vendor_code)}</span>` : ''}` : `<span class="warn">${CHECK} 색 미지정</span>`}</dd>
-    <dt>치수</dt><dd>${req.shape === 'corner' ? '코너 — ' : '일자 — '}전체 길이 <b>${num(req.length)}</b> × 깊이 <b>${num(req.depth)}</b> <span class="muted">(도면 치수 그대로 발주 · 나누기 · 이음 · 재단은 업체 판단)</span>${req.bomGap ? ` <span class="warn">${CHECK} BOM 상판 길이 합 ${num(req.topLength)} 와 ${num(Math.abs(req.bomGap))} 다름 — 하부장 위 수납장 칸 빼고</span>` : ''}</dd>
+    <dt>치수</dt><dd>${req.shape === 'corner' ? '코너 — ' : '일자 — '}${Array.isArray(req.pieceLengths) && req.pieceLengths.length ? `${num(req.pieceLengths.length)}장 <b>${req.pieceLengths.map((v) => num(v)).join(' · ')}</b>${req.mixedY && Array.isArray(req.pieces) && req.pieces.length ? ` · 윗면 높이 ${req.pieces.map((p) => num(p.y)).join(' · ')}` : ''} — ` : ''}전체 길이 <b>${num(req.length)}</b> × 깊이 <b>${num(req.depth)}</b> <span class="muted">(도면 치수 그대로 발주 · 나누기 · 이음 · 재단은 업체 판단)</span>${req.bomGap ? ` <span class="warn">${CHECK} BOM 상판 길이 합 ${num(req.topLength)} 와 ${num(Math.abs(req.bomGap))} 다름 — 하부장 위 수납장 칸 빼고</span>` : ''}</dd>
     <dt>엘리베이터</dt><dd>${elevatorText(ctx.top && ctx.top.siteInfo)}</dd>
   </dl>
   <div class="section-title">탑뷰 <span class="muted">하부장 배치 그대로 · 위에서 본 모습</span></div>

@@ -69,6 +69,19 @@ function sideOf(spec, finishType, cabinet = false) {
 
 const isOnTop = (m) => Boolean(m) && m.cabinetOnTop === true;
 
+/**
+ * 장마다 나뉜 상판 (2026-12-09 대표님 「모든 하부장 모듈이 상판을 선택」 → 「있음 · 없음 + 재질 · 두께도 모듈마다」) — 간편 플래너가 품목 사양 topPieces 로 보낸다:
+ *   [{ x: 상판 왼쪽 바깥 끝(왼쪽 마감재 포함)에서, w: 길이, material, t, y: 윗면 높이 }]. 한 장 설계에는 칸이 없다 → null (예전 그대로).
+ */
+export function topPiecesOf(item) {
+  const raw = item && item.specs && Array.isArray(item.specs.topPieces) ? item.specs.topPieces : [];
+  const list = raw
+    .filter((p) => p && num(p.x) !== null && num(p.w) > 0 && typeof p.material === 'string' && p.material && num(p.t) > 0)
+    .map((p) => ({ x: Math.round(num(p.x)), w: Math.round(num(p.w)), material: p.material, t: num(p.t), y: num(p.y) }));
+  return list.length ? list : null;
+}
+const topKeyOf = (material, t) => `${String(material || '')}|${num(t) || 0}`;
+
 /** day 보다 앞선 n 번째 근무일 (월~금 · 공휴일 제외). 설치 10/24(금) − 4 → 10/20(월). */
 export function workdaysBefore(day, n, holidays = []) {
   if (!day) return null;
@@ -128,7 +141,13 @@ export function countertopRequests(snapshot, { countertop = DEFAULT_COUNTERTOP, 
     if (!byItem.has(k)) byItem.set(k, []);
     byItem.get(k).push(row);
   });
-  return [...byItem.entries()].map(([idx, list], ri) => {
+  // 재질 · 두께가 다른 줄은 따로 한 장 (2026-12-09 모듈마다 상판 — 업체가 다르다). 한 가지뿐이면 예전처럼 품목마다 한 장
+  const entries = [...byItem.entries()].flatMap(([idx, list], ord) => {
+    const groups = new Map();
+    list.forEach((r) => { const k = topKeyOf(r.material, r.thickness); groups.set(k, [...(groups.get(k) || []), r]); });
+    return groups.size > 1 ? [...groups.values()].map((g, k) => [idx, g, ord, { k, n: groups.size }]) : [[idx, list, ord, null]];
+  });
+  return entries.map(([idx, list, ri, part]) => {
     const row = list[0];
     const item = items[idx] || items[ri] || {};
     const specs = item.specs || {};
@@ -152,16 +171,27 @@ export function countertopRequests(snapshot, { countertop = DEFAULT_COUNTERTOP, 
       const kind = isOnTop(m) ? 'onTop' : isSinkModule(m) ? 'sink' : isCookModule(m) ? 'cook' : 'plain';
       return { x: Math.round(x), w: Math.round(w), kind, no: modules.indexOf(m) + 1, name: String(m.name || '').split(' — ')[0] };
     });
+    // 장마다 나뉜 상판 — 모듈이 놓인 장으로 칸을 가른다: 이 요청서의 장(같은 재질 · 두께) · 다른 상판(other) · 상판 없음(noTop)
+    const pieces = corner ? null : topPiecesOf(item);
+    const myKey = topKeyOf(row.material, thickness);
+    if (pieces) planMods.forEach((m) => {
+      if (m.kind === 'onTop') return;
+      const cx = m.x + m.w / 2;
+      const p = pieces.find((q) => cx >= q.x && cx < q.x + q.w);
+      if (!p) m.kind = 'noTop';
+      else if (topKeyOf(p.material, p.t) !== myKey) m.kind = 'other';
+    });
     const lineEnd = planMods.length ? Math.max(...planMods.map((m) => m.x + m.w)) : 0;
     const covered = planMods.filter((m) => m.kind !== 'onTop').reduce((s2, m) => s2 + m.w, 0);
     // 오른쪽 마감 — 플래너 값, 없으면 상판 길이 합에서 모듈 · 왼쪽 마감을 뺀 나머지 (예전 사양 · 엔진 상판 폭과 같은 셈)
     const rightFin = num(specs.topFinishRightW) !== null ? num(specs.topFinishRightW) : Math.max(0, topLength - covered - leftFin);
     const drawn = Math.round(lineEnd + rightFin);
-    const length = corner ? topLength : topOrderLengthOf(drawn, row.material);   // 전체 치수 — 상판 바깥 끝에서 끝 (석재면 10 단위 올림)
+    //   장마다 나뉜 상판은 이 요청서의 장 길이 합 (BOM 줄 — 줄 전체가 아니다)
+    const length = corner || pieces || part ? topLength : topOrderLengthOf(drawn, row.material);   // 전체 치수 — 상판 바깥 끝에서 끝 (석재면 10 단위 올림)
     // 그림 길이(칸 + 마감)와 BOM 상판 길이 합이 어긋나면 요청서에 [확인 필요] — 어느 쪽이 맞는지 지어내지 않는다
     const onTopW = planMods.filter((m) => m.kind === 'onTop').reduce((s2, m) => s2 + m.w, 0);
     //   그림 쪽도 같이 올려 견준다 — 올림만큼(9 이하)의 차이는 어긋남이 아니다
-    const bomGap = corner || !planMods.length ? 0 : Math.round(topOrderLengthOf(drawn - onTopW, row.material) - topLength);
+    const bomGap = corner || !planMods.length || pieces || part ? 0 : Math.round(topOrderLengthOf(drawn - onTopW, row.material) - topLength);
 
     // 타공 — 줄 왼쪽 끝에서 모듈 중심. 코너 품목은 펼친 길이 기준
     const sinkModel = modelOf(models, specs.sinkModelId);
@@ -176,6 +206,12 @@ export function countertopRequests(snapshot, { countertop = DEFAULT_COUNTERTOP, 
       const dia = faucetModel && faucetModel.faucet ? faucetModel.faucet : sinkModel ? sinkModel.faucet : null;
       cutouts.push({ kind: 'faucet', label: '수전', center: null, at: '싱크볼 뒤 중앙', dia, model: faucetModel || null, sinkModel });
     }
+    // 장마다 나뉜 상판 — 업체는 그 장을 받는다: 중심을 그 장의 왼쪽 끝에서도 잰다 (from = 장 왼쪽 끝 · center 는 그림 자리라 줄 기준 그대로)
+    if (pieces) cutouts.forEach((c) => {
+      if (c.center === null) return;
+      const p = pieces.find((q) => c.center >= q.x && c.center < q.x + q.w);
+      if (p && p.x > 0) c.from = p.x;
+    });
 
     // 옆면 — 키큰장에 붙거나 줄 끝 모듈 위에 수납장이 서 있으면 「장 옆」
     const talls = modules.filter((m) => m && m.pos === 'lower' && m.type === 'tall' && num(m._x) !== null);
@@ -191,12 +227,21 @@ export function countertopRequests(snapshot, { countertop = DEFAULT_COUNTERTOP, 
       .map((it) => ({ it, lower: (Array.isArray(it.modules) ? it.modules : []).filter((m) => m && m.pos === 'lower' && m.type !== 'tall') }))
       .filter((x) => x.lower.length) : [];
     const multiWall = plannerWalls.length > 1;
+    // 벽 품목의 모듈이 이 요청서의 장 위에 있나 — 장마다 나뉜 벽만 가른다 (그 밖은 예전처럼 모두)
+    const onMyPiece = (it, lower, m) => {
+      const ps = topPiecesOf(it);
+      const xs = lower.map((q) => num(q._x));
+      if (!ps || xs.some((v) => v === null)) return true;
+      const cx = (num(it.specs && it.specs.topFinishLeftW) || 0) + num(m._x) - Math.min(...xs) + (num(m.w) || 0) / 2;
+      const p = ps.find((q) => cx >= q.x && cx < q.x + q.w);
+      return Boolean(p) && topKeyOf(p.material, p.t) === myKey;
+    };
     if (multiWall) {
       cutouts.length = 0;
       plannerWalls.forEach(({ it, lower }) => {
         const label = it.labelName || it.name || '';
         const mods = Array.isArray(it.modules) ? it.modules : [];
-        lower.filter((m) => !isOnTop(m)).forEach((m) => {
+        lower.filter((m) => !isOnTop(m) && onMyPiece(it, lower, m)).forEach((m) => {
           const no = mods.indexOf(m) + 1;
           if (isSinkModule(m)) cutouts.push({ kind: 'sink', label: '싱크볼', center: null, at: `${label} ${no}번 칸 가운데`, no, model: sinkModel });
           else if (isCookModule(m)) cutouts.push({ kind: 'cooktop', label: '쿡탑', center: null, at: `${label} ${no}번 칸 가운데`, no, model: cookModel });
@@ -212,6 +257,11 @@ export function countertopRequests(snapshot, { countertop = DEFAULT_COUNTERTOP, 
     cutouts.forEach((c) => {
       if (partNames[c.kind]) c.part = partNames[c.kind];
     });
+    // 이 요청서의 장 — 자리 · 윗면 높이는 플래너 사양, 길이는 BOM 줄 (발주 길이). 한 장 설계는 칸이 없다
+    const pieceItems = multiWall ? plannerWalls.map((x) => x.it) : [item];
+    const allPieces = pieceItems.flatMap((it) => (topPiecesOf(it) || []).map((p) => ({ ...p, wall: it.labelName || it.name || '' })));
+    const split = Boolean(part) || allPieces.length > 0;
+    const myPieces = allPieces.filter((p) => topKeyOf(p.material, p.t) === myKey).map((p) => ({ ...(multiWall ? { wall: p.wall } : {}), x: p.x, w: p.w, y: p.y }));
     const lipNa = thickness >= 50; // 50T 는 앞에서 이미 두껍다 — 앞턱(등뜨기) 해당 없음
     const rearOn = specs.topRearShelf === 'on' || specs.topRearShelf === true;
     const finishCode = row.finishCode || (/^TOP-/i.test(String(specs.topColor || '')) ? String(specs.topColor).toUpperCase() : null);
@@ -224,6 +274,10 @@ export function countertopRequests(snapshot, { countertop = DEFAULT_COUNTERTOP, 
       finishCode,
       length: multiWall ? topLength : length,
       topLength,
+      // 모듈마다 상판 (2026-12-09) — 재질 · 두께마다 한 장: 몇째 장 · 장마다 발주 길이 · 장 자리 · 윗면 높이가 여럿인가 · 그림에 쓸 줄 전체 길이
+      ...(part ? { part } : {}),
+      ...(split ? { pieceLengths: list.map((r) => Math.round(num(r.w) || 0)), pieces: myPieces, mixedY: new Set(allPieces.map((p) => p.y)).size > 1 } : {}),
+      ...(pieces || part ? { planLength: drawn } : {}),
       bomGap: !multiWall && Math.abs(bomGap) > 1 ? bomGap : 0,
       depth: Math.round(num(row.h) || 0),
       shape: corner || multiWall ? 'corner' : 'straight',
@@ -263,10 +317,12 @@ export function countertopModelIds(snapshot) {
 export function countertopQty(reqs) {
   const list = reqs || [];
   if (!list.length) return { pieces: 0 };
+  // 재질 · 두께가 다른 장이 섞였으면 모두 적는다 (모듈마다 상판 — 2026-12-09): 기록의 글이 「재질 두께T」라 앞 것들은 두께까지 이름에, 마지막 것만 두께 칸에
+  const kinds = [...new Map(list.map((r) => [`${r.material}|${r.thickness}`, r])).values()];
   return {
-    pieces: list.length,
-    material: list[0].material,
-    thickness: list[0].thickness,
+    pieces: list.reduce((s, r) => s + (Array.isArray(r.pieceLengths) && r.pieceLengths.length ? r.pieceLengths.length : 1), 0),
+    material: kinds.map((r, i) => (i < kinds.length - 1 ? `${r.material} ${r.thickness}T` : r.material)).join(' · '),
+    thickness: kinds[kinds.length - 1].thickness,
     lengthMm: list.reduce((s, r) => s + (r.topLength || r.length), 0),
     cutouts: list.reduce((s, r) => s + r.cutouts.length, 0),
   };

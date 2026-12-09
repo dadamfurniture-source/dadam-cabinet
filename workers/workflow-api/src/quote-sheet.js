@@ -324,6 +324,33 @@ export function bomTopMaterials(bom) {
 }
 
 /**
+ * BOM 상판 줄 묶음 — 품목마다 재질마다 (2026-12-09 대표님 「모든 하부장 모듈이 상판을 선택」 → 「있음 · 없음 + 재질 · 두께도 모듈마다」).
+ *   재질이 다른 장은 값도 업체도 다르다 → [{ material, length: 그 재질 줄 w 합(석재면 10 단위 올림), pieces: [[w, h], …] }] 를 줄 차례대로.
+ *   한 재질뿐인 품목은 한 묶음 — bomTopLengths · bomTopMaterials · bomTopPieces 와 같은 값 (예전 설계의 금액이 그대로다).
+ * @returns {Map<number, Array<{material:string, length:number, pieces:Array<[number, number]>}>>}
+ */
+export function bomTopGroups(bom) {
+  const rows = ((bom && bom.materials) || []).filter((m) => m && (m.slot === 'top' || m.part === '상판'));
+  const by = new Map();
+  for (const row of rows) {
+    const idx = parseInt(String(row.partId || '').replace(/^line\|/, ''), 10);
+    if (!Number.isInteger(idx)) continue;
+    const material = String(row.material || '').trim();
+    const list = by.get(idx) || [];
+    let g = list.find((x) => x.material === material);
+    if (!g) { g = { material, w: 0, pieces: [] }; list.push(g); }
+    const w = num(row.w);
+    const h = num(row.h);
+    g.w += w;
+    if (w > 0 && h > 0) g.pieces.push([w, h]);
+    by.set(idx, list);
+  }
+  return new Map([...by]
+    .map(([k, list]) => [k, list.filter((g) => g.w > 0).map((g) => ({ material: g.material, length: topOrderLengthOf(Math.round(g.w), g.material), pieces: g.pieces }))])
+    .filter(([, list]) => list.length));
+}
+
+/**
  * BOM 상판 줄의 조각 — 품목마다 [[길이 w, 깊이 h], …] (mm, bomTopLengths 와 같은 묶음 · 줄 하나 = 조각 하나). 세라믹 원장 장수를 셀 때 쓴다 (top-sheets.js)
  * @returns {Map<number, Array<[number, number]>>}
  */
@@ -417,7 +444,11 @@ export function extraCostLines(design, Q, bom = null, demolition = undefined, to
   const topLen = bomTopLengths(bom);
   // 동결 때 고른 상판 단가 (price-resolve.js quotePricesOf tops — 2026-12-03 생산 설정 재질마다 · 조사 참고가).
   //   topsStrict (동결 판 3 부터): 단가가 없는 품목은 「단가 없음」 줄 — 예전(판 2 까지)은 생산 설정 인조대리석 단가로 셈했다
-  const topEntry = new Map((Array.isArray(tops) ? tops : []).filter((t) => t && Number.isInteger(t.index)).map((t) => [t.index, t]));
+  //   재질이 여럿인 품목(모듈마다 상판 — 2026-12-09)은 재질마다 한 칸이라 첫 칸이 품목의 칸, 나머지는 재질로 찾는다
+  const topList = (Array.isArray(tops) ? tops : []).filter((t) => t && Number.isInteger(t.index));
+  const topEntry = new Map();
+  topList.forEach((t) => { if (!topEntry.has(t.index)) topEntry.set(t.index, t); });
+  const topGroups = bomTopGroups(bom);
   const lines = [];
   let demolitionMm = 0;
   let cabinets = false;
@@ -429,13 +460,19 @@ export function extraCostLines(design, Q, bom = null, demolition = undefined, to
     if (input.category !== 'door' && demolition === undefined) demolitionMm += a.lower_cabinets.reduce((s, c) => s + c.width_mm, 0) + a.upper_cabinets.reduce((s, c) => s + c.width_mm, 0);
     const specs = (items[input.index] && items[input.index].specs) || {};
     const ct = (a.countertop_length_mm > 0 && topLen.has(input.index) ? topLen.get(input.index) : num(a.countertop_length_mm)) / 1000;
-    const te = topEntry.get(input.index);
-    const tp = te && Number(te.unit_price) > 0 ? te : null;
-    // 세라믹 — 원장 1장 값 × 장수 (2026-12-03 대표님 「세라믹은 1장당 가격」)
-    if (ct > 0 && tp && tp.unit === '장' && Number.isInteger(tp.qty) && tp.qty > 0) lines.push({ name: `${label} 상판 (${tp.material})`, qty: tp.qty, unit: '장', cost: tp.qty * Number(tp.unit_price), key: 'countertop', source: tp.source });
-    else if (ct > 0 && tp && tp.unit !== '장') lines.push({ name: `${label} 상판 (${tp.material})`, qty: Math.round(ct * 100) / 100, unit: 'm', cost: ct * Number(tp.unit_price), key: 'countertop', source: tp.source });
-    else if (ct > 0 && te && topsStrict) lines.push({ name: `${label} 상판 (${te.material})`, qty: Math.round(ct * 100) / 100, unit: 'm', key: 'countertop', missing: true, missingKind: 'top' });
-    else if (ct > 0) lines.push({ name: `${label} 상판 (인조대리석)`, qty: Math.round(ct * 100) / 100, unit: 'm', cost: ct * Q.countertopPerMeter, key: 'countertop' });
+    const pushTop = (ct, te) => {
+      const tp = te && Number(te.unit_price) > 0 ? te : null;
+      // 세라믹 — 원장 1장 값 × 장수 (2026-12-03 대표님 「세라믹은 1장당 가격」)
+      if (ct > 0 && tp && tp.unit === '장' && Number.isInteger(tp.qty) && tp.qty > 0) lines.push({ name: `${label} 상판 (${tp.material})`, qty: tp.qty, unit: '장', cost: tp.qty * Number(tp.unit_price), key: 'countertop', source: tp.source });
+      else if (ct > 0 && tp && tp.unit !== '장') lines.push({ name: `${label} 상판 (${tp.material})`, qty: Math.round(ct * 100) / 100, unit: 'm', cost: ct * Number(tp.unit_price), key: 'countertop', source: tp.source });
+      else if (ct > 0 && te && topsStrict) lines.push({ name: `${label} 상판 (${te.material})`, qty: Math.round(ct * 100) / 100, unit: 'm', key: 'countertop', missing: true, missingKind: 'top' });
+      else if (ct > 0) lines.push({ name: `${label} 상판 (인조대리석)`, qty: Math.round(ct * 100) / 100, unit: 'm', cost: ct * Q.countertopPerMeter, key: 'countertop' });
+    };
+    // 재질이 여럿인 품목 (모듈마다 상판 — 2026-12-09): 재질마다 한 줄 — 그 재질 길이 × 그 재질 단가. 단가 칸이 없는 재질은 「단가 없음」 줄
+    const groups = a.countertop_length_mm > 0 ? (topGroups.get(input.index) || []) : [];
+    if (groups.length > 1) {
+      for (const g of groups) pushTop(g.length / 1000, topList.find((t) => t.index === input.index && t.material === g.material) || (topsStrict ? { material: g.material } : null));
+    } else pushTop(ct, topEntry.get(input.index));
     if (Array.isArray(fixturePrices)) {
       for (const f of FIXTURE_LINES) if (a[f.flag]) lines.push(...fixtureLineOf(f, input, specs, Q, fixturePrices));
       continue;

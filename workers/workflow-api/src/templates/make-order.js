@@ -19,7 +19,7 @@
 import { esc, num, ymd, ymdhm, tr, thead, documentShell } from './html.js';
 import { PRINT_CSS, PRINT_TOOLBAR } from './print-css.js';
 import { CATEGORY_NAMES, doorFinishOfItem, exteriorSheet } from './customer-confirmation.js';
-import { BOARD_KIND_LABEL, DEMOLITION_PARTS, demolitionMmOf, boardGroupsOf, hardwareLinesOf, bomTopLengths, bomTopMaterials } from '../quote-sheet.js';
+import { BOARD_KIND_LABEL, DEMOLITION_PARTS, demolitionMmOf, boardGroupsOf, hardwareLinesOf, bomTopGroups } from '../quote-sheet.js';
 
 const MAKE_CSS = `
 .mo-stamp { display:inline-block; margin-top:3pt; padding:1pt 6pt; border:1pt solid #000; font-size:8.5pt; font-weight:700; }
@@ -97,11 +97,10 @@ export function materialRows(snap) {
   }));
   const hardware = hardwareLinesOf(bom).map((h) => ({ name: [h.category, h.item].filter(Boolean).join(' '), qty: `${num(h.qty)}` }));
   const items = itemsOf(snap);
-  const lens = bomTopLengths(bom);
-  const mats = bomTopMaterials(bom);
-  const tops = [...lens].map(([i, mm]) => {
-    const color = items[i] && items[i].specs ? items[i].specs.topColor : '';
-    return { name: ['상판', mats.get(i) || '', color || ''].filter(Boolean).join(' '), qty: `${num(mm)}mm` };
+  // 재질마다 한 줄 (2026-12-09 모듈마다 상판 — 한 재질뿐인 품목은 예전처럼 한 줄 + 상판 색). 재질이 여럿이면 색은 적지 않는다 (어느 재질의 색인지 모른다)
+  const tops = [...bomTopGroups(bom)].flatMap(([i, groups]) => {
+    const color = groups.length === 1 && items[i] && items[i].specs ? items[i].specs.topColor : '';
+    return groups.map((g) => ({ name: ['상판', g.material || '', color || ''].filter(Boolean).join(' '), qty: `${num(g.length)}mm` }));
   });
   const fixtures = new Map();
   for (const item of items) {

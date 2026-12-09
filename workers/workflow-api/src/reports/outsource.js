@@ -76,15 +76,22 @@ export async function createOutsourceOrder(env, { user, documentId, body = {} })
   const { settings } = await companySettings(env, design.company_id);
   let quantities;
   let vendorKey = def.vendorKey;
+  let mixedVendor = null;   // 상판 재질이 여럿일 때만 — 재질마다의 업체 이름을 이은 글 ('' = 빈 업체가 있다)
   if (pack === 'top') {
     const reqs = countertopRequests(snapshot, { countertop: settings.countertop });
     if (!reqs.length) throw new ValidationError('이 작업지시서에는 상판이 없습니다');
     quantities = countertopQty(reqs);
     vendorKey = TOP_VENDOR_KEY[reqs[0].material] || 'topMarble';
+    // 재질이 다른 장이 섞인 설계 (모듈마다 상판 — 2026-12-09): 발주 기록은 한 줄이라 재질마다의 업체를 모두 적는다. 하나라도 비었으면 아래에서 적어 달라고 한다
+    const keys = [...new Set(reqs.map((r) => TOP_VENDOR_KEY[r.material] || 'topMarble'))];
+    if (keys.length > 1) {
+      const names = keys.map((k) => settings.vendors[k]);
+      mixedVendor = names.every(Boolean) ? [...new Set(names)].join(' · ').slice(0, 40) : '';
+    }
   } else {
     quantities = outsourceCounts(doc, snapshot, pack);
   }
-  const vendor = String(body.vendor || '').trim().slice(0, 40) || settings.vendors[vendorKey];
+  const vendor = String(body.vendor || '').trim().slice(0, 40) || (mixedVendor !== null ? mixedVendor : settings.vendors[vendorKey]);
   if (!vendor) throw new ValidationError(`${quantities.material || '상판'} 업체를 적어 주세요 (생산 설정에 재질별 업체를 넣으면 비워도 됩니다)`);
   const lead = pack === 'door' ? settings.leads.doorLeadDays : pack === 'top' ? settings.leads.topLeadDays : settings.leads.outsourceLeadDays;
   const row = reportFromOutsource({
