@@ -96,12 +96,13 @@ export const fakeId = () => {
  *            order_reports 의 production_request_id · factory_company_id 칸이 없다 (읽거나 쓰면 42703).
  *            true 면 지킴이 흉내 — 받은 의뢰에서 앞으로만, 때를 찍는다
  *   intake   직접 적은 상담(DB 0103)이 적용됐나 — false 면 consultations.intake · created_by 칸이 없다 (읽거나 쓰거나 거르면 42703)
+ *   marks    실측 사진 위 선(DB 0103)이 적용됐나 — false 면 project_measures.marks 칸이 없다 (읽거나 쓰면 42703)
  *   color    프로젝트 색(DB 0103)이 적용됐나 — false 면 projects.color 칸이 없다 (읽거나 쓰거나 거르면 42703)
  *   reask    설치일 다시 묻기(DB 0104)가 적용됐나 — false 면 production_requests.install_changed_at 칸이 없고 설치일은 못 바꾼다.
  *            true 면 지킴이 흉내 — 받기 · 거두기 전에만 설치일을 바꾸고 바뀐 때를 찍는다, 설치일을 바꾸는 바꾸기에서만 held → chosen,
  *            추천 줄은 설치일이 고른 때 뒤에 바뀌었으면 기한을 새로 찍고 미리 받은 답을 비운다
  */
-export function createFake({ tables = {}, admins = [], nowMs = Date.now(), before = null, objects = {}, buckets = null, hold = true, stage = true, reask = true, color = true, intake = true } = {}) {
+export function createFake({ tables = {}, admins = [], nowMs = Date.now(), before = null, objects = {}, buckets = null, hold = true, stage = true, reask = true, color = true, intake = true, marks = true } = {}) {
   let now = nowMs;
   const db = {
     companies: [],
@@ -465,7 +466,7 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
       return { ...base, note: null, created_by: null, created_at: nowIso(), deleted_at: null, deleted_by: null };
     // 실측 치수 (0089) — 벽 없음 · 철거 미확정
     if (table === 'project_measures')
-      return { ...base, walls: [], demolition: null, confirmed_at: null, confirmed_by: null, created_at: nowIso(), updated_at: nowIso() };
+      return { ...base, walls: [], demolition: null, ...(marks ? { marks: [] } : {}), confirmed_at: null, confirmed_by: null, created_at: nowIso(), updated_at: nowIso() };
     if (table === 'project_visits')
       return {
         ...base,
@@ -586,6 +587,12 @@ export function createFake({ tables = {}, admins = [], nowMs = Date.now(), befor
       const keys = [...params.keys(), ...(body && typeof body === 'object' ? Object.keys(Array.isArray(body) ? body[0] || {} : body) : [])];
       if (/(^|,)(intake|created_by)(,|$)/.test(params.get('select') || '') || keys.includes('intake') || keys.includes('created_by'))
         return json({ code: '42703', message: 'column consultations.intake does not exist' }, 400);
+    }
+    // 0103 전 — 실측 사진 위 선 칸이 없다
+    if (!marks && table === 'project_measures') {
+      const keys = body && typeof body === 'object' ? Object.keys(Array.isArray(body) ? body[0] || {} : body) : [];
+      if (/(^|,)marks(,|$)/.test(params.get('select') || '') || keys.includes('marks'))
+        return json({ code: '42703', message: 'column project_measures.marks does not exist' }, 400);
     }
     // 0103 전 — 프로젝트 색 칸이 없다
     if (!color && table === 'projects') {

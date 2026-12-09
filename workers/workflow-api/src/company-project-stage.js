@@ -41,7 +41,7 @@ import { membersOf } from './company-assignee.js';
 import { isMissingRelation } from './work-order-data.js';
 import { STEPS, STEP_LABEL } from './pipeline.js';
 import { visitOf } from './company-project-visits.js';
-import { measureRowOf, measureView, toleranceOf } from './company-project-measure.js';
+import { marksOf, measureRowOf, measureView, toleranceOf } from './company-project-measure.js';
 import { createSignedUrls, RENDERS_BUCKET } from './storage.js';
 import { quoteTotals } from './company-quotes.js';
 import { REPORT_BUCKET, REPORT_KIND_LABEL } from './order-reports.js';
@@ -417,18 +417,19 @@ const LOADERS = {
       ready = false;
     }
     const row = rows.find((r) => r.status !== 'cancelled') || null;
-    const [members, designs, size, tolerance] = await Promise.all([
+    const [members, designs, size, tolerance, marks] = await Promise.all([
       row && row.assignee_id ? membersOf(c.env, c.company.id) : [],
       designsOf(c),
       measureRowOf(c.env, c.company.id, c.project.id),
       toleranceOf(c.env, c.company.id),
+      marksOf(c.env, c.company.id, c.project.id),
     ]);
     const planner = await plannerOf(c, designs);
     return {
       ready,
       visit: visitOf(row, new Map(members.map((m) => [m.user_id, m]))),
       photos: plannerPhotos(planner, ['site']),
-      size: { ready: size.ready, measure: measureView(size.row), tolerance },
+      size: { ready: size.ready, measure: measureView(size.row), tolerance, marks_ready: marks.ready, marks: marks.marks },
     };
   },
 
