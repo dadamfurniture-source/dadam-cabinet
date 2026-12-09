@@ -428,10 +428,13 @@ export function topViewBlock(snapshot, rp, renderUrls, top) {
   if (!reqs.length) return '';
   const plans = Array.isArray(rp && rp.plan_renders) ? rp.plan_renders : [];
   const urls = urlMap(renderUrls);
+  const shown = new Set();   // 재질마다 요청서가 나뉜 품목(모듈마다 상판 — 2026-12-09)도 플래너 탑뷰는 한 번만
   return reqs
     .map((req) => {
       const r = plans.find((x) => x && x.item_index === req.index);
       const url = r && r.path ? urls.get(r.path) : null;
+      if (url && shown.has(req.index)) return '';
+      if (url) shown.add(req.index);
       const drawing = url
         ? `<img src="${esc(url)}" alt="상판 탑뷰 (플래너 그림)" style="width:100%;height:auto">`
         : planSvg(req);
