@@ -3089,8 +3089,10 @@
    */
   function setView(v) {
     var pick = v && typeof v.pick === 'string' ? v.pick : '';
-    var next = { stage: pick ? '' : (v && v.stage) || '', pick: pick, direct: !pick && !!v && v.direct === true };
-    if (next.stage === J.view.stage && next.pick === J.view.pick && next.direct === (J.view.direct === true)) return;
+    var next = { stage: pick ? '' : (v && v.stage) || '', pick: pick };
+    // 「직접 추가」 장일 때만 붙인다 (그 밖에는 보기의 모양이 예전 그대로 — { stage, pick })
+    if (!pick && v && v.direct === true) next.direct = true;
+    if (next.stage === J.view.stage && next.pick === J.view.pick && (next.direct === true) === (J.view.direct === true)) return;
     J.view = next;
     J.open = false;
     J.err = '';
