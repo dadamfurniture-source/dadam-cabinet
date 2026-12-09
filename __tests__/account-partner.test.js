@@ -14,6 +14,7 @@
  *      예약 취소, Agent 로는 신청으로만(422), 승인된 Agent 예약은 다른 등급으로 덮지 않는다(409 agent_reserved, 취소는 된다),
  *      대표만, 이력 plan_change_requested
  *   5) 직원 초대 — 토큰은 발급 때 한 번만(DB 에는 sha256 hex), 7일. 미리 보기 · 수락(한 번만, 동시 수락은 되돌림) · 거두기 · 내보내기
+ *      대표 넘기기(2026-12-09) — 대표만 · 같은 팩토리의 active 구성원에게만, 넘긴 사람은 실장, 못 바꾸면 되돌린다
  *   6) 관리자 — 신청 목록(이메일) · 미팅 · 승인(upgrade 면 next_plan agent + used_at) · 보류 · 업체 목록 · 업체로 만들기
  *   7) profiles.tier 를 쓰지 않는다 · company_events 에 개인정보가 없다
  *
@@ -48,7 +49,15 @@ const SP = loadEsm('workers/account-api/src/storage-purge.js', [
 ]);
 const Wd = loadEsm(
   'workers/account-api/src/withdrawal.js',
-  ['prepareWithdrawal', 'soleOwnerCompanies', 'withdrawalDetail', 'withdrawalSummary'],
+  [
+    'closeChanges',
+    'closeCompanies',
+    'paidCredits',
+    'prepareWithdrawal',
+    'withdrawalDetail',
+    'withdrawalGate',
+    'withdrawalSummary',
+  ],
   SP
 );
 const C = loadEsm('workers/account-api/src/cors.js', [
@@ -76,6 +85,7 @@ const Pt = loadEsm(
     'newInviteToken',
     'INVITE_TTL_MS',
     'STAFF_TOOL_PLANS',
+    'FORMER_OWNER_ROLE',
     'PHONE_RE',
     'BIZNO_RE',
   ],
@@ -270,6 +280,7 @@ function seed() {
     company_events: [],
     subscriptions: [],
     notification_outbox: [],
+    credit_auto_topups: [],
   };
 }
 
@@ -1760,6 +1771,152 @@ describe('POST /partner/members/:user_id/remove', () => {
       'not_owner'
     );
     expect(db.writes()).toEqual([]);
+  });
+});
+
+describe('POST /partner/members/:user_id/owner — 대표 넘기기 (2026-12-09)', () => {
+  const row = (t, id) => t.company_members.find((m) => m.user_id === id && m.status === 'active');
+
+  test('대표가 같은 팩토리의 active 구성원에게 넘긴다 — 받는 사람 대표 · 나는 실장, 이력 owner_transferred, 팩토리 자동충전 설정은 지운다', async () => {
+    use({
+      mutate: (t) => {
+        t.credit_auto_topups.push(
+          { id: 'auto-co', company_id: CO.expert, user_id: U.owner, enabled: true },
+          { id: 'auto-me', company_id: null, user_id: U.owner, enabled: true },
+          { id: 'auto-other', company_id: CO.agent, user_id: U.agentOwner, enabled: true }
+        );
+      },
+    });
+    const r = await call('POST', `/partner/members/${U.staff}/owner`, 'owner');
+    expect(r.status).toBe(200);
+    expect(r.headers.get('Cache-Control')).toMatch(/no-store/);
+    expect(r.json.data.member).toEqual({
+      user_id: U.staff,
+      name: '이름-staff',
+      email: 'staff@example.test',
+      role: 'owner',
+      status: 'active',
+      joined_at: at(12),
+    });
+    expect(r.json.data.company).toMatchObject({ id: CO.expert, role: 'manager' });
+    expect(r.json.data.auto_topup_off).toBe(true);
+    expect(Pt.FORMER_OWNER_ROLE).toBe('manager');
+    expect(row(db.tables, U.staff).role).toBe('owner');
+    expect(row(db.tables, U.owner).role).toBe('manager');
+    expect(row(db.tables, U.owner2).role).toBe('owner'); // 다른 대표는 그대로
+    expect(db.tables.credit_auto_topups.map((a) => a.id)).toEqual(['auto-me', 'auto-other']);
+    expect(db.tables.company_events).toEqual([
+      expect.objectContaining({
+        company_id: CO.expert,
+        actor_user_id: U.owner,
+        actor_kind: 'member',
+        type: 'owner_transferred',
+        subject_type: 'member',
+        subject_id: row(db.tables, U.staff).id,
+      }),
+    ]);
+    expect(JSON.stringify(db.tables.company_events)).not.toMatch(/example\.test|이름-/);
+    // 등급 · 구독 · 회원 등급은 건드리지 않는다
+    expect(db.writes().map((w) => `${w.method} ${w.table}`)).toEqual([
+      'PATCH company_members',
+      'PATCH company_members',
+      'DELETE credit_auto_topups',
+      'POST company_events',
+    ]);
+    // 넘긴 뒤에는 대표가 아니다 — 다시 넘기지 못하고, 새 대표는 넘길 수 있다
+    expect((await call('POST', `/partner/members/${U.staff}/owner`, 'owner')).json.code).toBe('not_owner');
+    expect((await call('POST', `/partner/members/${U.owner}/owner`, 'staff')).status).toBe(200);
+    expect(row(db.tables, U.owner).role).toBe('owner');
+    expect(row(db.tables, U.staff).role).toBe('manager');
+  });
+
+  test('정지된 팩토리에서도 넘길 수 있다 (내보내기와 같다) · 주소는 대문자 id 도 받는다', async () => {
+    use({
+      mutate: (t) => {
+        t.company_members.push({
+          id: 'm0000000-0000-4000-8000-0000000000aa',
+          company_id: CO.susp,
+          user_id: U.newbie,
+          role: 'manager',
+          status: 'active',
+          created_at: at(40),
+        });
+      },
+    });
+    const r = await call('POST', `/partner/members/${U.newbie.toUpperCase()}/owner`, 'suspOwner');
+    expect(r.status).toBe(200);
+    expect(row(db.tables, U.newbie).role).toBe('owner');
+    expect(row(db.tables, U.suspOwner).role).toBe('manager');
+  });
+
+  test('자기 자신 409 cannot_transfer · 이미 대표 409 already_owner · 다른 팩토리 사람 · 나간 사람 404 · 대표 아님 403 — 아무것도 쓰지 않는다', async () => {
+    const self = await call('POST', `/partner/members/${U.owner}/owner`, 'owner');
+    expect([self.status, self.json.code, self.json.error]).toEqual([409, 'cannot_transfer', '자기 자신에게는 넘길 수 없습니다.']);
+    const twice = await call('POST', `/partner/members/${U.owner2}/owner`, 'owner');
+    expect([twice.status, twice.json.code, twice.json.error]).toEqual([409, 'already_owner', '이미 대표인 구성원입니다.']);
+    expect((await call('POST', `/partner/members/${U.agentOwner}/owner`, 'owner')).status).toBe(404);
+    expect((await call('POST', `/partner/members/${U.left}/owner`, 'owner')).status).toBe(404);
+    expect((await call('POST', `/partner/members/${U.newbie}/owner`, 'owner')).status).toBe(404);
+    const staff = await call('POST', `/partner/members/${U.owner}/owner`, 'staff');
+    expect([staff.status, staff.json.code]).toEqual([403, 'not_owner']);
+    expect((await call('POST', `/partner/members/${U.staff}/owner`, null)).status).toBe(401);
+    expect((await call('POST', '/partner/members/not-a-uuid/owner', 'owner')).status).toBe(422);
+    expect(db.writes()).toEqual([]);
+  });
+
+  test('그사이 받는 사람이 나갔으면 409 transfer_changed — 내 직책은 그대로', async () => {
+    use({
+      onRequest: (c, t) => {
+        if (c.method === 'PATCH' && c.table === 'company_members' && c.body.role === 'owner')
+          row(t, U.staff).status = 'removed';
+      },
+    });
+    const r = await call('POST', `/partner/members/${U.staff}/owner`, 'owner');
+    expect([r.status, r.json.code, r.json.error]).toEqual([409, 'transfer_changed', '그사이 구성원이 바뀌었습니다. 다시 확인해 주세요.']);
+    expect(row(db.tables, U.owner).role).toBe('owner');
+    expect(db.tables.company_members.find((m) => m.user_id === U.staff).role).toBe('staff');
+    expect(db.tables.company_events).toEqual([]);
+  });
+
+  test('내 줄을 바꾸지 못하면 받는 사람을 되돌린다 — 대표가 둘이 되거나 없어지지 않는다', async () => {
+    // 그사이 내 직책이 바뀌었다 (다른 창에서 먼저 넘김)
+    use({
+      onRequest: (c, t) => {
+        if (c.method === 'PATCH' && c.table === 'company_members' && c.body.role === 'manager')
+          row(t, U.owner).role = 'staff';
+      },
+    });
+    const r = await call('POST', `/partner/members/${U.staff}/owner`, 'owner');
+    expect([r.status, r.json.code]).toEqual([409, 'transfer_changed']);
+    expect(row(db.tables, U.staff).role).toBe('staff');
+    expect(db.tables.company_events).toEqual([]);
+
+    // DB 오류 — 받는 사람을 되돌리고 500
+    const fail = {};
+    let patches = 0;
+    use({
+      fail,
+      onRequest: (c) => {
+        if (c.method !== 'PATCH' || c.table !== 'company_members') return;
+        patches += 1;
+        if (patches === 2) fail['PATCH company_members'] = 500;
+        else delete fail['PATCH company_members'];
+      },
+    });
+    const e = await call('POST', `/partner/members/${U.staff}/owner`, 'owner');
+    expect(e.status).toBe(500);
+    expect(patches).toBe(3);
+    expect(row(db.tables, U.staff).role).toBe('staff');
+    expect(row(db.tables, U.owner).role).toBe('owner');
+  });
+
+  test('자동충전 설정을 지우지 못해도 넘기기는 끝난다 (auto_topup_off false)', async () => {
+    use({ fail: { 'DELETE credit_auto_topups': 500 } });
+    const r = await call('POST', `/partner/members/${U.staff}/owner`, 'owner');
+    expect(r.status).toBe(200);
+    expect(r.json.data.auto_topup_off).toBe(false);
+    expect(row(db.tables, U.staff).role).toBe('owner');
+    expect(db.tables.company_events.map((e) => e.type)).toEqual(['owner_transferred']);
   });
 });
 

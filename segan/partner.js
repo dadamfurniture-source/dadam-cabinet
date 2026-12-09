@@ -49,6 +49,10 @@
      returnTo = 결제 뒤 앱으로 돌아올 곳 (이 업체 칸, 같은 사이트 안 경로).
      창을 닫았거나 못 열었으면 지운다. 실패해 돌아오면(me.html?failed=1) 그 안내를 업체 칸에 보인다.
    지우는 동작(요청 거두기 · 내보내기 · 초대 취소 · 등급 예약)은 페이지 안에서 한 번 더 묻는다.
+   대표 넘기기 (2026-12-09 대표님 — account-api POST /partner/members/:user_id/owner): 대표가 활동 중인 구성원 한 명에게
+     대표를 넘긴다 (나는 실장이 된다). 구성원 줄의 「대표 넘기기」 → 가운데 창(SeganShell.sheet)에서 한 번 더 확인.
+     Agent 는 직원 목록(#staff)의 줄에, 직원 화면이 없는 등급은 구성원이 있을 때만 팩토리 칸 아래 「구성원」 묶음에 둔다.
+     정지 · 해지된 팩토리에는 두지 않는다 (그때는 탈퇴하면 팩토리가 함께 닫힌다 — segan/settings.js).
    ============================================================ */
 /* global window, document, location, history, navigator, sessionStorage, fetch */
 (function () {
@@ -62,6 +66,14 @@
   var ROLE_LABEL = { owner: '대표', manager: '실장', staff: '직원' };
   var COMPANY_STATUS = { active: '이용 중', suspended: '결제 멈춤', closed: '해지됨' };
   var MEMBER_STATUS = { active: '활동 중', removed: '내보냄' };
+  // 대표 넘기기 (2026-12-09 대표님) — 넘긴 사람은 실장이 된다 (account-api FORMER_OWNER_ROLE)
+  var HANDOFF = {
+    title: '대표 넘기기',
+    ask: '{who} 님에게 팩토리 대표를 넘길까요? 넘기면 나는 실장이 되고, 구성원 · 등급 · 결제 관리는 새 대표가 합니다.',
+    note: '구독은 지금 등록된 내 카드로 계속 결제되고, 그 구독이 끝나기 전에는 내가 탈퇴할 수 없습니다. 팩토리 크레딧 자동충전은 꺼집니다.',
+    yes: '넘기기',
+    done: '대표를 넘겼습니다.',
+  };
   var APP_STEPS = ['요청 접수', '미팅 예정', '평가 마침'];
   var INVITE_ROLES = ['manager', 'staff'];
   var STAFF_PLANS = ['agent']; // 직원 · 초대를 보이는 등급 — account-api STAFF_TOOL_PLANS 와 같다
@@ -138,7 +150,7 @@
     wallet: null, // my_credit_wallet 한 줄
     cert: null, // GET /partner/cert data { cert, trial } — 못 읽으면 null (사업자등록증 칸 없음)
     open: null, // 'manager' | 'expert' | 'agent' | 'upgrade' | 'invite'
-    // 한 번 더 묻는 동작 키 ('withdraw' · 'remove:<id>' · 'revoke:<id>' · 'plan:manager' · 'plan:expert' · 'plan:cancel')
+    // 한 번 더 묻는 동작 키 ('withdraw' · 'remove:<id>' · 'revoke:<id>' · 'owner:<id>' · 'plan:manager' · 'plan:expert' · 'plan:cancel')
     ask: null,
     invite: null, // 방금 만든 초대 { id, role, expires_at, link }
     msg: '',
@@ -903,21 +915,58 @@
     return num(w.balance) + ' 크레딧' + (w.monthly ? ' · 월 ' + num(w.monthly) : '');
   }
 
-  function membersHtml(d, editable) {
+  /** 대표를 넘길 수 있는 팩토리 상태 — 정지 · 해지가 아닐 때 (그때는 탈퇴하면 팩토리가 함께 닫힌다) */
+  function canHandoff(c) {
+    return !!c && c.role === 'owner' && c.status !== 'suspended' && c.status !== 'closed';
+  }
+
+  /** 대표를 받을 수 있는 구성원 — 활동 중 · 대표 아님 · 내가 아님 */
+  function handoffTargets(d) {
     var me = P.session && P.session.user ? P.session.user.id : '';
-    var list = Array.isArray(d.members) ? d.members : [];
+    return (Array.isArray(d.members) ? d.members : []).filter(function (m) {
+      return (
+        m &&
+        typeof m === 'object' &&
+        m.status === 'active' &&
+        m.role !== 'owner' &&
+        m.user_id !== me &&
+        UUID_RE.test(String(m.user_id || ''))
+      );
+    });
+  }
+
+  function memberName(id) {
+    var list = P.me && Array.isArray(P.me.members) ? P.me.members : [];
+    for (var i = 0; i < list.length; i++)
+      if (list[i] && list[i].user_id === id) return list[i].name || list[i].email || '';
+    return '';
+  }
+
+  function handoffAsk(who) {
+    return HANDOFF.ask.replace('{who}', who || '이 구성원');
+  }
+
+  /**
+   * 구성원 줄. editable = 내보내기를 둔다 (활동 중인 팩토리), handoff = 「대표 넘기기」를 둔다,
+   * only = 대표를 받을 수 있는 구성원만 · 「구성원」 제목 (직원 화면이 없는 등급의 팩토리 칸)
+   */
+  function membersHtml(d, editable, handoff, only) {
+    var me = P.session && P.session.user ? P.session.user.id : '';
+    var list = only ? handoffTargets(d) : Array.isArray(d.members) ? d.members : [];
     var rows = list
       .filter(function (m) {
         return m && typeof m === 'object';
       })
       .map(function (m) {
-        var can =
-          editable &&
+        var other =
           m.status === 'active' &&
           m.role !== 'owner' &&
           m.user_id !== me &&
           UUID_RE.test(String(m.user_id || ''));
+        var can = editable && other;
+        var give = handoff && other;
         var key = 'remove:' + m.user_id;
+        var giveKey = 'owner:' + m.user_id;
         var who = m.name || m.email || '이 사람';
         var state = [ROLE_LABEL[m.role] || m.role, MEMBER_STATUS[m.status] || m.status]
           .filter(Boolean)
@@ -932,10 +981,14 @@
           '</span><span class="me-badge">' +
           esc(state) +
           '</span>' +
-          (can && P.ask !== key
+          (give && P.ask !== giveKey && P.ask !== key
+            ? btn('ask-owner', HANDOFF.title, false, ' data-id="' + esc(m.user_id) + '"')
+            : '') +
+          (can && P.ask !== key && P.ask !== giveKey
             ? btn('ask-remove', '내보내기', false, ' data-id="' + esc(m.user_id) + '"')
             : '') +
           '</span>' +
+          (give ? askOr(giveKey, '', handoffAsk(m.name || m.email) + ' ' + HANDOFF.note, HANDOFF.yes) : '') +
           (can
             ? askOr(
                 key,
@@ -948,7 +1001,11 @@
         );
       });
     return (
-      '<div class="me-pt-group"><p class="me-pt-sub">직원</p>' +
+      '<div class="me-pt-group"' +
+      (only ? ' data-handoff' : '') +
+      '><p class="me-pt-sub">' +
+      (only ? '구성원' : '직원') +
+      '</p>' +
       (rows.length
         ? '<ul class="me-pt-list">' + rows.join('') + '</ul>'
         : '<p class="me-empty">아직 직원이 없습니다.</p>') +
@@ -1169,9 +1226,11 @@
       if (STAFF_PLANS.indexOf(c.plan) >= 0)
         out +=
           '<div class="me-pt-staff">' +
-          membersHtml(d, active) +
+          membersHtml(d, active, canHandoff(c)) +
           (active ? invitesHtml(d) : '') +
           '</div>';
+      // 직원 화면이 없는 등급 — 구성원이 남아 있으면 대표를 넘길 수 있게 그 줄만 보인다
+      else if (canHandoff(c) && handoffTargets(d).length) out += membersHtml(d, false, true, true);
       if (canRegister(c)) out += registerHtml(c, d.application);
       if (active) out += planHtml(d);
       else if (c.status === 'suspended' || c.status === 'closed') out += restartHtml(c);
@@ -1578,6 +1637,12 @@
       }
       return refresh(errText(res));
     }
+    var give = /^owner:(.+)$/.exec(key);
+    if (give && UUID_RE.test(give[1])) {
+      res = await call('/partner/members/' + encodeURIComponent(give[1]) + '/owner', { method: 'POST' });
+      setBusy(false);
+      return res.ok ? refresh('', HANDOFF.done) : refresh(errText(res));
+    }
     var m = /^(remove|revoke):(.+)$/.exec(key);
     if (m && UUID_RE.test(m[2])) {
       var path =
@@ -1601,6 +1666,48 @@
     setBusy(false);
     P.ask = null;
     render();
+  }
+
+  /**
+   * 대표 넘기기 확인 — 가운데 창 (SeganShell.sheet, segan/make.js confirmDialog 와 같은 모양).
+   * 창이 없으면(셸을 못 읽음) false — 부른 쪽이 줄 안에서 묻는다.
+   */
+  function askHandoff(id) {
+    var sheet = window.SeganShell && window.SeganShell.sheet;
+    if (!sheet || typeof sheet.open !== 'function') return false;
+    var body = document.createElement('div');
+    body.className = 'mk-confirm';
+    [handoffAsk(memberName(id)), HANDOFF.note].forEach(function (text) {
+      var p = document.createElement('p');
+      p.className = 'mk-note';
+      p.textContent = text;
+      body.appendChild(p);
+    });
+    var acts = document.createElement('div');
+    acts.className = 'mk-acts';
+    var yes = document.createElement('button');
+    yes.type = 'button';
+    yes.className = 'mk-btn mk-btn--solid';
+    yes.setAttribute('data-confirm', 'yes');
+    yes.textContent = HANDOFF.yes;
+    var no = document.createElement('button');
+    no.type = 'button';
+    no.className = 'mk-btn';
+    no.setAttribute('data-confirm', 'no');
+    no.textContent = '그만두기';
+    acts.appendChild(yes);
+    acts.appendChild(no);
+    body.appendChild(acts);
+    var h = sheet.open({ title: HANDOFF.title, body: body, kind: 'dialog', initialFocus: no });
+    no.addEventListener('click', function () {
+      h.close();
+    });
+    yes.addEventListener('click', function () {
+      if (P.busy) return;
+      h.close();
+      confirmed('owner:' + id);
+    });
+    return true;
   }
 
   function onClick(e) {
@@ -1640,8 +1747,10 @@
     if (act === 'yes') return P.ask ? confirmed(P.ask) : null;
     var id = el.getAttribute('data-id') || '';
     var to = el.getAttribute('data-plan') || '';
+    if (act === 'ask-owner' && UUID_RE.test(id) && askHandoff(id)) return;
     var ask = {
       'ask-withdraw': 'withdraw',
+      'ask-owner': UUID_RE.test(id) ? 'owner:' + id : null,
       'ask-remove': 'remove:' + id,
       'ask-revoke': 'revoke:' + id,
       'ask-plan': SELF_SERVE.indexOf(to) >= 0 ? 'plan:' + to : null,

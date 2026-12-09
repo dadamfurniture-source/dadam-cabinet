@@ -7,6 +7,8 @@
  *   - 프로필 수정 이름 필수 · auth.updateUser({ data }) + profiles 같은 값, 지역 목록 = mypage.html gugunData
  *   - 회원탈퇴    지우는 것 · 남는 것 안내 = mypage.html, 확인 문구 = WITHDRAW_WORD,
  *                 account-api POST /delete (본인 토큰, 본문 없음) → 로그아웃 · 앱 첫 화면
+ *                 창을 열 때 GET /delete/check — 하나뿐인 대표(대표 넘기기 링크 · 팩토리 닫기 확인) ·
+ *                 남은 유료 충전 크레딧(환불 신청하고 탈퇴 · 환불 없이 탈퇴, 환불은 payments-api 의 기존 길)
  *   - 내 정보 탭을 켜고, 로그인 안내는 이 화면으로 돌아온다
  */
 const fs = require('fs');
@@ -16,6 +18,7 @@ const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const MYPAGE = read('mypage.html');
 const ACCOUNT = 'https://account.example.workers.dev';
+const PAY = 'https://pay.example.workers.dev';
 const USER = {
   id: 'user-1',
   email: 'customer@example.com',
@@ -34,6 +37,8 @@ async function load(options = {}) {
     profilesThrow: false,
     deleteRes: { ok: true, status: 200, body: { success: true } },
     deleteFail: false,
+    check: null, // GET /delete/check 응답 { ok, status, body } — 없으면 404 (서버 준비 전 · 못 읽음)
+    pay: null, // payments-api POST (path, body) => { ok, status, body } — 없으면 성공
     afterUpdateUser: null, // updateUser 뒤 getSession 이 줄 계정
     ...options,
   };
@@ -47,6 +52,7 @@ async function load(options = {}) {
   window.DADAM_CONFIG = {
     supabase: { url: 'https://example.supabase.co', anonKey: 'anon' },
     accountApi: opts.accountUrl ? { url: opts.accountUrl } : undefined,
+    paymentsApi: { url: PAY },
   };
   const calls = { updateUser: [], profiles: [], signOut: 0, fetch: [], go: [] };
   let current = opts.session;
@@ -94,7 +100,16 @@ async function load(options = {}) {
       method: init.method || 'GET',
       auth: (init.headers || {}).Authorization,
       body: init.body,
+      ...((init.headers || {})['Content-Type'] ? { type: init.headers['Content-Type'] } : {}),
     });
+    if (url === ACCOUNT + '/delete/check' && opts.check)
+      return { ok: opts.check.ok, status: opts.check.status, json: async () => opts.check.body };
+    if (url.startsWith(PAY + '/')) {
+      const r = opts.pay
+        ? opts.pay(url.slice(PAY.length), JSON.parse(init.body))
+        : { ok: true, status: 200, body: { success: true, data: {} } };
+      return { ok: r.ok, status: r.status, json: async () => r.body };
+    }
     if (url === ACCOUNT + '/delete') {
       if (opts.deleteFail) throw new TypeError('Failed to fetch');
       const r = opts.deleteRes;
@@ -435,6 +450,266 @@ describe('회원탈퇴 — mypage.html submitWithdraw', () => {
       '로그인이 만료되었습니다. 다시 로그인해 주세요.'
     );
     expect(calls.fetch.some((f) => f.url === ACCOUNT + '/delete')).toBe(false);
+  });
+});
+
+// ─── 탈퇴 판정 (2026-12-09 대표님 — account-api GET /delete/check · POST /delete 의 409) ───
+describe('회원탈퇴 — 하나뿐인 대표 · 남은 유료 충전 크레딧', () => {
+  const T1 = '10000000-0000-4000-8000-000000000001';
+  const T2 = '10000000-0000-4000-8000-000000000002';
+  const item = (id, extra = {}) => ({ id, scope: 'personal', remaining: 120, refund_krw: 10125, full_cancel: false, requested: false, ...extra });
+  const CREDITS = () => ({ credits: 440, refund_krw: 40125, items: [item(T1), item(T2, { remaining: 320, refund_krw: 30000, full_cancel: true })] });
+  const NONE = { credits: 0, refund_krw: 0, items: [] };
+  const check = (data) => ({ ok: true, status: 200, body: { success: true, data: { blocked: null, close: [], credits: NONE, ...data } } });
+  const flush = async () => {
+    for (let i = 0; i < 12; i++) await tick();
+  };
+  const open = async () => {
+    $('stWithdrawOpen').click();
+    await flush();
+  };
+  const press = async () => {
+    $('stWithdrawBtn').click();
+    await flush();
+  };
+  const pick = (id) => {
+    $(id).checked = true;
+    $(id).dispatchEvent(new window.Event('change', { bubbles: true }));
+  };
+  const sent = (calls, base) => calls.fetch.filter((f) => f.url.startsWith(base) && f.method === 'POST').map((f) => [f.url.slice(base.length), f.body]);
+
+  test('창을 열 때 GET /delete/check (본인 토큰) — 걸리는 것이 없으면 지금까지와 같다 (본문 없이 POST /delete)', async () => {
+    const calls = await load({ check: check({}) });
+    await open();
+    expect(calls.fetch.filter((f) => f.url === ACCOUNT + '/delete/check')).toEqual([
+      { url: ACCOUNT + '/delete/check', method: 'GET', auth: 'Bearer tok-1', body: undefined },
+    ]);
+    for (const id of ['stWithdrawBlock', 'stWithdrawClose', 'stWithdrawCredits']) expect($(id).hidden).toBe(true);
+    setVal('stWithdrawInput', '탈퇴합니다');
+    await press();
+    expect(sent(calls, ACCOUNT)).toEqual([['/delete', undefined]]);
+    expect(calls.signOut).toBe(1);
+  });
+
+  test.each([
+    ['sole_owner', 'agent', 'me.html#staff', '내 팩토리에서 대표 넘기기'],
+    ['sole_owner', 'expert', 'me.html#partner', '내 팩토리에서 대표 넘기기'],
+    ['subscription_live', null, 'billing.html', '구독 관리로 가기'],
+    ['subscription_holder', null, null, ''],
+    ['sole_owner_hq', null, null, ''],
+  ])('막힘 %s(%s) — 서버 글을 보이고 갈 곳을 잇는다, 탈퇴 단추는 열리지 않는다', async (code, plan, href, label) => {
+    const calls = await load({ check: check({ blocked: { code, error: '서버가 준 안내', plan } }) });
+    await open();
+    expect($('stWithdrawBlock').hidden).toBe(false);
+    expect($('stWithdrawBlockText').textContent).toBe('서버가 준 안내');
+    expect($('stWithdrawBlockLink').hidden).toBe(!href);
+    if (href) {
+      expect($('stWithdrawBlockLink').getAttribute('href')).toBe(href);
+      expect($('stWithdrawBlockLink').textContent).toBe(label);
+    }
+    expect($('stWithdrawAsk').hidden).toBe(true);
+    expect($('stWithdrawInput').disabled).toBe(true);
+    setVal('stWithdrawInput', '탈퇴합니다');
+    expect($('stWithdrawBtn').disabled).toBe(true);
+    await press();
+    expect(sent(calls, ACCOUNT)).toEqual([]);
+    // 닫았다 다시 열면 다시 묻는다
+    $('stWithdrawCancel').click();
+    await open();
+    expect(calls.fetch.filter((f) => f.url === ACCOUNT + '/delete/check')).toHaveLength(2);
+  });
+
+  test('혼자뿐인 팩토리 — 함께 닫힌다는 안내, 확인 칸을 켜야 단추가 열리고 close_company: true 를 보낸다', async () => {
+    const calls = await load({
+      check: check({ close: [{ name: '다담 협력 주방', status: 'active', members: 0, subscription: true }] }),
+    });
+    await open();
+    expect($('stWithdrawClose').hidden).toBe(false);
+    expect($('stWithdrawCloseText').textContent).toBe(
+      '탈퇴하면 팩토리 「다담 협력 주방」도 함께 닫힙니다. 이용 중인 팩토리 구독도 함께 끝납니다. 팩토리의 프로젝트 · 수주 · 장부 기록은 지워지지 않고 보관됩니다.'
+    );
+    setVal('stWithdrawInput', '탈퇴합니다');
+    expect($('stWithdrawBtn').disabled).toBe(true);
+    pick('stWithdrawCloseOk');
+    expect($('stWithdrawBtn').disabled).toBe(false);
+    await press();
+    expect(sent(calls, ACCOUNT)).toEqual([['/delete', JSON.stringify({ close_company: true })]]);
+    expect(calls.fetch.find((f) => f.url === ACCOUNT + '/delete').type).toBe('application/json');
+    expect(calls.signOut).toBe(1);
+  });
+
+  test('정지 · 해지된 팩토리에 남은 구성원 — 나가게 된다는 안내', async () => {
+    await load({ check: check({ close: [{ name: '멈춘가구', status: 'suspended', members: 2, subscription: false }] }) });
+    await open();
+    expect($('stWithdrawCloseText').textContent).toBe(
+      '탈퇴하면 팩토리 「멈춘가구」도 함께 닫힙니다. 남은 구성원 2명은 팩토리에서 나가게 됩니다. 팩토리의 프로젝트 · 수주 · 장부 기록은 지워지지 않고 보관됩니다.'
+    );
+  });
+
+  test('남은 충전 크레딧 — 남은 양 · 환불 예상 금액을 보이고, 고르기 전에는 단추가 열리지 않는다', async () => {
+    const calls = await load({ check: check({ credits: CREDITS() }) });
+    await open();
+    expect($('stWithdrawCredits').hidden).toBe(false);
+    expect($('stWithdrawCreditsText').textContent).toBe(
+      '남은 충전 크레딧이 440 있습니다. 지금 환불을 신청하면 40,125원을 결제한 카드로 돌려받습니다.'
+    );
+    expect(texts('#stWithdrawCreditsPick label')).toEqual([
+      '환불 신청하고 탈퇴',
+      '환불 없이 탈퇴 — 남은 충전 크레딧 440이 사라집니다',
+    ]);
+    expect($('stWithdrawCreditsNote').textContent).toBe(
+      '환불은 본사가 확인한 뒤 3영업일 안에 결제한 카드로 돌려드립니다. 결제한 지 7일이 안 됐고 쓰지 않은 충전분은 바로 결제가 취소됩니다.'
+    );
+    setVal('stWithdrawInput', '탈퇴합니다');
+    expect($('stWithdrawBtn').disabled).toBe(true);
+    pick('stWithdrawForfeit');
+    expect($('stWithdrawBtn').disabled).toBe(false);
+    await press();
+    // 환불 없이 — 결제 서버를 부르지 않는다
+    expect(sent(calls, PAY)).toEqual([]);
+    expect(sent(calls, ACCOUNT)).toEqual([['/delete', JSON.stringify({ credits: 'forfeit' })]]);
+    expect(calls.signOut).toBe(1);
+  });
+
+  test('환불 신청하고 탈퇴 — 기존 길 그대로: 7일 안 · 미사용은 결제 취소, 그 밖은 환불 신청 → 그 뒤 POST /delete { credits: refund }', async () => {
+    const calls = await load({ check: check({ credits: CREDITS() }) });
+    await open();
+    setVal('stWithdrawInput', '탈퇴합니다');
+    pick('stWithdrawRefund');
+    await press();
+    expect(sent(calls, PAY)).toEqual([
+      ['/credit-topups/refund-request', JSON.stringify({ id: T1 })],
+      ['/credit-topups/cancel', JSON.stringify({ id: T2 })],
+    ]);
+    expect(calls.fetch.filter((f) => f.url.startsWith(PAY)).every((f) => f.auth === 'Bearer tok-1')).toBe(true);
+    expect(sent(calls, ACCOUNT)).toEqual([['/delete', JSON.stringify({ credits: 'refund' })]]);
+    const order = calls.fetch.filter((f) => f.method === 'POST').map((f) => f.url);
+    expect(order.indexOf(ACCOUNT + '/delete')).toBe(2);
+    expect(calls.signOut).toBe(1);
+  });
+
+  test('그사이 조건이 바뀌면 다른 길로 한 번 더 (use_cancel → 결제 취소, not_cancellable → 환불 신청), 이미 끝난 충전분은 넘어간다', async () => {
+    const calls = await load({
+      check: check({ credits: { credits: 560, refund_krw: 50250, items: [item(T1), item(T2, { full_cancel: true }), item('t3')] } }),
+      pay: (path, body) => {
+        if (path === '/credit-topups/refund-request' && body.id === T1) return { ok: false, status: 409, body: { success: false, code: 'use_cancel' } };
+        if (path === '/credit-topups/cancel' && body.id === T2) return { ok: false, status: 409, body: { success: false, code: 'not_cancellable' } };
+        if (body.id === 't3') return { ok: false, status: 409, body: { success: false, code: 'not_refundable' } };
+        return { ok: true, status: 200, body: { success: true, data: {} } };
+      },
+    });
+    await open();
+    setVal('stWithdrawInput', '탈퇴합니다');
+    pick('stWithdrawRefund');
+    await press();
+    expect(sent(calls, PAY).map(([p, b]) => [p, JSON.parse(b).id])).toEqual([
+      ['/credit-topups/refund-request', T1],
+      ['/credit-topups/cancel', T1],
+      ['/credit-topups/cancel', T2],
+      ['/credit-topups/refund-request', T2],
+      ['/credit-topups/refund-request', 't3'],
+    ]);
+    expect(calls.signOut).toBe(1);
+  });
+
+  test('환불 신청에 실패하면 탈퇴하지 않는다 — 글을 보이고 단추를 다시 연다, 다시 누르면 남은 것부터 이어 간다', async () => {
+    let failT2 = true;
+    const calls = await load({
+      check: check({ credits: CREDITS() }),
+      pay: (path, body) =>
+        body.id === T2 && failT2
+          ? { ok: false, status: 403, body: { success: false, code: 'topup_closed' } }
+          : { ok: true, status: 200, body: { success: true, data: {} } },
+    });
+    await open();
+    setVal('stWithdrawInput', '탈퇴합니다');
+    pick('stWithdrawRefund');
+    await press();
+    expect($('stWithdrawStatus').textContent).toBe('환불을 신청하지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
+    expect(sent(calls, ACCOUNT)).toEqual([]);
+    expect(calls.signOut).toBe(0);
+    expect($('stWithdrawBtn').disabled).toBe(false);
+    failT2 = false;
+    await press();
+    expect(sent(calls, PAY).map(([p, b]) => [p, JSON.parse(b).id])).toEqual([
+      ['/credit-topups/refund-request', T1],
+      ['/credit-topups/cancel', T2],
+      ['/credit-topups/cancel', T2],
+    ]);
+    expect(sent(calls, ACCOUNT)).toEqual([['/delete', JSON.stringify({ credits: 'refund' })]]);
+    expect(calls.signOut).toBe(1);
+  });
+
+  test('이미 모두 환불 신청한 충전분 — 고를 것 없이 안내만, credits: refund 로 탈퇴한다', async () => {
+    const calls = await load({
+      check: check({ credits: { credits: 120, refund_krw: 10125, items: [item(T1, { requested: true })] } }),
+    });
+    await open();
+    expect($('stWithdrawCreditsText').textContent).toBe(
+      '남은 충전 크레딧 120의 환불을 이미 신청했습니다. 탈퇴한 뒤에도 본사가 확인해 결제한 카드로 돌려드립니다.'
+    );
+    expect($('stWithdrawCreditsPick').hidden).toBe(true);
+    setVal('stWithdrawInput', '탈퇴합니다');
+    expect($('stWithdrawBtn').disabled).toBe(false);
+    await press();
+    expect(sent(calls, PAY)).toEqual([]);
+    expect(sent(calls, ACCOUNT)).toEqual([['/delete', JSON.stringify({ credits: 'refund' })]]);
+  });
+
+  test('팩토리를 닫으며 탈퇴 — 팩토리 충전분도 같이 보이고, 확인 · 고르기 둘 다 해야 한다', async () => {
+    const calls = await load({
+      check: check({
+        close: [{ name: '다담 협력 주방', status: 'active', members: 0, subscription: false }],
+        credits: { credits: 670, refund_krw: 55125, items: [item(T1), item(T2, { scope: 'company', remaining: 550, refund_krw: 45000 })] },
+      }),
+    });
+    await open();
+    expect($('stWithdrawCreditsText').textContent).toBe(
+      '남은 충전 크레딧(팩토리 충전분 포함)이 670 있습니다. 지금 환불을 신청하면 55,125원을 결제한 카드로 돌려받습니다.'
+    );
+    setVal('stWithdrawInput', '탈퇴합니다');
+    pick('stWithdrawForfeit');
+    expect($('stWithdrawBtn').disabled).toBe(true);
+    pick('stWithdrawCloseOk');
+    expect($('stWithdrawBtn').disabled).toBe(false);
+    await press();
+    expect(sent(calls, ACCOUNT)).toEqual([['/delete', JSON.stringify({ close_company: true, credits: 'forfeit' })]]);
+  });
+
+  test('창을 열 때 못 읽었어도 서버 409 로 같은 칸을 그린다 — 로그아웃하지 않는다', async () => {
+    const refuse = (body) => ({ ok: false, status: 409, body: { success: false, ...body } });
+    const calls = await load({
+      deleteRes: refuse({ code: 'paid_credits', error: '남은 충전 크레딧이 있습니다.', credits: CREDITS() }),
+    });
+    await open();
+    expect($('stWithdrawCredits').hidden).toBe(true);
+    setVal('stWithdrawInput', '탈퇴합니다');
+    await press();
+    expect($('stWithdrawCredits').hidden).toBe(false);
+    expect($('stWithdrawStatus').textContent).toBe('남은 충전 크레딧을 환불 신청할지 골라 주세요.');
+    expect($('stWithdrawBtn').disabled).toBe(true);
+    expect(calls.signOut).toBe(0);
+
+    const closing = await load({
+      deleteRes: refuse({ code: 'company_close', error: '탈퇴하면 팩토리도 함께 닫힙니다.', close: [{ name: '다담 협력 주방', status: 'active', members: 0 }] }),
+    });
+    await open();
+    setVal('stWithdrawInput', '탈퇴합니다');
+    await press();
+    expect($('stWithdrawClose').hidden).toBe(false);
+    expect($('stWithdrawStatus').textContent).toBe('팩토리가 함께 닫히는 것을 확인해 주세요.');
+    expect(closing.signOut).toBe(0);
+
+    const blocked = await load({
+      deleteRes: refuse({ code: 'sole_owner', error: '팩토리에 다른 구성원이 있습니다.', plan: 'agent' }),
+    });
+    await open();
+    setVal('stWithdrawInput', '탈퇴합니다');
+    await press();
+    expect($('stWithdrawBlockText').textContent).toBe('팩토리에 다른 구성원이 있습니다.');
+    expect($('stWithdrawBlockLink').getAttribute('href')).toBe('me.html#staff');
+    expect($('stWithdrawBtn').disabled).toBe(true);
+    expect(blocked.signOut).toBe(0);
   });
 });
 

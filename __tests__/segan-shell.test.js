@@ -97,7 +97,10 @@ const WORKER = { ready: true, worker: { id: 'w1', status: 'approved', display_na
 function fakeClient(opts, calls) {
   return {
     auth: {
-      getSession: async () => ({ data: { session: opts.session } }),
+      getSession: async () => {
+        if (opts.sessionFail) throw new Error('세션을 읽지 못했다');
+        return { data: { session: opts.session } };
+      },
       signOut: async () => {
         calls.signOut++;
       },
@@ -125,7 +128,7 @@ function fakeClient(opts, calls) {
 
 /**
  * segan 페이지를 올린다 — 페이지가 싣는 ../js/ 모듈을 HTML 순서대로 실제로 실행하고 shell.js 를 돌린다.
- * opts: session · isAdmin · profile · workMe(/work/me data) · workFail · noSupabase
+ * opts: session · isAdmin · profile · workMe(/work/me data) · workFail · noSupabase · sessionFail(세션 읽기가 던진다)
  *       planner(/planner/access data — 없으면 403 not_planner_company, 'fail' 이면 끊김)
  *       assistant(/assistant/me data — 없으면 403 not_member, 'fail' 이면 끊김) · keepStorage
  */
@@ -416,6 +419,124 @@ describe('로그인 안내 — 마이페이지 · 내 연출컷 · 비서 · 관
     await new Promise((r) => setTimeout(r, 0));
     quiet.mockRestore();
     expect(calls.signOut).toBe(1);
+  });
+});
+
+// 2026-12-09 점검 — 로그인 칸([data-auth-view])이 없는 화면에서는 세션을 읽지 않아 SeganShell.ready 가 늘 「로그인 안 함」이었다.
+//   그래서 그 화면들에는 가입 동의 창(consent.js)과 종 · 알림함(notifications.js)이 실리지 않았다.
+//   동의 전 회원이 연출컷 · 상담 신청에서 그 창을 만나는 길은 __tests__/segan-consent-public.test.js
+describe('로그인 칸이 없는 화면 — 세션은 읽는다 (보여 줄 칸이 없어 칸 바꾸기만 건너뛴다)', () => {
+  const OPEN = Object.keys(CURRENT).filter((p) => !read('segan/' + p).includes('data-auth-view'));
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  /** 셸이 늦게 실은 파일 이름 (head 의 script) — 화면을 올리기 전에 clearLate 로 비운다 */
+  const late = () =>
+    [...document.head.querySelectorAll('script[src]')]
+      .map((el) => el.getAttribute('src').split('?')[0].split('/').pop())
+      .sort();
+  const clearLate = () => document.head.querySelectorAll('script').forEach((el) => el.remove());
+  afterEach(clearLate);
+
+  test('로그인 칸이 없는 화면 — 공개 탭 · 매거진 글 · 상담 신청 · 작업 · 결제 · 초대 (로그인 칸을 더하거나 빼면 여기도 고친다)', () => {
+    expect(OPEN.sort()).toEqual(
+      [
+        'index.html',
+        'make.html',
+        'consult.html',
+        'collection.html',
+        'blog.html',
+        ...MAGAZINE.filter((n) => n !== 'blog.html'),
+        'about.html',
+        'plans.html',
+        'work.html',
+        'pay.html',
+        'join.html',
+      ].sort()
+    );
+  });
+
+  test.each(OPEN)(
+    '%s — 로그인했으면 ready 에 { sb, session } (gated: false) · 동의 창 · 종 파일을 싣는다 · 역할 · 관리자는 묻지 않는다',
+    async (page) => {
+      clearLate();
+      const { result, calls } = await load(page, { session: SESSION, isAdmin: true });
+      expect($$('[data-auth-view]')).toHaveLength(0);
+      expect(result.session).toBe(SESSION);
+      expect(result.sb).toBe(window.SeganShell.client());
+      expect(result.gated).toBe(false);
+      // 마이페이지 역할 판정(applyMe)은 로그인 칸이 있는 마이페이지 화면에서만 — 결제 · 초대(data-tab me)도 묻지 않는다
+      expect(result.roles).toBeNull();
+      expect([result.admin, result.worker, result.assistant]).toEqual([false, false, false]);
+      await flush();
+      expect(late()).toEqual(['consent.js', 'notifications.js']);
+      expect(document.getElementById('sgNotifyJs')).not.toBeNull();
+      const asked = calls.fetch.map((c) => String(c.url));
+      expect(asked.filter((u) => /\/planner\/access$|\/assistant\/me$/.test(u))).toEqual([]);
+      // 작업 화면은 그 화면 스크립트(js/worker-portal.js)가 스스로 /work/me 를 읽는다 — 셸이 묻는 것은 없다
+      if (page !== 'work.html') {
+        expect(calls.rpc).toEqual([]);
+        expect(asked).toEqual([]);
+      }
+    }
+  );
+
+  test.each([
+    ['로그인 안 한 방문자', {}],
+    ['Supabase 라이브러리를 못 받았다', { session: SESSION, noSupabase: true }],
+    ['세션 읽기가 실패했다', { session: SESSION, sessionFail: true }],
+  ])('%s — 로그인 안 한 것으로: 늦게 싣는 파일 없음 · consent() 는 막지 않는다 · 막대는 그대로', async (_, opts) => {
+    for (const page of ['index.html', 'make.html', 'pay.html']) {
+      clearLate();
+      const { result, calls } = await load(page, opts);
+      expect(result).toEqual({ session: null, admin: false, worker: false, assistant: false });
+      await flush();
+      expect(late()).toEqual([]);
+      await expect(window.SeganShell.consent()).resolves.toBe(true);
+      expect(calls.rpc).toEqual([]);
+      expect(calls.fetch).toEqual([]);
+      expect($$('.sg-header nav.sg-nav a')).toHaveLength(PC_TABS.length);
+      expect($$('nav.sg-tabbar a')).toHaveLength(PHONE_TABS.length);
+    }
+  });
+
+  test('로그인 칸이 있는 화면은 그대로 — gated: true, 칸을 바꾸고 관리자를 묻는다', async () => {
+    clearLate();
+    const { result, calls } = await load('renders.html', { session: SESSION, isAdmin: true });
+    expect(result.gated).toBe(true);
+    expect(visible(view('signed-in'))).toBe(true);
+    expect(result.admin).toBe(true);
+    expect(calls.rpc).toEqual(['is_admin']);
+    await flush();
+    expect(late()).toEqual(['consent.js', 'notifications.js']);
+  });
+
+  test('종 — 작업 화면처럼 로그인 칸이 없는 화면의 위 막대에도 실린다 (실제 notifications.js)', async () => {
+    clearLate();
+    await load('work.html', { session: SESSION });
+    delete window.SeganNotify;
+    const asked = [];
+    window.fetch = jest.fn(async (url, init) => {
+      asked.push([String(url), init && init.headers && init.headers.Authorization]);
+      const data = String(url).endsWith('/me/notifications')
+        ? { ready: true, unread: 2, items: [] }
+        : { eligible: true, devices: 1, who: 'worker' };
+      return { ok: true, status: 200, json: async () => ({ success: true, data }) };
+    });
+    const timer = jest.spyOn(window, 'setInterval').mockImplementation(() => 0); // 1분마다 다시 읽기 — 시험에는 남기지 않는다
+    (0, eval)(read('segan/notifications.js'));
+    for (let i = 0; i < 5; i++) await flush();
+    timer.mockRestore();
+    expect(asked.map((a) => a[0]).sort()).toEqual([
+      'https://work.example.workers.dev/me/notifications',
+      'https://work.example.workers.dev/push/status',
+    ]);
+    expect(asked.every((a) => a[1] === 'Bearer tok-1')).toBe(true);
+    const bell = document.getElementById('sgBell');
+    expect(bell).not.toBeNull();
+    expect(bell.parentElement).toBe($('.sg-header'));
+    expect(bell.getAttribute('aria-label')).toBe('알림 — 안 읽은 알림 2개');
+    expect(bell.querySelector('.sg-bell-badge').textContent).toBe('2');
+    bell.remove();
+    delete window.SeganNotify;
   });
 });
 

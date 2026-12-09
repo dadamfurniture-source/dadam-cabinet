@@ -316,6 +316,22 @@ test('장부 합계 — 취소 줄 빼고, 부가세를 모르는 줄 · 계정 
   ]);
 });
 
+test('bookTotals — 부가세 0 은 「모름」이 아니다: 일반과세 · 부가세 미포함 계약의 수금(DB 0109)은 모르는 줄로 세지 않는다', () => {
+  const pay = { source: 'payment', direction: 'income', account: 'income.sales', vat_computed: false };
+  // 일반과세 업체 — 포함 계약(계산값) + 미포함 계약(부가세 0)
+  const general = [
+    { ...pay, amount: 1000000, vat_amount: 100000, vat_computed: true },
+    { ...pay, amount: 500000, vat_amount: 0 },
+  ];
+  assert.deepEqual(bookTotals(general), { income: 1500000, expense: 0, asset_buy: 0, asset_sell: 0, income_vat: 100000, expense_vat: 0, vat_unknown: 0, account_unknown: 0 });
+  // 일반과세가 아닌 업체의 수금(부가세 NULL) · 옛 원가 줄은 그대로 모름
+  const unknown = [
+    { ...pay, amount: 1100000, vat_amount: null },
+    { source: 'cost', direction: 'expense', account: 'expense.material', amount: 300000, vat_amount: null },
+  ];
+  assert.equal(bookTotals(unknown).vat_unknown, 2);
+});
+
 // ── 역할표 ───────────────────────────────────────────────────
 
 test('GET /ledger/me — 구성원만 · 자격 none 403 · 할 수 있는 것', async () => {

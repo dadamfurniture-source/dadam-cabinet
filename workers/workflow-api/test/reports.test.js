@@ -499,3 +499,36 @@ test('라우트 — GET /reports 는 JWT 확인 뒤 보관함 목록, /reports/s
     assert.ok('pendingProposals' in (await sum.json()).data);
   });
 });
+
+test('라우트 — POST /reports 메모는 admin 이상만 (관리자 아닌 계정 · 읽기만 하는 관리자는 403, 아무것도 넣지 않는다)', async () => {
+  const post = (role) =>
+    withFetch((u, m) => {
+      if (u.includes('/auth/v1/user')) return json({ id: U2, email: 'a@b.c' });
+      if (u.includes('/admin_roles?')) return json(role ? [{ role }] : []);
+      if (m === 'POST' && u.endsWith('/work_reports')) return json([{ id: R1, kind: 'note', owner_id: U2 }], 201);
+      return null;
+    }, async (calls) => {
+      const res = await worker.fetch(
+        new Request('https://api.test/reports', { method: 'POST', headers: { Authorization: 'Bearer t', 'Content-Type': 'application/json' }, body: JSON.stringify({ title: '메모', note: '본문' }) }),
+        ENV,
+        { waitUntil() {} },
+      );
+      return { status: res.status, writes: calls.filter((c) => c.method === 'POST' && c.url.endsWith('/work_reports')) };
+    });
+  // 로그인한 아무 계정(고객 · 협력업체) · 읽기만 하는 관리자 — 본사 보관함에 메모를 넣지 못한다
+  for (const role of [null, 'manager']) {
+    clearAdminCache();
+    const r = await post(role);
+    assert.equal(r.status, 403, String(role));
+    assert.equal(r.writes.length, 0, String(role));
+  }
+  for (const role of ['admin', 'super_admin']) {
+    clearAdminCache();
+    const r = await post(role);
+    assert.equal(r.status, 201, role);
+    assert.equal(r.writes.length, 1);
+    // 본인 이름으로 · 업체 칸은 넣지 않는다 (DB 기본값 = 본사)
+    assert.deepEqual([r.writes[0].body.kind, r.writes[0].body.owner_id, r.writes[0].body.created_by], ['note', U2, U2]);
+    assert.equal(r.writes[0].body.company_id, undefined);
+  }
+});

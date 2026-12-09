@@ -89,7 +89,8 @@ function fakeClient(opts) {
 }
 
 /**
- * opts.post: POST 응답 (기본 202), opts.gets: GET 응답을 차례로 (마지막 것을 되풀이)
+ * opts.post: POST 응답 (기본 202), opts.gets: GET 응답을 차례로 (마지막 것을 되풀이).
+ *   gets 의 칸이 Error 면 fetch 가 그것을 던진다 (연결 끊김), status 가 400 이상이면 그 응답을 그대로 준다
  */
 async function load(options = {}) {
   const opts = {
@@ -119,6 +120,7 @@ async function load(options = {}) {
     if (url === API && init.method === 'POST') return opts.post;
     if (url === `https://gen.example.workers.dev/api/generate/${ID}`) {
       const body = opts.gets[Math.min(g++, opts.gets.length - 1)];
+      if (body instanceof Error) throw body;
       return body && body.status >= 400 ? body : res(200, { success: true, generation: body });
     }
     throw new Error('예상하지 못한 요청: ' + url);
@@ -446,6 +448,109 @@ describe('진행 → 결과', () => {
     expect(visible($('mkRefsTitle'))).toBe(true);
     expect(visible($('mkRun'))).toBe(true);
     expect($('mkRun').disabled).toBe(false); // 화면의 사진은 남아 있어 다시 누를 수 있다
+  });
+});
+
+describe('만드는 중에 상태를 못 읽을 때 — 실패로 치지 않는다 (2026-12-09 앱 코드 점검)', () => {
+  const DROP = () => new TypeError('Failed to fetch');
+  const HTML_502 = {
+    ok: false,
+    status: 502,
+    json: async () => {
+      throw new SyntaxError("Unexpected token '<'");
+    },
+  };
+
+  test('한 번 끊겨도 실패 화면이 뜨지 않는다 — 이어서 읽어 끝까지 간다', async () => {
+    const { calls } = await load({ gets: [RUNNING, DROP(), DONE] });
+    $('mkRun').click();
+    await tick();
+    await tick(3000);
+    expect($('mkProgressLabel').textContent).toBe('가구 배치 중 · 45%');
+    await tick(3000); // 끊김
+    expect(visible($('mkProgress'))).toBe(true);
+    expect(visible($('mkResError'))).toBe(false);
+    expect($('mkRetry').hidden).toBe(true);
+    expect($('mkRefund').hidden).toBe(true);
+    expect($('mkProgressLabel').textContent).toBe('가구 배치 중 · 45%'); // 한 번은 조용히
+    await tick(3000);
+    expect(gets(calls)).toHaveLength(3);
+    expect($('mkProgress').hidden).toBe(true);
+    expect($('mkResState').textContent).toBe('4 / 4');
+    expect(posts(calls)).toHaveLength(1);
+  });
+
+  test('서버가 JSON 아닌 5xx · JSON 5xx 를 줘도 실패로 치지 않는다', async () => {
+    await load({
+      gets: [HTML_502, res(500, { success: false, error: 'DB 오류' }), DONE],
+    });
+    $('mkRun').click();
+    await tick();
+    await tick(3000);
+    await tick(3000);
+    expect(visible($('mkProgress'))).toBe(true);
+    expect(visible($('mkResError'))).toBe(false);
+    expect($('mkRetry').hidden).toBe(true);
+    await tick(3000);
+    expect($('mkResState').textContent).toBe('4 / 4');
+  });
+
+  test('세 번 이어 못 읽으면 「연결을 다시 확인하고 있습니다」 — 오류 원문 · 「다시 시도」는 없다, 이어지면 진행 안내로 돌아온다', async () => {
+    const { calls } = await load({ gets: [RUNNING, DROP(), DROP(), DROP(), DROP(), RUNNING, DONE] });
+    $('mkRun').click();
+    await tick();
+    await tick(3000);
+    await tick(3000);
+    await tick(3000);
+    expect($('mkProgressLabel').textContent).toBe('가구 배치 중 · 45%');
+    await tick(3000); // 세 번째
+    expect($('mkProgressLabel').textContent).toBe('연결을 다시 확인하고 있습니다');
+    await tick(3000);
+    expect($('mkProgressLabel').textContent).toBe('연결을 다시 확인하고 있습니다');
+    expect(visible($('mkProgress'))).toBe(true);
+    expect(visible($('mkResError'))).toBe(false);
+    expect($('mkRetry').hidden).toBe(true);
+    expect(document.body.textContent).not.toContain('Failed to fetch');
+    // 그리던 그림은 그대로 둔다
+    expect($('mkShots').querySelector('.mk-shot--main img').getAttribute('src')).toBe(img(0).url);
+    await tick(3000); // 다시 읽힘
+    expect($('mkProgressLabel').textContent).toBe('가구 배치 중 · 45%');
+    await tick(3000);
+    expect($('mkResState').textContent).toBe('4 / 4');
+    expect(posts(calls)).toHaveLength(1);
+  });
+
+  test('끊겼다 이어진 뒤 서버가 잡을 「실패」로 주면 그때 실패 화면', async () => {
+    await load({
+      gets: [DROP(), { id: ID, status: 'failed', error: '사진에서 벽을 찾지 못했습니다', images: [] }],
+    });
+    $('mkRun').click();
+    await tick();
+    await tick(3000);
+    expect(visible($('mkResError'))).toBe(false);
+    await tick(3000);
+    expect(visible($('mkResError'))).toBe(true);
+    expect($('mkResError').textContent).toBe('사진에서 벽을 찾지 못했습니다');
+    expect($('mkRetry').hidden).toBe(false);
+  });
+
+  test('없는 결과(404)는 그대로 실패로 알린다', async () => {
+    await load({ gets: [res(404, { success: false, error: 'not found' })] });
+    $('mkRun').click();
+    await tick();
+    await tick(3000);
+    expect(visible($('mkResError'))).toBe(true);
+    expect($('mkResError').textContent).toBe('생성 결과를 찾을 수 없습니다');
+  });
+
+  test('저장된 결과(?g=)를 열어 이어 읽는 중에 끊겨도 같다', async () => {
+    await load({ url: `/segan/?g=${ID}#result`, gets: [RUNNING, DROP(), DONE] });
+    await tick();
+    await tick(3000);
+    expect(visible($('mkResError'))).toBe(false);
+    expect(visible($('mkProgress'))).toBe(true);
+    await tick(3000);
+    expect($('mkResState').textContent).toBe('4 / 4');
   });
 });
 

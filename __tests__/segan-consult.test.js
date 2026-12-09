@@ -154,6 +154,21 @@ async function load(options = {}) {
     }
     throw new Error('예상하지 못한 요청: ' + url);
   });
+  // 셸은 로그인한 화면에서 가입 동의 창(consent.js) · 종(notifications.js)을 늦게 싣는다 — 로그인 칸이 없는 이 화면에서도
+  //   (2026-12-09). jsdom 은 <script src> 를 받지 않으니 consent.js 는 실제 파일을 돌리고 onload 를 불러 준다 (브라우저가 하는 일).
+  //   여기 회원은 동의 기록이 빈 칸이 아니라(가짜 profiles 에 terms_agreed_at 칸이 없다) 창은 뜨지 않는다.
+  //   동의 전 회원의 길은 __tests__/segan-consent-public.test.js
+  delete window.SeganConsent;
+  const realAppend = document.head.appendChild.bind(document.head);
+  jest.spyOn(document.head, 'appendChild').mockImplementation((node) => {
+    if (!node || node.tagName !== 'SCRIPT') return realAppend(node);
+    if (/(^|\/)consent\.js(\?|$)/.test(String(node.getAttribute('src') || '')))
+      setTimeout(() => {
+        (0, eval)(read('segan/consent.js'));
+        if (node.onload) node.onload();
+      }, 0);
+    return node;
+  });
   for (const f of ['segan/shell.js', 'segan/make.js', 'segan/regions.js', 'segan/consult.js'])
     (0, eval)(read(f));
   await window.SeganConsult.ready;

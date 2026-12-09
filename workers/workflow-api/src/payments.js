@@ -167,15 +167,22 @@ async function ownedPayment(env, orderId, paymentId) {
 /**
  * 수금 일정 고치기. expect_unpaid true (AI 비서 승인 카드 「수금 받음」) — 아직 안 받은 일정일 때만.
  * 이미 받은 날이 보낸 날과 같으면 그대로 성공(끊겨 다시 보낸 승인), 다르면 409 stale.
+ * expect_amount (같은 카드) — 카드를 만들 때 본 금액. 그 사이 일정의 금액이 바뀌었으면 409 stale (카드 글과 다른 금액을 받음으로 적지 않는다).
  */
 export async function updatePayment(env, { orderId, paymentId, user, body }) {
   await loadOwnedOrder(env, orderId, user, { money: true });
   const current = await ownedPayment(env, orderId, paymentId);
   const expectUnpaid = body && body.expect_unpaid !== undefined;
   if (expectUnpaid && body.expect_unpaid !== true) throw new ValidationError('expect_unpaid 는 true 만 됩니다');
-  const input = expectUnpaid ? { ...body } : body;
+  const expectAmount = body && body.expect_amount !== undefined;
+  if (expectAmount && !(Number.isInteger(body.expect_amount) && body.expect_amount > 0))
+    throw new ValidationError('expect_amount 는 1원 이상의 정수여야 합니다');
+  const input = expectUnpaid || expectAmount ? { ...body } : body;
   if (expectUnpaid) delete input.expect_unpaid;
+  if (expectAmount) delete input.expect_amount;
   const patch = validatePayment(input, { partial: true });
+  if (expectAmount && Number(current.amount) !== body.expect_amount)
+    throw staleError('그 사이 이 수금 일정의 금액이 바뀌었습니다 — 새로 불러온 뒤 다시 해 주세요');
   if (expectUnpaid && current.paid_on) {
     if (patch.paid_on === current.paid_on) return { payment: current, received: await syncReceived(env, orderId) };
     throw staleError('그 사이 이 수금 일정이 받음으로 바뀌었습니다 — 새로 불러온 뒤 다시 해 주세요');

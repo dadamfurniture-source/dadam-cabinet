@@ -226,3 +226,42 @@ test('DB 0103 전 — 프로젝트 · 고객만 생기고 consult_ready false. �
   assert.equal(stage.status, 200);
   assert.deepEqual(stage.json.data.consults, []);
 });
+
+// 2026-12-09 점검 — 「직접 적은 상담이 본사 Slack 새 상담 알림으로 나가나」: 나가지 않는다. 그 까닭을 고정한다.
+//   새 상담 알림(claim_consultation_notices, DB 0017)은 다담 본사(companies.kind = platform) 줄만 잡는다.
+//   직접 적는 길은 프로젝트를 가질 수 있는 업체(다담 공장 hq · 협력업체)만 지나고, 줄은 늘 그 업체 것이다.
+test('다담 본사(platform) 구성원은 직접 적지 못한다 — 직접 적은 줄은 늘 그 업체 줄이라 본사 새 상담 알림에 잡히지 않는다', async () => {
+  const PLATFORM = cid(9);
+  const HQF = cid(8);
+  const P_OWNER = uid(91);
+  const HQ_OWNER = uid(81);
+  const fake = createFake({
+    tables: tables({
+      companies: [
+        { id: A, kind: 'partner', name: '가나 팩토리', plan: 'agent', status: 'active' },
+        { id: HQF, kind: 'hq', name: '다담 공장', plan: null, status: 'active' },
+        { id: PLATFORM, kind: 'platform', name: '다담 본사', plan: null, status: 'active' },
+      ],
+      company_members: [
+        { company_id: A, user_id: OWNER, role: 'owner', status: 'active' },
+        { company_id: HQF, user_id: HQ_OWNER, role: 'owner', status: 'active' },
+        { company_id: PLATFORM, user_id: P_OWNER, role: 'owner', status: 'active' },
+      ],
+    }),
+  });
+  const denied = await add(fake, BODY(), P_OWNER);
+  assert.equal(denied.status, 403);
+  assert.equal(denied.json.code, 'not_project_company');
+  assert.equal(fake.db.consultations.length, 0);
+  assert.equal(fake.db.projects.length, 0);
+
+  for (const [token, company] of [[OWNER, A], [HQ_OWNER, HQF]]) {
+    const r = await add(fake, BODY(), token);
+    assert.equal(r.status, 201, token);
+    const row = fake.db.consultations.find((c) => c.id === r.json.data.consult_id);
+    assert.equal(row.company_id, company);
+    assert.notEqual(row.company_id, PLATFORM);
+    assert.ok(row.intake, '홈페이지 신청(intake null)과 갈린다');
+  }
+  assert.ok(!fake.db.consultations.some((c) => c.company_id === PLATFORM));
+});

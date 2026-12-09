@@ -8,13 +8,19 @@
  *   - 받은 금액이 수금 줄과 같고 아직 안 받은 줄이면 수금 줄 받음(한국 날짜 · 방법) + 수주 수금액, 다르면 check_needed
  *   - 가상계좌: 승인하면 waiting_deposit + 입금 안내, 입금 웹훅(PAYMENT_STATUS_CHANGED · DEPOSIT_CALLBACK)이 오면 받음
  *   - 웹훅은 조회 API 로 다시 확인한 값만 믿고, 같은 상태가 다시 와도 그대로. 기한 지남 expired, 받은 뒤 취소는 check_needed
+ *   - 승인 응답과 웹훅(가상계좌는 입금 알림 둘)이 겹쳐도 paid 를 check_needed 로 덮지 않는다. 손으로 받음 처리한 일정은 check_needed 그대로
  * 사람 · 번호는 모두 지어낸 시험 값이다.
  */
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createBackend, installFetch, quietConsole, ENV } from './helpers/fake-backend.js';
 import worker from '../src/worker.js';
-import { ORDER_PAY_PREFIX, kstDay, virtualAccountOf } from '../src/order-pay.js';
+import {
+  ORDER_PAY_PREFIX,
+  kstDay,
+  virtualAccountOf,
+  applyTossPayment,
+} from '../src/order-pay.js';
 
 const HQ = 'f0000000-0000-4000-8000-0000000000aa';
 const PARTNER = 'f0000000-0000-4000-8000-0000000000bb';
@@ -420,6 +426,132 @@ test('받은 금액이 다르거나 이미 받은 줄이면 check_needed (수금
   assert.equal(tx()[2].status, 'check_needed');
   assert.match(tx()[2].status_note, /취소/);
   assert.notEqual(line(LINE).paid_on, null, '받음을 저절로 되돌리지 않는다');
+});
+
+test('겹침 — 승인 응답을 기다리는 사이 웹훅(DONE)이 먼저 받음으로 끝내도 paid 그대로 (check_needed 로 덮지 않는다)', async () => {
+  const d = await opened();
+  const payment = {
+    paymentKey: 'pk_race',
+    orderId: d.order_id,
+    totalAmount: d.amount,
+    status: 'DONE',
+    method: '카드',
+    approvedAt: '2026-11-02T02:00:00Z',
+  };
+  be.state.payments.pk_race = payment;
+  let hook = null;
+  // 승인 요청이 결제사에 가 있는 동안 웹훅이 와서 수금 줄 · 결제 기록을 먼저 끝낸다
+  be.state.confirmResult = async () => {
+    hook = await webhook({
+      eventType: 'PAYMENT_STATUS_CHANGED',
+      data: { paymentKey: 'pk_race', orderId: d.order_id, totalAmount: d.amount },
+    });
+    assert.equal(tx()[0].status, 'paid');
+    return { approvedAt: payment.approvedAt };
+  };
+  const res = await call('/order-payments/confirm', 'tok-cust', {
+    paymentKey: 'pk_race',
+    orderId: d.order_id,
+    amount: d.amount,
+  });
+  assert.equal(hook.status, 200);
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).data.transaction.status, 'paid');
+  assert.deepEqual([tx()[0].status, tx()[0].status_note || null], ['paid', null]);
+  assert.equal(line(LINE).paid_on, '2026-11-02');
+  assert.equal(be.db.orders[0].received_amount, 4000000);
+});
+
+test('겹침 — 가상계좌 입금 알림 둘이 같이 와도(늦은 쪽은 옛 waiting_deposit 을 들고 있다) paid 그대로', async () => {
+  const d = await opened();
+  be.state.confirmResult = {
+    status: 'WAITING_FOR_DEPOSIT',
+    method: '가상계좌',
+    virtualAccount: { bankCode: '88', accountNumber: 'X7' },
+  };
+  await call('/order-payments/confirm', 'tok-cust', {
+    paymentKey: 'pk_va3',
+    orderId: d.order_id,
+    amount: d.amount,
+  });
+  const stale = { ...tx()[0] }; // 늦은 쪽이 읽어 둔 결제 기록
+  assert.equal(stale.status, 'waiting_deposit');
+  Object.assign(be.state.payments.pk_va3, { status: 'DONE', approvedAt: '2026-11-04T02:00:00Z' });
+  await webhook({
+    eventType: 'DEPOSIT_CALLBACK',
+    orderId: d.order_id,
+    status: 'DONE',
+    secret: 's',
+  });
+  assert.equal(tx()[0].status, 'paid');
+  const late = await applyTossPayment(ENV, stale, be.state.payments.pk_va3);
+  assert.equal(late.status, 'paid');
+  assert.deepEqual([tx()[0].status, tx()[0].status_note || null], ['paid', null]);
+});
+
+test('겹침 — check_needed 로 바꾸는 PATCH 는 읽었을 때 상태 그대로일 때만: 그 사이 paid 로 끝났으면 덮지 않는다', async () => {
+  const d = await opened();
+  const payment = {
+    paymentKey: 'pk_cas',
+    orderId: d.order_id,
+    totalAmount: d.amount,
+    status: 'DONE',
+    method: '카드',
+    approvedAt: '2026-11-02T02:00:00Z',
+  };
+  // 앞쪽 반영이 수금 줄만 적은 순간 — 결제 기록은 아직 ready
+  line(LINE).paid_on = '2026-11-02';
+  const stale = { ...tx()[0] };
+  // 늦은 쪽이 결제 기록을 고치려는 바로 그때 앞쪽이 paid 로 끝낸다
+  be.state.failDb = (method, table, body) => {
+    if (method === 'PATCH' && table === 'payment_transactions' && body.status === 'check_needed') {
+      Object.assign(tx()[0], { status: 'paid', amount_received: d.amount });
+    }
+    return false;
+  };
+  const late = await applyTossPayment(ENV, stale, payment);
+  assert.equal(late.status, 'paid');
+  assert.deepEqual([tx()[0].status, tx()[0].status_note || null], ['paid', null]);
+});
+
+test('겹침 — 늦은 쪽이 먼저 check_needed 를 적어도, 수금 줄을 제 손으로 적은 쪽의 paid 가 바로잡는다', async () => {
+  const d = await opened();
+  be.state.confirmResult = { approvedAt: '2026-11-02T02:00:00Z' };
+  // 앞쪽(승인 응답)이 수금 줄을 적고 결제 기록을 고치기 전, 늦은 쪽이 「이미 받음」으로 본 것을 흉내 낸다
+  be.state.failDb = (method, table, body) => {
+    if (method === 'PATCH' && table === 'payment_transactions' && body.status === 'paid') {
+      Object.assign(tx()[0], {
+        status: 'check_needed',
+        status_note: '이미 받음으로 적힌 수금 일정입니다',
+      });
+    }
+    return false;
+  };
+  const res = await call('/order-payments/confirm', 'tok-cust', {
+    paymentKey: 'pk_fix',
+    orderId: d.order_id,
+    amount: d.amount,
+  });
+  assert.equal((await res.json()).data.transaction.status, 'paid');
+  assert.equal(tx()[0].status, 'paid');
+});
+
+test('손으로 받음 처리한 일정에 결제가 들어오면 check_needed 그대로 (수금 줄은 손대지 않는다)', async () => {
+  const d = await opened();
+  // 결제창을 연 뒤 ERP 에서 그 일정을 받음으로 적었다 (다른 경로)
+  Object.assign(line(LINE), { paid_on: '2026-11-01', method: 'transfer' });
+  be.state.confirmResult = { approvedAt: '2026-11-02T02:00:00Z' };
+  const res = await call('/order-payments/confirm', 'tok-cust', {
+    paymentKey: 'pk_hand',
+    orderId: d.order_id,
+    amount: d.amount,
+  });
+  assert.equal((await res.json()).data.transaction.status, 'check_needed');
+  assert.deepEqual(
+    [tx()[0].status, tx()[0].amount_received, tx()[0].status_note],
+    ['check_needed', 3000000, '이미 받음으로 적힌 수금 일정입니다']
+  );
+  assert.deepEqual([line(LINE).paid_on, line(LINE).method], ['2026-11-01', 'transfer']);
 });
 
 test('구독 결제 웹훅은 결제 기록을 건드리지 않는다 · 날짜 · 입금 안내 (순수)', async () => {

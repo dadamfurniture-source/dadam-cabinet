@@ -15,6 +15,8 @@
  * 지키는 것
  *   - 금액 · 크레딧은 DB 충전 값 표에서만 정한다 (topup_open). 화면이 보낸 금액은 믿지 않는다
  *   - 크레딧은 DB 함수만 채운다 (topup_mark_paid — 같은 주문은 한 번만). 승인 응답 · 웹훅이 겹쳐도 한 번
+ *   - 같은 주문의 승인이 겹쳐 결제사가 「처리 중 · 이미 처리됨」으로 답하면 실패로 적지 않는다 (모름 — 줄은 ready 로 둔다).
+ *     먼저 온 승인이나 웹훅이 채운다. failed 로 적으면 topup_mark_paid 가 not_ready 로 막아 결제만 되고 크레딧이 안 찬다
  *   - 팩토리(업체) 충전은 대표만 — 서버가 보고 DB 함수가 한 번 더 본다
  *   - 결제 키는 응답에 싣지 않는다
  *   - 열기 전(5단계 「고객에게 열기」 전)에는 관리자만 쓴다 — env.TOPUP_OPEN = 'all' 이면 누구나
@@ -28,7 +30,7 @@
  *   기간이 끝나기 30일 전 알림은 아직 없다 — 첫 충전분이 끝나는 날(5년 뒤) 전에 만든다.
  */
 
-import { confirmPayment, cancelPayment, TossError } from './toss.js';
+import { confirmPayment, cancelPayment, getPaymentByOrderId, TossError } from './toss.js';
 import { DbError, rpc, selectOne, selectMany, updateById } from './supabase.js';
 import { readMembership } from './company.js';
 
@@ -36,6 +38,16 @@ import { readMembership } from './company.js';
 export const TOPUP_PREFIX = 'dadamtopup-';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const WEEK_MS = 7 * 24 * 3600 * 1000;
+/**
+ * 승인 오류 가운데 「결제되지 않았다」고 할 수 없는 것 — 실패로 적지 않는다.
+ *   IDEMPOTENT_REQUEST_PROCESSING  같은 멱등키(confirm-orderId)의 앞 승인이 아직 처리 중 (승인이 겹쳐 두 번 왔다)
+ *   ALREADY_PROCESSED_PAYMENT · DUPLICATED_ORDER_ID  이 결제 · 주문번호는 이미 승인됐다
+ */
+const CONFIRM_UNSURE = new Set([
+  'IDEMPOTENT_REQUEST_PROCESSING',
+  'ALREADY_PROCESSED_PAYMENT',
+  'DUPLICATED_ORDER_ID',
+]);
 /** 화면에 내보내는 칸 — 결제 키 · 메모는 싣지 않는다 */
 const TOPUP_COLUMNS =
   'id,order_id,user_id,company_id,amount_krw,credits,refund_rate,remaining,status,auto,method,paid_at,expires_at,refund_requested_at,refund_amount_krw,refunded_at,created_at';
@@ -133,11 +145,15 @@ export function refundEstimate(row, nowMs = Date.now()) {
   );
 }
 
-/** 이 충전 줄을 이 사람이 다룰 수 있나 — 개인 충전은 본인, 팩토리 충전은 그 팩토리 대표 */
+/**
+ * 이 충전 줄을 이 사람이 다룰 수 있나 — 개인 충전은 본인, 팩토리 충전은 그 팩토리 대표.
+ * 개인 충전은 지금 팩토리 통장을 쓰는 사람이어도 본인이면 된다 (2026-12-09 — 팩토리에 들어가기 전에 충전해 둔 것을
+ * 탈퇴 창에서 환불 신청할 수 있게. 내역(listTopups)은 지금 쓰는 통장 것만 보이는 그대로다)
+ */
 async function ownRow(env, user, row) {
   if (!row) return false;
+  if (!row.company_id) return row.user_id === user.id;
   const w = await walletOf(env, user);
-  if (!row.company_id) return w.scope === 'personal' && row.user_id === user.id;
   return w.scope === 'company' && w.company_id === row.company_id && w.owner;
 }
 
@@ -303,12 +319,38 @@ export async function confirmTopup(env, { user, body }) {
   try {
     payment = await confirmPayment(env, { paymentKey, orderId, amount });
   } catch (e) {
+    if (e instanceof TossError && CONFIRM_UNSURE.has(e.code)) {
+      return { topup: await settleUnsure(env, row, e) };
+    }
     if (e instanceof TossError && e.statusCode < 500) {
       await call(env, 'topup_mark_failed', { p_order_id: orderId });
     }
     throw e;
   }
   return { topup: await applyTopupPayment(env, row, payment) };
+}
+
+/**
+ * 승인이 겹쳤거나 이미 승인된 결제 — 줄을 실패로 적지 않는다 (ready 로 둔다).
+ * 결제사가 이미 끝냈으면(주문번호 조회 = DONE) 여기서 채우고, 아직이면 409 confirm_pending —
+ * 먼저 온 승인이나 웹훅이 채운다.
+ */
+async function settleUnsure(env, row, err) {
+  let after = null;
+  try {
+    after = await applyTopupPayment(env, row, await getPaymentByOrderId(env, row.order_id));
+  } catch (e) {
+    console.warn(
+      `[topup] confirm unsure, lookup failed: order=${row.order_id} code=${err.code} ${String((e && e.message) || e).slice(0, 120)}`
+    );
+  }
+  if (after && after.status !== 'ready') return after;
+  console.warn(`[topup] confirm unsure — left ready: order=${row.order_id} code=${err.code}`);
+  throw new TopupError(
+    409,
+    'confirm_pending',
+    '결제를 확인하고 있습니다. 다시 결제하지 말고, 잠시 뒤 구독 화면의 충전 내역을 확인해 주세요.'
+  );
 }
 
 /** POST /credit-topups/cancel — 7일 안 · 하나도 안 쓴 충전분 전액 취소 */

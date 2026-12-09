@@ -12,6 +12,7 @@
  *     카드 칸(DB 값)과 expect(그때 상태)를 만든다. AI 가 준 글은 사유 · 초안처럼 그대로 보여 줄 칸에만 쓴다.
  *   승인 (POST /assistant/actions/:id/approve) — 본인 · 자격 full · proposed · 기한 안 → proposed → running 을 조건부로 한 번 잡고
  *     → 그 사람 토큰 + X-Idempotency-Key act:<id> + expect_* 로 기존 주소 → done / failed(서버 문구) / unknown(끊김 · 5xx)
+ *     「수금 받음」(있는 일정)은 카드에 적힌 금액도 대조한다 (expect_amount) — 승인 전에 누가 금액을 고쳤으면 실행하지 않는다
  *   거절 (POST /assistant/actions/:id/reject) — proposed → rejected
  *   상태 이동 · 바뀌지 않는 칸은 DB 트리거(assistant_actions_guard)가 한 번 더 막는다.
  */
@@ -537,7 +538,8 @@ export const KINDS = Object.freeze({
         if (p.paid_on) throw new ActionError(`이미 받은 일정입니다 (${p.paid_on})`);
         return {
           params: { order_id: input.order_id, payment_id: p.id, paid_on: paidOn },
-          expect: { paid_on: null },
+          // amount — 카드에 적은 금액. 승인 때 지금 금액과 다르면 서버가 409 stale 로 막는다
+          expect: { paid_on: null, amount: Number(p.amount) },
           card: {
             title: '수금 받음',
             subject: order.order_no,
@@ -573,10 +575,17 @@ export const KINDS = Object.freeze({
     },
     run(env, token, row) {
       const p = row.params;
-      if (p.payment_id)
+      if (p.payment_id) {
+        // 금액 대조 전에 만든 카드(기한 24시간)에는 expect.amount 가 없다 — 그 카드는 전처럼 보낸다
+        const amount = row.expect && row.expect.amount;
         return send(env, token, 'PATCH', `/orders/${p.order_id}/payments/${p.payment_id}`, {
-          body: { paid_on: p.paid_on, expect_unpaid: true },
+          body: {
+            paid_on: p.paid_on,
+            expect_unpaid: true,
+            ...(Number.isInteger(amount) ? { expect_amount: amount } : {}),
+          },
         });
+      }
       return send(env, token, 'POST', `/orders/${p.order_id}/payments`, {
         body: { stage: p.stage, amount: p.amount, paid_on: p.paid_on },
         key: `act:${row.id}`,
