@@ -9,6 +9,7 @@
  *   POST   /planner/drafts                         저장 { project, check } → { id, rev, count } (check 면 rev 가 같을 때만, 아니면 409 conflict)
  *   GET    /planner/drafts/:id                     설계 하나 (model + rev). ?ifExists=1 이면 없을 때 project null
  *   POST   /planner/drafts/:id/discard             버리기 (표시만) → { discarded, count }
+ *                                                   수주(취소 아님) · 제작 의뢰(거두지 않음)가 걸린 설계는 409 design_in_use (2026-12-09)
  *   GET    /planner/drafts/:id/app-state           마지막으로 앱에 보낸 기록
  *   PUT    /planner/drafts/:id/app-state           { state } 적기
  *   POST   /planner/drafts/:id/photos              사진 한 장 (본문 = JPEG · PNG · WEBP 바이트) → { file, bytes, sha256, w, h }
@@ -420,6 +421,32 @@ export async function saveDraftIn(env, { company, canManage, userId, body }, opt
   });
 }
 
+/**
+ * 수주 · 제작 의뢰가 걸린 설계는 지우지 않는다 (2026-12-09 대표님 — 플래너 품목 단추 × 「휴지통으로」,
+ * 질문 창 답 「수주가 있는 설계는 지우지 않고 막습니다」). 이 설계를 앱으로 보낸 앱 설계(designs — source_ref)에
+ * 취소 아닌 수주가 있거나, 이 설계로 낸 제작 의뢰가 거두지 않은 채 있으면 409 design_in_use.
+ * 프로젝트째 지우기(사유서 — company-trash.js)는 그대로다. 표가 없는 옛 DB 면 묻지 않는다.
+ */
+async function assertNotInUse(env, companyId, draftId) {
+  const soft = async (job) => {
+    try {
+      return (await job()) || [];
+    } catch (e) {
+      if (isMissingRelation(e)) return [];
+      throw e;
+    }
+  };
+  const [designs, requests] = await Promise.all([
+    soft(() => selectMany(env, 'designs', { company_id: `eq.${companyId}`, source: 'eq.planner-lite', source_ref: `eq.${draftId}`, select: 'id', limit: '20' })),
+    soft(() => selectMany(env, 'production_requests', { company_id: `eq.${companyId}`, draft_id: `eq.${draftId}`, status: 'neq.cancelled', select: 'id', limit: '1' })),
+  ]);
+  if (requests.length) throw conflict('제작 의뢰가 걸린 설계는 지울 수 없습니다 — 앱 「제작 의뢰」에서 먼저 거두어 주세요', 'design_in_use', { why: 'request' });
+  const ids = designs.map((x) => x.id).filter(Boolean);
+  if (!ids.length) return;
+  const orders = await soft(() => selectMany(env, 'orders', { design_id: `in.(${ids.join(',')})`, status: 'neq.cancelled', select: 'id', limit: '1' }));
+  if (orders.length) throw conflict('수주가 있는 설계는 지울 수 없습니다 — 계약을 먼저 취소하거나 프로젝트째 휴지통으로 옮겨 주세요', 'design_in_use', { why: 'order' });
+}
+
 /** POST /planner/drafts/:id/discard */
 export async function discardDraft(env, { user, params }) {
   const { company, canManage } = await plannerCompanyOf(env, user);
@@ -427,6 +454,7 @@ export async function discardDraft(env, { user, params }) {
     const d = await draftOf(env, company.id, params.id);
     if (!d || d.discarded_at) return { discarded: false, count: await liveCount(env, company.id) };
     assertEditor(d, user, canManage);
+    await assertNotInUse(env, company.id, d.id);
     // 버리기 = 휴지통 (DB 0096): 30일 동안 앱 「휴지통」에서 되살릴 수 있고, 그 뒤 지운다 (src/company-trash.js).
     // 넣은 사람 칸(trashed_by)은 0096 뒤에만 — 전이면 예전처럼 버린 표시만
     const where = { company_id: `eq.${company.id}`, id: `eq.${d.id}`, discarded_at: 'is.null' };
