@@ -62,3 +62,19 @@ test('상판 — PT 는 챙길 것 그대로(비고 없음), 세라믹 · 엔지
   const fin = Object.fromEntries(packRowsOf(s, []).groups)['마감재'];
   assert.deepEqual(fin.map((r) => [r.text.split(' ')[0], r.note]), [['PT', ''], ['세라믹', '상판 업체'], ['엔지니어드', '상판 업체']]);
 });
+
+// 2026-12-09 대표님 「시공지시서에 표 안에 내용 정렬」 — 머리글 가운데 · 짧은 값 가운데 · 칸 너비는 표마다
+test('표 맞춤 — 설치 지시서 표는 칸 너비를 정하고 짧은 값은 가운데 (옛 틀 · 새 틀 모두)', () => {
+  for (const rp of [{ pack: 1 }, { pack: 1, sheet_layout: 2 }]) {
+    const html = renderInstallationOrder(docOf(rp), snap(), { toolbar: false });
+    assert.ok(html.includes('th { text-align: center; vertical-align: middle; }') && html.includes('td.c { text-align: center;'));
+    const pack = html.slice(html.indexOf('<table class="pack">'), html.indexOf('</table>', html.indexOf('<table class="pack">')));
+    assert.ok(pack.includes('<colgroup><col style="width:6%"><col style="width:16%"><col style="width:48%"><col style="width:12%"><col style="width:18%"></colgroup>'), '체크 칸은 좁게 · 내용 칸은 넓게');
+    assert.match(pack, /<td class="pack-box">☐<\/td><td class="c">EP<\/td><td>PET 18T 580 × 720<\/td><td class="c">1<\/td><td><\/td>/);
+    const mods = html.slice(html.indexOf('<h2>설치 모듈 명세</h2>'));
+    assert.match(mods, /<colgroup>(<col style="width:\d+%">){7}<\/colgroup>/);
+    assert.match(mods, /<td class="c">1<\/td><td class="c">[^<]+<\/td><td>[^<]+<\/td><td class="c nowrap">[\d,]+ × [\d,]+ × [\d,]+<\/td><td class="c">\d+<\/td>/);
+    const sum = (m) => m[0].match(/width:(\d+)%/g).reduce((a, x) => a + Number(x.match(/\d+/)[0]), 0);
+    for (const m of html.matchAll(/<colgroup>.*?<\/colgroup>/g)) assert.equal(sum(m), 100, '칸 너비 합 100');
+  }
+});

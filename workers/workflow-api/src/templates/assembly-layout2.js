@@ -155,7 +155,7 @@ export function assemblyCards(ctx) {
   const keys = [];
   const labelOf = new Map();
   for (const m of ctx.materials) {
-    if (m.siteBar) continue;   // 현장 재단 막대 — 모듈 카드가 아니라 현장 재단표 (installation-order.js siteCutBlock)
+    if (m.siteBar) continue;   // 현장 재단 막대 — 모듈 카드가 아니다 (설치 지시서 「챙길 것」 마감재 줄에 막대 수로 나간다)
     const k = m.moduleKey || null;
     if (!k || labelOf.has(k)) continue;
     labelOf.set(k, { module: m.module || '', item: m.itemLabel || '' });

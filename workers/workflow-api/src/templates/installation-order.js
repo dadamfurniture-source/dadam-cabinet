@@ -102,36 +102,24 @@ export function siteBlock(s, worker) {
  * 고른 상품이 없으면 칸째 없다 (옛 설계 · 고르지 않은 설계의 지시서는 그대로다).
  */
 export function fixturePartsBlock(items) {
-  const rows = (Array.isArray(items) ? items : []).flatMap((item, i) => fixturePartsOfItem(item).map((p) => tr([esc(itemLabel(item, i)), esc(p.label), esc(fixturePartText(p)), esc(p.vendor || '-')])));
+  const rows = (Array.isArray(items) ? items : []).flatMap((item, i) => fixturePartsOfItem(item).map((p) => tr([esc(itemLabel(item, i)), esc(p.label), esc(fixturePartText(p)), esc(p.vendor || '-')], ['', 'c', '', ''])));
   if (!rows.length) return '';
   return `
   <h2>설비 <span class="hint">설계에서 고른 상품</span></h2>
   <table>
-    ${thead(['품목', '구분', '상품', '공급 회사'])}
+    ${cols([18, 14, 44, 24])}${thead(['품목', '구분', '상품', '공급 회사'])}
     <tbody>${rows.join('')}</tbody>
   </table>`;
 }
 
 /**
- * 현장 재단표 (2026-11-21 사장님 「목찬넬, 걸레받이, 상몰딩은 현장에서 재단 해야하니까. 미리 재단하지 않았으면 좋겠음」) —
- *   막대(BOM 행 siteBar — 엔진 bom-site-bar-rules.js siteBarsOf)마다 막대에서 자를 조각 길이. 막대가 없는 동결본(옛 설계)은 칸째 없다.
+ * 표 칸 너비 (%) — 설치 지시서의 표는 칸마다 너비를 정한다 (2026-12-09 대표님 「시공지시서에 표 안에 내용 정렬」).
+ *   새 틀(SITE_LAYOUT2_CSS — table-layout: fixed)에서는 모든 칸이 같은 너비라 체크 칸이 넓고 내용 칸이 좁아 글이 꺾였다.
  */
-export function siteCutBlock(snapshot) {
-  const rows = ((snapshot && snapshot.bom_payload && snapshot.bom_payload.materials) || []).filter((m) => m && m.siteBar && Array.isArray(m.siteBar.layout));
-  if (!rows.length) return '';
-  const body = rows.map((m) => tr([
-    esc(m.part || ''),
-    `${num(m.thickness)}T × ${num(m.w)} × ${num(m.siteBar.barLen || m.h)}`,
-    `${num(m.qty)}개`,
-    m.siteBar.layout.map((bar, i) => `막대 ${i + 1}: ${bar.map((len) => num(len)).join(' + ')}`).join('<br>'),
-  ])).join('');
-  return `
-  <h2>현장 재단표 <span class="hint">막대로 받아 현장에서 길이로 자르는 부재</span></h2>
-  <table>
-    ${thead(['부재', '막대', '수량', '막대마다 자를 길이 (mm)'])}
-    <tbody>${body}</tbody>
-  </table>`;
-}
+const cols = (widths) => `<colgroup>${widths.map((w) => `<col style="width:${w}%">`).join('')}</colgroup>`;
+
+// 현장 재단표는 싣지 않는다 (2026-12-09 대표님 「시공 작업지시서에 현장 재단표는 없앰」 — 2026-11-21 에 넣었던 「막대마다 자를 길이」 표).
+//   현장 재단 막대 자체는 「챙길 것」 마감재 줄(막대 n본)에 그대로 있다.
 
 /**
  * 합친 도어 (2026-12-08 대표님 — 합쳐져 도어가 없는 단 이야기는 「설치 작업지시서에 넣으면 좋겠네」) — 키큰장 단의 이웃 단을 도어 한 장으로 덮는 모듈.
@@ -180,12 +168,12 @@ export function mergedDoorBlock(snapshot) {
  * 설계 가전이 없으면 칸째 없다 (옛 설계 · 고르지 않은 설계의 지시서는 그대로다).
  */
 export function designAppliancesBlock(design) {
-  const rows = designAppliancesOf(design).map((a) => tr([esc(a.label), esc(a.text), esc(a.combo || a.size || '-'), `${a.qty}`]));
+  const rows = designAppliancesOf(design).map((a) => tr([esc(a.label), esc(a.text), esc(a.combo || a.size || '-'), `${a.qty}`], ['', '', 'c', 'c']));
   if (!rows.length) return '';
   return `
   <h2>가전 <span class="hint">설계에 들어갈 가전</span></h2>
   <table>
-    ${thead(['품목', '모델', '크기 · 조합', '수량'])}
+    ${cols([20, 40, 28, 12])}${thead(['품목', '모델', '크기 · 조합', '수량'])}
     <tbody>${rows.join('')}</tbody>
   </table>`;
 }
@@ -203,7 +191,7 @@ function coverSheet(doc, snapshot, site, worker) {
         esc(CATEGORY_NAMES[item.categoryId || item.category] || '-'),
         `${num(item.w)} × ${num(item.h)} × ${num(item.d)}`,
         `${mods.length}개`,
-      ]);
+      ], ['', 'c', 'c', 'c']);
     })
     .join('');
 
@@ -229,9 +217,9 @@ function coverSheet(doc, snapshot, site, worker) {
 
   <h2>설치 품목</h2>
   <table>
-    ${thead(['품목', '분류', 'W × H × D (mm)', '모듈 수'])}
-    <tbody>${summaryRows || tr(['-', '-', '-', '-'])}</tbody>
-  </table>${packBlock(doc, snapshot)}${fixturePartsBlock(items)}${designAppliancesBlock(design)}${siteCutBlock(snapshot)}${mergedDoorBlock(snapshot)}
+    ${cols([26, 18, 38, 18])}${thead(['품목', '분류', 'W × H × D (mm)', '모듈 수'])}
+    <tbody>${summaryRows || tr(['-', '-', '-', '-'], ['c', 'c', 'c', 'c'])}</tbody>
+  </table>${packBlock(doc, snapshot)}${fixturePartsBlock(items)}${designAppliancesBlock(design)}${mergedDoorBlock(snapshot)}
 
   ${layout2(doc) ? '' : installChecks(doc, snapshot)}<table class="sign">
     <tbody>
@@ -322,17 +310,17 @@ export function packBlock(doc, snapshot) {
   const { groups, consumables } = packRowsOf(snapshot, rp.install_consumables);
   const body = groups
     .filter(([, rows]) => rows.length)
-    .map(([name, rows]) => groupRow(name) + rows.map((r) => tr([box, esc(r.kind), esc(r.text), esc(r.qty), esc(r.note || '')], ['pack-box', '', '', 'num', ''])).join(''))
+    .map(([name, rows]) => groupRow(name) + rows.map((r) => tr([box, esc(r.kind), esc(r.text), esc(r.qty), esc(r.note || '')], ['pack-box', 'c', '', 'c', ''])).join(''))
     .join('');
   const sub = consumables.length
     ? groupRow('부자재') + `<tr><td colspan="5" class="pack-sub">${consumables.map((c) => `${box} ${esc(c)}`).join(' &nbsp; ')}</td></tr>`
     : '';
   if (!body && !sub) return '';
   return `
-  <style>table.pack td.pack-box { width: 22px; text-align: center; } table.pack tr.pack-group td { background: #f2f2f2; font-weight: 700; } table.pack td.pack-sub { line-height: 1.9; }</style>
+  <style>table.pack td.pack-box { text-align: center; } table.pack tr.pack-group td { background: #f2f2f2; font-weight: 700; } table.pack td.pack-sub { line-height: 1.9; }</style>
   <h2>챙길 것 <span class="hint">출발 전 ${box} — 설계 r${esc(String(snapshotRev(snapshot)))} 기준</span></h2>
   <table class="pack">
-    ${thead(['', '구분', '내용', '수량', '비고'])}
+    ${cols([6, 16, 48, 12, 18])}${thead(['', '구분', '내용', '수량', '비고'])}
     <tbody>${body}${sub}</tbody>
   </table>`;
 }
@@ -346,8 +334,11 @@ function installChecks(doc, snapshot) {
   return `<h2>설치 확인</h2><div class="freetext">${list.map((x) => `${esc(x.label)}${x.must ? '' : ' <span class="muted">(권장)</span>'}${x.photo === 'need' ? ' <span class="muted">· 사진</span>' : ''} ☐`).join(' &nbsp; ')}</div>`;
 }
 
-/** 설치할 모듈 목록 — 자재가 아니라 "다는 것" 기준. */
-export function moduleSheet(snapshot) {
+/**
+ * 설치할 모듈 목록 — 자재가 아니라 "다는 것" 기준.
+ *   tidy = 설치 지시서의 표 맞춤 (칸 너비 · 가운데 칸 — INSTALL_TABLE_CSS). 납품 지시서(site-order.js)는 넘기지 않아 예전 그대로다.
+ */
+export function moduleSheet(snapshot, { tidy = false } = {}) {
   const design = snapshot.design_payload || {};
   const items = Array.isArray(design.items) ? design.items : [];
   const bomRows = materialsOf(snapshot);
@@ -371,7 +362,7 @@ export function moduleSheet(snapshot) {
           `${num(m.w)} × ${num(m.h)} × ${num(m.d)}`,
           `${num(moduleDoorCount(m, i, bomRows)) || 0}`,
           esc(notes.join(', ') || '-'),
-        ])
+        ], tidy ? ['', 'c', 'c', '', 'c nowrap', 'c', ''] : [])
       );
     });
   });
@@ -381,8 +372,8 @@ export function moduleSheet(snapshot) {
   <h2>설치 모듈 명세</h2>
   <p class="hint">H 는 몸통(카카스) 치수입니다. 전체 높이는 비고를 참고하세요.</p>
   <table>
-    ${thead(['품목', '번호', '위치', '모듈', 'W × H × D (mm)', '도어', '비고'])}
-    <tbody>${rows.join('') || tr(['-', '-', '-', '-', '-', '-', '-'])}</tbody>
+    ${tidy ? cols([14, 7, 9, 24, 23, 7, 16]) : ''}${thead(['품목', '번호', '위치', '모듈', 'W × H × D (mm)', '도어', '비고'])}
+    <tbody>${rows.join('') || tr(['-', '-', '-', '-', '-', '-', '-'], tidy ? ['c', 'c', 'c', 'c', 'c', 'c', 'c'] : [])}</tbody>
   </table>
 </div>`;
 }
@@ -465,7 +456,7 @@ function drawingSheet(doc, snapshot, renderUrls, top) {
   const ctx = { items, materials: materialsOf(snapshot), renders, isoRenders, renderUrls: renderUrls instanceof Map ? renderUrls : new Map(Object.entries(renderUrls || {})), elevScale: layout2(doc) ? LAYOUT2_ELEV_SCALE : 0 };
   const lines = materialsOf(snapshot).filter(isLineRow);
   const lineRows = lines
-    .map((m) => tr([esc(m.part || ''), `${esc(m.material || '')} ${num(m.thickness)}T`, `${num(m.w)} × ${num(m.h)}`, num(m.qty), isOutsourcedTopRow(m) ? '상판 업체 시공' : esc(m.note || '')], ['', '', 'num', 'num', '']))
+    .map((m) => tr([esc(m.part || ''), `${esc(m.material || '')} ${num(m.thickness)}T`, `${num(m.w)} × ${num(m.h)}`, num(m.qty), isOutsourcedTopRow(m) ? '상판 업체 시공' : esc(m.note || '')], ['', '', 'c', 'c', '']))
     .join('');
   return `
 <div class="sheet">
@@ -473,7 +464,7 @@ function drawingSheet(doc, snapshot, renderUrls, top) {
   <p class="hint">번호 = 설치 모듈 명세 번호. 치수 mm.</p>
   ${elevationBlock(ctx)}
   ${renders ? `<h2>정면 렌더</h2>${renderBoxes(ctx)}` : ''}
-  ${lineRows ? `<h2>줄 부재 <span class="hint">현장에서 붙이는 것</span></h2><table>${thead(['부품', '자재', '가로 × 세로', '수량', '비고'])}<tbody>${lineRows}</tbody></table>` : ''}
+  ${lineRows ? `<h2>줄 부재 <span class="hint">현장에서 붙이는 것</span></h2><table>${cols([16, 20, 24, 10, 30])}${thead(['부품', '자재', '가로 × 세로', '수량', '비고'])}<tbody>${lineRows}</tbody></table>` : ''}
 </div>${rp.drawing_version ? moreDrawingSheets(snapshot, items, rp, ctx.renderUrls, top) : ''}`;
 }
 
@@ -541,13 +532,26 @@ export const SITE_CSS = PRINT_CSS + `
       .hint { font-size: 11px; color: #666; margin: 2px 0 6px; }
     `;
 
+/**
+ * 설치 지시서 표 맞춤 (2026-12-09 대표님 「시공지시서에 표 안에 내용 정렬」) — 설치 지시서에만 붙는다 (철거 · 납품 지시서는 그대로):
+ *   머리글은 가운데, 칸 안 글은 세로 가운데. 짧은 값(번호 · 위치 · 수량 · 치수 · 도어)은 가운데(td.c), 이름 · 내용 · 비고는 왼쪽.
+ *   칸 너비는 표마다 colgroup (cols) — 옛 틀 · 새 틀 모두.
+ */
+export const INSTALL_TABLE_CSS = `
+      th { text-align: center; vertical-align: middle; }
+      td { vertical-align: middle; }
+      td.c { text-align: center; font-variant-numeric: tabular-nums; }
+      td.nowrap { white-space: nowrap; }
+      table.sign td { text-align: center; }
+    `;
+
 export function renderInstallationOrder(doc, snapshot, { toolbar = true, site = null, schedules = null, worker = null, renderUrls = new Map(), top = null } = {}) {
   const w = worker && worker.orderLabel ? worker : null;
   const body = [
     toolbar ? PRINT_TOOLBAR : '',
     coverSheet(doc, snapshot, site || (doc.render_payload || {}).site_info, w),
     drawingSheet(doc, snapshot, renderUrls, top),
-    moduleSheet(snapshot),
+    moduleSheet(snapshot, { tidy: true }),
     scheduleSheet(schedules || (doc.render_payload || {}).schedules, w),
   ]
     .filter(Boolean)
@@ -555,7 +559,7 @@ export function renderInstallationOrder(doc, snapshot, { toolbar = true, site = 
 
   return documentShell({
     title: `설치 작업지시서 ${doc.doc_no}`,
-    css: layout2(doc) ? SITE_CSS + SITE_LAYOUT2_CSS : SITE_CSS,
+    css: (layout2(doc) ? SITE_CSS + SITE_LAYOUT2_CSS : SITE_CSS) + INSTALL_TABLE_CSS,
     body,
   });
 }

@@ -7,6 +7,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { renderWorkOrder } from '../src/templates/work-order.js';
 import { guillotineCuts, bigSheetSvg } from '../src/templates/work-order-layout2.js';
 import { docPayloadOf, SHEET_LAYOUT } from '../src/documents.js';
@@ -289,15 +290,16 @@ test('정면도 글자 배율 — 새 틀은 크게, 기본은 그대로', () =>
 });
 
 // ── 현장 재단 막대 (2026-11-21) ─────────────────────────────────
-import { siteCutBlock } from '../src/templates/installation-order.js';
 import { validateAssembly } from '../src/snapshots.js';
 
-test('현장 재단표 — 막대마다 자를 길이 · 막대가 없으면 칸째 없다', () => {
-  const bar = { part: '목찬넬 막대', material: 'MDF', thickness: 18, w: 100, h: 2440, qty: 2, siteBar: { kind: 'channel', barLen: 2440, layout: [[1800, 600], [1700]] } };
-  const html = siteCutBlock({ bom_payload: { materials: [{ part: '측판', w: 550, h: 720, qty: 2 }, bar] } });
-  assert.match(html, /현장 재단표/);
-  assert.match(html, /<td>목찬넬 막대<\/td><td>18T × 100 × 2,440<\/td><td>2개<\/td><td>막대 1: 1,800 \+ 600<br>막대 2: 1,700<\/td>/);
-  assert.equal(siteCutBlock({ bom_payload: { materials: [{ part: '측판', w: 550, h: 720, qty: 2 }] } }), '');
+test('현장 재단표 — 설치 지시서에 싣지 않는다 (2026-12-09 대표님 「시공 작업지시서에 현장 재단표는 없앰」) · 막대는 「챙길 것」에 그대로', () => {
+  const bar = { partId: 'bar-1', moduleKey: '0-ep', module: '줄 부재', part: '목찬넬 막대', material: 'MDF', thickness: 18, w: 100, h: 2440, qty: 2, siteBar: { kind: 'channel', barLen: 2440, layout: [[1800, 600], [1700]] } };
+  const snap = { rev: 1, content_hash: 'abc', design_payload: { items: [{ labelName: '싱크대', categoryId: 'sink', w: 2400, h: 2300, d: 650, modules: [] }] }, bom_payload: { materials: [{ part: '측판', w: 550, h: 720, qty: 2 }, bar], hardware: [] } };
+  const html = renderInstallationOrder({ doc_no: 'IN-1', doc_type: 'installation_order', created_at: '2026-12-09T01:00:00Z', render_payload: { pack: 1, sheet_layout: 2 } }, snap, { toolbar: false });
+  assert.doesNotMatch(html, /현장 재단표/);
+  assert.doesNotMatch(html, /막대 1: 1,800 \+ 600/);
+  assert.match(html, /<td class="c">목찬넬 막대<\/td><td>막대 18T × 100 × 2,440<\/td><td class="c">2본<\/td>/);
+  assert.doesNotMatch(fs.readFileSync(new URL('../src/templates/installation-order.js', import.meta.url), 'utf8'), /siteCutBlock\(/);
 });
 
 test('조립 명세 검사 — 막대로 바뀐 조각 행(bom.sitePieces)도 판 자리로 인정', () => {

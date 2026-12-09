@@ -83,7 +83,8 @@ beforeEach(() => { clearHqCompanyCache(); clearAdminCache(); });
 
 // ── 설치 지시서는 그대로 ─────────────────────────────────────────
 
-test('설치 지시서 출력 — 현장 정보 칸을 나눈 뒤에도 한 글자도 같다 (나누기 전 지문)', () => {
+// 지문은 2026-12-09 표 맞춤(INSTALL_TABLE_CSS · 칸 너비 — 대표님 「시공지시서에 표 안에 내용 정렬」) 뒤의 것이다. 현장 정보 칸 글자는 그대로다 (아래 철거 · 납품 지문).
+test('설치 지시서 출력 — 지문 (표 맞춤 뒤)', () => {
   const DOC = { doc_no: 'DD-20260809-AAAA-IO-r1', doc_type: 'installation_order', created_at: '2026-08-09T02:00:00.000Z', customer_name: '홍길동' };
   const site = { ...SITE, address: '서울시 강남구 테헤란로 1' };
   const sch = SCHEDULES.map((s) => ({ ...s, location: '서울시 강남구' }));
@@ -97,11 +98,11 @@ test('설치 지시서 출력 — 현장 정보 칸을 나눈 뒤에도 한 글�
     workerClosed: sha(renderInstallationOrder(doc(full), SNAPSHOT, { toolbar: true, worker: worker(false) })),
     workerOpen: sha(renderInstallationOrder(doc(full), SNAPSHOT, { toolbar: true, worker: worker(true) })),
   }, {
-    office: 'd2a51eea5df062252481a965b796c1f305cc29399c2c6b0a87284bd791233195',
-    officeOld: '4fa56fa52073a0c03f2553e852a3748fabbdcc061671b37880d0f5bcabd561f1',
-    missing: 'f35cf47f3a0c82d830d3ef43c2d5053c29838da1afa586e88688b72876e946ee',
-    workerClosed: '892f6b8959386e51ff0130c0e9360562d5d0e9b287ef805ac19bdbfdeaab2893',
-    workerOpen: '26582c481ff9eba4b97418133ecaa68b1c6bdbbebec052b37d0004eaffa14f54',
+    office: 'd13654c65c09fc177f57c2aadd3cd1422a4a1ff7cca8733f8e3a1b328541da00',
+    officeOld: '0fe0fd5782c3ec8a609e044b517259e7664eb8919d0b094985fb669691a80e68',
+    missing: 'd90b7311393d7956b3a395377b470c2b5305a5b0be29ae11725ed560dc887ff8',
+    workerClosed: '3a50378d1f87058d6c1b056300e0665dfdb7801848eb9b9cbab5d282e6314dc0',
+    workerOpen: '220d7519aaf5d05741e7cf0e579ebac61e7c8e485d1d6ebb60ebb322bc70e4e2',
   });
 });
 
