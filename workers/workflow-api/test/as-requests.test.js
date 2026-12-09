@@ -263,6 +263,7 @@ test('팩토리 — A/S함 · 받기 · 끝(A/S 완료 보고와 잇기), 담당
     assert.equal(box.ready, true);
     assert.deepEqual(box.items.map((x) => [x.order_no, x.label, x.mine, x.can_handle, x.photo_urls.length]), [['SO-20261106-0A01', '접수', true, true, 1]]);
     assert.match(box.items[0].photo_urls[0], /as-request-photos/);
+    assert.equal(box.items[0].project_id, PRJ, '줄의 프로젝트 (화면의 색 띠)');
     const other = await listCompanyAsRequests(ENV, { user: u(STAFF2) });
     assert.deepEqual(other.items.map((x) => [x.mine, x.can_handle]), [[false, false]], '담당자가 아닌 직원은 보기만');
     await assert.rejects(() => receiveAsRequest(ENV, { user: u(STAFF2), params: { id: r.id } }), (e) => e.statusCode === 403);
