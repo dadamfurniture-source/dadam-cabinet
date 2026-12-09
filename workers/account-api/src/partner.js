@@ -23,7 +23,7 @@
  */
 import { jsonResponse } from './cors.js';
 import { UUID_RE } from './storage-purge.js';
-import { enqueuePartnerApplicationNotice } from './push-outbox.js';
+import { enqueuePartnerApplicationNotice, enqueueOwnerTransferredNotice } from './push-outbox.js';
 
 /** 초대 링크 유효 기간 */
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -836,6 +836,8 @@ export const FORMER_OWNER_ROLE = 'manager';
  *     구독 — 결제한 사람(user_id) · 카드는 그대로다. 이 워커는 결제를 다루지 않는다 (payments-api).
  *       새 대표가 「구독 관리」에서 자기 카드를 등록하면 결제자가 바뀐다 (payments-api POST /subscription/takeover, 2026-12-10 r1)
  *   이력 owner_transferred (subject member = 새 대표의 구성원 줄). 개인정보 없음.
+ *   받는 사람에게 앱 알림 한 줄 owner_transferred (2026-12-10 대표님 r9 「바로 넘어가되 받는 분에게 알림」 — DB 0111,
+ *     알림함 + 그 팩토리 기기로 푸시. 넘기는 흐름은 그대로 — 알림 넣기가 실패해도 넘기기는 그대로다)
  */
 async function transferOwner(env, { user, params }) {
   const target = uuidParam(params.user_id, 'user_id');
@@ -911,6 +913,7 @@ async function transferOwner(env, { user, params }) {
     subject_type: 'member',
     subject_id: t.id,
   });
+  await enqueueOwnerTransferredNotice(env, { companyId: cid, userId: target, memberId: t.id });
   const profiles = await profilesById(env, [target]);
   return {
     data: {

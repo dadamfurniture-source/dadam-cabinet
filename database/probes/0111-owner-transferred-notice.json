@@ -1,0 +1,70 @@
+{
+  "title": "0111 앱 알림 종류 owner_transferred — 팩토리 대표를 넘겨받았다 (scripts/rls-probe.mjs --migration database/migrations/0111_owner_transferred_notice.sql --probe database/probes/0111-owner-transferred-notice.json)",
+  "ids": [
+    "company_x"
+  ],
+  "users": [
+    "new_owner_user"
+  ],
+  "setup": [
+    "INSERT INTO public.companies (id, kind, name, plan, status) VALUES ({{company_x}}, 'partner', 'probe X', 'expert', 'active')",
+    "INSERT INTO public.company_members (company_id, user_id, role, status) VALUES ({{company_x}}, {{new_owner_user}}, 'owner', 'active')"
+  ],
+  "roles": {
+    "service_role": {
+      "role": "service_role"
+    }
+  },
+  "checks": [
+    {
+      "name": "알림 종류 — owner_transferred 가 들어 있고 0101 customer_update · 0099 measure_visit 도 그대로",
+      "sql": "select (d like '%owner_transferred%' and d like '%customer_update%' and d like '%measure_visit%' and d like '%partner_application%') ::text from (select pg_get_constraintdef(oid) as d from pg_constraint where conname = 'notification_outbox_kind_check') x",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "true"
+      }
+    },
+    {
+      "name": "업체 없이 넣는 종류는 그대로 — owner_transferred 는 들어 있지 않다",
+      "sql": "select (d like '%customer_update%' and d not like '%owner_transferred%')::text from (select pg_get_constraintdef(oid) as d from pg_constraint where conname = 'notification_outbox_company_check') x",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "true"
+      }
+    },
+    {
+      "name": "받은 사람에게 그 팩토리로 owner_transferred 를 넣을 수 있다",
+      "sql": "insert into public.notification_outbox (user_id, company_id, kind, title, body, url, dedupe_key) values ({{new_owner_user}}, {{company_x}}, 'owner_transferred', '팩토리 대표', '팩토리 대표를 넘겨받았습니다. 이제 구성원 · 등급 · 결제 관리를 맡습니다. 내 팩토리에서 확인해 주세요.', '/segan/me.html#partner', 'owner_transferred:probe')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "ok"
+      }
+    },
+    {
+      "name": "업체 없이 owner_transferred 는 막힌다 (업체 칸이 있어야)",
+      "sql": "insert into public.notification_outbox (user_id, company_id, kind, title, body, url) values ({{new_owner_user}}, null, 'owner_transferred', 't', 'b', '/segan/me.html#partner')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "모르는 종류는 여전히 막힌다",
+      "sql": "insert into public.notification_outbox (user_id, company_id, kind, title, body, url) values ({{new_owner_user}}, {{company_x}}, 'owner_nope', 't', 'b', '/segan/me.html#partner')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    }
+  ]
+}

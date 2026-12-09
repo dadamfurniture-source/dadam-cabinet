@@ -66,7 +66,7 @@ describe('0095 크레딧 자동충전', () => {
     );
     const block = /NOTIFICATION_KINDS = Object\.freeze\(\[([\s\S]*?)\]\)/.exec(msg)[1];
     // 뒤 번호 0097 이 팩토리 진행 단계 알림 둘을, 0099 가 실측 알림 하나를 더한다 (db-migration-0097 · 0099 시험이 본다)
-    const LATER = ['production_stage', 'production_install', 'measure_visit', 'customer_update'];
+    const LATER = ['production_stage', 'production_install', 'measure_visit', 'customer_update', 'owner_transferred'];
     const server = [...block.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).filter((k) => !LATER.includes(k));
     // 차례는 다를 수 있다 (예전부터 장부 알림 둘의 차례가 다르다) — 같은 종류인지만, 끝 셋은 충전
     expect([...server].sort()).toEqual(

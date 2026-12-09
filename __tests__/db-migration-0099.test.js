@@ -34,9 +34,10 @@ describe('0099 고객 전용 링크 · 실측 알림', () => {
     );
     const block = /NOTIFICATION_KINDS = Object\.freeze\(\[([\s\S]*?)\]\)/.exec(msg)[1];
     const server = [...block.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
-    expect(server.filter((k) => k !== 'customer_update').sort()).toEqual([...kindsOf(f)].sort());
-    // 0101 고객 앱 알림(customer_update)이 그 뒤에 붙는다 (db-migration-0101 시험이 본다)
-    expect(server.filter((k) => k !== 'customer_update').slice(-1)).toEqual(NEW);
+    // 0101 고객 앱 알림(customer_update) · 0111 대표 넘겨받음(owner_transferred)이 그 뒤에 붙는다 (db-migration-0101 · 0111 시험이 본다)
+    const later = ['customer_update', 'owner_transferred'];
+    expect(server.filter((k) => !later.includes(k)).sort()).toEqual([...kindsOf(f)].sort());
+    expect(server.filter((k) => !later.includes(k)).slice(-1)).toEqual(NEW);
     // 업체 구성원에게 가는 알림 — 업체 없이 넣는 종류(PERSON · WORK)에 들지 않는다
     expect(msg).toContain(
       "PERSON_NOTIFICATION_KINDS = Object.freeze(['biz_cert_decided', 'topup_charged', 'topup_auto_stopped', 'topup_expiring', 'customer_update'])"

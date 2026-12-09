@@ -507,7 +507,8 @@ test('설치 날 — 이 날 좋아요, 「바꿔 주세요」는 없앴다(422)
 // ── 7) 실측 알림 ──────────────────────────────────────────────
 
 test('measure_visit 글 — 잡힘 · 바뀜 · 내일, 한국 시간, 이름 · 주소 없음 · 종류 목록 맨 끝', () => {
-  assert.equal(NOTIFICATION_KINDS[NOTIFICATION_KINDS.length - 2], 'measure_visit'); // 맨 끝은 0101 customer_update
+  // 0101 customer_update 바로 앞 (그 뒤는 0111 owner_transferred)
+  assert.equal(NOTIFICATION_KINDS[NOTIFICATION_KINDS.indexOf('customer_update') - 1], 'measure_visit');
   const at = '2026-12-10T05:00:00.000Z';
   assert.deepEqual(buildMessage('measure_visit', { change: 'set', at }), {
     title: '실측 일정',

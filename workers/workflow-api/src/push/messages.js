@@ -9,6 +9,7 @@
  *
  * 다른 워커가 같은 글을 따로 들고 있다 (서로 import 하지 않는다 — 워커마다 따로 배포된다):
  *   workers/account-api/src/push-outbox.js  업체 신청 (partner_application) · 사업자등록증 검토 (biz_cert_review · biz_cert_decided)
+ *                                            · 대표 넘겨받음 (owner_transferred)
  *   workers/payments-api/src/push-outbox.js 결제 실패 · 업체 정지 (billing_failed · company_suspended) · 무료가 곧 끝남 (trial_ending)
  *                                            · 크레딧 자동충전 · 멈춤 · 충전 기간 (topup_charged · topup_auto_stopped · topup_expiring)
  * 시험이 이 파일과 같은지 본다 — 글을 바꾸면 세 곳을 같이 바꾼다.
@@ -64,6 +65,8 @@ export const NOTIFICATION_KINDS = Object.freeze([
   'measure_visit',
   // 0101 (2026-12-07 대표님 5차 리허설 D5 「고객에게도 앱 알림」) — 확인서 옴 · 설치 날 · 완료 보고 · A/S 받음 · 끝 → 고객 (업체 없이)
   'customer_update',
+  // 0111 (2026-12-10 대표님 r9 「대표 넘기기 — 받는 분에게 알림」) — 팩토리 대표를 넘겨받았다 → 받은 사람 (그 팩토리)
+  'owner_transferred',
 ]);
 
 /** 작업자 알림 — 업체 없이(company_id 비움) 넣고 업체 없는 기기로 간다 (DB notification_outbox_company_check, 0023) */
@@ -196,6 +199,15 @@ function billingFailed() {
   return {
     title: '결제 실패',
     body: '팩토리 구독 결제가 되지 않았습니다. 결제 관리에서 결제 수단을 확인해 주세요.',
+    url: PARTNER_URL,
+  };
+}
+
+/** 대표 넘겨받음 — 받은 사람에게 (account-api 대표 넘기기, 0111). 넘긴 사람 · 팩토리 이름은 넣지 않는다 */
+function ownerTransferred() {
+  return {
+    title: '팩토리 대표',
+    body: '팩토리 대표를 넘겨받았습니다. 이제 구성원 · 등급 · 결제 관리를 맡습니다. 내 팩토리에서 확인해 주세요.',
     url: PARTNER_URL,
   };
 }
@@ -776,6 +788,7 @@ const BUILDERS = Object.freeze({
   production_install: productionInstall,
   measure_visit: measureVisit,
   customer_update: customerUpdate,
+  owner_transferred: ownerTransferred,
 });
 
 /**

@@ -5,6 +5,7 @@
  *   1. claim_notifications(50) 으로 보낼 줄을 잡는다 (attempts + 1, 5분 지나면 다시, 5번까지 — DB 함수)
  *   2. 줄마다 보낼 때 다시 본다 — 받는 사람이 아직 그 업체의 active 구성원이고 업체가 active 인가.
  *      결제 실패 · 업체 정지(billing_failed · company_suspended)는 업체가 정지됐어도 active 대표에게 간다.
+ *      대표 넘겨받음(owner_transferred, 0111)도 같다 — 보낼 때 아직 그 업체의 대표여야 한다.
  *      업체 없는 업체 신청(partner_application, company_id 없음)은 그 사람의 업체 없는 기기로 간다.
  *      작업자 알림(work_*, company_id 없음)은 작업자에게 — 신청 결과는 작업자 행이 있으면, 그 밖은 승인된 작업자만.
  *      작업자 알림은 그 사람의 기기 모두로 간다 — 팩토리 구성원이기도 한 작업자의 기기는 업체에 묶여 등록되기 때문이다
@@ -38,8 +39,11 @@ export const CLAIM_LIMIT = 50;
 export const MAX_ATTEMPTS = 5;
 /** 동시에 보내는 줄 수 */
 const CONCURRENCY = 6;
-/** 이 종류는 업체가 정지돼도 대표에게 간다 */
-export const OWNER_KINDS = Object.freeze(['billing_failed', 'company_suspended']);
+/**
+ * 이 종류는 업체가 정지돼도 대표에게 간다 (보낼 때도 대표여야 한다).
+ * 대표 넘겨받음(owner_transferred, 0111)도 — 정지된 팩토리도 넘길 수 있고, 그사이 다시 넘겼으면 보내지 않는다
+ */
+export const OWNER_KINDS = Object.freeze(['billing_failed', 'company_suspended', 'owner_transferred']);
 /** 이 종류는 보낼 때도 대표 · 실장이어야 한다 (supabase.js MONEY_ROLES) */
 export const MONEY_KINDS = Object.freeze(['ledger_pending', 'ledger_notice', 'stock_band_low']);
 /** 이 종류는 활동 중인 업체의 대표에게만 간다 — 무료가 곧 끝남 (0077, 결제 관리는 대표가 한다. 정지된 업체에는 보내지 않는다) */
