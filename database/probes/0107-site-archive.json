@@ -1,0 +1,216 @@
+{
+  "title": "0107 현장 자료 — 현장 · 사진 · 실측 치수는 서버만 쓰고 읽는다(로그인한 사람 · 익명 deny) · 같은 출처 같은 번호는 한 줄 · 공간 열쇠 · 치수 축 · 버킷 site-archive 는 비공개 JPEG",
+  "ids": [
+    "site_a",
+    "photo_a",
+    "measure_a",
+    "photo_b",
+    "measure_b"
+  ],
+  "users": [
+    "someone_user"
+  ],
+  "setup": [
+    "INSERT INTO public.site_archive_sites (id, source, source_ref, measured_on, site_name, spaces, memo) VALUES ({{site_a}}, 'samsung_notes', 'probe-001', '2023-12-06', 'probe 단지', ARRAY['kitchen', 'wardrobe'], 'probe')",
+    "INSERT INTO public.site_archive_photos (id, site_id, source_ref, space, path, thumb_path, width, height, bytes, description) VALUES ({{photo_a}}, {{site_a}}, '001_p01_03', 'kitchen', 'p/probe-' || replace({{photo_a}}::text, '-', '') || '.jpg', 't/probe-' || replace({{photo_a}}::text, '-', '') || '.jpg', 2048, 1536, 400000, '주방 전경')",
+    "INSERT INTO public.site_archive_measures (id, site_id, photo_id, source_ref, seq, space, raw, label, axis, mm) VALUES ({{measure_a}}, {{site_a}}, {{photo_a}}, '001_p01_03', 1, 'kitchen', 'W2223 (벽면 전체 폭)', '벽면 전체 폭', 'W', 2223)",
+    "INSERT INTO public.site_archive_photos (id, site_id, source_ref, space, path) VALUES ({{photo_b}}, {{site_a}}, '001_p01_09', 'wardrobe', 'p/probe-' || replace({{photo_b}}::text, '-', '') || '.jpg')",
+    "INSERT INTO public.site_archive_measures (id, site_id, photo_id, source_ref, seq, space, raw, axis, mm) VALUES ({{measure_b}}, {{site_a}}, {{photo_b}}, '001_p01_09', 1, 'wardrobe', 'H2300 (천장 높이)', 'H', 2300)",
+    "DELETE FROM public.site_archive_photos WHERE id = {{photo_b}}"
+  ],
+  "roles": {
+    "anon": {
+      "role": "anon"
+    },
+    "someone": {
+      "role": "authenticated",
+      "user": "someone_user"
+    },
+    "service_role": {
+      "role": "service_role"
+    }
+  },
+  "checks": [
+    {
+      "name": "현장 읽기 — 서버만",
+      "sql": "select count(*) from public.site_archive_sites where id = {{site_a}}",
+      "expect": {
+        "someone": "deny",
+        "anon": "deny",
+        "service_role": "1"
+      }
+    },
+    {
+      "name": "사진 읽기 — 서버만",
+      "sql": "select count(*) from public.site_archive_photos where site_id = {{site_a}}",
+      "expect": {
+        "someone": "deny",
+        "anon": "deny",
+        "service_role": "1"
+      }
+    },
+    {
+      "name": "실측 치수 읽기 — 서버만 (사진을 지운 치수까지 둘)",
+      "sql": "select count(*) from public.site_archive_measures where site_id = {{site_a}}",
+      "expect": {
+        "someone": "deny",
+        "anon": "deny",
+        "service_role": "2"
+      }
+    },
+    {
+      "name": "현장 만들기 — 로그인한 사람 · 익명은 못 한다",
+      "sql": "insert into public.site_archive_sites (source_ref) values ('probe-002')",
+      "roles": [
+        "someone",
+        "anon"
+      ],
+      "expect": {
+        "someone": "deny",
+        "anon": "deny"
+      }
+    },
+    {
+      "name": "치수 고치기 — 로그인한 사람은 못 한다",
+      "sql": "update public.site_archive_measures set mm = 1 where id = {{measure_a}}",
+      "roles": [
+        "someone",
+        "anon"
+      ],
+      "expect": {
+        "someone": "deny",
+        "anon": "deny"
+      }
+    },
+    {
+      "name": "같은 출처 같은 노트 번호는 한 줄 (다시 올려도 겹치지 않게)",
+      "sql": "insert into public.site_archive_sites (source, source_ref) values ('samsung_notes', 'probe-001')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23505"
+      }
+    },
+    {
+      "name": "출처는 samsung_notes · upload 둘뿐",
+      "sql": "insert into public.site_archive_sites (source, source_ref) values ('web', 'probe-003')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "현장 공간은 공간 열쇠만",
+      "sql": "insert into public.site_archive_sites (source_ref, spaces) values ('probe-004', ARRAY['kitchen', 'garage'])",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "한 현장 안에서 같은 원본 사진은 한 줄",
+      "sql": "insert into public.site_archive_photos (site_id, source_ref, space, path) values ({{site_a}}, '001_p01_03', 'kitchen', 'p/probe-other.jpg')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23505"
+      }
+    },
+    {
+      "name": "사진 공간은 공간 열쇠만",
+      "sql": "insert into public.site_archive_photos (site_id, source_ref, space, path) values ({{site_a}}, '001_p01_04', 'garage', 'p/probe-x4.jpg')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "사진 자리는 p/<이름>.jpg 만 (버킷 밖 · 다른 폴더 거절)",
+      "sql": "insert into public.site_archive_photos (site_id, source_ref, space, path) values ({{site_a}}, '001_p01_05', 'kitchen', '../gate/x.jpg')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "치수 축은 W · H · D · L 뿐",
+      "sql": "insert into public.site_archive_measures (site_id, source_ref, seq, raw, axis) values ({{site_a}}, '001_p01_03', 2, 'X12', 'X')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23514"
+      }
+    },
+    {
+      "name": "같은 사진의 같은 차례 치수는 한 줄",
+      "sql": "insert into public.site_archive_measures (site_id, source_ref, seq, raw) values ({{site_a}}, '001_p01_03', 1, '450')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "err:23505"
+      }
+    },
+    {
+      "name": "축 · 숫자 없이 적힌 그대로만 둔 치수도 된다 (못 읽은 숫자)",
+      "sql": "insert into public.site_archive_measures (site_id, source_ref, seq, raw, uncertain) values ({{site_a}}, '001_p01_sketch', 1, 'D?10 (좌측 상단 깊이)', true)",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "ok"
+      }
+    },
+    {
+      "name": "사진을 지우면 치수는 남고 사진 자리만 비운다 (준비 단계에서 사진 하나를 지웠다)",
+      "sql": "select count(*) from public.site_archive_measures where id = {{measure_b}} and photo_id is null",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "1"
+      }
+    },
+    {
+      "name": "현장을 지우면 사진 · 치수가 같이 지워진다",
+      "sql": "delete from public.site_archive_sites where id = {{site_a}}",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "rows:1"
+      }
+    },
+    {
+      "name": "버킷 site-archive — 비공개 · JPEG 만 · 10MB",
+      "sql": "select public::text || '/' || array_to_string(allowed_mime_types, ',') || '/' || file_size_limit from storage.buckets where id = 'site-archive'",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "false/image/jpeg/10485760"
+      }
+    },
+    {
+      "name": "버킷 site-archive 에 storage 정책이 없다 (서버만)",
+      "sql": "select count(*) from pg_policies where schemaname = 'storage' and (qual ilike '%site-archive%' or with_check ilike '%site-archive%')",
+      "roles": [
+        "service_role"
+      ],
+      "expect": {
+        "service_role": "0"
+      }
+    }
+  ]
+}
