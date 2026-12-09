@@ -10,7 +10,7 @@
        id · image_url · place_label · door_color · company_id · like_count · source · created_at (DB 0049)
      업체 이름은 RPC collection_post_companies (업체가 있는 게시물만, 쪽마다 한 번)
      로그인했으면 이 쪽에서 내가 좋아한 것 — collection_likes post_id (본인 줄만 읽힌다)
-     AI 연출 사진 36장(app/portfolio/luxe-manifest.json)은 DB 0076 이 게시물 행으로 넣었다 (2026-11-21 대표님 「하트 달아주고」)
+     AI 연출 사진 46장(app/portfolio/luxe-manifest.json)은 DB 0076(36장) · 0105(10장)가 게시물 행으로 넣었다 (2026-11-21 대표님 「하트 달아주고」)
        — 다른 게시물처럼 읽히고 ♡ 가 달린다. DB 사례를 다 받은 뒤, 그 행으로 오지 않은 사진만 STATIC 에서 붙인다
        (DB 를 못 읽을 때 · 0076 적용 전 · 누가 내린 사진 — 그 칸에는 ♡ 가 없다. 같은 사진이 두 번 나오지 않는다)
    처음 24장 · 24장씩 더 — 아래까지 내리면 저절로(IntersectionObserver), 없으면 「더 보기」 단추.
@@ -31,12 +31,63 @@
   var COLS = 'id,image_url,place_label,door_color,company_id,like_count,source,created_at';
   var SELF = 'collection'; // 로그인 뒤 돌아올 곳 (segan/shell.js loginHref)
 
-  // AI 연출 사진 36장 (app/portfolio/luxe-manifest.json, segan/ 에서 보므로 ../) — 장소 대신 품목, 색상 = 예림 도어 자재 이름.
+  // AI 연출 사진 46장 (app/portfolio/luxe-manifest.json, segan/ 에서 보므로 ../) — 장소 대신 품목, 색상 = 예림 도어 자재 이름.
+  // 맨 앞 10장 = 2026-12-09 mix-22 ~ mix-31 (주방 말고 다른 품목 · 36장에 안 쓴 색), 그 뒤 36장 =
   // 밝은 luxe 15장과 다양한 색 · 디자인 · 품목 mix 21장을 고르게 섞은 차례 (2026-11-20).
   // 실제 시공 사진이 아니므로 지역 · 업체를 붙이지 않는다 (사진 보기의 업체 줄은 「AI 연출」)
-  // 같은 36장이 DB 게시물로도 들어 있다 (database/migrations/0076 — 차례 · 품목 · 색상이 이 목록과 같다, 시험이 견준다).
+  // 같은 46장이 DB 게시물로도 들어 있다 (database/migrations/0105 앞 10장 · 0076 뒤 36장 — 차례 · 품목 · 색상이 이 목록과 같다, 시험이 견준다).
   // 여기 것은 DB 로 오지 않았을 때만 그린다 (syncPosts)
   var STATIC = [
+    {
+      image_url: '../app/portfolio/mix-22.jpg',
+      place: '거실 TV장',
+      color: '아크 얼그레이 · 던 오크',
+    },
+    {
+      image_url: '../app/portfolio/mix-23.jpg',
+      place: '침실 헤드보드장',
+      color: '매트 코튼블루 · 세이 메이플',
+    },
+    {
+      image_url: '../app/portfolio/mix-25.jpg',
+      place: '팬트리장',
+      color: '아크 퓨어코튼 · 몽블랑 체스넛',
+    },
+    {
+      image_url: '../app/portfolio/mix-24.jpg',
+      place: '공부방 책상장',
+      color: '매트 허니드롭 · 프리스틴오크',
+    },
+    {
+      image_url: '../app/portfolio/mix-26.jpg',
+      place: '드레스룸',
+      color: '사피아노 그레이',
+    },
+    {
+      image_url: '../app/portfolio/mix-28.jpg',
+      place: '일자형 주방',
+      color: '세라믹 문 움브라 · 밤부',
+    },
+    {
+      image_url: '../app/portfolio/mix-29.jpg',
+      place: '홈바장',
+      color: '글로시 스모키올리브 · 브릭월넛',
+    },
+    {
+      image_url: '../app/portfolio/mix-30.jpg',
+      place: '거실 벽면 책장',
+      color: '사하라 누아르 · 코임브라',
+    },
+    {
+      image_url: '../app/portfolio/mix-27.jpg',
+      place: '현관 신발장',
+      color: '웨이비 퓨어코튼 · 오크마일드',
+    },
+    {
+      image_url: '../app/portfolio/mix-31.jpg',
+      place: '파우더룸 화장대',
+      color: '레더 크림 · 메탈 바이브레이션 실버',
+    },
     {
       image_url: '../app/portfolio/mix-01.jpg',
       place: '일자형 주방',

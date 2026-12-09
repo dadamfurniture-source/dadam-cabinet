@@ -237,16 +237,20 @@ describe('고르기 줄 — ③ 안에서 바로 · 좌우로 넘기기, 시공�
     const all = ['c:' + uid(1)].concat(kitchen);
     expect(tileIds()).toEqual(all);
     expect(inStrip('[data-pick-more]')).toBeNull();
-    expect(inStrip('[data-pick-hint]').textContent).toBe(`싱크대 사례 ${all.length}장 · 옆으로 넘겨 보세요`);
+    expect(inStrip('[data-pick-hint]').textContent).toBe(
+      `싱크대 사례 ${all.length}장 · 옆으로 넘겨 보세요`
+    );
     expect(tiles()[0].textContent).toBe('다담가구 · 서울 성수');
-    expect(tiles()[1].textContent).toBe(M.CASE_STATIC[0].label);
-    // 정적 사진은 가벼운 사본으로, 넘겨서 보일 때 받는다
+    expect(tiles()[1].textContent).toBe(M.CASE_STATIC.find((r) => r.category === 'kitchen').label);
+    // 정적 사진은 가벼운 사본으로, 넘겨서 보일 때 받는다 (주방 첫 장 = 12-09 팬트리장 mix-25)
     const img = tiles()[1].querySelector('img.mk-pick-img');
-    expect(img.getAttribute('src')).toBe('../app/portfolio/display/mix-01.jpg');
+    expect(img.getAttribute('src')).toBe('../app/portfolio/display/mix-25.jpg');
     expect(img.getAttribute('loading')).toBe('lazy');
     // 줄은 옆으로 넘긴다 (make.css)
     const css = read('segan/make.css');
-    expect(css).toMatch(/\.mk-pick-row \{[^}]*overflow-x: auto;[^}]*scroll-snap-type: x mandatory;/);
+    expect(css).toMatch(
+      /\.mk-pick-row \{[^}]*overflow-x: auto;[^}]*scroll-snap-type: x mandatory;/
+    );
   });
 
   test('붙박이장 — builtin 사례만 · 품목을 바꾸고 돌아오면 줄을 다시 거른다', async () => {
@@ -270,7 +274,7 @@ describe('고르기 줄 — ③ 안에서 바로 · 좌우로 넘기기, 시공�
   test('시공사례를 못 읽으면 AI 연출 사진만 — 「시공사례」를 다시 누르면 다시 읽는다', async () => {
     const { M, calls } = await toRefs({ postsError: true });
     await picked(M);
-    expect(tileIds()[0]).toBe('s:mix-01');
+    expect(tileIds()[0]).toBe('s:mix-25');
     tab('like').click();
     await M.picking;
     tab('case').click();
@@ -467,17 +471,17 @@ describe('이 기기에 담기 — 로그인을 다녀와도 고른 참고 사�
     expect(first.M.go).toHaveBeenCalledWith('../login.html?redirect=segan%2Fmake.html');
     const saved = draft();
     expect(saved.step).toBe('refs');
-    expect(saved.refs.map((r) => r.id)).toEqual(['c:' + uid(1), 's:mix-01']);
+    expect(saved.refs.map((r) => r.id)).toEqual(['c:' + uid(1), 's:mix-25']);
     expect(Object.keys(saved.refs[0]).sort()).toEqual(['id', 'label', 'src']);
     expect(window.fetch).not.toHaveBeenCalled();
 
     const back = await load({ session: SESSION, draft: saved });
     expect(visible($('mkRefsTitle'))).toBe(true);
-    expect(back.M.state.refs.map((r) => r.id)).toEqual(['c:' + uid(1), 's:mix-01']);
+    expect(back.M.state.refs.map((r) => r.id)).toEqual(['c:' + uid(1), 's:mix-25']);
     expect($('mkRefCount').textContent).toBe('2 / 5');
     expect($('mkRefs').querySelectorAll('.mk-ref')).toHaveLength(2);
     expect($('mkRefs').querySelectorAll('.mk-ref-img')[1].getAttribute('style')).toContain(
-      'display/mix-01.jpg'
+      'display/mix-25.jpg'
     );
   });
 
@@ -600,7 +604,7 @@ describe('정본과 같은 값', () => {
     const app = Function(
       `return ${read('segan/collection.js').match(/var STATIC = (\[[\s\S]*?\]);/)[1]}`
     )();
-    expect(app).toHaveLength(36);
+    expect(app).toHaveLength(46);
     expect(M.CASE_STATIC.map((r) => [r.image_url, r.label])).toEqual(
       app.map((r) => [r.image_url, r.place + ' · ' + r.color])
     );

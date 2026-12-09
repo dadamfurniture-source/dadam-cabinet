@@ -1,5 +1,5 @@
 {
-  "note": "SEGAN 앱 사진 — AI 로 연출한 이미지(실제 시공 사진 아님). luxe-* = 2026-11-20 대표님 「럭셔리하고 밝은 톤」(홈 · 시공사례), mix-* = 같은 날 「시공사례는 다양한 색상 · 디자인 · 품목」. 문 색 이름은 예림 LUX 도어 자재(database/seed/yerim-lux.json).",
+  "note": "SEGAN 앱 사진 — AI 로 연출한 이미지(실제 시공 사진 아님). luxe-* = 2026-11-20 대표님 「럭셔리하고 밝은 톤」(홈 · 시공사례), mix-* = 같은 날 「시공사례는 다양한 색상 · 디자인 · 품목」, mix-22 ~ mix-31 = 2026-12-09 대표님 「추천대로 10장」(주방 말고 다른 품목 · 36장에 안 쓴 색). 문 색 이름은 예림 LUX 도어 자재(database/seed/yerim-lux.json).",
   "photos": [
     {
       "file": "luxe-hero.jpg",
@@ -835,6 +835,232 @@
       "model": "higgsfield gpt_image_2_6 (high · 2k)",
       "job_id": "3431a5ab-3f53-4168-aad7-f6674ca8b4f4",
       "prompt": "An interior photograph of built-in furniture in a Korean apartment.\nSCENE: A home study: a full wall of built-in bookshelves to the ceiling with closed cabinets below, a ladder rail, and a built-in desk with a drawer bank under the window.\nFINISH: Bookshelves, desk and lower cabinet doors: cocoa-brown walnut woodgrain with a vertical grain (colour #544135). Thin shelf edges, the ladder rail and plinth: matte black (colour #272727).\nDESIGN: warm classic library — a leather armchair, a green banker's lamp, books and a few objects on the shelves.\nHANDLES: none. Every door and drawer is a flat handleless front; lower doors open by reaching behind the door edge. No bar handles, knobs, chrome hardware or push-to-open buttons.\nCAMERA: Two-point view from a corner of the room so the furniture recedes in depth. 28 mm lens on a full-frame camera, on a tripod at 1.3 m, f/8, verticals kept straight.\nLIGHT: late-afternoon golden sun from a low angle, warm highlights on the floor and fronts, the room still bright; concealed LED strips glow faintly.\nROOM: a spacious 114 m² Korean apartment with a 2.5 m ceiling, a recessed light cove, warm plaster walls and wide windows with sheer linen curtains.\nThis is a real photograph taken on location by a professional interior photographer for a design magazine. It must not look like a 3D render or an illustration.\nExposure is natural: highlights at the windows roll off gently, shadows keep real depth. No HDR look, no over-sharpening, no oversaturated colour.\nMaterials behave like real ones: matte fronts show a faint soft sheen and 2-3 mm reveals between doors, woodgrain varies naturally and never repeats, stone shows real veining.\nThe lens leaves its trace: true perspective for the stated focal length, a faint vignette and fine sensor grain. White balance true to the light.\nAll doors and drawers are closed. No people, no pets, no text, no logos, no watermark and no brand names on appliances."
+    },
+    {
+      "file": "mix-22.jpg",
+      "category": "storage",
+      "kind": "거실 TV장",
+      "style": "모던 미니멀",
+      "label": "거실 TV장 · 아크 얼그레이 · 던 오크",
+      "materials": [
+        {
+          "code": "YPA-04",
+          "name": "아크 얼그레이",
+          "hex": "#a69d96"
+        },
+        {
+          "code": "PW-24",
+          "name": "던 오크",
+          "hex": "#8f7755"
+        }
+      ],
+      "made": "2026-12-09",
+      "model": "higgsfield gpt_image_2_6 (high · 2k)",
+      "job_id": "5880aba2-1ae3-40da-8943-73dc3e166cc4",
+      "prompt": "An interior photograph of built-in furniture in a Korean apartment.\nSCENE: A Korean apartment living room: a long low wall-hung TV cabinet floating 20 cm above the floor across the whole wall, with a tall closed cabinet at each end and a shallow open oak shelf above the low run; a large flat TV hangs on the wall above.\nFINISH: Low cabinet fronts and the two tall cabinets: soft warm grey-taupe matte (colour #a69d96). The open shelf and the plinth recess: mid-tone dawn oak woodgrain with a vertical grain (colour #8f7755).\nSURFACES: light oak herringbone floor. DESIGN: calm modern minimal — a low linen sofa edge, a round wool rug, a ceramic vase and two art books on the shelf. The TV screen is dark with no brand.\nHANDLES: none. Every door and drawer is a flat handleless front; lower doors open by reaching behind the door edge. No bar handles, knobs, chrome hardware or push-to-open buttons.\nCAMERA: Two-point view from a corner of the room so the furniture recedes in depth. 28 mm lens on a full-frame camera, on a tripod at 1.3 m, f/8, verticals kept straight.\nLIGHT: bright mid-afternoon daylight, slightly warm, soft directional shadows from the window side.\nROOM: a spacious 114 m² Korean apartment with a 2.5 m ceiling, a recessed light cove, warm plaster walls and wide windows with sheer linen curtains.\nThis is a real photograph taken on location by a professional interior photographer for a design magazine. It must not look like a 3D render or an illustration.\nExposure is natural: highlights at the windows roll off gently, shadows keep real depth. No HDR look, no over-sharpening, no oversaturated colour.\nMaterials behave like real ones: matte fronts show a faint soft sheen and 2-3 mm reveals between doors, woodgrain varies naturally and never repeats, stone shows real veining.\nThe lens leaves its trace: true perspective for the stated focal length, a faint vignette and fine sensor grain. White balance true to the light.\nAll doors and drawers are closed. No people, no pets, no text, no logos, no watermark and no brand names on appliances."
+    },
+    {
+      "file": "mix-23.jpg",
+      "category": "builtin",
+      "kind": "침실 헤드보드장",
+      "style": "호텔식",
+      "label": "침실 헤드보드장 · 매트 코튼블루 · 세이 메이플",
+      "materials": [
+        {
+          "code": "SM-14",
+          "name": "매트 코튼블루",
+          "hex": "#b7cad2"
+        },
+        {
+          "code": "YPW-05",
+          "name": "세이 메이플",
+          "hex": "#dabe98"
+        }
+      ],
+      "made": "2026-12-09",
+      "model": "higgsfield gpt_image_2_6 (high · 2k)",
+      "job_id": "49b9d0ba-4fa7-48a3-81e6-86605dd9dbb0",
+      "prompt": "An interior photograph of built-in furniture in a Korean apartment.\nSCENE: A Korean apartment master bedroom: a full-width built-in headboard wall behind a queen bed — a padded-look flat headboard panel in the middle, slim closed storage towers on both sides with a floating nightstand drawer each, and a concealed LED line above the headboard.\nFINISH: Side towers and nightstand drawers: pale powder cotton-blue matte (colour #b7cad2). The headboard panel and a thin top shelf: light honey maple woodgrain with a vertical grain (colour #dabe98).\nDESIGN: calm hotel-style bedroom — crisp white bedding with a blue-grey throw, two small glass wall lamps, a book and a carafe on the nightstand.\nHANDLES: none. Every door and drawer is a flat handleless front; lower doors open by reaching behind the door edge. No bar handles, knobs, chrome hardware or push-to-open buttons.\nCAMERA: One-point architectural view with the camera square to the main run of furniture. 24 mm tilt-shift lens on a full-frame camera, on a tripod at 1.25 m, f/8. Every vertical line is perfectly straight.\nLIGHT: clear morning sun enters low through the window and lays soft warm patches across the floor; the rest of the room is evenly lit and bright.\nROOM: a newly finished Korean apartment, 2.4 m ceiling with a slim light cove, plain warm-white walls and a large window with sheer curtains through which neighbouring towers show softly.\nThis is a real photograph taken on location by a professional interior photographer for a design magazine. It must not look like a 3D render or an illustration.\nExposure is natural: highlights at the windows roll off gently, shadows keep real depth. No HDR look, no over-sharpening, no oversaturated colour.\nMaterials behave like real ones: matte fronts show a faint soft sheen and 2-3 mm reveals between doors, woodgrain varies naturally and never repeats, stone shows real veining.\nThe lens leaves its trace: true perspective for the stated focal length, a faint vignette and fine sensor grain. White balance true to the light.\nAll doors and drawers are closed. No people, no pets, no text, no logos, no watermark and no brand names on appliances."
+    },
+    {
+      "file": "mix-24.jpg",
+      "category": "other",
+      "kind": "공부방 책상장",
+      "style": "내추럴",
+      "label": "공부방 책상장 · 매트 허니드롭 · 프리스틴오크",
+      "materials": [
+        {
+          "code": "SM-32",
+          "name": "매트 허니드롭",
+          "hex": "#e4d9ad"
+        },
+        {
+          "code": "HW1069",
+          "name": "프리스틴오크",
+          "hex": "#f1ebdd"
+        }
+      ],
+      "made": "2026-12-09",
+      "model": "higgsfield gpt_image_2_6 (high · 2k)",
+      "job_id": "cd0e77d7-c786-4492-b9fa-2d0d3fe120b4",
+      "prompt": "An interior photograph of built-in furniture in a Korean apartment.\nSCENE: A Korean apartment child's study room: a built-in desk run of 2.4 m under the window with drawer banks at both ends, tall closed bookcase cabinets to the ceiling on one side, and open cubby shelves above the desk.\nFINISH: Drawer banks and tall cabinet doors: soft pale honey-yellow matte (colour #e4d9ad). Desk top, open cubbies and shelf edges: very pale pristine oak woodgrain with a vertical grain (colour #f1ebdd).\nDESIGN: bright and natural study for a school child — a simple white desk chair, a desk lamp, a few picture books and a small plant, a cork board with two drawings.\nHANDLES: none. Every door and drawer is a flat handleless front; lower doors open by reaching behind the door edge. No bar handles, knobs, chrome hardware or push-to-open buttons.\nCAMERA: Two-point view from a corner of the room so the furniture recedes in depth. 28 mm lens on a full-frame camera, on a tripod at 1.3 m, f/8, verticals kept straight.\nLIGHT: clear morning sun enters low through the window and lays soft warm patches across the floor; the rest of the room is evenly lit and bright.\nROOM: a compact 59 m² Korean apartment with a 2.3 m ceiling, plain white walls and an aluminium sliding window with sheer curtains.\nThis is a real photograph taken on location by a professional interior photographer for a design magazine. It must not look like a 3D render or an illustration.\nExposure is natural: highlights at the windows roll off gently, shadows keep real depth. No HDR look, no over-sharpening, no oversaturated colour.\nMaterials behave like real ones: matte fronts show a faint soft sheen and 2-3 mm reveals between doors, woodgrain varies naturally and never repeats, stone shows real veining.\nThe lens leaves its trace: true perspective for the stated focal length, a faint vignette and fine sensor grain. White balance true to the light.\nAll doors and drawers are closed. No people, no pets, no text, no logos, no watermark and no brand names on appliances."
+    },
+    {
+      "file": "mix-25.jpg",
+      "category": "kitchen",
+      "kind": "팬트리장",
+      "style": "북유럽",
+      "label": "팬트리장 · 아크 퓨어코튼 · 몽블랑 체스넛",
+      "materials": [
+        {
+          "code": "YPA-02",
+          "name": "아크 퓨어코튼",
+          "hex": "#f5eee7"
+        },
+        {
+          "code": "MFB-505",
+          "name": "몽블랑 체스넛",
+          "hex": "#907760"
+        }
+      ],
+      "made": "2026-12-09",
+      "model": "higgsfield gpt_image_2_6 (high · 2k)",
+      "job_id": "f54564e4-35b0-477f-a066-b8eb4da09faf",
+      "prompt": "An interior photograph of built-in furniture in a Korean apartment.\nSCENE: A Korean apartment kitchen pantry wall: a run of full-height pantry cabinets beside the kitchen, one bay with two doors left out to show a recessed open niche with a small coffee appliance on a chestnut shelf, and a low drawer unit below it.\nFINISH: Tall pantry doors: soft warm cotton-white matte (colour #f5eee7). The open niche lining, its shelves and the countertop of the niche: chestnut-brown woodgrain with a vertical grain (colour #907760).\nSURFACES: pale terrazzo floor. DESIGN: airy Scandinavian — glass storage jars, a linen tea towel, a small wooden stool. The coffee appliance is plain with no visible brand.\nHANDLES: none. Every door and drawer is a flat handleless front; lower doors open by reaching behind the door edge. No bar handles, knobs, chrome hardware or push-to-open buttons.\nCAMERA: One-point architectural view with the camera square to the main run of furniture. 24 mm tilt-shift lens on a full-frame camera, on a tripod at 1.25 m, f/8. Every vertical line is perfectly straight.\nLIGHT: soft, even daylight from an overcast sky, gentle shadows, true colours, calm and bright.\nROOM: a newly finished Korean apartment, 2.4 m ceiling with a slim light cove, plain warm-white walls and a large window with sheer curtains through which neighbouring towers show softly.\nThis is a real photograph taken on location by a professional interior photographer for a design magazine. It must not look like a 3D render or an illustration.\nExposure is natural: highlights at the windows roll off gently, shadows keep real depth. No HDR look, no over-sharpening, no oversaturated colour.\nMaterials behave like real ones: matte fronts show a faint soft sheen and 2-3 mm reveals between doors, woodgrain varies naturally and never repeats, stone shows real veining.\nThe lens leaves its trace: true perspective for the stated focal length, a faint vignette and fine sensor grain. White balance true to the light.\nAll doors and drawers are closed. No people, no pets, no text, no logos, no watermark and no brand names on appliances."
+    },
+    {
+      "file": "mix-26.jpg",
+      "category": "builtin",
+      "kind": "드레스룸",
+      "style": "모던 럭셔리",
+      "label": "드레스룸 · 사피아노 그레이",
+      "materials": [
+        {
+          "code": "LP-401",
+          "name": "사피아노 그레이",
+          "hex": "#707275"
+        }
+      ],
+      "made": "2026-12-09",
+      "model": "higgsfield gpt_image_2_6 (high · 2k)",
+      "job_id": "e5593d81-99f3-4a96-8eef-3cdc18a6a794",
+      "prompt": "An interior photograph of built-in furniture in a Korean apartment.\nSCENE: A Korean apartment walk-in dressing room: full-height wardrobe doors on both side walls, and a central island chest of drawers with a flat top in the middle of the room, a long full-length mirror at the far end.\nFINISH: Wardrobe doors: mid grey with a fine cross-hatched saffiano leather texture (colour #707275). The island drawers and the slim plinth: dark copper-brown with a soft brushed metallic shadow effect (colour #422e21).\nSURFACES: warm grey large-format porcelain floor. DESIGN: quiet modern luxury — a folded cashmere sweater and a leather bag on the island top, a pair of shoes, a small round ottoman.\nHANDLES: none. Every door and drawer is a flat handleless front; lower doors open by reaching behind the door edge. No bar handles, knobs, chrome hardware or push-to-open buttons.\nCAMERA: Seen from the next room through an open doorway: one door jamb, softly out of focus, frames a side of the picture. 35 mm lens, f/4, camera at 1.35 m.\nLIGHT: late-afternoon golden sun from a low angle, warm highlights on the floor and fronts, the room still bright; concealed LED strips glow faintly.\nROOM: a spacious 114 m² Korean apartment with a 2.5 m ceiling, a recessed light cove, warm plaster walls and wide windows with sheer linen curtains.\nThis is a real photograph taken on location by a professional interior photographer for a design magazine. It must not look like a 3D render or an illustration.\nExposure is natural: highlights at the windows roll off gently, shadows keep real depth. No HDR look, no over-sharpening, no oversaturated colour.\nMaterials behave like real ones: matte fronts show a faint soft sheen and 2-3 mm reveals between doors, woodgrain varies naturally and never repeats, stone shows real veining.\nThe lens leaves its trace: true perspective for the stated focal length, a faint vignette and fine sensor grain. White balance true to the light.\nAll doors and drawers are closed. No people, no pets, no text, no logos, no watermark and no brand names on appliances.",
+      "material_note": "가운데 서랍장 = 메탈 쉐도우 코퍼브라운(PM-63, #422e21). 시공사례 색상 칸이 20자까지라(DB 0049) 색상에는 문 자재만 적는다"
+    },
+    {
+      "file": "mix-27.jpg",
+      "category": "builtin",
+      "kind": "현관 신발장",
+      "style": "재팬디",
+      "label": "현관 신발장 · 웨이비 퓨어코튼 · 오크마일드",
+      "materials": [
+        {
+          "code": "PE-01",
+          "name": "웨이비 퓨어코튼",
+          "hex": "#e2e0d9"
+        },
+        {
+          "code": "HW1019",
+          "name": "오크마일드",
+          "hex": "#a58d69"
+        }
+      ],
+      "made": "2026-12-09",
+      "model": "higgsfield gpt_image_2_6 (high · 2k)",
+      "job_id": "f99332fa-061a-4ad5-9aaa-4b7291d64413",
+      "prompt": "An interior photograph of built-in furniture in a Korean apartment.\nSCENE: A Korean apartment entrance: a full-height shoe cabinet wall with doors in a soft wavy relief, a low open bench niche lined in oak with a seat cushion and a coat hook rail, and the cabinet floating 20 cm above the entry floor with a concealed LED glow beneath.\nFINISH: Shoe cabinet doors: pale warm cotton white with a gentle vertical wave relief texture (colour #e2e0d9). The bench niche lining, bench and hook rail: mild mid-tone oak woodgrain with a vertical grain (colour #a58d69).\nSURFACES: light grey stone tiles in the sunken entry area. DESIGN: calm Japandi — a woven basket under the bench, a ceramic umbrella stand, one pair of shoes neatly placed.\nHANDLES: none. Every door and drawer is a flat handleless front; lower doors open by reaching behind the door edge. No bar handles, knobs, chrome hardware or push-to-open buttons.\nCAMERA: A half-scene of one end of the furniture at eye level, composed off-centre with empty wall on one side. 50 mm lens, f/4.\nLIGHT: soft, even daylight from an overcast sky, gentle shadows, true colours, calm and bright.\nROOM: a newly finished Korean apartment, 2.4 m ceiling with a slim light cove, plain warm-white walls and a large window with sheer curtains through which neighbouring towers show softly.\nThis is a real photograph taken on location by a professional interior photographer for a design magazine. It must not look like a 3D render or an illustration.\nExposure is natural: highlights at the windows roll off gently, shadows keep real depth. No HDR look, no over-sharpening, no oversaturated colour.\nMaterials behave like real ones: matte fronts show a faint soft sheen and 2-3 mm reveals between doors, woodgrain varies naturally and never repeats, stone shows real veining.\nThe lens leaves its trace: true perspective for the stated focal length, a faint vignette and fine sensor grain. White balance true to the light.\nAll doors and drawers are closed. No people, no pets, no text, no logos, no watermark and no brand names on appliances."
+    },
+    {
+      "file": "mix-28.jpg",
+      "category": "kitchen",
+      "kind": "일자형 주방",
+      "style": "다크 재팬디",
+      "label": "일자형 주방 · 세라믹 문 움브라 · 밤부",
+      "materials": [
+        {
+          "code": "CP-03",
+          "name": "세라믹 문 움브라",
+          "hex": "#45423d"
+        },
+        {
+          "code": "MFB-504",
+          "name": "밤부",
+          "hex": "#cab8a9"
+        }
+      ],
+      "made": "2026-12-09",
+      "model": "higgsfield gpt_image_2_6 (high · 2k)",
+      "job_id": "f6e5bc6a-20c3-4aea-b5d9-99c04bc61560",
+      "prompt": "An interior photograph of built-in furniture in a Korean apartment.\nSCENE: A Korean apartment straight-line kitchen of 3.6 m: base cabinets and tall cabinets at one end that hide the fridge, an open bamboo shelf instead of upper cabinets on the tiled wall, and a slim dining table in front.\nFINISH: Base and tall cabinet fronts: deep warm umber grey with a fine matte ceramic texture (colour #45423d). The open shelf and the plinth: pale bamboo woodgrain with a vertical grain (colour #cab8a9).\nSURFACES: light grey quartz countertop, hand-glazed off-white square wall tiles. DESIGN: dark Japandi — stoneware bowls on the shelf, a cast-iron kettle, a branch in a vase on the table. Appliances are integrated with no visible brand.\nHANDLES: none. Every door and drawer is a flat handleless front; lower doors open by reaching behind the door edge. No bar handles, knobs, chrome hardware or push-to-open buttons.\nCAMERA: Seen across a piece of furniture: a table edge or chair back sits soft and dark in the lower foreground and the built-in furniture is sharp behind it. 35 mm lens, f/5.6, camera at 1.2 m.\nLIGHT: bright mid-afternoon daylight, slightly warm, soft directional shadows from the window side.\nROOM: a spacious 114 m² Korean apartment with a 2.5 m ceiling, a recessed light cove, warm plaster walls and wide windows with sheer linen curtains.\nThis is a real photograph taken on location by a professional interior photographer for a design magazine. It must not look like a 3D render or an illustration.\nExposure is natural: highlights at the windows roll off gently, shadows keep real depth. No HDR look, no over-sharpening, no oversaturated colour.\nMaterials behave like real ones: matte fronts show a faint soft sheen and 2-3 mm reveals between doors, woodgrain varies naturally and never repeats, stone shows real veining.\nThe lens leaves its trace: true perspective for the stated focal length, a faint vignette and fine sensor grain. White balance true to the light.\nAll doors and drawers are closed. No people, no pets, no text, no logos, no watermark and no brand names on appliances."
+    },
+    {
+      "file": "mix-29.jpg",
+      "category": "storage",
+      "kind": "홈바장",
+      "style": "라운지",
+      "label": "홈바장 · 글로시 스모키올리브 · 브릭월넛",
+      "materials": [
+        {
+          "code": "SG-22",
+          "name": "글로시 스모키올리브",
+          "hex": "#474f44"
+        },
+        {
+          "code": "HW1065",
+          "name": "브릭월넛",
+          "hex": "#423127"
+        }
+      ],
+      "made": "2026-12-09",
+      "model": "higgsfield gpt_image_2_6 (high · 2k)",
+      "job_id": "e358ecdb-4e1b-4789-8942-d81e33187774",
+      "prompt": "An interior photograph of built-in furniture in a Korean apartment.\nSCENE: A Korean apartment living-dining corner: a built-in home bar cabinet wall of 2.4 m — a lower cabinet run with a counter, a recessed back panel with two lit open shelves holding glasses, and closed tall cabinets on both sides.\nFINISH: Tall cabinet doors and lower doors: deep smoky olive green in high gloss that reflects the room softly (colour #474f44). The recessed back panel, the open shelves and the counter edge: dark brick-walnut woodgrain with a vertical grain (colour #423127).\nSURFACES: dark walnut-tone floor, a smoked-glass pendant light. DESIGN: warm evening lounge — wine glasses and a decanter on the lit shelves, two leather bar stools, a small brass tray.\nHANDLES: none. Every door and drawer is a flat handleless front; lower doors open by reaching behind the door edge. No bar handles, knobs, chrome hardware or push-to-open buttons.\nCAMERA: Two-point view from a corner of the room so the furniture recedes in depth. 28 mm lens on a full-frame camera, on a tripod at 1.3 m, f/8, verticals kept straight.\nLIGHT: late-afternoon golden sun from a low angle, warm highlights on the floor and fronts, the room still bright; concealed LED strips glow faintly.\nROOM: a spacious 114 m² Korean apartment with a 2.5 m ceiling, a recessed light cove, warm plaster walls and wide windows with sheer linen curtains.\nThis is a real photograph taken on location by a professional interior photographer for a design magazine. It must not look like a 3D render or an illustration.\nExposure is natural: highlights at the windows roll off gently, shadows keep real depth. No HDR look, no over-sharpening, no oversaturated colour.\nMaterials behave like real ones: matte fronts show a faint soft sheen and 2-3 mm reveals between doors, woodgrain varies naturally and never repeats, stone shows real veining.\nThe lens leaves its trace: true perspective for the stated focal length, a faint vignette and fine sensor grain. White balance true to the light.\nAll doors and drawers are closed. No people, no pets, no text, no logos, no watermark and no brand names on appliances."
+    },
+    {
+      "file": "mix-30.jpg",
+      "category": "other",
+      "kind": "거실 벽면 책장",
+      "style": "갤러리",
+      "label": "거실 벽면 책장 · 사하라 누아르 · 코임브라",
+      "materials": [
+        {
+          "code": "MFB-500",
+          "name": "사하라 누아르",
+          "hex": "#383434"
+        },
+        {
+          "code": "MFB-302",
+          "name": "코임브라",
+          "hex": "#eacca4"
+        }
+      ],
+      "made": "2026-12-09",
+      "model": "higgsfield gpt_image_2_6 (high · 2k)",
+      "job_id": "9fff0dcc-50ea-41b9-a3bd-122935f59d82",
+      "prompt": "An interior photograph of built-in furniture in a Korean apartment.\nSCENE: A Korean apartment living room: a full wall of built-in shelving to the ceiling — open shelves in warm light wood on the upper part, a run of closed low cabinets along the bottom, and a wide open niche in the middle for a record player.\nFINISH: Low cabinet doors and the outer frame: black marble look with fine white and gold veining (colour #383434). The open shelves and niche lining: warm light coimbra wood with a vertical grain (colour #eacca4).\nSURFACES: pale oak floor. DESIGN: calm gallery living room — art books, ceramics and a few framed prints leaning on the shelves, a lounge chair, a floor lamp.\nHANDLES: none. Every door and drawer is a flat handleless front; lower doors open by reaching behind the door edge. No bar handles, knobs, chrome hardware or push-to-open buttons.\nCAMERA: One-point architectural view with the camera square to the main run of furniture. 24 mm tilt-shift lens on a full-frame camera, on a tripod at 1.25 m, f/8. Every vertical line is perfectly straight.\nLIGHT: bright mid-afternoon daylight, slightly warm, soft directional shadows from the window side.\nROOM: a spacious 114 m² Korean apartment with a 2.5 m ceiling, a recessed light cove, warm plaster walls and wide windows with sheer linen curtains.\nThis is a real photograph taken on location by a professional interior photographer for a design magazine. It must not look like a 3D render or an illustration.\nExposure is natural: highlights at the windows roll off gently, shadows keep real depth. No HDR look, no over-sharpening, no oversaturated colour.\nMaterials behave like real ones: matte fronts show a faint soft sheen and 2-3 mm reveals between doors, woodgrain varies naturally and never repeats, stone shows real veining.\nThe lens leaves its trace: true perspective for the stated focal length, a faint vignette and fine sensor grain. White balance true to the light.\nAll doors and drawers are closed. No people, no pets, no text, no logos, no watermark and no brand names on appliances."
+    },
+    {
+      "file": "mix-31.jpg",
+      "category": "interior",
+      "kind": "파우더룸 화장대",
+      "style": "로맨틱 모던",
+      "label": "파우더룸 화장대 · 레더 크림 · 메탈 바이브레이션 실버",
+      "materials": [
+        {
+          "code": "PL-10",
+          "name": "레더 크림",
+          "hex": "#d7cec0"
+        },
+        {
+          "code": "PM-60",
+          "name": "메탈 바이브레이션 실버",
+          "hex": "#b8bbbd"
+        }
+      ],
+      "made": "2026-12-09",
+      "model": "higgsfield gpt_image_2_6 (high · 2k)",
+      "job_id": "1fef2fd2-cdfe-43fe-a993-1fa118b10606",
+      "prompt": "An interior photograph of built-in furniture in a Korean apartment.\nSCENE: A Korean apartment powder corner in a dressing room: a built-in vanity desk with a drawer under the top, tall closed cabinets on both sides to the ceiling, and a large round mirror with a soft backlight above the vanity.\nFINISH: Tall cabinet doors and the vanity drawer: warm cream with a fine soft leather grain (colour #d7cec0). The thin vanity top edge, the mirror frame and the plinth: light silver with a fine swirl-brushed metal texture (colour #b8bbbd).\nDESIGN: soft romantic modern — a small upholstered stool, a tray with perfume bottles, a vase of pale roses, a sheer curtain.\nHANDLES: none. Every door and drawer is a flat handleless front; lower doors open by reaching behind the door edge. No bar handles, knobs, chrome hardware or push-to-open buttons.\nCAMERA: A half-scene of one end of the furniture at eye level, composed off-centre with empty wall on one side. 50 mm lens, f/4.\nLIGHT: clear morning sun enters low through the window and lays soft warm patches across the floor; the rest of the room is evenly lit and bright.\nROOM: a newly finished Korean apartment, 2.4 m ceiling with a slim light cove, plain warm-white walls and a large window with sheer curtains through which neighbouring towers show softly.\nThis is a real photograph taken on location by a professional interior photographer for a design magazine. It must not look like a 3D render or an illustration.\nExposure is natural: highlights at the windows roll off gently, shadows keep real depth. No HDR look, no over-sharpening, no oversaturated colour.\nMaterials behave like real ones: matte fronts show a faint soft sheen and 2-3 mm reveals between doors, woodgrain varies naturally and never repeats, stone shows real veining.\nThe lens leaves its trace: true perspective for the stated focal length, a faint vignette and fine sensor grain. White balance true to the light.\nAll doors and drawers are closed. No people, no pets, no text, no logos, no watermark and no brand names on appliances."
     }
   ]
 }

@@ -127,6 +127,56 @@
   // AI 연출 사진 — segan/collection.js STATIC 과 같은 사진 · 차례 (app/portfolio/luxe-manifest.json). 칸 이름은 품목 · 문 색
   var CASE_STATIC = [
     {
+      image_url: '../app/portfolio/mix-22.jpg',
+      label: '거실 TV장 · 아크 얼그레이 · 던 오크',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-23.jpg',
+      label: '침실 헤드보드장 · 매트 코튼블루 · 세이 메이플',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-25.jpg',
+      label: '팬트리장 · 아크 퓨어코튼 · 몽블랑 체스넛',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-24.jpg',
+      label: '공부방 책상장 · 매트 허니드롭 · 프리스틴오크',
+      category: 'other',
+    },
+    {
+      image_url: '../app/portfolio/mix-26.jpg',
+      label: '드레스룸 · 사피아노 그레이',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-28.jpg',
+      label: '일자형 주방 · 세라믹 문 움브라 · 밤부',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-29.jpg',
+      label: '홈바장 · 글로시 스모키올리브 · 브릭월넛',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-30.jpg',
+      label: '거실 벽면 책장 · 사하라 누아르 · 코임브라',
+      category: 'other',
+    },
+    {
+      image_url: '../app/portfolio/mix-27.jpg',
+      label: '현관 신발장 · 웨이비 퓨어코튼 · 오크마일드',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-31.jpg',
+      label: '파우더룸 화장대 · 레더 크림 · 메탈 바이브레이션 실버',
+      category: 'interior',
+    },
+    {
       image_url: '../app/portfolio/mix-01.jpg',
       label: '일자형 주방 · 매트 딥그린 · 카카오월넛',
       category: 'kitchen',
@@ -775,7 +825,8 @@
 
   /** 품목 이름 (연출컷의 category) — 새 프로젝트 이름 기본값 */
   function genKind(g) {
-    for (var i = 0; g && i < KINDS.length; i++) if (KINDS[i].key === g.category) return KINDS[i].label;
+    for (var i = 0; g && i < KINDS.length; i++)
+      if (KINDS[i].key === g.category) return KINDS[i].label;
     return '';
   }
 
@@ -1225,7 +1276,8 @@
     if (c.noteKey) return c.noteKey;
     var k = '';
     try {
-      if (window.crypto && typeof window.crypto.randomUUID === 'function') k = window.crypto.randomUUID();
+      if (window.crypto && typeof window.crypto.randomUUID === 'function')
+        k = window.crypto.randomUUID();
     } catch {
       k = '';
     }
@@ -1240,7 +1292,16 @@
           return (x + 256).toString(16).slice(1);
         })
         .join('');
-      k = h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+      k =
+        h.slice(0, 8) +
+        '-' +
+        h.slice(8, 12) +
+        '-' +
+        h.slice(12, 16) +
+        '-' +
+        h.slice(16, 20) +
+        '-' +
+        h.slice(20);
     }
     c.noteKey = k;
     return k;
@@ -2265,7 +2326,9 @@
       return new Error(
         body.error || '팩토리 구독이 멈춰 있어 연출컷을 만들 수 없습니다. 결제를 확인해 주세요.'
       );
-    return new Error('크레딧이 부족합니다. 구독 화면에서 크레딧을 충전하거나 구독을 올리면 더 만들 수 있습니다.');
+    return new Error(
+      '크레딧이 부족합니다. 구독 화면에서 크레딧을 충전하거나 구독을 올리면 더 만들 수 있습니다.'
+    );
   }
 
   async function loadAccount() {
