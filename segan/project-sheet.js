@@ -93,6 +93,14 @@
     rev: '판',
     current: '지금 판',
     request: '요청',
+    // 직접 적은 상담의 받은 경로 · 품목 고치기 (2026-12-08 — 서버 consult-direct.js)
+    intake: '받은 경로',
+    itemsEdit: '품목 고치기',
+    itemsPick: '품목 (여러 개)',
+    itemsSave: '저장',
+    itemsClose: '닫기',
+    itemsEmpty: '품목을 하나 이상 골라 주세요.',
+    itemsFailed: '품목을 고치지 못했습니다. 잠시 후 다시 시도해 주세요.',
     items: '품목',
     region: '지역',
     wantVisit: '방문 희망',
@@ -988,23 +996,135 @@
     return map && typeof v === 'string' && map[v] ? map[v] : typeof v === 'string' ? v : '';
   }
 
+  /** 상담의 품목 고치기 칸 — 눌러 고르는 품목(여러 개) · 저장 · 닫기 */
+  function consultItemsHtml(labels, ci) {
+    var picked = arr(ci.items);
+    return (
+      '<div class="pj-press ps-ci" data-ps="consult-items" data-no-swipe><span id="psCiTitle">' +
+      esc(TEXT.itemsPick) +
+      '</span><span class="pj-press-row" role="group" aria-labelledby="psCiTitle">' +
+      Object.keys(labels)
+        .map(function (k) {
+          return (
+            '<button type="button" class="pj-chip" data-act="ci-item" data-value="' +
+            esc(k) +
+            '" aria-pressed="' +
+            (picked.indexOf(k) >= 0) +
+            '"' +
+            (ci.busy ? ' disabled' : '') +
+            '>' +
+            esc(labels[k]) +
+            '</button>'
+          );
+        })
+        .join('') +
+      '</span>' +
+      (ci.err ? '<p class="mk-error" role="alert">' + esc(ci.err) + '</p>' : '') +
+      '<div class="rd-acts"><button type="button" class="mk-btn mk-btn--solid" data-act="ci-save"' +
+      (ci.busy ? ' disabled' : '') +
+      '>' +
+      esc(TEXT.itemsSave) +
+      '</button><button type="button" class="mk-btn" data-act="ci-close"' +
+      (ci.busy ? ' disabled' : '') +
+      '>' +
+      esc(TEXT.itemsClose) +
+      '</button></div></div>'
+    );
+  }
+
+  /** 품목 고치기 칸의 누름 — 열기 · 품목 켜고 끄기 · 저장(PATCH /company/consults/:id) · 닫기 */
+  async function consultItemsAct(O, act, btn) {
+    var pp = PP();
+    var got = obj(O.got.consult);
+    var list = arr(obj(got.data).consults);
+    var refocus = function (sel) {
+      var el = O.node.querySelector(sel);
+      if (el && el.focus) el.focus();
+    };
+    if (act === 'ci-open') {
+      var id = btn.getAttribute('data-id') || '';
+      var row = list.filter(function (c) {
+        return c && c.id === id;
+      })[0];
+      if (!row) return;
+      O.ci = { id: id, items: arr(row.categories).slice(), busy: false, err: '' };
+      paint();
+      refocus('[data-act="ci-item"]');
+      return;
+    }
+    var ci = O.ci;
+    if (!ci || ci.busy) return;
+    if (act === 'ci-close') {
+      O.ci = null;
+      paint();
+      refocus('[data-act="ci-open"]');
+      return;
+    }
+    if (act === 'ci-item') {
+      var k = btn.getAttribute('data-value') || '';
+      ci.items =
+        ci.items.indexOf(k) >= 0
+          ? ci.items.filter(function (x) {
+              return x !== k;
+            })
+          : ci.items.concat([k]);
+      ci.err = '';
+      paint();
+      refocus('[data-act="ci-item"][data-value="' + k + '"]');
+      return;
+    }
+    if (act !== 'ci-save') return;
+    if (!ci.items.length) {
+      ci.err = TEXT.itemsEmpty;
+      paint();
+      return;
+    }
+    if (!pp || typeof pp.setConsultItems !== 'function') return;
+    ci.busy = true;
+    ci.err = '';
+    paint();
+    var r = await pp.setConsultItems(ci.id, ci.items);
+    if (S.open !== O || O.ci !== ci) return;
+    if (r && r.ok) {
+      // 다시 읽지 않고 그 상담의 품목만 바꿔 그린다
+      list.forEach(function (c) {
+        if (c && c.id === ci.id) c.categories = ci.items.slice();
+      });
+      O.ci = null;
+      paint();
+      refocus('[data-act="ci-open"]');
+      return;
+    }
+    ci.busy = false;
+    ci.err = (r && r.message) || TEXT.itemsFailed;
+    paint();
+  }
+
   /** 단계마다 — 서버 자료 → 칸의 글. 빈 글자면 그 단계에 남은 자료가 없다 */
   var PANELS = {
-    consult: function (d) {
+    consult: function (d, p) {
       var C = window.SeganPartnerConsults || {};
+      var pp = PP() || {};
+      var labels = C.ITEMS || pp.ITEM_LABEL || {};
+      // 품목 고치기 — 대표 · 실장 · 그 프로젝트 담당자 (실측을 적는 사람과 같다)
+      var canEdit =
+        typeof pp.setConsultItems === 'function' && typeof pp.canMeasure === 'function' && pp.canMeasure(p);
+      var ci = obj(S.open && S.open.ci);
       return arr(d.consults)
         .map(function (x) {
           var c = obj(x);
           var items = arr(c.categories)
             .map(function (k) {
-              return labelOf(C.ITEMS, k);
+              return labelOf(labels, k);
             })
             .filter(Boolean)
             .join(' · ');
+          var editing = canEdit && !!c.id && ci.id === c.id;
           return (
             headHtml(TEXT.info) +
             kvHtml([
               [TEXT.request, c.description],
+              [TEXT.intake, labelOf(pp.INTAKES, c.intake)],
               [TEXT.items, items],
               [TEXT.region, [c.sido, c.gugun].filter(Boolean).join(' ')],
               [
@@ -1026,6 +1146,15 @@
               ],
               [TEXT.received, dayText(c.created_at)],
             ]) +
+            (editing
+              ? consultItemsHtml(labels, ci)
+              : canEdit && c.id
+                ? '<div class="rd-acts"><button type="button" class="mk-btn" data-act="ci-open" data-id="' +
+                  esc(c.id) +
+                  '">' +
+                  esc(TEXT.itemsEdit) +
+                  '</button></div>'
+                : '') +
             (c.has_image && c.id
               ? headHtml(TEXT.media) +
                 '<ul class="pg-photos"><li><a data-shot="' +
@@ -1772,6 +1901,10 @@
         measureAct(O, act, btn);
         return;
       }
+      if (act.indexOf('ci-') === 0) {
+        consultItemsAct(O, act, btn);
+        return;
+      }
       if (act === 'stage') {
         var key = btn.getAttribute('data-key') || '';
         // 못 읽은 단계는 다시 누르면 다시 읽는다
@@ -1923,6 +2056,7 @@
       got: {}, // 단계 → { loading | failed | data }
       shots: {}, // 상담 id → 연출컷 blob 주소 ('' = 못 받음)
       up: null, // 사진 올리기 · 지우기 상태 { key, busy, msg, err, ask }
+      ci: null, // 상담 품목 고치기 상태 { id, items, busy, err }
       ms: null, // 실측 치수 · 철거 적기 상태 { edit, busy, err, msg, draft } (DB 0089)
       manage: document.createElement('div'), // 「관리」 칸 자리 — 다시 그려도 같은 마디를 끼운다
     };

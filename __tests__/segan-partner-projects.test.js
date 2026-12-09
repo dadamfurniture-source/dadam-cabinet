@@ -87,7 +87,7 @@ async function load(options = {}) {
     session: SESSION,
     partner: partnerMe(),
     list: () => ok(projects()),
-    create: () => ok({ project_id: P1, customer_id: C2 }, 201),
+    create: () => ok({ project_id: P1, customer_id: C2, consult_id: C2, consult_ready: true, reused: false }, 201),
     assign: (body) => ok({ project_id: P1, assignee_id: body.assignee_id, assigned_at: '2026-11-06T00:00:00Z' }),
     workflowUrl: WORK,
     ...options,
@@ -151,6 +151,8 @@ async function load(options = {}) {
     if (url === ACC + '/partner/me') return reply(opts.partner);
     if (url === WORK + '/company/projects')
       return reply(await ((init.method || 'GET') === 'POST' ? opts.create(body) : opts.list()));
+    // 상담 요청 직접 추가 (2026-12-08) — 예전 「새 고객 · 프로젝트」 자리
+    if (url === WORK + '/company/consult-requests') return reply(await opts.create(body));
     if (url.startsWith(WORK + '/company/projects/') && url.endsWith('/assignee'))
       return reply(await opts.assign(body, url));
     if (url.startsWith(WORK + '/company/projects/') && url.endsWith('/status') && opts.status)
@@ -2281,27 +2283,79 @@ describe('프로젝트 색 (2026-12-08 책갈피 개편 — 프로젝트마다 �
   });
 });
 
-describe('새 고객 · 프로젝트', () => {
-  test('새 고객 — 이름 · 전화 · 프로젝트 이름을 보내고, 목록을 다시 읽어 알린다', async () => {
+describe('상담 요청 추가 (2026-12-08 대표님 「적으면 바로 프로젝트」 — 예전 「새 고객 · 프로젝트」 자리, POST /company/consult-requests)', () => {
+  const press = (act, value) => box().querySelector(`[data-act="${act}"][data-value="${value}"]`);
+  const pressed = (act) =>
+    [...box().querySelectorAll(`[data-act="${act}"][aria-pressed="true"]`)].map((b) => b.getAttribute('data-value'));
+  const posts = (calls) => calls.fetch.filter((f) => f.url === WORK + '/company/consult-requests');
+
+  test('양식 — 고객 이름 · 전화 · 받은 경로(전화 · 방문 · 소개) · 품목(여러 개) · 메모. 프로젝트 이름 칸은 없다', async () => {
+    await load();
+    await flush();
+    const open = box().querySelector('[data-act="open"]');
+    expect(open.textContent).toBe('+ 상담 요청 추가');
+    open.click();
+    const form = box().querySelector('form[data-form="project"]');
+    expect(form.hasAttribute('data-no-swipe')).toBe(true); // 적는 동안 책갈피가 넘어가지 않는다
+    expect(form.querySelector('[name="title"]')).toBeNull();
+    expect(document.activeElement).toBe(form.querySelector('[name="name"]'));
+    expect([...form.querySelectorAll('[data-act="add-intake"]')].map((b) => b.textContent)).toEqual(['전화', '방문', '소개']);
+    expect([...form.querySelectorAll('[data-act="add-item"]')].map((b) => b.textContent)).toEqual(
+      Object.values(window.SeganPartnerProjects.ITEM_LABEL)
+    );
+    expect(pressed('add-intake')).toEqual(['phone']);
+    expect(pressed('add-item')).toEqual([]);
+    expect(form.querySelector('textarea[name="note"]').maxLength).toBe(300);
+    expect(form.querySelector('button[type="submit"]').textContent).toBe('저장 — 상담 기록 + 프로젝트 만들기');
+  });
+
+  test('새 고객 — 이름 · 전화 · 받은 경로 · 품목 · 메모를 보내고, 목록을 다시 읽어 알린다', async () => {
     let created = null;
     const calls = await load({
       create: (body) => {
         created = body;
-        return ok({ project_id: P1, customer_id: C2 }, 201);
+        return ok({ project_id: P1, customer_id: C2, consult_id: C2, consult_ready: true, reused: false }, 201);
       },
     });
     await flush();
     box().querySelector('[data-act="open"]').click();
-    setValue('input[name="title"]', '  거실장 ');
     setValue('input[name="name"]', ' 박고객 ');
     setValue('input[name="phone"]', '010-3333-4444');
+    press('add-intake', 'visit').click();
+    press('add-item', 'wardrobe').click();
+    press('add-item', 'sink').click();
+    press('add-item', 'fridge').click();
+    press('add-item', 'fridge').click(); // 다시 누르면 뺀다
+    // 눌러도 적던 글은 남고, 누른 단추에 초점이 남는다
+    expect(box().querySelector('input[name="name"]').value).toBe(' 박고객 ');
+    expect(document.activeElement).toBe(press('add-item', 'fridge'));
+    expect(pressed('add-intake')).toEqual(['visit']);
+    expect(pressed('add-item')).toEqual(['sink', 'wardrobe']);
+    setValue('textarea[name="note"]', ' 주말 방문 ');
     await submit();
     expect(created).toEqual({
-      title: '거실장',
       customer: { name: '박고객', phone: '010-3333-4444' },
+      intake: 'visit',
+      items: ['wardrobe', 'sink'], // 누른 차례 — 첫 품목이 프로젝트 이름에 들어간다
+      note: '주말 방문',
     });
-    expect(projectCalls(calls).map((c) => c.method)).toEqual(['GET', 'POST', 'GET']);
+    expect(posts(calls)).toHaveLength(1);
+    expect(projectCalls(calls).map((c) => c.method)).toEqual(['GET', 'GET']);
     expect(box().querySelector('form[data-form="project"]')).toBeNull();
+    expect(box().querySelector('.me-pt-msg').textContent).toBe('상담 기록과 프로젝트를 만들었습니다.');
+    // 다시 열면 비어 있다
+    box().querySelector('[data-act="open"]').click();
+    expect(pressed('add-intake')).toEqual(['phone']);
+    expect(pressed('add-item')).toEqual([]);
+  });
+
+  test('상담 줄을 못 적는 서버(DB 0103 전)면 — 「프로젝트를 만들었습니다.」', async () => {
+    await load({ create: () => ok({ project_id: P1, customer_id: C2, consult_id: null, consult_ready: false, reused: false }, 201) });
+    await flush();
+    box().querySelector('[data-act="open"]').click();
+    setValue('input[name="name"]', '박고객');
+    press('add-item', 'sink').click();
+    await submit();
     expect(box().querySelector('.me-pt-msg').textContent).toBe('프로젝트를 만들었습니다.');
   });
 
@@ -2314,9 +2368,9 @@ describe('새 고객 · 프로젝트', () => {
     expect(onChange).not.toHaveBeenCalled();
     window.SeganPartnerProjects.setView({ stage: '' });
     box().querySelector('[data-act="open"]').click();
-    setValue('input[name="title"]', '거실장');
     setValue('input[name="name"]', '박고객');
-    setValue('input[name="phone"]', '010-3333-4444');
+    press('add-item', 'sink').click();
+    expect(onChange).not.toHaveBeenCalled();
     await submit();
     await flush();
     expect(onChange).toHaveBeenCalledTimes(1);
@@ -2365,14 +2419,16 @@ describe('새 고객 · 프로젝트', () => {
     await load({
       create: (body) => {
         created = body;
-        return ok({ project_id: P1, customer_id: C1 }, 201);
+        return ok({ project_id: P1, customer_id: C1, consult_id: C2, consult_ready: true, reused: false }, 201);
       },
     });
     await flush();
     box().querySelector('[data-act="open"]').click();
-    setValue('input[name="title"]', '두 번째');
+    setValue('textarea[name="note"]', '두 번째');
+    press('add-item', 'shoerack').click();
     pick('existing');
-    expect(box().querySelector('input[name="title"]').value).toBe('두 번째');
+    expect(box().querySelector('textarea[name="note"]').value).toBe('두 번째');
+    expect(pressed('add-item')).toEqual(['shoerack']);
     const options = [...box().querySelectorAll('select[name="customer_id"] option')].map(
       (o) => o.value
     );
@@ -2382,36 +2438,40 @@ describe('새 고객 · 프로젝트', () => {
     expect(box().querySelector('[data-err]').textContent).toBe('고객을 골라 주세요.');
     setValue('select[name="customer_id"]', C1);
     await submit();
-    expect(created).toEqual({ title: '두 번째', customer_id: C1 });
+    expect(created).toEqual({ customer_id: C1, intake: 'phone', items: ['shoerack'], note: '두 번째' });
   });
 
-  test('보내기 전 검사 — 이름 · 프로젝트 이름 · 전화, 못 보내면 적은 값이 남는다', async () => {
+  test('보내기 전 검사 — 이름 · 전화 · 품목 · 메모 길이, 못 보내면 적은 값이 남는다', async () => {
     const calls = await load();
     await flush();
     box().querySelector('[data-act="open"]').click();
     await submit();
-    expect(box().querySelector('[data-err]').textContent).toBe('프로젝트 이름을 적어 주세요.');
-    setValue('input[name="title"]', '거실장');
-    await submit();
     expect(box().querySelector('[data-err]').textContent).toBe('고객 이름을 적어 주세요.');
-    expect(box().querySelector('input[name="title"]').value).toBe('거실장');
     setValue('input[name="name"]', '박고객');
     setValue('input[name="phone"]', '전화번호');
     await submit();
     expect(box().querySelector('[data-err]').textContent).toBe(
       '전화는 숫자와 - 로 8~20자로 적어 주세요.'
     );
-    expect(projectCalls(calls).filter((c) => c.method === 'POST')).toHaveLength(0);
+    setValue('input[name="phone"]', '');
+    await submit();
+    expect(box().querySelector('[data-err]').textContent).toBe('품목을 하나 이상 골라 주세요.');
+    expect(box().querySelector('input[name="name"]').value).toBe('박고객');
+    expect(posts(calls)).toHaveLength(0);
     const { bodyOf } = window.SeganPartnerProjects;
-    expect(bodyOf({ title: 'x'.repeat(101), mode: 'new', name: '고객' }).error).toBe(
-      '프로젝트 이름은 100자까지 적을 수 있습니다.'
-    );
-    expect(bodyOf({ title: 'x', mode: 'new', name: '가'.repeat(51) }).error).toBe(
-      '고객 이름은 50자까지 적을 수 있습니다.'
-    );
-    expect(bodyOf({ title: 'x', mode: 'new', name: '고객', phone: '' }).body).toEqual({
-      title: 'x',
+    const base = { mode: 'new', name: '고객', intake: 'referral', items: ['sink'] };
+    expect(bodyOf({ ...base, name: '가'.repeat(51) }).error).toBe('고객 이름은 50자까지 적을 수 있습니다.');
+    expect(bodyOf({ ...base, note: 'x'.repeat(301) }).error).toBe('메모는 300자까지 적을 수 있습니다.');
+    expect(bodyOf({ ...base, items: ['sofa'] }).error).toBe('품목을 하나 이상 골라 주세요.');
+    expect(bodyOf({ ...base, phone: '' }).body).toEqual({
       customer: { name: '고객', phone: null },
+      intake: 'referral',
+      items: ['sink'],
+    });
+    // 모르는 경로는 전화로, 겹친 품목은 한 번만
+    expect(bodyOf({ ...base, intake: 'web', items: ['sink', 'sink', 'vanity'] }).body).toMatchObject({
+      intake: 'phone',
+      items: ['sink', 'vanity'],
     });
   });
 
@@ -2419,13 +2479,45 @@ describe('새 고객 · 프로젝트', () => {
     await load({ create: () => fail(403, 'not_manager', '팩토리 대표 · 실장만 할 수 있습니다') });
     await flush();
     box().querySelector('[data-act="open"]').click();
-    setValue('input[name="title"]', '거실장');
     setValue('input[name="name"]', '박고객');
+    press('add-item', 'sink').click();
     await submit();
     expect(box().querySelector('[data-err]').textContent).toBe('팩토리 대표 · 실장만 할 수 있습니다');
     expect(box().querySelector('input[name="name"]').value).toBe('박고객');
+    expect(pressed('add-item')).toEqual(['sink']);
     box().querySelector('[data-act="close"]').click();
     expect(box().querySelector('form[data-form="project"]')).toBeNull();
+  });
+
+  test('「직접 추가」 보기(setView direct) — 적는 칸이 목록 위, 직접 적은 상담 단계 프로젝트만 · 출처 태그 「직접 추가」', async () => {
+    const base = projects().items;
+    const P3 = P1.replace(/.$/, 'e');
+    await load({
+      list: () =>
+        ok(
+          projects({
+            items: [
+              { ...base[1], source: 'direct' },
+              { ...base[1], id: P3, title: '홈페이지에서 온 것', source: 'render' },
+            ],
+          })
+        ),
+    });
+    await flush();
+    const PP = window.SeganPartnerProjects;
+    expect(PP.directCount()).toBe(1);
+    expect(box().querySelector(`[data-project="${P1}"] .src-tag`).textContent).toBe('직접 추가');
+    PP.setView({ stage: 'consult', direct: true });
+    expect([...box().querySelectorAll('[data-project]')].map((li) => li.getAttribute('data-project'))).toEqual([P1]);
+    expect(box().querySelector('.mk-note').textContent).toContain('전화 · 방문 · 소개로 받은 상담을 여기서 적습니다.');
+    const open = box().querySelector('[data-act="open"]');
+    expect(open.classList.contains('mk-btn--solid')).toBe(true);
+    // 적는 칸(단추)이 목록보다 먼저
+    expect(open.compareDocumentPosition(box().querySelector('.me-pr-list')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(box().querySelector('.pj-chip[data-stage], [data-act="view"]')).toBeNull(); // 보기 고르기는 없다
+    // 같은 단계의 보통 보기로 돌아오면 모두 보인다
+    PP.setView({ stage: 'consult' });
+    expect(box().querySelectorAll('[data-project]')).toHaveLength(2);
   });
 });
 

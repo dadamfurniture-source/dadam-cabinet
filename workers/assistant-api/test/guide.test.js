@@ -643,12 +643,13 @@ test('시스템 글 — 가격은 정한 넷만, 주소는 정한 화면만, 지
     /업체 계정\(다담 공장 · Manager · Expert · Agent 팩토리 구성원\)은 6단계가 「프로젝트」다/
   );
   assert.match(sys, /프로젝트의 상담 단계 사진으로 넣는다/);
-  // 출처 태그 — 값은 서버 project-source.js 의 둘
+  // 출처 태그 — 값은 서버 project-source.js 의 셋 (직접 추가 — 2026-12-08)
   assert.match(sys, /「연출컷 상담」\(황갈색 띠\)/);
   assert.match(sys, /「영업 의뢰」\(파란색 띠\)/);
+  assert.match(sys, /「직접 추가」\(보라색 띠\)는 팩토리가 전화 · 방문 · 소개로 받은 상담을 직접 적어 생긴 프로젝트다/);
   assert.match(
     src('workers/workflow-api/src/project-source.js'),
-    /PROJECT_SOURCES = Object\.freeze\(\['render', 'sales'\]\)/
+    /PROJECT_SOURCES = Object\.freeze\(\['render', 'sales', 'direct'\]\)/
   );
   // 연출컷 뒤 상담 신청서 · 상담 품목
   assert.match(

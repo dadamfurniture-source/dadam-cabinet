@@ -762,7 +762,8 @@ describe('대시보드 — #dash-이름 (하위 줄마다 칸, 아래에 그 메
       companyProjects: ok({ company: { id: CO }, can_manage: false, items: items.slice(0, 1) }),
     });
     expect(counts().map((c) => c[0])).toEqual(['상담 요청', '설계', '견적 · 계약', '생산', '설치', 'A/S']);
-    expect(chips()).toEqual([]);
+    // 팩토리의 상담 요청 장 — 홈페이지 요청 · 직접 추가 (2026-12-08 「상담 요청 추가」)
+    expect(chips()).toEqual(['홈페이지 요청', '직접 추가']);
     await load({
       url: '/segan/me.html#p-consult',
       partner: member(),
@@ -779,9 +780,13 @@ describe('대시보드 — #dash-이름 (하위 줄마다 칸, 아래에 그 메
     ]);
     expect(row('실측')).toBeUndefined();
     // 팩토리의 상담 화면은 「홈페이지 요청」 — 작은 책갈피마다 색 · 수
-    expect(chips()).toEqual(['홈페이지 요청', '실측']);
+    expect(chips()).toEqual(['홈페이지 요청', '직접 추가', '실측']);
     expect(chip('홈페이지 요청').getAttribute('data-tone')).toBe('sales');
     expect(chip('홈페이지 요청').getAttribute('data-n')).toBe('1');
+    // 직접 추가 — 보라, 수 = 직접 적은 상담 단계 프로젝트 (segan/partner-projects.js directCount)
+    expect(chip('직접 추가').getAttribute('data-tone')).toBe('design');
+    expect(chip('직접 추가').getAttribute('data-n')).toBe('0');
+    expect(chip('직접 추가').getAttribute('href')).toBe('#p-direct');
     expect(chip('실측').getAttribute('data-tone')).toBe('install');
     expect(chip('실측').getAttribute('data-n')).toBe('2');
     expect(chip('실측').getAttribute('href')).toBe('#p-measure');
@@ -904,6 +909,33 @@ describe('구역 — 프로젝트 관리 하위 줄이 묶은 화면 (같은 기
     expect(opened()).toEqual(['project']);
   });
 
+  test('상담 요청 › 직접 추가 (#p-direct) — 프로젝트 칸이 「직접 추가」 보기로: 적는 칸 + 직접 적은 상담 단계 프로젝트 (2026-12-08)', async () => {
+    await load({
+      url: '/segan/me.html#p-direct',
+      partner: member(),
+      companyProjects: ok({
+        company: { id: CO },
+        can_manage: true,
+        items: [
+          projectOf(1, { stage: 'consult', step: 'consult', source: 'direct' }),
+          projectOf(2, { stage: 'consult', step: 'consult' }),
+        ],
+      }),
+    });
+    expect(screen()).toBe('p-direct');
+    expect($('meTitle').textContent).toBe('직접 추가');
+    expect(lit()).toEqual(['상담 요청']);
+    expect(window.SeganPartnerProjects.state.view).toMatchObject({ stage: 'consult', direct: true });
+    expect(chip('직접 추가').getAttribute('aria-current')).toBe('page');
+    expect(chip('직접 추가').getAttribute('data-n')).toBe('1');
+    const box = $('partnerProjects');
+    expect(box.querySelector('[data-act="open"]').textContent).toBe('+ 상담 요청 추가');
+    expect(box.querySelectorAll('[data-project]')).toHaveLength(1);
+    // 옆 장으로 가면 보기가 풀린다
+    chip('홈페이지 요청').click();
+    expect(screen()).toBe('p-consult');
+  });
+
   test('견적 · 계약 (고객) — 견적 · 계약 (수금 · 고객은 업체만)', async () => {
     await load({ url: '/segan/me.html#p-quote', projects: ok([]) });
     expect(chips()).toEqual(['견적', '계약']);
@@ -913,7 +945,7 @@ describe('구역 — 프로젝트 관리 하위 줄이 묶은 화면 (같은 기
   test('옛 주소(#partner-consults)는 그 화면의 줄을 밝힌다 · 화면 하나뿐이면 구역이 없다', async () => {
     await load({ url: '/segan/me.html#partner-consults', partner: member({ plan: 'expert' }) });
     expect(lit()).toEqual(['상담 요청']);
-    expect(chips()).toEqual([]); // 실측 단계를 쓰지 않는 서버 — 상담 요청 장은 화면이 하나다
+    expect(chips()).toEqual(['홈페이지 요청', '직접 추가']); // 실측 단계를 쓰지 않는 서버 — 실측 책갈피만 없다
     await load({ url: '/segan/me.html#p-install', partner: member({ plan: 'expert' }) });
     expect(chips()).toEqual([]);
   });
