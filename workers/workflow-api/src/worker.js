@@ -1169,7 +1169,7 @@ async function handleAddPayment(request, env, { params, user, ctx }) {
   const body = (await readJson(request)) || {};
   const { first_deposit: firstDeposit, ...data } = await addPayment(env, { orderId: params.orderId, user, body, idempotencyKey: request.headers.get('X-Idempotency-Key') });
   if (!data.reused) await logPaid(env, ctx, user, params.orderId, data, null);
-  if (await startOnDeposit(env, ctx, user, params.orderId, firstDeposit)) data.production_started = true;
+  startedOnDeposit(data, await startOnDeposit(env, ctx, user, params.orderId, firstDeposit));
   await finishOnPaid(env, ctx, user, params.orderId, data);
   return jsonResponse(request, env, { success: true, data }, data.reused ? 200 : 201);
 }
@@ -1179,7 +1179,7 @@ async function handleUpdatePayment(request, env, { params, user, ctx }) {
   const { first_deposit: firstDeposit, ...data } = await updatePayment(env, { orderId: params.orderId, paymentId: params.paymentId, user, body });
   // 이번 고치기로 받은 날을 적었을 때만 (받은 날을 보낸 요청)
   if (body && typeof body.paid_on === 'string' && body.paid_on) await logPaid(env, ctx, user, params.orderId, data, params.paymentId);
-  if (await startOnDeposit(env, ctx, user, params.orderId, firstDeposit)) data.production_started = true;
+  startedOnDeposit(data, await startOnDeposit(env, ctx, user, params.orderId, firstDeposit));
   await finishOnPaid(env, ctx, user, params.orderId, data);
   return jsonResponse(request, env, { success: true, data });
 }
@@ -1207,15 +1207,22 @@ async function addReportAndFinish(env, args) {
 
 /**
  * 계약금이 처음 들어왔다 — 스스로 생산하는 업체의 승인된 확인서 수주면 「생산 시작」과 같은 길로 생산 중으로 (src/deposit-produce.js,
- * 2026-12-08 대표님). 옮겼으면 true — 응답의 production_started. 못 옮겨도 수금 저장은 그대로 성공이다.
+ * 2026-12-08 대표님). 같은 프로젝트의 다른 접수 수주도 같은 조건이면 같이 (프로젝트 기준 — 2026-12-10 결정 r2).
+ * → { started, others }. 못 옮겨도 수금 저장은 그대로 성공이다.
  * 일지에는 payload.by 'deposit' — 「일어난 일」이 「계약금이 들어와 생산을 시작했습니다」로 적는다 (누가 = 계약금을 적은 사람)
  */
 function startOnDeposit(env, ctx, user, orderId, firstDeposit) {
   return produceOnDeposit(env, {
     orderId,
     firstDeposit,
-    move: (patch) => changeOrder(env, ctx, user, orderId, patch, { by: 'deposit' }),
+    move: (id, patch) => changeOrder(env, ctx, user, id, patch, { by: 'deposit' }),
   });
+}
+
+/** 응답에 싣기 — production_started(그 수주를 옮겼다) · production_started_others(같은 프로젝트에서 같이 옮긴 다른 수주 수, 있을 때만) */
+function startedOnDeposit(data, r) {
+  if (r && r.started) data.production_started = true;
+  if (r && r.others > 0) data.production_started_others = r.others;
 }
 
 /** 프로젝트 일지 — 돈이 들어왔다 (단계만: 계약금 · 중도금 · 잔금. 금액은 적지 않는다) */

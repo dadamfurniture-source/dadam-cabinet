@@ -17,6 +17,10 @@
  *   order_payments     접수 상태 수주의 계약금 줄 · 완료된 수주의 잔금 줄 — 입금됐나 (금액은 읽지 않는다 — 직원도 보는 값)
  *   project_visits     프로젝트의 실측 일정 — 예정 · 끝 (DB 0079 전이면 없다 → 실측 단계 없이 지금처럼)
  *
+ * 계약금은 프로젝트 기준 (2026-12-10 대표님 결정 r2 — order-events.js orderDepositPaid 와 같은 판정):
+ *   같은 프로젝트의 취소 아닌 수주 가운데 하나라도 계약금을 받았으면 그 프로젝트의 수주(품목 줄)는 모두 deposit 'paid' —
+ *   다른 품목이 계약금을 받았는데 이 품목 줄에 「계약금 입금 적기」가 뜨지 않는다.
+ *
  * 덧붙여 주는 값: deposit_paid — 취소 아닌 수주에 입금된 계약금 줄이 있다 (있을 때만 true).
  *               factory_led — 영업 사원의 제작 의뢰를 팩토리가 받았다(진행 단계 칸이 있다, DB 0097). 팩토리가 작업 배정 · 설치를 한다 (있을 때만 true).
  *   「계약금을 받으면 보류 · 그만둠은 작동하지 않는다」(대표님 2026-11-21) — 화면이 그 줄에는 단추를 내지 않는다.
@@ -309,6 +313,8 @@ export async function pipelineOf(env, { company, viewer, projects, designs, stag
   for (const [orderId, state] of depositOf) if (state === 'paid') paidOrder.add(orderId);
   const depositPaid = new Set();
   for (const [pid, list] of liveByProject) if (list.some((o) => paidOrder.has(o.id))) depositPaid.add(pid);
+  /** 그 프로젝트 수주의 계약금 — 프로젝트에서 하나라도 받았으면 'paid', 아니면 그 수주의 줄('unpaid' | null) */
+  const depositFor = (pid, o) => (!o ? null : depositPaid.has(pid) ? 'paid' : depositOf.get(o.id) || null);
 
   // 잔금 줄이 여럿이면 하나라도 안 받은 것이 있으면 unpaid
   const balanceOf = new Map();
@@ -568,7 +574,7 @@ export async function pipelineOf(env, { company, viewer, projects, designs, stag
       order: t.orderRow ? orderFact(t.orderRow) : null,
       dead_order:
         !t.orderRow && !!t.quoteRow && t.quoteRow.decision === 'approved' && (ordersByDoc.get(t.quoteRow.id) || []).some((o) => o.status === 'cancelled'),
-      deposit: t.orderRow ? depositOf.get(t.orderRow.id) || null : null,
+      deposit: depositFor(pid, t.orderRow),
       balance: t.orderRow ? balanceOf.get(t.orderRow.id) || null : null,
       request: t.request || null,
       pending: t.pending || null,
@@ -626,7 +632,7 @@ export async function pipelineOf(env, { company, viewer, projects, designs, stag
       // 승인된 그 확인서의 수주가 모두 취소됐다 — 문서 하나에 수주 하나라 다시 만들 수 없다
       dead_order:
         !order && !!quote && quote.decision === 'approved' && (ordersByDoc.get(quote.id) || []).some((o) => o.status === 'cancelled'),
-      deposit: order ? depositOf.get(order.id) || null : null,
+      deposit: depositFor(p.id, order),
       balance: order ? balanceOf.get(order.id) || null : null,
       request: requestOf.get(p.id) || null,
       pending: pendingOf.get(p.id) || null,
