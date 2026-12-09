@@ -1248,6 +1248,35 @@ describe('설치일 먼저 (2026-12-08 대표님 「설치일은 수주, 계약�
     expect(await pending).toEqual({ ok: true, order: { id: O1, status: 'confirmed' }, reused: false, dead: false });
   });
 
+  test('「계약 만들기」 창에서 적은 계약 금액 · 부가세 미포함은 설치일 창을 지나서도 같이 보낸다 (2026-12-08)', async () => {
+    const calls = await load({
+      makeOrder: (url, method, body) =>
+        body && body.install_at ? ok({ id: O1, status: 'confirmed', reused: false }, 201) : NEED(),
+    });
+    const pending = window.SeganOrders.createFromDocument('doc-1', { vat_included: false, contract_amount: 950000 });
+    await flush();
+    const form = sheet().querySelector('form.mk-confirm');
+    form.elements.date.value = '2026-12-20';
+    form.requestSubmit();
+    await flush();
+    expect(posts(calls).map((c) => c.body)).toEqual([
+      { vat_included: false, contract_amount: 950000 },
+      { install_at: '2026-12-20T09:00:00+09:00', contract_amount: 950000, vat_included: false },
+    ]);
+    expect((await pending).ok).toBe(true);
+  });
+
+  test('상세 요약 — 부가세 미포함 계약은 계약금액 옆에 적는다', async () => {
+    const d = detail1();
+    d.order.vat_included = false;
+    await load({ detail: () => ok(d) });
+    await open(O1);
+    expect(text(part('summary'))).toContain('계약금액5,000,000원 (부가세 미포함)');
+    await load();
+    await open(O1);
+    expect(text(part('summary'))).not.toContain('부가세 미포함');
+  });
+
   test('제작 의뢰에 적은 설치일이 있으면(서버 details.install_date) 날짜 칸에 미리 채운다', async () => {
     await load({
       makeOrder: (url, method, body) =>

@@ -818,7 +818,8 @@
     if (hasMoney(d)) {
       var m = d.margin;
       pairs.push(
-        ['계약금액', krw(m.contract_amount)],
+        // 부가세 미포함 계약 (orders.vat_included false — 2026-12-08) 은 금액 옆에 적는다
+        ['계약금액', krw(m.contract_amount) + (o.vat_included === false ? ' (부가세 미포함)' : '')],
         ['수금', krw(m.received_amount)],
         ['미수금', krw(m.outstanding)],
         ['실적 원가', krw(m.cost_total)],
@@ -2278,6 +2279,7 @@
         no.disabled = true;
         var body = item.notes ? { install_at: item.scheduled_at, install_notes: item.notes } : { install_at: item.scheduled_at };
         if (extra && extra.contract_amount !== undefined) body.contract_amount = extra.contract_amount;
+        if (extra && extra.vat_included === false) body.vat_included = false;
         var r = await createFromDocument(documentId, body);
         if (!r.ok) {
           err.textContent = r.error || TEXT.generic;
