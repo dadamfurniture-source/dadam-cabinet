@@ -39,7 +39,7 @@ describe('SEGAN 앱 사진', () => {
       ))
         used.add(m[1]);
     }
-    expect(used.size).toBe(47); // 첫 사진 1 + 밝은 사진 15 + 다양한 사진 21 + 12-09 새 사진 10
+    expect(used.size).toBe(287); // 첫 사진 1 + 밝은 사진 15 + 다양한 사진 21 + 12-09 새 사진 10 + 12-09 큰 묶음 240
     for (const stem of used) {
       expect(known.has(stem)).toBe(true);
       expect(fs.existsSync(path.join(ROOT, 'app/portfolio/display', stem + '.jpg'))).toBe(true);

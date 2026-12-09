@@ -127,6 +127,1206 @@
   // AI 연출 사진 — segan/collection.js STATIC 과 같은 사진 · 차례 (app/portfolio/luxe-manifest.json). 칸 이름은 품목 · 문 색
   var CASE_STATIC = [
     {
+      image_url: '../app/portfolio/mix-32.jpg',
+      label: 'ㄱ자 주방 · 웨이비 그레이 · 네이처 오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-33.jpg',
+      label: '안방 붙박이장 · 글로시 아이보리 · 피넛오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-34.jpg',
+      label: '거실 TV장 · 글로시 펄 다크그레이 · 코임브라',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-35.jpg',
+      label: '아일랜드 주방 · HW1077 · 매트 펄 블랙',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-36.jpg',
+      label: '드레스룸 · 웨이브 화이트 · 던 오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-37.jpg',
+      label: '아트월 수납장 · 콘크리트 화이트 · 소프트월넛',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-38.jpg',
+      label: '11자 주방 · 글로시 브라운 · 세이 메이플',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-39.jpg',
+      label: '오픈 드레스룸 · 팔라디나 · 오크딥',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-40.jpg',
+      label: '홈바장 · 리치 펄 라이트그레이',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-41.jpg',
+      label: 'ㄷ자 주방 · 글로시 코튼블루 · 프렌치오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-42.jpg',
+      label: '현관 신발장 · 레더 모카 · 프리스틴오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-43.jpg',
+      label: '거실 수납장 · 페일그레이 (항균) · 카타니아 오크',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-44.jpg',
+      label: '일자형 주방 · 매트 코타화이트 · 카카오월넛',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-45.jpg',
+      label: '중문 신발장 · 매트 브라운 · 윈체스터월넛',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-46.jpg',
+      label: '윈도우 벤치 수납장 · 리치 펄 화이트 · 세이오크',
+      category: 'interior',
+    },
+    {
+      image_url: '../app/portfolio/mix-47.jpg',
+      label: '냉장고장 · 세라믹 문 그레이 · 오크마일드',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-48.jpg',
+      label: '아이방 붙박이장 · 매트 펄 다크그레이 · 밤부',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-49.jpg',
+      label: '거실 벽면 책장 · 아라베스카토 · 슈가엘름',
+      category: 'other',
+    },
+    {
+      image_url: '../app/portfolio/mix-50.jpg',
+      label: '홈카페장 · 아크 플랫화이트 · 브릭월넛',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-51.jpg',
+      label: '침실 헤드보드장 · 메탈 쉐도우 그라파이트',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-52.jpg',
+      label: '서재 책장 · 화이트 유광 · 피넛오크',
+      category: 'other',
+    },
+    {
+      image_url: '../app/portfolio/mix-53.jpg',
+      label: '다이닝 그릇장 · 아크 미드나잇그레이 · 코임브라',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-54.jpg',
+      label: '복도 붙박이 수납장 · 세라믹 문 퍼시픽 · 그레이쉬 오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-55.jpg',
+      label: '공부방 책상장 · HW1081 · 매트 펄 블랙',
+      category: 'other',
+    },
+    {
+      image_url: '../app/portfolio/mix-56.jpg',
+      label: '팬트리장 · 글로시 캐시미어 · 소프트월넛',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-57.jpg',
+      label: '알파룸 수납장 · 스톤 블랙 · 세이 메이플',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-58.jpg',
+      label: '재택 작업실 · 헤어라인 그레이 · 오크딥',
+      category: 'other',
+    },
+    {
+      image_url: '../app/portfolio/mix-59.jpg',
+      label: '아일랜드 식탁 주방 · 매트 라이트그레이 · 몽블랑 체스넛',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-60.jpg',
+      label: '슬라이딩 붙박이장 · 매트 듀이클라우드 · 프렌치오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-61.jpg',
+      label: '진열 수납장 · 웨이브 그레이 · 프리스틴오크',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-62.jpg',
+      label: '다용도실 수납장 · 메탈 헤어라인 · 카타니아 오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-63.jpg',
+      label: '게스트룸 붙박이장 · 글로시 라이트그레이 · 카카오월넛',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-64.jpg',
+      label: '수납 벤치장 · 글로시 펄 화이트 · 윈체스터월넛',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-65.jpg',
+      label: '미니 주방 · 유로 화이트 · 세이오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-66.jpg',
+      label: '파우더룸 화장대 · 아크 런던그레이 · 오크마일드',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-67.jpg',
+      label: '계단 수납 벽장 · 사피아노 블루 · 밤부',
+      category: 'interior',
+    },
+    {
+      image_url: '../app/portfolio/mix-68.jpg',
+      label: 'ㄱ자 주방 · 페일화이트 · 슈가엘름',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-69.jpg',
+      label: '안방 붙박이장 · 글로시 샌드그레이 · 브릭월넛',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-70.jpg',
+      label: '세탁 수납장 · 에크루 · 네이처 오크',
+      category: 'interior',
+    },
+    {
+      image_url: '../app/portfolio/mix-71.jpg',
+      label: '아일랜드 주방 · 오크딥 · 크림화이트',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-72.jpg',
+      label: '드레스룸 · 소프트 화이트 · 코임브라',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-73.jpg',
+      label: '거실 TV장 · 쁘레 회벽화이트 · 그레이쉬 오크',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-74.jpg',
+      label: '11자 주방 · 글로시 그레이 · 던 오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-75.jpg',
+      label: '오픈 드레스룸 · 매트 스노우베이지 · 소프트월넛',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-76.jpg',
+      label: '아트월 수납장 · 매트 펄 화이트 · 세이 메이플',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-77.jpg',
+      label: 'ㄷ자 주방 · 쁘레 회벽웜그레이 · 오크딥',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-78.jpg',
+      label: '현관 신발장 · 매트 포그그레이 · 몽블랑 체스넛',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-79.jpg',
+      label: '홈바장 · 메탈 쉐도우 코퍼브라운 · 프렌치오크',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-80.jpg',
+      label: '일자형 주방 · 매트 펄 블랙 · 프리스틴오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-81.jpg',
+      label: '중문 신발장 · 스톤 그레이 · 카타니아 오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-82.jpg',
+      label: '거실 수납장 · 헤어라인 화이트 · 카카오월넛',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-83.jpg',
+      label: '냉장고장 · 글로시 펄 블랙 · 윈체스터월넛',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-84.jpg',
+      label: '아이방 붙박이장 · 부클레 · 세이오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-85.jpg',
+      label: '윈도우 벤치 수납장 · 라이트 그레이 · 오크마일드',
+      category: 'interior',
+    },
+    {
+      image_url: '../app/portfolio/mix-86.jpg',
+      label: '홈카페장 · 스톤 화이트 · 밤부',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-87.jpg',
+      label: '침실 헤드보드장 · 메탈 바이브레이션 브라운 · 슈가엘름',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-88.jpg',
+      label: '거실 벽면 책장 · 크림화이트 · 브릭월넛',
+      category: 'other',
+    },
+    {
+      image_url: '../app/portfolio/mix-89.jpg',
+      label: '다이닝 그릇장 · 글로시 밀크화이트 · 네이처 오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-90.jpg',
+      label: '복도 붙박이 수납장 · 퓨어화이트 (항균) · 피넛오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-91.jpg',
+      label: '서재 책장 · 매트 딥블루 · 코임브라',
+      category: 'other',
+    },
+    {
+      image_url: '../app/portfolio/mix-92.jpg',
+      label: '팬트리장 · 퓨어브리즈 · 그레이쉬 오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-93.jpg',
+      label: '알파룸 수납장 · 글로시 딥블루 · 던 오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-94.jpg',
+      label: '공부방 책상장 · 웨이비 그레이 · 네이처 오크',
+      category: 'other',
+    },
+    {
+      image_url: '../app/portfolio/mix-95.jpg',
+      label: '아일랜드 식탁 주방 · 글로시 아이보리 · 피넛오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-96.jpg',
+      label: '슬라이딩 붙박이장 · 글로시 펄 다크그레이 · 코임브라',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-97.jpg',
+      label: '재택 작업실 · HW1077 · 매트 펄 화이트',
+      category: 'other',
+    },
+    {
+      image_url: '../app/portfolio/mix-98.jpg',
+      label: '다용도실 수납장 · 웨이브 화이트 · 던 오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-99.jpg',
+      label: '게스트룸 붙박이장 · 콘크리트 화이트 · 소프트월넛',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-100.jpg',
+      label: '진열 수납장 · 글로시 브라운 · 세이 메이플',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-101.jpg',
+      label: '미니 주방 · 팔라디나 · 오크딥',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-102.jpg',
+      label: '파우더룸 화장대 · 리치 펄 라이트그레이',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-103.jpg',
+      label: '수납 벤치장 · 글로시 코튼블루 · 프렌치오크',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-104.jpg',
+      label: 'ㄱ자 주방 · 레더 모카 · 프리스틴오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-105.jpg',
+      label: '안방 붙박이장 · 페일그레이 (항균) · 카타니아 오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-106.jpg',
+      label: '계단 수납 벽장 · 매트 코타화이트 · 카카오월넛',
+      category: 'interior',
+    },
+    {
+      image_url: '../app/portfolio/mix-107.jpg',
+      label: '아일랜드 주방 · 매트 브라운 · 윈체스터월넛',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-108.jpg',
+      label: '드레스룸 · 리치 펄 화이트 · 세이오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-109.jpg',
+      label: '세탁 수납장 · 세라믹 문 그레이 · 오크마일드',
+      category: 'interior',
+    },
+    {
+      image_url: '../app/portfolio/mix-110.jpg',
+      label: '11자 주방 · 매트 펄 다크그레이 · 밤부',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-111.jpg',
+      label: '오픈 드레스룸 · 아라베스카토 · 슈가엘름',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-112.jpg',
+      label: '거실 TV장 · 아크 플랫화이트 · 브릭월넛',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-113.jpg',
+      label: 'ㄷ자 주방 · 메탈 쉐도우 그라파이트',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-114.jpg',
+      label: '현관 신발장 · 화이트 유광 · 피넛오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-115.jpg',
+      label: '아트월 수납장 · 아크 미드나잇그레이 · 코임브라',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-116.jpg',
+      label: '일자형 주방 · 세라믹 문 퍼시픽 · 그레이쉬 오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-117.jpg',
+      label: '중문 신발장 · HW1081 · 매트 펄 화이트',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-118.jpg',
+      label: '홈바장 · 글로시 캐시미어 · 소프트월넛',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-119.jpg',
+      label: '냉장고장 · 스톤 블랙 · 세이 메이플',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-120.jpg',
+      label: '아이방 붙박이장 · 헤어라인 그레이 · 오크딥',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-121.jpg',
+      label: '거실 수납장 · 매트 라이트그레이 · 몽블랑 체스넛',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-122.jpg',
+      label: '홈카페장 · 매트 듀이클라우드 · 프렌치오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-123.jpg',
+      label: '침실 헤드보드장 · 웨이브 그레이 · 프리스틴오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-124.jpg',
+      label: '윈도우 벤치 수납장 · 메탈 헤어라인 · 카타니아 오크',
+      category: 'interior',
+    },
+    {
+      image_url: '../app/portfolio/mix-125.jpg',
+      label: '다이닝 그릇장 · 글로시 라이트그레이 · 카카오월넛',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-126.jpg',
+      label: '복도 붙박이 수납장 · 글로시 펄 화이트 · 윈체스터월넛',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-127.jpg',
+      label: '거실 벽면 책장 · 유로 화이트 · 세이오크',
+      category: 'other',
+    },
+    {
+      image_url: '../app/portfolio/mix-128.jpg',
+      label: '팬트리장 · 아크 런던그레이 · 오크마일드',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-129.jpg',
+      label: '알파룸 수납장 · 사피아노 블루 · 밤부',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-130.jpg',
+      label: '서재 책장 · 페일화이트 · 슈가엘름',
+      category: 'other',
+    },
+    {
+      image_url: '../app/portfolio/mix-131.jpg',
+      label: '아일랜드 식탁 주방 · 글로시 샌드그레이 · 브릭월넛',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-132.jpg',
+      label: '슬라이딩 붙박이장 · 에크루 · 네이처 오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-133.jpg',
+      label: '공부방 책상장 · 오크딥 · 매트 스노우베이지',
+      category: 'other',
+    },
+    {
+      image_url: '../app/portfolio/mix-134.jpg',
+      label: '다용도실 수납장 · 소프트 화이트 · 코임브라',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-135.jpg',
+      label: '게스트룸 붙박이장 · 쁘레 회벽화이트 · 그레이쉬 오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-136.jpg',
+      label: '재택 작업실 · 글로시 그레이 · 던 오크',
+      category: 'other',
+    },
+    {
+      image_url: '../app/portfolio/mix-137.jpg',
+      label: '미니 주방 · 매트 스노우베이지 · 소프트월넛',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-138.jpg',
+      label: '파우더룸 화장대 · 매트 펄 화이트 · 세이 메이플',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-139.jpg',
+      label: '진열 수납장 · 쁘레 회벽웜그레이 · 오크딥',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-140.jpg',
+      label: 'ㄱ자 주방 · 매트 포그그레이 · 몽블랑 체스넛',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-141.jpg',
+      label: '안방 붙박이장 · 메탈 쉐도우 코퍼브라운 · 프렌치오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-142.jpg',
+      label: '수납 벤치장 · 매트 펄 블랙 · 프리스틴오크',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-143.jpg',
+      label: '아일랜드 주방 · 스톤 그레이 · 카타니아 오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-144.jpg',
+      label: '드레스룸 · 헤어라인 화이트 · 카카오월넛',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-145.jpg',
+      label: '계단 수납 벽장 · 글로시 펄 블랙 · 윈체스터월넛',
+      category: 'interior',
+    },
+    {
+      image_url: '../app/portfolio/mix-146.jpg',
+      label: '11자 주방 · 부클레 · 세이오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-147.jpg',
+      label: '오픈 드레스룸 · 라이트 그레이 · 오크마일드',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-148.jpg',
+      label: '세탁 수납장 · 스톤 화이트 · 밤부',
+      category: 'interior',
+    },
+    {
+      image_url: '../app/portfolio/mix-149.jpg',
+      label: 'ㄷ자 주방 · 메탈 바이브레이션 브라운 · 슈가엘름',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-150.jpg',
+      label: '현관 신발장 · 크림화이트 · 브릭월넛',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-151.jpg',
+      label: '거실 TV장 · 글로시 밀크화이트 · 네이처 오크',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-152.jpg',
+      label: '일자형 주방 · 퓨어화이트 (항균) · 피넛오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-153.jpg',
+      label: '중문 신발장 · 매트 딥블루 · 코임브라',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-154.jpg',
+      label: '아트월 수납장 · 퓨어브리즈 · 그레이쉬 오크',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-155.jpg',
+      label: '냉장고장 · 글로시 딥블루 · 던 오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-156.jpg',
+      label: '아이방 붙박이장 · 웨이비 그레이 · 네이처 오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-157.jpg',
+      label: '홈바장 · 글로시 아이보리 · 피넛오크',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-158.jpg',
+      label: '홈카페장 · 글로시 펄 다크그레이 · 코임브라',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-159.jpg',
+      label: '침실 헤드보드장 · HW1077 · 매트 라이트그레이',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-160.jpg',
+      label: '거실 수납장 · 웨이브 화이트 · 던 오크',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-161.jpg',
+      label: '다이닝 그릇장 · 콘크리트 화이트 · 소프트월넛',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-162.jpg',
+      label: '복도 붙박이 수납장 · 글로시 브라운 · 세이 메이플',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-163.jpg',
+      label: '윈도우 벤치 수납장 · 팔라디나 · 오크딥',
+      category: 'interior',
+    },
+    {
+      image_url: '../app/portfolio/mix-164.jpg',
+      label: '팬트리장 · 리치 펄 라이트그레이',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-165.jpg',
+      label: '알파룸 수납장 · 글로시 코튼블루 · 프렌치오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-166.jpg',
+      label: '거실 벽면 책장 · 레더 모카 · 프리스틴오크',
+      category: 'other',
+    },
+    {
+      image_url: '../app/portfolio/mix-167.jpg',
+      label: '아일랜드 식탁 주방 · 페일그레이 (항균) · 카타니아 오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-168.jpg',
+      label: '슬라이딩 붙박이장 · 매트 코타화이트 · 카카오월넛',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-169.jpg',
+      label: '서재 책장 · 매트 브라운 · 윈체스터월넛',
+      category: 'other',
+    },
+    {
+      image_url: '../app/portfolio/mix-170.jpg',
+      label: '다용도실 수납장 · 리치 펄 화이트 · 세이오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-171.jpg',
+      label: '게스트룸 붙박이장 · 세라믹 문 그레이 · 오크마일드',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-172.jpg',
+      label: '공부방 책상장 · 매트 펄 다크그레이 · 밤부',
+      category: 'other',
+    },
+    {
+      image_url: '../app/portfolio/mix-173.jpg',
+      label: '미니 주방 · 아라베스카토 · 슈가엘름',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-174.jpg',
+      label: '파우더룸 화장대 · 아크 플랫화이트 · 브릭월넛',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-175.jpg',
+      label: '재택 작업실 · 메탈 쉐도우 그라파이트',
+      category: 'other',
+    },
+    {
+      image_url: '../app/portfolio/mix-176.jpg',
+      label: 'ㄱ자 주방 · 화이트 유광 · 피넛오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-177.jpg',
+      label: '안방 붙박이장 · 아크 미드나잇그레이 · 코임브라',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-178.jpg',
+      label: '진열 수납장 · 세라믹 문 퍼시픽 · 그레이쉬 오크',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-179.jpg',
+      label: '아일랜드 주방 · HW1081 · 매트 라이트그레이',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-180.jpg',
+      label: '드레스룸 · 글로시 캐시미어 · 소프트월넛',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-181.jpg',
+      label: '수납 벤치장 · 스톤 블랙 · 세이 메이플',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-182.jpg',
+      label: '11자 주방 · 헤어라인 그레이 · 오크딥',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-183.jpg',
+      label: '오픈 드레스룸 · 매트 라이트그레이 · 몽블랑 체스넛',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-184.jpg',
+      label: '계단 수납 벽장 · 매트 듀이클라우드 · 프렌치오크',
+      category: 'interior',
+    },
+    {
+      image_url: '../app/portfolio/mix-185.jpg',
+      label: 'ㄷ자 주방 · 웨이브 그레이 · 프리스틴오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-186.jpg',
+      label: '현관 신발장 · 메탈 헤어라인 · 카타니아 오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-187.jpg',
+      label: '세탁 수납장 · 글로시 라이트그레이 · 카카오월넛',
+      category: 'interior',
+    },
+    {
+      image_url: '../app/portfolio/mix-188.jpg',
+      label: '일자형 주방 · 글로시 펄 화이트 · 윈체스터월넛',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-189.jpg',
+      label: '중문 신발장 · 유로 화이트 · 세이오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-190.jpg',
+      label: '거실 TV장 · 아크 런던그레이 · 오크마일드',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-191.jpg',
+      label: '냉장고장 · 사피아노 블루 · 밤부',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-192.jpg',
+      label: '아이방 붙박이장 · 페일화이트 · 슈가엘름',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-193.jpg',
+      label: '아트월 수납장 · 글로시 샌드그레이 · 브릭월넛',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-194.jpg',
+      label: '홈카페장 · 에크루 · 네이처 오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-195.jpg',
+      label: '침실 헤드보드장 · 오크딥 · 매트 펄 블랙',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-196.jpg',
+      label: '홈바장 · 소프트 화이트 · 코임브라',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-197.jpg',
+      label: '다이닝 그릇장 · 쁘레 회벽화이트 · 그레이쉬 오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-198.jpg',
+      label: '복도 붙박이 수납장 · 글로시 그레이 · 던 오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-199.jpg',
+      label: '거실 수납장 · 매트 스노우베이지 · 소프트월넛',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-200.jpg',
+      label: '팬트리장 · 매트 펄 화이트 · 세이 메이플',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-201.jpg',
+      label: '알파룸 수납장 · 쁘레 회벽웜그레이 · 오크딥',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-202.jpg',
+      label: '윈도우 벤치 수납장 · 매트 포그그레이 · 몽블랑 체스넛',
+      category: 'interior',
+    },
+    {
+      image_url: '../app/portfolio/mix-203.jpg',
+      label: '아일랜드 식탁 주방 · 메탈 쉐도우 코퍼브라운 · 프렌치오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-204.jpg',
+      label: '슬라이딩 붙박이장 · 매트 펄 블랙 · 프리스틴오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-205.jpg',
+      label: '거실 벽면 책장 · 스톤 그레이 · 카타니아 오크',
+      category: 'other',
+    },
+    {
+      image_url: '../app/portfolio/mix-206.jpg',
+      label: '다용도실 수납장 · 헤어라인 화이트 · 카카오월넛',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-207.jpg',
+      label: '게스트룸 붙박이장 · 글로시 펄 블랙 · 윈체스터월넛',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-208.jpg',
+      label: '서재 책장 · 부클레 · 세이오크',
+      category: 'other',
+    },
+    {
+      image_url: '../app/portfolio/mix-209.jpg',
+      label: '미니 주방 · 라이트 그레이 · 오크마일드',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-210.jpg',
+      label: '파우더룸 화장대 · 스톤 화이트 · 밤부',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-211.jpg',
+      label: '공부방 책상장 · 메탈 바이브레이션 브라운 · 슈가엘름',
+      category: 'other',
+    },
+    {
+      image_url: '../app/portfolio/mix-212.jpg',
+      label: 'ㄱ자 주방 · 크림화이트 · 브릭월넛',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-213.jpg',
+      label: '안방 붙박이장 · 글로시 밀크화이트 · 네이처 오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-214.jpg',
+      label: '재택 작업실 · 퓨어화이트 (항균) · 피넛오크',
+      category: 'other',
+    },
+    {
+      image_url: '../app/portfolio/mix-215.jpg',
+      label: '아일랜드 주방 · 매트 딥블루 · 코임브라',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-216.jpg',
+      label: '드레스룸 · 퓨어브리즈 · 그레이쉬 오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-217.jpg',
+      label: '진열 수납장 · 글로시 딥블루 · 던 오크',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-218.jpg',
+      label: '11자 주방 · 웨이비 그레이 · 네이처 오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-219.jpg',
+      label: '오픈 드레스룸 · 글로시 아이보리 · 피넛오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-220.jpg',
+      label: '수납 벤치장 · 글로시 펄 다크그레이 · 코임브라',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-221.jpg',
+      label: 'ㄷ자 주방 · HW1077 · 크림화이트',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-222.jpg',
+      label: '현관 신발장 · 웨이브 화이트 · 던 오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-223.jpg',
+      label: '계단 수납 벽장 · 콘크리트 화이트 · 소프트월넛',
+      category: 'interior',
+    },
+    {
+      image_url: '../app/portfolio/mix-224.jpg',
+      label: '일자형 주방 · 글로시 브라운 · 세이 메이플',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-225.jpg',
+      label: '중문 신발장 · 팔라디나 · 오크딥',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-226.jpg',
+      label: '세탁 수납장 · 리치 펄 라이트그레이',
+      category: 'interior',
+    },
+    {
+      image_url: '../app/portfolio/mix-227.jpg',
+      label: '냉장고장 · 글로시 코튼블루 · 프렌치오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-228.jpg',
+      label: '아이방 붙박이장 · 레더 모카 · 프리스틴오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-229.jpg',
+      label: '거실 TV장 · 페일그레이 (항균) · 카타니아 오크',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-230.jpg',
+      label: '홈카페장 · 매트 코타화이트 · 카카오월넛',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-231.jpg',
+      label: '침실 헤드보드장 · 매트 브라운 · 윈체스터월넛',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-232.jpg',
+      label: '아트월 수납장 · 리치 펄 화이트 · 세이오크',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-233.jpg',
+      label: '다이닝 그릇장 · 세라믹 문 그레이 · 오크마일드',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-234.jpg',
+      label: '복도 붙박이 수납장 · 매트 펄 다크그레이 · 밤부',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-235.jpg',
+      label: '홈바장 · 아라베스카토 · 슈가엘름',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-236.jpg',
+      label: '팬트리장 · 아크 플랫화이트 · 브릭월넛',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-237.jpg',
+      label: '알파룸 수납장 · 메탈 쉐도우 그라파이트',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-238.jpg',
+      label: '거실 수납장 · 화이트 유광 · 피넛오크',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-239.jpg',
+      label: '아일랜드 식탁 주방 · 아크 미드나잇그레이 · 코임브라',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-240.jpg',
+      label: '슬라이딩 붙박이장 · 세라믹 문 퍼시픽 · 그레이쉬 오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-241.jpg',
+      label: '윈도우 벤치 수납장 · HW1081 · 크림화이트',
+      category: 'interior',
+    },
+    {
+      image_url: '../app/portfolio/mix-242.jpg',
+      label: '다용도실 수납장 · 글로시 캐시미어 · 소프트월넛',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-243.jpg',
+      label: '게스트룸 붙박이장 · 스톤 블랙 · 세이 메이플',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-244.jpg',
+      label: '거실 벽면 책장 · 헤어라인 그레이 · 오크딥',
+      category: 'other',
+    },
+    {
+      image_url: '../app/portfolio/mix-245.jpg',
+      label: '미니 주방 · 매트 라이트그레이 · 몽블랑 체스넛',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-246.jpg',
+      label: '파우더룸 화장대 · 매트 듀이클라우드 · 프렌치오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-247.jpg',
+      label: '서재 책장 · 웨이브 그레이 · 프리스틴오크',
+      category: 'other',
+    },
+    {
+      image_url: '../app/portfolio/mix-248.jpg',
+      label: 'ㄱ자 주방 · 메탈 헤어라인 · 카타니아 오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-249.jpg',
+      label: '안방 붙박이장 · 글로시 라이트그레이 · 카카오월넛',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-250.jpg',
+      label: '공부방 책상장 · 글로시 펄 화이트 · 윈체스터월넛',
+      category: 'other',
+    },
+    {
+      image_url: '../app/portfolio/mix-251.jpg',
+      label: '아일랜드 주방 · 유로 화이트 · 세이오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-252.jpg',
+      label: '드레스룸 · 아크 런던그레이 · 오크마일드',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-253.jpg',
+      label: '재택 작업실 · 사피아노 블루 · 밤부',
+      category: 'other',
+    },
+    {
+      image_url: '../app/portfolio/mix-254.jpg',
+      label: '11자 주방 · 페일화이트 · 슈가엘름',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-255.jpg',
+      label: '오픈 드레스룸 · 글로시 샌드그레이 · 브릭월넛',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-256.jpg',
+      label: '진열 수납장 · 에크루 · 네이처 오크',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-257.jpg',
+      label: 'ㄷ자 주방 · 오크딥 · 매트 펄 화이트',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-258.jpg',
+      label: '현관 신발장 · 소프트 화이트 · 코임브라',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-259.jpg',
+      label: '수납 벤치장 · 쁘레 회벽화이트 · 그레이쉬 오크',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-260.jpg',
+      label: '일자형 주방 · 글로시 그레이 · 던 오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-261.jpg',
+      label: '중문 신발장 · 매트 스노우베이지 · 소프트월넛',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-262.jpg',
+      label: '계단 수납 벽장 · 매트 펄 화이트 · 세이 메이플',
+      category: 'interior',
+    },
+    {
+      image_url: '../app/portfolio/mix-263.jpg',
+      label: '냉장고장 · 쁘레 회벽웜그레이 · 오크딥',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-264.jpg',
+      label: '아이방 붙박이장 · 매트 포그그레이 · 몽블랑 체스넛',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-265.jpg',
+      label: '세탁 수납장 · 메탈 쉐도우 코퍼브라운 · 프렌치오크',
+      category: 'interior',
+    },
+    {
+      image_url: '../app/portfolio/mix-266.jpg',
+      label: '홈카페장 · 매트 펄 블랙 · 프리스틴오크',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-267.jpg',
+      label: '침실 헤드보드장 · 스톤 그레이 · 카타니아 오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-268.jpg',
+      label: '거실 TV장 · 헤어라인 화이트 · 카카오월넛',
+      category: 'storage',
+    },
+    {
+      image_url: '../app/portfolio/mix-269.jpg',
+      label: '다이닝 그릇장 · 글로시 펄 블랙 · 윈체스터월넛',
+      category: 'kitchen',
+    },
+    {
+      image_url: '../app/portfolio/mix-270.jpg',
+      label: '복도 붙박이 수납장 · 부클레 · 세이오크',
+      category: 'builtin',
+    },
+    {
+      image_url: '../app/portfolio/mix-271.jpg',
+      label: '아트월 수납장 · 라이트 그레이 · 오크마일드',
+      category: 'storage',
+    },
+    {
       image_url: '../app/portfolio/mix-22.jpg',
       label: '거실 TV장 · 아크 얼그레이 · 던 오크',
       category: 'storage',
