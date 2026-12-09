@@ -1153,3 +1153,75 @@ test('모두 승인 — 기한 지난 확인서는 목록에 없고, 보내 와�
   const r = await call(fake, 'POST', '/public/project/confirmations/decide-all', null, { token, ids: [DOC1], signer_name: '고객' });
   assert.deepEqual(r.json.data.results.map((x) => [x.ok, x.code]), [[false, 'not_pending']]);
 });
+
+// ── 「앱에서 보기」 (2026-12-08 대표님 「고객 단추는 고객 링크 하나만 — 그 화면에서 로그인하면 앱 계정에 이어진다」) ──
+const GUEST = uid(31); // 고객 본인 계정
+const GUEST2 = uid(32);
+const claim = (fake, token, user) => call(fake, 'POST', '/public/project/claim', user, { token });
+
+test('앱에서 보기 — 로그인한 계정과 고객 줄을 잇는다 · 일지 · 같은 계정이 다시 누르면 already', async () => {
+  const fake = await fakeOf();
+  const token = await newLink(fake);
+  const r = await claim(fake, token, GUEST);
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual(r.json.data, { project_id: P1, company_name: '가나 팩토리', already: false });
+  assert.equal(fake.db.customers[0].user_id, GUEST);
+  const joined = events(fake, 'customer_joined');
+  assert.equal(joined.length, 1);
+  assert.equal(joined[0].project_id, P1);
+  assert.ok(!JSON.stringify(joined).includes(PII.name) && !JSON.stringify(joined).includes(token));
+  // 링크는 그대로 산다 — 같은 계정이 다시 눌러도 된다 (일지는 한 줄)
+  const again = await claim(fake, token, GUEST);
+  assert.equal(again.status, 200);
+  assert.equal(again.json.data.already, true);
+  assert.equal(events(fake, 'customer_joined').length, 1);
+  assert.equal((await call(fake, 'POST', '/public/project', null, { token })).status, 200);
+});
+
+test('앱에서 보기 — 먼저 이은 계정만 · 그 업체 구성원 계정은 거절 · 그 업체에 고객 줄이 따로 있으면 거절', async () => {
+  const fake = await fakeOf();
+  const token = await newLink(fake);
+  // 그 업체의 대표 · 직원 계정 — 잇지 않는다
+  for (const who of [OWNER, STAFF2]) {
+    const r = await claim(fake, token, who);
+    assert.equal(r.status, 409, JSON.stringify(r.json));
+    assert.equal(r.json.code, 'member_account');
+  }
+  assert.equal(fake.db.customers[0].user_id, null);
+  // 다른 업체의 구성원은 고객일 수 있다
+  assert.equal((await claim(fake, token, OWNER_B)).status, 200);
+  assert.equal(fake.db.customers[0].user_id, OWNER_B);
+  // 먼저 이은 계정만
+  const late = await claim(fake, token, GUEST);
+  assert.equal(late.status, 409);
+  assert.equal(late.json.code, 'linked_other');
+  assert.equal(fake.db.customers[0].user_id, OWNER_B);
+
+  // 그 업체에 이 계정의 고객 줄이 따로 있다
+  const other = await fakeOf();
+  other.db.customers.push({ id: rid(2), company_id: A, name: '다른 줄', phone: null, address: null, user_id: GUEST2 });
+  const t2 = await newLink(other);
+  const dup = await claim(other, t2, GUEST2);
+  assert.equal(dup.status, 409);
+  assert.equal(dup.json.code, 'already_customer');
+  assert.equal(other.db.customers[0].user_id, null);
+});
+
+test('앱에서 보기 — 로그인이 없으면 401, 닫은 링크 · 모르는 토큰 · 휴지통 프로젝트는 같은 404, 고객 줄이 없으면 409', async () => {
+  const fake = await fakeOf();
+  const token = await newLink(fake);
+  assert.equal((await claim(fake, token, null)).status, 401);
+  assert.equal((await claim(fake, 'x'.repeat(43), GUEST)).status, 404);
+  assert.equal((await claim(fake, '', GUEST)).status, 404);
+  // 고객 줄이 없는 프로젝트
+  const t2 = await newLink(fake, OWNER, P2);
+  fake.db.projects.find((p) => p.id === P2).customer_id = null;
+  const none = await claim(fake, t2, GUEST);
+  assert.equal(none.status, 409);
+  assert.equal(none.json.code, 'no_customer');
+  // 닫은 링크
+  assert.equal((await call(fake, 'POST', `/company/projects/${P1}/customer-link/close`, OWNER, {})).status, 200);
+  assert.equal((await claim(fake, token, GUEST)).status, 404);
+  assert.equal(fake.db.customers[0].user_id, null);
+  assert.equal(events(fake, 'customer_joined').length, 0);
+});

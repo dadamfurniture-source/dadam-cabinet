@@ -26,6 +26,14 @@
  *   POST /public/project/confirmations/decide-all       { token, ids, signer_name } → 장마다 { id, ok, code? } (한 장씩 승인과 같은 확인 · 알림 · 일지)
  *   POST /public/project/install/:id/confirm | change      { token, note? } — my-schedules.js 와 같은 일 · 같은 알림
  *   닫은 링크 · 모르는 토큰 · 휴지통 프로젝트 · DB 0099 전은 모두 같은 404 「링크가 없습니다」 (있는지도 모르게).
+ *
+ * 「앱에서 보기」 (2026-12-08 대표님 「고객 단추는 고객 링크 하나만 — 그 화면에서 로그인하면 앱 계정에 이어진다」)
+ *   POST /public/project/claim   { token } + 로그인 → { project_id, company_name, already }
+ *        그 링크의 프로젝트 고객 줄(customers)을 로그인한 계정과 잇는다 — 그 뒤 앱 「내 프로젝트」에 그 프로젝트가 보인다.
+ *        링크는 오래 살고 여러 번 복사된다 → 먼저 이은 계정만 (다른 계정은 409 linked_other · 같은 계정이 다시 누르면 already true).
+ *        그 업체의 구성원 계정은 잇지 않는다 (409 member_account — 직원이 링크를 확인하다 고객 줄에 이어지지 않게).
+ *        그 업체에 이 계정의 고객 줄이 따로 있으면 409 already_customer. 고객 줄이 없는 프로젝트는 409 no_customer.
+ *        일지: customer_joined (고객) — 초대 링크로 이었을 때와 같다.
  *   기한이 지난 링크도 같다 — 그 프로젝트의 잔금을 모두 받은 날(여럿이면 가장 늦은 날)에서 1년이 지나면
  *   (2026-12-07 대표님 — 5차 리허설 F26 「고객 링크는 1년 뒤 만료」 · 같은 날 밤 「계약 잔금을 받은 날로 부터 1년」 — 앞서는 「수주가 모두 완료된 날」부터였다).
  *   잔금 받은 날 = 수금 일정(order_payments)의 잔금 줄(stage 'balance') 받은 날(paid_on) — linkUntilOf. 잔금을 다 받기 전에는 기한이 없다.
@@ -71,6 +79,7 @@ import {
   reportsOf,
 } from './projects.js';
 import { installOf, assertOpenInstall } from './my-schedules.js';
+import { customerToLink, linkCustomerAccount } from './customer-invites.js';
 import { asUntilOf } from './company-project-stage.js';
 
 const TABLE = 'project_customer_links';
@@ -626,6 +635,36 @@ export async function linkConfirmation(env, { body, params }) {
  *   금액은 고객 금액 합계(totals.total)만 싣는다 — 그 확인서를 열면 보이는 값과 같다. 고객 이름 · 토큰은 싣지 않는다.
  * @returns {Promise<{ items: Array<{id, title, total, expires_at}>, pin_skipped: number, rows: Map<string, object> }>} rows = 줄 전체 (서버 안에서만)
  */
+/** POST /public/project/claim — 「앱에서 보기」: 그 링크의 고객 줄을 로그인한 계정과 잇는다 */
+export async function claimCustomerLink(env, { user, body, ctx, nowMs = Date.now() }) {
+  if (!user || !isUuid(String(user.id || ''))) throw new ForbiddenError('로그인이 필요합니다');
+  const { project } = await openLink(env, body, nowMs);
+  if (!project.customer_id) throw conflict('이 프로젝트에는 고객 정보가 없습니다 — 업체에 알려 주세요', 'no_customer');
+  // 그 업체의 구성원 계정은 잇지 않는다 (직원이 링크를 확인하다 고객 줄에 이어지지 않게)
+  const member = await selectOne(env, 'company_members', {
+    company_id: `eq.${project.company_id}`,
+    user_id: `eq.${user.id}`,
+    status: 'eq.active',
+    select: 'user_id',
+  });
+  if (member) throw conflict('이 업체의 구성원 계정입니다 — 고객 본인의 계정으로 로그인해 주세요', 'member_account');
+  const customer = await customerToLink(env, { companyId: project.company_id, customerId: project.customer_id, userId: user.id });
+  if (!customer) throw conflict('이 프로젝트에는 고객 정보가 없습니다 — 업체에 알려 주세요', 'no_customer');
+  const already = customer.user_id === user.id;
+  if (!already) {
+    await linkCustomerAccount(env, { customerId: customer.id, userId: user.id });
+    await logProject(env, ctx, {
+      companyId: project.company_id,
+      projectId: project.id,
+      actor: { kind: 'customer', id: user.id },
+      type: 'customer_joined',
+      subject: { type: 'project', id: project.id },
+    });
+  }
+  const company = await selectOne(env, 'companies', { id: `eq.${project.company_id}`, select: 'name' });
+  return { project_id: project.id, company_name: (company && company.name) || null, already };
+}
+
 export const DECIDE_ALL_MAX = 8;
 export async function linkPendingConfirmations(env, { body, nowMs = Date.now() }) {
   const { link, project } = await openLink(env, body, nowMs);
