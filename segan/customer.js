@@ -18,6 +18,12 @@
           401 접근 번호가 필요하거나 틀림 · 429 잠김 · 410 기한 지남 · 거둠 (공개 확인서 /confirm.html 과 같다)
      POST /public/project/confirmations/:id/decide      { token, decision, signer_name, memo, reasons, pin? }
      POST /public/project/install/:id/confirm | change  { token, note? } → { customer_confirmed_at, customer_change_requested_at, … }
+     POST /public/project/confirmations/pending         { token } → { items[{id, title, total, expires_at}], pin_skipped, max }
+     POST /public/project/confirmations/decide-all      { token, ids, signer_name } → { results[{id, ok, code?, message?}] }
+
+   「모두 확인」 (2026-12-09 대표님 「설계가 여러 개면 확인서 발행시 하나의 프로젝트 기준으로 여러설계가 같이 발행」 → 질문 창 「한 번에 여러 장」):
+   답하지 않은 · 접근 번호 없는 확인서가 둘 이상이면 확인서 목록 아래 「모두 확인 (n장)」 — 누르면 확인서마다 이름 · 금액 · 합계 + 성함 + 「모두 확인합니다」.
+   확인서 한 장씩 여는 길은 그대로 (접근 번호가 걸린 확인서는 한 장씩만).
 
    화면 (위에서 아래로)  업체 이름 · 프로젝트 이름 · 「고객 이름 님」(가린 이름)
                         진행 단계 띠 · 지금 단계 / 일정(실측 · 설치 날 — 「이 날 좋아요」는 segan/customer-install.js 와 같은 말)
@@ -104,6 +110,17 @@
     // A/S 접수는 SEGAN 앱에서 (2026-12-07 대표님 5차 리허설 F26)
     linkUntil: '이 링크는 {day}까지 열 수 있습니다. A/S 접수는 SEGAN 앱 「내 프로젝트」에서 해 주세요.',
     generic: '처리하지 못했습니다. 잠시 후 다시 시도해 주세요.',
+    // 모두 확인 (2026-12-09)
+    allBtn: '모두 확인 ({n}장)',
+    allTitle: '확인서 모두 확인',
+    allLead: '아래 확인서를 한 번에 확인합니다. 내용은 진행 화면의 확인서 목록에서 한 장씩 열어 보실 수 있습니다.',
+    allSum: '합계 (부가세 포함)',
+    allNoPrice: '금액 없음',
+    allPin: '접근 번호가 걸린 확인서 {n}장은 목록에서 한 장씩 열어 확인해 주세요.',
+    allNone: '한 번에 확인할 확인서가 없습니다.',
+    allGo: '모두 확인합니다',
+    allDone: '{n}장 확인이 끝났습니다',
+    allFailed: '확인하지 못한 확인서',
   };
 
   var S = {
@@ -114,6 +131,7 @@
     busy: false,
     msg: null, // 설치 날 칸 글 { text, err }
     doc: null, // 연 확인서 { id, item, pin, needPin, pinErr, loading, err, data, reasonsOpen, done, decErr }
+    all: null, // 모두 확인 { loading, err, items, pinSkipped, decErr, results }
     bound: false,
   };
 
@@ -416,9 +434,26 @@
               );
             })
             .join('') +
-          '</ul>'
+          '</ul>' +
+          allBtnHtml(items)
         : '<p class="cu-note">' + esc(TEXT.noConfirms) + '</p>') +
       '</section>'
+    );
+  }
+
+  /** 답하지 않은 · 접근 번호 없는 확인서가 둘 이상이면 「모두 확인 (n장)」 (2026-12-09) */
+  function openToAll(items) {
+    return items.filter(function (c) {
+      return c.status === 'sent' && !c.pin_required;
+    });
+  }
+  function allBtnHtml(items) {
+    var n = openToAll(items).length;
+    if (n < 2) return '';
+    return (
+      '<div class="cu-acts"><button type="button" class="mk-btn mk-btn--solid" data-cu-act="all-open">' +
+      esc(TEXT.allBtn.replace('{n}', n)) +
+      '</button></div>'
     );
   }
 
@@ -486,6 +521,11 @@
     var el = root();
     if (!el) return;
     if (S.doc) return;
+    if (S.all) {
+      el.setAttribute('aria-busy', S.all.loading ? 'true' : 'false');
+      el.innerHTML = allHtml(S.all);
+      return;
+    }
     el.setAttribute('aria-busy', S.state === 'loading' ? 'true' : 'false');
     if (S.state === 'loading') el.innerHTML = '<p class="cu-note cu-loading">' + esc(TEXT.loading) + '</p>';
     else if (S.state === 'gone') el.innerHTML = centerHtml(TEXT.goneTitle, TEXT.goneHint, false);
@@ -837,6 +877,169 @@
     showErr(errText(r));
   }
 
+  // ── 모두 확인 (2026-12-09) ─────────────────────────────
+  function won(n) {
+    return Number(n).toLocaleString('ko-KR') + '원';
+  }
+
+  function allHtml(a) {
+    var head =
+      '<div class="cu-doc" data-cu="all"><div class="cu-bar"><button type="button" class="mk-btn" data-cu-act="all-back">‹ ' +
+      esc(TEXT.back) +
+      '</button></div><h1 class="cu-title">' +
+      esc(TEXT.allTitle) +
+      '</h1>';
+    if (a.loading) return head + '<p class="cu-note cu-loading">' + esc(TEXT.loading) + '</p></div>';
+    if (a.err) return head + '<p class="mk-error" role="alert">' + esc(a.err) + '</p></div>';
+    if (a.results) {
+      var ok = a.results.filter(function (x) {
+        return x.ok;
+      });
+      var bad = a.results.filter(function (x) {
+        return !x.ok;
+      });
+      var nameOf = function (id) {
+        var it = a.items.filter(function (x) {
+          return x.id === id;
+        })[0];
+        return (it && it.title) || TEXT.confirmTitle;
+      };
+      return (
+        head +
+        '<section class="cu-sec" data-cu="all-done" role="status"><h2 class="cu-h2">' +
+        esc(TEXT.allDone.replace('{n}', ok.length)) +
+        '</h2><p class="cu-note">' +
+        esc(TEXT.doneHint) +
+        '</p>' +
+        (bad.length
+          ? '<p class="mk-error" role="alert">' +
+            esc(TEXT.allFailed) +
+            '</p><ul class="cu-list">' +
+            bad
+              .map(function (x) {
+                return '<li class="cu-row"><b>' + esc(nameOf(x.id)) + '</b><small>' + esc(x.message || TEXT.generic) + '</small></li>';
+              })
+              .join('') +
+            '</ul>'
+          : '') +
+        '</section></div>'
+      );
+    }
+    var items = a.items || [];
+    var sum = 0;
+    var priced = true;
+    var rows = items
+      .map(function (x) {
+        var has = typeof x.total === 'number' && isFinite(x.total);
+        if (has) sum += x.total;
+        else priced = false;
+        return (
+          '<li class="cu-row"><b>' +
+          esc(x.title || TEXT.confirmTitle) +
+          '</b><small>' +
+          esc((has ? won(x.total) : TEXT.allNoPrice) + (x.expires_at && kstDay(x.expires_at) ? ' · ' + kstDay(x.expires_at) + TEXT.until : '')) +
+          '</small></li>'
+        );
+      })
+      .join('');
+    var pin = a.pinSkipped ? '<p class="cu-note">' + esc(TEXT.allPin.replace('{n}', a.pinSkipped)) + '</p>' : '';
+    if (items.length < 1) return head + '<p class="cu-note">' + esc(TEXT.allNone) + '</p>' + pin + '</div>';
+    return (
+      head +
+      '<section class="cu-sec"><p class="cu-note">' +
+      esc(TEXT.allLead) +
+      '</p><ul class="cu-list" data-cu="all-list">' +
+      rows +
+      '</ul><p class="cu-sum"><span>' +
+      esc(TEXT.allSum) +
+      '</span> <b data-cu="all-sum">' +
+      esc(won(sum) + (priced ? '' : ' + ' + TEXT.allNoPrice)) +
+      '</b></p>' +
+      pin +
+      '</section><form class="cu-sec cu-form" data-cu-form="all" novalidate><label class="mk-input"><span>' +
+      esc(TEXT.signer) +
+      '</span><input name="signer_name" type="text" autocomplete="name" maxlength="50" /></label>' +
+      '<p class="mk-error" role="alert" data-cu="all-err"' +
+      (a.decErr ? '' : ' hidden') +
+      '>' +
+      esc(a.decErr || '') +
+      '</p><div class="cu-acts"><button type="button" class="mk-btn mk-btn--solid" data-cu-act="all-go">' +
+      esc(TEXT.allGo) +
+      '</button></div></form></div>'
+    );
+  }
+
+  /** 모두 확인 화면 — 지금 답할 확인서와 금액을 서버에서 다시 읽는다 (목록은 금액을 싣지 않는다) */
+  async function openAll() {
+    if (S.busy) return;
+    S.all = { loading: true, err: '', items: [], pinSkipped: 0, decErr: '', results: null };
+    render();
+    if (window.scrollTo) window.scrollTo(0, 0);
+    var a = S.all;
+    var r = await post('/public/project/confirmations/pending');
+    if (S.all !== a) return;
+    a.loading = false;
+    if (r.ok && obj(r.body.data)) {
+      a.items = list(r.body.data.items).filter(function (x) {
+        return x && UUID_RE.test(String(x.id || ''));
+      });
+      a.pinSkipped = Number(r.body.data.pin_skipped) || 0;
+    } else a.err = errText(r);
+    render();
+  }
+
+  function closeAll() {
+    var answered = !!(S.all && S.all.results);
+    S.all = null;
+    render();
+    if (window.scrollTo) window.scrollTo(0, 0);
+    if (answered) load();
+  }
+
+  async function decideAll() {
+    var a = S.all;
+    var form = root() && root().querySelector('form[data-cu-form="all"]');
+    if (!a || !form || S.busy) return;
+    var nameEl = form.querySelector('[name="signer_name"]');
+    var name = nameEl ? String(nameEl.value || '').trim() : '';
+    var errEl = form.querySelector('[data-cu="all-err"]');
+    var showErr = function (text) {
+      a.decErr = text;
+      if (errEl) {
+        errEl.textContent = text;
+        errEl.hidden = !text;
+      }
+    };
+    showErr('');
+    if (!name) {
+      showErr(TEXT.nameEmpty);
+      if (nameEl && nameEl.focus) nameEl.focus();
+      return;
+    }
+    var buttons = [].slice.call(form.querySelectorAll('button'));
+    S.busy = true;
+    buttons.forEach(function (b) {
+      b.disabled = true;
+    });
+    var r = await post('/public/project/confirmations/decide-all', {
+      ids: a.items.map(function (x) {
+        return x.id;
+      }),
+      signer_name: name,
+    });
+    S.busy = false;
+    if (S.all !== a) return;
+    if (r.ok && obj(r.body.data)) {
+      a.results = list(r.body.data.results);
+      render();
+      return;
+    }
+    buttons.forEach(function (b) {
+      b.disabled = false;
+    });
+    showErr(errText(r));
+  }
+
   function printDoc() {
     var frame = root() && root().querySelector('iframe.cu-frame');
     try {
@@ -862,6 +1065,9 @@
     else if (act === 'back') closeDoc(false);
     else if (act === 'print') printDoc();
     else if (act === 'approve') decide('approved');
+    else if (act === 'all-open') openAll();
+    else if (act === 'all-back') closeAll();
+    else if (act === 'all-go') decideAll();
     else if (act === 'ok') {
       if (!S.busy) sendInstall('ok');
     }
@@ -906,6 +1112,7 @@
     S.token = takeToken();
     S.data = null;
     S.doc = null;
+    S.all = null;
     S.state = 'loading';
     S.busy = false;
     S.msg = null;
@@ -925,6 +1132,7 @@
     installOf: installOf,
     canDecide: canDecide,
     pageHtml: pageHtml,
+    allHtml: allHtml,
     fitFrame: fitFrame,
     takeToken: takeToken,
     start: start,
