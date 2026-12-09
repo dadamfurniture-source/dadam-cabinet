@@ -5,6 +5,8 @@
  *   1) 철거 줄 — 실측 전(미확정) 금액 없는 줄 · 없음 줄 없음 · 있음 = 부위 길이 합 × m당 · 실측 표가 없으면 예전 셈 · 도어교체만은 늘 없음
  *   2) 검사 — 벽 12개 · 길이 꼭 · 범위 · 철거 상태 · 있음이면 길이 하나 이상 · 메모 200자
  *   3) 어긋남 — 플래너가 실측으로 시작한 벽(items[].wall.measure)만, 길이 · 천장 차이 > 허용 차이(기본 10mm)
+ *   5) 사진 위 선(DB 0103 marks) — 검사 · 선 → 벽(그룹마다, 마지막 치수) · 선 → 철거(종류마다 합) · 지운 사진의 선은 「치수만」 줄로 ·
+ *      marks 를 보내면 벽 · 철거를 같이 저장 · 남의 사진 422 · DB 0103 전 409 · 단계 칸에도 같이 싣는다
  *   4) 길 — DB 0089 전 GET ready false · PUT 409 db_pending, 누가(대표 · 실장 · 담당자), 진행 중만, 남의 업체 404, 보낸 칸만 바꾼다
  * 가짜 Supabase 는 test/helpers/distribution-fake.js. 시험 데이터는 모두 가짜다.
  */
@@ -12,11 +14,17 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import worker from '../src/worker.js';
-import { clearHqCompanyCache } from '../src/supabase.js';
+import { ValidationError, clearHqCompanyCache } from '../src/supabase.js';
 import { clearAdminCache } from '../src/reports/admin.js';
 import {
+  MARKS_MAX,
+  MARK_LINES_MAX,
   MEASURE_WALLS_MAX,
   cleanDemolition,
+  cleanMarks,
+  demolitionOfMarks,
+  marksView,
+  wallsOfMarks,
   cleanWalls,
   measureMismatches,
   measureUsedOf,
@@ -149,7 +157,7 @@ const P1 = rid(11);
 const P3 = rid(13); // 보류
 const PB = rid(15); // 남의 업체
 
-function tables({ measures = true, settings = [] } = {}) {
+function tables({ measures = true, settings = [], files = null } = {}) {
   const project = (id, extra = {}) => ({ id, company_id: A, customer_id: CUS, title: '예시', status: 'active', created_at: '2026-11-01T00:00:00Z', assignee_id: null, ...extra });
   return {
     companies: [
@@ -166,6 +174,7 @@ function tables({ measures = true, settings = [] } = {}) {
     projects: [project(P1, { assignee_id: STAFF }), project(P3, { status: 'on_hold' }), project(PB, { company_id: B })],
     company_settings: settings,
     ...(measures ? { project_measures: [] } : {}),
+    ...(files ? { project_files: files } : {}),
   };
 }
 const call = (fake, path, token, opts) => callWorker(worker, fake, path, token, opts);
@@ -176,7 +185,7 @@ test('길 — DB 0089 전: GET ready false · PUT 409 db_pending', async () => {
   const fake = createFake({ tables: tables({ measures: false }) });
   const g = await get(fake, P1);
   assert.equal(g.status, 200, JSON.stringify(g.json));
-  assert.deepEqual(g.json.data, { project_id: P1, ready: false, measure: null, tolerance: 10 });
+  assert.deepEqual(g.json.data, { project_id: P1, ready: false, measure: null, tolerance: 10, marks_ready: false, marks: [] });
   const p = await put(fake, P1, { demolition: { state: 'none' } });
   assert.equal(p.status, 409);
   assert.equal(p.json.code, 'db_pending');
@@ -185,7 +194,7 @@ test('길 — DB 0089 전: GET ready false · PUT 409 db_pending', async () => {
 test('길 — 적고 읽기 · 보낸 칸만 바꾼다 · 허용 차이는 생산 설정', async () => {
   const fake = createFake({ tables: tables({ settings: [{ company_id: A, settings: { quote: { measureTolerance: 15 } } }] }) });
   const empty = await get(fake, P1);
-  assert.deepEqual(empty.json.data, { project_id: P1, ready: true, measure: null, tolerance: 15 });
+  assert.deepEqual(empty.json.data, { project_id: P1, ready: true, measure: null, tolerance: 15, marks_ready: true, marks: [] });
 
   const a = await put(fake, P1, { walls: [{ name: 'A', length: 3200, ceiling: 2400, depth: 600 }] }, STAFF);
   assert.equal(a.status, 200, JSON.stringify(a.json));
@@ -282,6 +291,169 @@ const sinkBody = () => {
   return { design, bom: { materials } };
 };
 const demolitionRow = (q) => q.items.find((i) => /철거/.test(i.name));
+
+// ── 사진 위 선 (2026-12-08 대표님 「선마다 종류 · 선은 그룹(벽 A · B …)으로 · 사진 한 장에 A · B 함께」 — DB 0103) ──
+const F1 = rid(31);
+const F2 = rid(32);
+const FX = rid(39); // 설계 단계에 올린 사진 (실측 사진이 아니다)
+const fileRow = (id, extra = {}) => ({ id, company_id: A, project_id: P1, stage: 'measure', path: `${A}/${P1}/measure/${id}.jpg`, created_by: OWNER, created_at: '2026-12-08T01:00:00Z', deleted_at: null, ...extra });
+const FILES = () => [fileRow(F1), fileRow(F2), fileRow(FX, { stage: 'design' })];
+const line = (group, kind, mm, a = [0.1, 0.2], b = [0.6, 0.2]) => ({ group, kind, mm, a, b });
+const bare = (group, kind, mm) => ({ group, kind, mm });
+
+test('선 검사 — 사진 번호 · 같은 사진 두 번 · 그룹 12개 · 종류 · 자리 0 ~ 1 · 「치수만」 줄에는 자리가 없다', () => {
+  const ok = cleanMarks([
+    { file: F1.toUpperCase(), lines: [{ group: 0, kind: 'length', mm: '2400', a: [0.08123456, 0.2], b: [0.62, 0.2] }, line(1, 'other', null)] },
+    { file: null, lines: [{ group: 0, kind: 'depth', mm: 600, a: [9, 9] }] },
+  ]);
+  assert.deepEqual(ok, [
+    { file: F1, lines: [{ group: 0, kind: 'length', mm: 2400, a: [0.0812, 0.2], b: [0.62, 0.2] }, { group: 1, kind: 'other', mm: null, a: [0.1, 0.2], b: [0.6, 0.2] }] },
+    { file: null, lines: [{ group: 0, kind: 'depth', mm: 600 }] },
+  ]);
+  assert.deepEqual(cleanMarks([]), []);
+  const bad = (marks) => assert.throws(() => cleanMarks(marks), ValidationError);
+  bad('x');
+  bad(Array.from({ length: MARKS_MAX + 1 }, () => ({ file: null, lines: [] })));
+  bad([{ file: 'nope', lines: [] }]);
+  bad([{ file: F1, lines: [] }, { file: F1, lines: [] }]);
+  bad([{ file: null, lines: [] }, { lines: [] }]);
+  bad([{ file: F1 }]);
+  bad([{ file: null, lines: Array.from({ length: MARK_LINES_MAX + 1 }, () => bare(0, 'other', 1)) }]);
+  bad([{ file: null, lines: [bare(MEASURE_WALLS_MAX, 'length', 1000)] }]);
+  bad([{ file: null, lines: [bare(-1, 'length', 1000)] }]);
+  bad([{ file: null, lines: [bare(0, 'width', 1000)] }]);
+  bad([{ file: null, lines: [bare(0, 'length', 'abc')] }]);
+  bad([{ file: F1, lines: [bare(0, 'length', 1000)] }]); // 사진 위 선인데 자리가 없다
+  bad([{ file: F1, lines: [line(0, 'length', 1000, [0.1, 1.2])] }]);
+  bad([{ file: F1, lines: [line(0, 'length', 1000, [0.1])] }]);
+});
+
+test('선 → 벽 — 그룹마다 한 줄 「벽 A」…, 그 종류의 마지막 치수, 사진이 달라도 같은 그룹, 길이 선이 없는 그룹은 벽이 아니다', () => {
+  const marks = cleanMarks([
+    { file: F1, lines: [line(0, 'length', 2400), line(0, 'ceiling', 2285), line(1, 'length', 1800), line(2, 'ceiling', 2300), line(0, 'other', 55)] },
+    { file: F2, lines: [line(1, 'depth', 620), line(0, 'length', 2410), line(1, 'ceiling', null)] },
+  ]);
+  assert.deepEqual(wallsOfMarks(marks), [
+    { name: '벽 A', length: 2410, ceiling: 2285, depth: null },
+    { name: '벽 B', length: 1800, ceiling: null, depth: 620 },
+  ]);
+  assert.deepEqual(wallsOfMarks([]), []);
+});
+
+test('선 → 철거 — 종류마다 더한다 · 선이 없으면 상태가 정한다 · 선이 있는데 「없음」은 422', () => {
+  const marks = cleanMarks([
+    { file: F1, lines: [line(0, 'demo_lower', 2400), line(1, 'demo_lower', 1800), line(0, 'demo_upper', 2400), line(0, 'demo_tall', null)] },
+    { file: null, lines: [bare(0, 'demo_wardrobe', 3000)] },
+  ]);
+  assert.deepEqual(demolitionOfMarks(marks, undefined, undefined), { state: 'yes', lower_mm: 4200, upper_mm: 2400, wardrobe_mm: 3000 });
+  assert.deepEqual(cleanDemolition(demolitionOfMarks(marks, 'yes', ' 싱크대 뒤 타일 ')), { state: 'yes', upper_mm: 2400, lower_mm: 4200, wardrobe_mm: 3000, note: '싱크대 뒤 타일' });
+  assert.throws(() => demolitionOfMarks(marks, 'none'), ValidationError);
+  assert.throws(() => demolitionOfMarks(marks, 'maybe'), ValidationError);
+  const none = cleanMarks([{ file: F1, lines: [line(0, 'length', 2400)] }]);
+  assert.equal(demolitionOfMarks(none, undefined), null);
+  assert.equal(demolitionOfMarks(none, null), null);
+  assert.deepEqual(demolitionOfMarks(none, 'none'), { state: 'none' });
+  // 있음인데 철거 선이 없다 — 철거 검사가 막는다
+  assert.throws(() => cleanDemolition(demolitionOfMarks(none, 'yes')), ValidationError);
+});
+
+test('선 보기 — 버킷 경로는 싣지 않는다 · 지운 사진의 선은 「치수만」 줄로 옮긴다 (치수는 남긴다)', () => {
+  const raw = [
+    { file: F1, path: 'x/1.jpg', lines: [line(0, 'length', 2400)] },
+    { file: F2, path: 'x/2.jpg', lines: [line(1, 'length', 1800), { nope: true }] },
+    { file: null, path: null, lines: [bare(0, 'depth', 600)] },
+    'x',
+  ];
+  assert.deepEqual(marksView(raw, new Set([F1])), [
+    { file: F1, lines: [line(0, 'length', 2400)] },
+    { file: null, lines: [bare(1, 'length', 1800), bare(0, 'depth', 600)] },
+  ]);
+  // 사진을 확인하지 못했으면 그대로
+  assert.equal(marksView(raw, null).length, 3);
+  assert.deepEqual(marksView(null, null), []);
+});
+
+test('길 — 선을 보내면 벽 · 철거를 같이 저장한다 · 읽으면 선이 돌아온다 · 지운 사진의 선은 「치수만」 줄', async () => {
+  const fake = createFake({ tables: tables({ files: FILES() }) });
+  const marks = [
+    { file: F1, lines: [line(0, 'length', 2400), line(0, 'ceiling', 2285), line(0, 'demo_lower', 2400), line(1, 'length', 1800)] },
+    { file: null, lines: [bare(1, 'depth', 600)] },
+  ];
+  const a = await put(fake, P1, { marks, demolition_note: '상판 포함' }, STAFF);
+  assert.equal(a.status, 200, JSON.stringify(a.json));
+  assert.deepEqual(a.json.data.measure.walls, [
+    { name: '벽 A', length: 2400, ceiling: 2285, depth: null },
+    { name: '벽 B', length: 1800, ceiling: null, depth: 600 },
+  ]);
+  assert.deepEqual(a.json.data.measure.demolition, { state: 'yes', lower_mm: 2400, note: '상판 포함' });
+  assert.equal(a.json.data.marks_ready, true);
+  assert.deepEqual(a.json.data.marks, marks);
+  // 저장한 줄에는 버킷 경로가 같이 있다 (DB 0103 의 모양) — 화면에는 주지 않는다
+  assert.deepEqual(fake.db.project_measures[0].marks.map((m) => [m.file, m.path]), [[F1, fileRow(F1).path], [null, null]]);
+  assert.ok(!JSON.stringify(a.json.data).includes('/measure/'));
+
+  // 선을 모두 지우고 「철거 없음」
+  const b = await put(fake, P1, { marks: [], demolition_state: 'none' });
+  assert.equal(b.status, 200, JSON.stringify(b.json));
+  assert.deepEqual([b.json.data.measure.walls, b.json.data.measure.demolition, b.json.data.marks], [[], { state: 'none' }, []]);
+
+  // 사진을 지우면 그 선은 「치수만」 줄로 (벽 · 철거 값은 다시 저장하기 전까지 그대로)
+  await put(fake, P1, { marks });
+  fake.db.project_files.find((f) => f.id === F1).deleted_at = '2026-12-09T00:00:00Z';
+  const g = await get(fake, P1, STAFF2);
+  assert.deepEqual(g.json.data.marks, [
+    { file: null, lines: [bare(0, 'length', 2400), bare(0, 'ceiling', 2285), bare(0, 'demo_lower', 2400), bare(1, 'length', 1800), bare(1, 'depth', 600)] },
+  ]);
+  assert.equal(g.json.data.measure.walls.length, 2);
+});
+
+test('길 — 선 검사: 남의 사진 · 다른 단계 사진 · 벽 · 철거와 함께 못 보낸다 · 길이 범위 · 선이 있는데 없음', async () => {
+  const fake = createFake({ tables: tables({ files: [...FILES(), fileRow(rid(33), { project_id: PB, company_id: B })] }) });
+  const one = (file) => [{ file, lines: [line(0, 'length', 2400)] }];
+  for (const body of [
+    { marks: one(FX) },
+    { marks: one(rid(33)) },
+    { marks: one(rid(38)) },
+    { marks: one(F1), walls: [] },
+    { marks: one(F1), demolition: null },
+    { marks: [{ file: F1, lines: [line(0, 'length', 50)] }] },
+    { marks: [{ file: F1, lines: [line(0, 'demo_upper', 1000)] }], demolition_state: 'none' },
+    { marks: one(F1), demolition_state: 'yes' },
+    { marks: one(F1), demolition_state: 'yes', demolition_note: 'x'.repeat(201) },
+  ]) {
+    const r = await put(fake, P1, body);
+    assert.equal(r.status, 422, JSON.stringify([body, r.json]));
+  }
+  assert.equal(fake.db.project_measures.length, 0);
+  assert.equal((await put(fake, P1, { marks: one(F1) }, STAFF2)).status, 403);
+  assert.equal((await put(fake, P3, { marks: [] })).json.code, 'not_active');
+});
+
+test('길 — DB 0103 전: 읽으면 marks_ready false, 선을 보내면 409 db_pending, 벽 · 철거만 보내는 길은 그대로', async () => {
+  const fake = createFake({ tables: tables({ files: FILES() }), marks: false });
+  const g = await get(fake, P1);
+  assert.deepEqual(g.json.data, { project_id: P1, ready: true, measure: null, tolerance: 10, marks_ready: false, marks: [] });
+  const p = await put(fake, P1, { marks: [{ file: F1, lines: [line(0, 'length', 2400)] }] });
+  assert.equal(p.status, 409);
+  assert.equal(p.json.code, 'db_pending');
+  assert.match(p.json.message || p.json.error || JSON.stringify(p.json), /0103/);
+  assert.equal(fake.db.project_measures.length, 0);
+  const old = await put(fake, P1, { walls: [{ length: 3000 }], demolition: { state: 'none' } });
+  assert.equal(old.status, 200, JSON.stringify(old.json));
+  assert.equal(old.json.data.marks_ready, false);
+  assert.equal(old.json.data.measure.walls[0].length, 3000);
+});
+
+test('단계 칸 — 실측 단계 자료의 size 에 선을 같이 싣는다', async () => {
+  const fake = createFake({ tables: { ...tables({ files: FILES() }), project_visits: [], designs: [], consultations: [], planner_drafts: [] } });
+  const marks = [{ file: F1, lines: [line(0, 'length', 2400)] }];
+  assert.equal((await put(fake, P1, { marks })).status, 200);
+  const r = await call(fake, `/company/projects/${P1}/stages/measure`, OWNER);
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.data.size.marks_ready, true);
+  assert.deepEqual(r.json.data.size.marks, marks);
+  assert.equal(r.json.data.size.measure.walls[0].name, '벽 A');
+});
 
 test('동결 — DB 0089 전이면 예전 셈 그대로 (measure_used 없음)', async () => {
   await withSnapshots(null, async (rows) => {

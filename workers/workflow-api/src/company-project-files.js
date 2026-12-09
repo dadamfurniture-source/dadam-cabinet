@@ -75,6 +75,9 @@ async function liveRows(env, companyId, projectId, stage) {
   }
 }
 
+/** 그 단계에 올린 사진 줄 [{ id, path, … }] (지운 것 뺌). 표가 없으면 null — 실측 사진 위 선(company-project-measure.js)이 사진을 확인할 때 쓴다 */
+export const liveStageFiles = (env, companyId, projectId, stage) => liveRows(env, companyId, projectId, stage);
+
 /** 화면에 주는 사진 한 장 — 버킷 경로는 싣지 않는다 */
 const photoOf = (row, url, me, manage) => ({
   id: row.id,

@@ -13,6 +13,16 @@
  *     누가: 대표 · 실장 · 그 프로젝트의 담당자 (실측 일정과 같다 — company-project-visits.js canVisit). 진행 중인 프로젝트만 (409 not_active).
  *     DB 0089 적용 전이면 409 db_pending.
  *
+ * 사진 위 선 (2026-12-08 대표님 「실측 = 사진 위에 선을 긋고 선마다 종류 · 치수, 선은 그룹(벽 A · B …)으로」 — DB 0103 marks)
+ *   PUT { marks, demolition_state?, demolition_note? } — 선을 보내면 벽 · 철거는 서버가 선에서 셈해 같이 저장한다 (walls · demolition 과 함께 못 보낸다)
+ *     marks  [{ file, lines }] 30개까지. file = 실측 단계에 올린 사진의 번호 (null = 사진 없이 적은 「치수만」 줄 — 하나만)
+ *            lines [{ group, kind, mm, a?, b? }] 40개까지 — group 0 ~ 11 (벽 A · B …) · kind = MARK_KINDS · mm 는 아직 안 적었으면 null
+ *                  a · b = 사진 위 두 끝 [x, y] (0 ~ 1). 「치수만」 줄에는 없다
+ *     벽      그룹마다 한 줄 「벽 A」… — 길이 · 천장 · 깊이는 그 그룹의 그 종류 선 가운데 마지막 것. 길이 선이 없는 그룹은 벽이 아니다
+ *     철거    철거 종류 선의 치수를 종류마다 더한다 — 합이 있으면 「있음」. 없으면 demolition_state 가 정한다 (null 미확정 · 'none' 없음)
+ *   GET · PUT 답에 marks_ready(DB 0103 적용됐나) · marks [{ file, lines }] 를 같이 준다 — 지운 사진의 선은 「치수만」 줄로 옮겨 준다 (치수는 남긴다)
+ *   DB 0103 전이면 marks 를 보낸 PUT 은 409 db_pending (walls · demolition 만 보내는 예전 길은 그대로).
+ *
  * 읽는 곳:
  *   snapshots.js  동결할 때 그 설계 프로젝트의 철거를 견적에 쓴다 (quote_payload.measure_used — 다시 계산해도 그 값)
  *   documents.js  고객 확인서 발행 — 설계 품목의 벽(items[].wall)과 실측 벽이 허용 차이보다 어긋나면 422 measure_mismatch
@@ -29,6 +39,7 @@ import {
 } from './supabase.js';
 import { projectCompanyOf } from './company-projects.js';
 import { canVisit } from './company-project-visits.js';
+import { liveStageFiles } from './company-project-files.js';
 import { isMissingRelation } from './work-order-data.js';
 import { companySettings } from './production/service.js';
 import { DEFAULT_QUOTE } from './production/standards.js';
@@ -45,6 +56,14 @@ export const MEASURE_NOTE_MAX = 200;
 export const MEASURE_LIMITS = Object.freeze({ length: [100, 30000], ceiling: [1000, 6000], depth: [100, 3000], part: [0, 100000] });
 const COLUMNS = 'id,project_id,walls,demolition,confirmed_at,confirmed_by,updated_at';
 
+/** 사진 위 선의 종류 — 벽 치수 셋 · 철거 넷(→ demolition 의 부위 칸) · 그 밖 */
+export const MARK_KINDS = Object.freeze(['length', 'ceiling', 'depth', 'demo_upper', 'demo_lower', 'demo_tall', 'demo_wardrobe', 'other']);
+const MARK_DEMO = Object.freeze({ demo_upper: 'upper_mm', demo_lower: 'lower_mm', demo_tall: 'tall_mm', demo_wardrobe: 'wardrobe_mm' });
+/** DB 0103 project_measures_marks_check 와 같다 (30개) */
+export const MARKS_MAX = 30;
+export const MARK_LINES_MAX = 40;
+const MARK_STAGE = 'measure';
+
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -54,6 +73,7 @@ function conflict(message, code) {
   return err;
 }
 const dbPending = () => conflict('DB 0089 적용 전입니다 — 실측 치수는 적용 뒤에 적을 수 있습니다', 'db_pending');
+const marksPending = () => conflict('DB 0103 적용 전입니다 — 사진 위 선은 적용 뒤에 적을 수 있습니다', 'db_pending');
 
 /** mm 칸 — 정수로 올림 없이 반올림. 없거나 빈 값이면 null (optional), 범위 밖 · 숫자 아님은 422 */
 function mm(v, [lo, hi], field, label, { optional = true } = {}) {
@@ -104,6 +124,113 @@ export function cleanDemolition(d) {
     if (note) out.note = note;
   }
   return out;
+}
+
+/** 그룹 이름 — 벽 A · 벽 B … */
+export const groupName = (g) => `벽 ${String.fromCharCode(65 + g)}`;
+
+function point(v, field) {
+  if (!Array.isArray(v) || v.length !== 2 || !v.every((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1))
+    throw new ValidationError('선의 자리가 올바르지 않습니다', { field });
+  return v.map((n) => Math.round(n * 10000) / 10000);
+}
+
+/** 사진 위 선 검사 → [{ file, lines: [{ group, kind, mm, a?, b? }] }] (file null = 「치수만」 줄) */
+export function cleanMarks(list) {
+  if (!Array.isArray(list)) throw new ValidationError('marks 는 목록이어야 합니다', { field: 'marks' });
+  if (list.length > MARKS_MAX) throw new ValidationError(`선을 그은 사진은 ${MARKS_MAX}장까지입니다`, { field: 'marks' });
+  const seen = new Set();
+  return list.map((m, i) => {
+    const at = `marks.${i}`;
+    if (!isPlainObject(m)) throw new ValidationError(`${i + 1}번째 사진의 선이 올바르지 않습니다`, { field: at });
+    const file = m.file === undefined || m.file === null ? null : m.file;
+    if (file !== null && (typeof file !== 'string' || !UUID_RE.test(file)))
+      throw new ValidationError('사진 번호가 올바르지 않습니다', { field: `${at}.file` });
+    const key = file === null ? '' : file.toLowerCase();
+    if (seen.has(key)) throw new ValidationError('같은 사진이 두 번 들어 있습니다', { field: `${at}.file` });
+    seen.add(key);
+    if (!Array.isArray(m.lines)) throw new ValidationError('lines 는 목록이어야 합니다', { field: `${at}.lines` });
+    if (m.lines.length > MARK_LINES_MAX) throw new ValidationError(`사진 한 장에 선은 ${MARK_LINES_MAX}개까지입니다`, { field: `${at}.lines` });
+    const lines = m.lines.map((l, j) => {
+      const f = `${at}.lines.${j}`;
+      if (!isPlainObject(l)) throw new ValidationError(`${j + 1}번째 선이 올바르지 않습니다`, { field: f });
+      if (!Number.isInteger(l.group) || l.group < 0 || l.group >= MEASURE_WALLS_MAX)
+        throw new ValidationError(`그룹은 ${MEASURE_WALLS_MAX}개까지입니다`, { field: `${f}.group` });
+      if (!MARK_KINDS.includes(l.kind)) throw new ValidationError('선의 종류가 올바르지 않습니다', { field: `${f}.kind` });
+      const out = { group: l.group, kind: l.kind, mm: mm(l.mm, MEASURE_LIMITS.part, `${f}.mm`, `${j + 1}번째 선 치수`) || null };
+      if (file !== null) {
+        out.a = point(l.a, `${f}.a`);
+        out.b = point(l.b, `${f}.b`);
+      }
+      return out;
+    });
+    return { file: file === null ? null : key, lines };
+  });
+}
+
+/** 선 → 벽 목록 (cleanWalls 에 넣을 모양). 그룹마다 그 종류 선 가운데 마지막 치수, 길이 선이 없는 그룹은 벽이 아니다 */
+export function wallsOfMarks(marks) {
+  const by = new Map();
+  for (const m of marks)
+    for (const l of m.lines) {
+      if (!l.mm || !['length', 'ceiling', 'depth'].includes(l.kind)) continue;
+      if (!by.has(l.group)) by.set(l.group, {});
+      by.get(l.group)[l.kind] = l.mm;
+    }
+  return [...by.keys()]
+    .sort((a, b) => a - b)
+    .filter((g) => by.get(g).length)
+    .map((g) => ({ name: groupName(g), length: by.get(g).length, ceiling: by.get(g).ceiling ?? null, depth: by.get(g).depth ?? null }));
+}
+
+/** 선 → 철거 (cleanDemolition 에 넣을 모양). 철거 선의 합이 있으면 있음, 없으면 state 가 정한다 (null 미확정 · 'none' 없음) */
+export function demolitionOfMarks(marks, state, note) {
+  if (state !== undefined && state !== null && state !== 'none' && state !== 'yes')
+    throw new ValidationError('철거는 미확정(null) · 없음(none) · 있음(yes) 가운데 하나입니다', { field: 'demolition_state' });
+  const sum = {};
+  for (const m of marks)
+    for (const l of m.lines) {
+      const k = MARK_DEMO[l.kind];
+      if (k && l.mm) sum[k] = (sum[k] || 0) + l.mm;
+    }
+  const any = Object.keys(sum).length > 0;
+  if (any && state === 'none')
+    throw new ValidationError('철거 선이 있습니다 — 「철거 없음」으로 하려면 철거 선을 지워 주세요', { field: 'demolition_state' });
+  if (!any && state !== 'yes') return state === 'none' ? { state: 'none' } : null;
+  return { state: 'yes', ...sum, ...(note === undefined || note === null ? {} : { note }) };
+}
+
+/**
+ * 화면에 주는 선 — 버킷 경로는 싣지 않는다. 지운 사진(liveIds 에 없는 것)의 선은 「치수만」 줄로 옮긴다 (치수는 남긴다).
+ * @param {unknown} raw 저장된 marks · @param {Set<string>|null} liveIds 살아 있는 실측 사진 번호 (null = 확인하지 못했다 — 그대로 준다)
+ */
+export function marksView(raw, liveIds) {
+  const out = [];
+  const loose = [];
+  for (const m of Array.isArray(raw) ? raw : []) {
+    if (!isPlainObject(m) || !Array.isArray(m.lines)) continue;
+    const lines = m.lines.filter((l) => isPlainObject(l) && Number.isInteger(l.group) && MARK_KINDS.includes(l.kind));
+    const file = typeof m.file === 'string' ? m.file : null;
+    if (file && (!liveIds || liveIds.has(file))) out.push({ file, lines: lines.map((l) => ({ group: l.group, kind: l.kind, mm: l.mm ?? null, a: l.a, b: l.b })) });
+    else loose.push(...lines.map((l) => ({ group: l.group, kind: l.kind, mm: l.mm ?? null })));
+  }
+  if (loose.length) out.push({ file: null, lines: loose });
+  return out;
+}
+
+/** 그 프로젝트의 선 → { ready, marks } (화면 모양). ready false = DB 0103 전 (칸이 없다) · DB 0089 전 */
+export async function marksOf(env, companyId, projectId) {
+  let row;
+  try {
+    row = await selectOne(env, 'project_measures', { company_id: `eq.${companyId}`, project_id: `eq.${projectId}`, select: 'project_id,marks' });
+  } catch (e) {
+    if (isMissingRelation(e)) return { ready: false, marks: [] };
+    throw e;
+  }
+  const raw = row && Array.isArray(row.marks) ? row.marks : [];
+  if (!raw.some((m) => m && m.file)) return { ready: true, marks: marksView(raw, null) };
+  const files = await liveStageFiles(env, companyId, projectId, MARK_STAGE);
+  return { ready: true, marks: marksView(raw, files ? new Set(files.map((f) => f.id)) : null) };
 }
 
 /** 화면에 주는 모양 — 확정한 사람 id 는 싣지 않는다 */
@@ -218,7 +345,11 @@ async function projectOf(env, user, projectId) {
 }
 
 async function answer(env, company, project, ready, row) {
-  return { project_id: project.id, ready, measure: measureView(row), tolerance: await toleranceOf(env, company.id) };
+  const [tolerance, marks] = await Promise.all([
+    toleranceOf(env, company.id),
+    ready ? marksOf(env, company.id, project.id) : { ready: false, marks: [] },
+  ]);
+  return { project_id: project.id, ready, measure: measureView(row), tolerance, marks_ready: marks.ready, marks: marks.marks };
 }
 
 /** GET /company/projects/:id/measure */
@@ -230,16 +361,41 @@ export async function getProjectMeasure(env, { user, params }) {
 
 /** PUT /company/projects/:id/measure */
 export async function putProjectMeasure(env, { user, params, body }) {
-  if (!isPlainObject(body) || (!has(body, 'walls') && !has(body, 'demolition')))
-    throw new ValidationError('walls · demolition 가운데 하나는 보내 주세요');
+  const byMarks = isPlainObject(body) && has(body, 'marks');
+  if (!isPlainObject(body) || (!byMarks && !has(body, 'walls') && !has(body, 'demolition')))
+    throw new ValidationError('marks 나 walls · demolition 가운데 하나는 보내 주세요');
+  if (byMarks && (has(body, 'walls') || has(body, 'demolition')))
+    throw new ValidationError('선(marks)을 보낼 때는 벽 · 철거를 따로 보내지 않습니다 — 선에서 셈합니다', { field: 'marks' });
   const patch = {};
-  if (has(body, 'walls')) patch.walls = cleanWalls(body.walls);
-  if (has(body, 'demolition')) patch.demolition = cleanDemolition(body.demolition);
+  let marks = null;
+  if (byMarks) {
+    // 선에서 벽 · 철거를 셈해 같은 검사를 거친다 (견적 · 확인서 검사 · 지시서 · 플래너가 읽는 칸은 그대로)
+    marks = cleanMarks(body.marks);
+    patch.walls = cleanWalls(wallsOfMarks(marks));
+    patch.demolition = cleanDemolition(demolitionOfMarks(marks, body.demolition_state, body.demolition_note));
+  } else {
+    if (has(body, 'walls')) patch.walls = cleanWalls(body.walls);
+    if (has(body, 'demolition')) patch.demolition = cleanDemolition(body.demolition);
+  }
 
   const { company, role, project } = await projectOf(env, user, params && params.id);
   if (!canVisit(project, { role, user_id: user.id }))
     throw new ForbiddenError('실측은 대표 · 실장이나 이 프로젝트의 담당자가 적습니다', 'not_allowed');
   if (project.status !== 'active') throw conflict('진행 중인 프로젝트만 실측을 적을 수 있습니다', 'not_active');
+
+  if (marks) {
+    const measure = await measureRowOf(env, company.id, project.id);
+    if (!measure.ready) throw dbPending();
+    if (!(await marksOf(env, company.id, project.id)).ready) throw marksPending();
+    // 사진은 이 프로젝트의 실측 단계에 올린 것만 — 저장할 때 버킷 경로를 같이 적는다 (DB 0103 의 모양)
+    const files = marks.some((m) => m.file) ? await liveStageFiles(env, company.id, project.id, MARK_STAGE) : [];
+    const paths = new Map((files || []).map((f) => [f.id, f.path]));
+    patch.marks = marks.map((m, i) => {
+      if (m.file === null) return { file: null, path: null, lines: m.lines };
+      if (!paths.has(m.file)) throw new ValidationError('실측 단계에 올린 사진이 아닙니다 — 사진을 다시 골라 주세요', { field: `marks.${i}.file` });
+      return { file: m.file, path: paths.get(m.file), lines: m.lines };
+    });
+  }
 
   let row;
   try {
