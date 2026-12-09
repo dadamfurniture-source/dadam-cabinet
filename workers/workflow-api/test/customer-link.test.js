@@ -1137,6 +1137,11 @@ test('모두 승인 — 목록은 답 안 한 · PIN 없는 확인서만(금액 
   assert.equal(list.status, 200, list.json && list.json.message);
   assert.deepEqual(list.json.data.items.map((x) => [x.id, x.total]).sort(), [[DOC1, 2200000], [DOC4, 1100000]].sort());
   assert.equal(list.json.data.pin_skipped, 1); // DOC_PIN 은 한 장씩
+  // 한 번에 받는 장수를 같이 준다 — 화면(segan/customer.js decideAll)이 이 장수씩 잘라 보낸다. 넘으면 한 장도 승인하지 않고 422
+  assert.equal(list.json.data.max, 8);
+  const over = await call(fake, 'POST', '/public/project/confirmations/decide-all', null, { token, ids: [DOC1, DOC4, ...Array.from({ length: 7 }, (_, i) => rid(60 + i))], signer_name: '고객' });
+  assert.equal(over.status, 422);
+  assert.equal(fake.db.design_documents.find((x) => x.id === DOC1).decision || null, null);
   assert.ok(!JSON.stringify(list.json).includes(PII.name), '고객 이름 없음');
   assert.ok(!JSON.stringify(list.json).includes('content_hash'));
   // 이름 없음 · 빈 목록 422, 다른 프로젝트 · PIN 확인서는 그 줄만 not_pending

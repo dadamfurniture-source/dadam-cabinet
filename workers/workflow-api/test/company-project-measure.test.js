@@ -371,6 +371,46 @@ test('선 보기 — 버킷 경로는 싣지 않는다 · 지운 사진의 선�
   // 사진을 확인하지 못했으면 그대로
   assert.equal(marksView(raw, null).length, 3);
   assert.deepEqual(marksView(null, null), []);
+  // 「치수만」 묶음은 맨 뒤로 옮기지 않는다 — 저장한 자리 그대로 (지운 사진의 선은 처음 나온 「치수만」 자리에 모은다). 빈 묶음은 싣지 않는다
+  const first = [
+    { file: null, path: null, lines: [bare(0, 'length', 3000)] },
+    { file: F1, path: 'x/1.jpg', lines: [line(0, 'length', 3200)] },
+    { file: F2, path: 'x/2.jpg', lines: [line(1, 'length', 1800)] },
+  ];
+  assert.deepEqual(marksView(first, null), [
+    { file: null, lines: [bare(0, 'length', 3000)] },
+    { file: F1, lines: [line(0, 'length', 3200)] },
+    { file: F2, lines: [line(1, 'length', 1800)] },
+  ]);
+  assert.deepEqual(marksView(first, new Set([F1])), [
+    { file: null, lines: [bare(0, 'length', 3000), bare(1, 'length', 1800)] },
+    { file: F1, lines: [line(0, 'length', 3200)] },
+  ]);
+  assert.deepEqual(marksView([{ file: null, lines: [] }, { file: F1, lines: [line(0, 'length', 3200)] }], null), [{ file: F1, lines: [line(0, 'length', 3200)] }]);
+});
+
+test('보이는 값 = 저장되는 값 — 예전 숫자(벽 A 3000) 뒤에 사진 선 3200: 받은 차례의 마지막(3200)을 저장하고, 묶음 차례를 그대로 돌려준다 (2026-12-09)', async () => {
+  // 화면(segan/measure-marks.js bodyOf)은 묶음을 처음 나온 차례로 보낸다 — 예전 숫자는 「치수만」 줄로 맨 앞에 있다
+  const marks = [
+    { file: null, lines: [bare(0, 'length', 3000), bare(0, 'ceiling', 2400)] },
+    { file: F1, lines: [line(0, 'length', 3200)] },
+  ];
+  assert.deepEqual(wallsOfMarks(cleanMarks(marks)), [{ name: '벽 A', length: 3200, ceiling: 2400, depth: null }]);
+  // 차례가 거꾸로면(사진 선 뒤에 적은 「치수만」 줄) 「치수만」 줄이 마지막
+  assert.equal(wallsOfMarks(cleanMarks([marks[1], marks[0]]))[0].length, 3000);
+
+  const fake = createFake({ tables: tables({ files: FILES() }) });
+  // 예전 숫자 칸으로 적어 둔 프로젝트
+  assert.equal((await put(fake, P1, { walls: [{ name: '주방', length: 3000, ceiling: 2400 }] })).status, 200);
+  const a = await put(fake, P1, { marks }, STAFF);
+  assert.equal(a.status, 200, JSON.stringify(a.json));
+  assert.deepEqual(a.json.data.measure.walls, [{ name: '벽 A', length: 3200, ceiling: 2400, depth: null }]);
+  assert.deepEqual(a.json.data.marks, marks);
+  // 다시 읽어도 같은 차례 — 화면이 그대로 다시 저장하면 같은 값이 저장된다
+  const g = await get(fake, P1, STAFF2);
+  assert.deepEqual(g.json.data.marks, marks);
+  const b = await put(fake, P1, { marks: g.json.data.marks }, STAFF);
+  assert.equal(b.json.data.measure.walls[0].length, 3200);
 });
 
 test('길 — 선을 보내면 벽 · 철거를 같이 저장한다 · 읽으면 선이 돌아온다 · 지운 사진의 선은 「치수만」 줄', async () => {
