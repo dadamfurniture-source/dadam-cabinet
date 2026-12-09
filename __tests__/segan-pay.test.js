@@ -95,6 +95,24 @@ describe('segan/pay.html', () => {
     expect(bad.box.textContent).toContain('결제 금액이 충전 금액과 다릅니다');
   });
 
+  test('크레딧 충전 — 승인이 겹쳐 확인 중(409 confirm_pending)이면 「못 했다」고 하지 않는다', async () => {
+    const { box } = await open('?orderId=dadamtopup-abc&paymentKey=pk_t&amount=30000', {
+      confirm: {
+        status: 409,
+        body: {
+          success: false,
+          code: 'confirm_pending',
+          message:
+            '결제를 확인하고 있습니다. 다시 결제하지 말고, 잠시 뒤 구독 화면의 충전 내역을 확인해 주세요.',
+        },
+      },
+    });
+    expect(box.textContent).toContain('충전을 확인하고 있습니다');
+    expect(box.textContent).toContain('다시 결제하지 말고');
+    expect(box.textContent).not.toContain('결제하지 못했습니다');
+    expect(box.textContent).not.toContain('충전하지 못했습니다');
+  });
+
   test('가상계좌 — 입금 안내, 확인 중 · 승인 실패는 서버 글', async () => {
     let r = await open('?orderId=dadampay-abc&paymentKey=pk_1&amount=3000000', {
       confirm: {

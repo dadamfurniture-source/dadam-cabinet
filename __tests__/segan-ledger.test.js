@@ -644,6 +644,51 @@ describe('매출 · 매입 표', () => {
     expect(calls.filter((c) => c.url.startsWith(WORK + '/ledger/receivables')).length).toBe(1);
   });
 
+  test('부가세 미포함 계약의 수금(부가세 0, DB 0109) — 「모름」이 아니라 0 으로 보이고 모르는 줄로 세지 않는다', async () => {
+    const EX = {
+      source: 'payment',
+      id: 'p2',
+      entry_date: '2026-11-03',
+      seq: null,
+      direction: 'income',
+      account: 'income.sales',
+      description: 'balance',
+      counterparty_name: '고객 나',
+      amount: 500000,
+      vat_amount: 0,
+      vat_computed: false,
+      evidence_type: null,
+      order_id: 'o2',
+      order_no: 'SO-2',
+      voided_at: null,
+    };
+    await load({
+      book: (month) => {
+        const b = BOOK(month);
+        return ok(month === '2026-11' ? { ...b, rows: b.rows.concat([EX]) } : b);
+      },
+    });
+    await window.SeganLedger.showTab('sales');
+    const row = tableRows().find((tr) => tr.getAttribute('data-id') === 'p2');
+    expect(cells(row)).toEqual([
+      '11.03',
+      '고객 나balance · 주문 SO-2',
+      '매출액',
+      '500,000',
+      '0',
+      '500,000',
+      '',
+      '수금',
+    ]);
+    const foot = [...$('lgBkTable').querySelectorAll('tfoot td')].map((td) => td.textContent);
+    expect(foot[0]).toBe('합계 2줄');
+    expect(foot[0]).not.toContain('부가세 모름');
+    const B = window.SeganLedgerBook;
+    expect(B.totalsOf([EX])).toMatchObject({ n: 1, amount: 500000, vat: 0, total: 500000, vatUnknown: 0 });
+    // 일반과세가 아닌 업체의 수금(부가세 NULL)은 그대로 모름
+    expect(B.totalsOf([{ ...EX, vat_amount: null }]).vatUnknown).toBe(1);
+  });
+
   test('표 계산 (순수) — 방향 · 취소 · 출처 · 찾기, 합계는 취소 줄 빼고 · 부가세 모름은 수만, 매입처별은 합계 큰 순', async () => {
     await load();
     const B = window.SeganLedgerBook;

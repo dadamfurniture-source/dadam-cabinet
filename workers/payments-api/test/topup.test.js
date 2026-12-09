@@ -6,6 +6,7 @@
  *   - 결제창: 금액은 DB 충전 값에서만, 확인 칸(agreed)을 켜야 열린다, 팩토리 충전은 대표만
  *   - 승인: 연 사람 본인 · 금액이 같을 때만 토스에 (멱등키 confirm-orderId), 다르면 422 · 토스는 부르지 않는다
  *     승인되면 DB 함수가 크레딧을 채운다 — 승인 응답 · 웹훅이 겹쳐도 한 번만
+ *   - 같은 주문의 승인이 겹쳐 결제사가 「처리 중 · 이미 처리됨」으로 답하면 실패로 적지 않는다 (ready 로 둠 — 먼저 온 승인 · 웹훅이 채운다)
  *   - 7일 안 · 미사용 충전분만 전액 취소 (결제사 취소 → DB 적기), 그 밖은 409 not_cancellable
  *   - 웹훅은 조회 API 로 다시 확인한 값만 — 승인 응답이 끊긴 결제를 채우고, 결제사 취소를 맞춘다
  *   - 응답에 결제 키가 없다
@@ -361,6 +362,98 @@ test('승인 — 토스가 거절하면(4xx) 실패로 적고 그 오류를 그�
   assert.equal(res.status, 400);
   assert.equal(body.code, 'REJECT_CARD_PAYMENT');
   assert.equal(topups()[0].status, 'failed');
+});
+
+test('승인이 겹침 — 둘째가 「처리 중」(409)을 받아도 실패로 적지 않는다: 둘째 409 confirm_pending, 첫째가 크레딧을 채운다', async () => {
+  const open = await (
+    await post('/credit-topups/checkout', 'tok-admin', { amount_krw: 30000, agreed: true })
+  ).json();
+  const body = { paymentKey: 'pk_dup', orderId: open.data.order_id, amount: 30000 };
+  let second = null;
+  let n = 0;
+  // 첫째 승인이 결제사에서 처리되는 동안 같은 승인이 한 번 더 온다 — 결제사는 둘째에 「처리 중」
+  be.state.confirmResult = async () => {
+    n += 1;
+    if (n > 1) {
+      return {
+        error: {
+          status: 409,
+          code: 'IDEMPOTENT_REQUEST_PROCESSING',
+          message: '이전 멱등 요청이 처리중입니다.',
+        },
+      };
+    }
+    second = await post('/credit-topups/confirm', 'tok-admin', body);
+    assert.equal(topups()[0].status, 'ready', '둘째가 실패로 적지 않았다');
+    return null; // 첫째는 DONE
+  };
+  const first = await post('/credit-topups/confirm', 'tok-admin', body);
+  assert.equal(second.status, 409);
+  const secondBody = await second.json();
+  assert.equal(secondBody.code, 'confirm_pending');
+  assert.ok(!/IDEMPOTENT|멱등/.test(secondBody.message), '결제사 오류 원문을 싣지 않는다');
+  assert.equal(first.status, 200);
+  assert.equal((await first.json()).data.topup.status, 'paid');
+  assert.deepEqual([topups()[0].status, topups()[0].remaining], ['paid', 320]);
+  assert.equal(be.db.credit_ledger.filter((l) => l.reason === 'topup').length, 1);
+  assert.equal(be.tossCalls('/v1/payments/confirm').length, 2);
+});
+
+test('승인이 겹침 — 첫째 응답이 끊겨도 웹훅(DONE)이 채운다 (줄이 ready 로 남아 있어서)', async () => {
+  const open = await (
+    await post('/credit-topups/checkout', 'tok-admin', { amount_krw: 10000, agreed: true })
+  ).json();
+  const orderId = open.data.order_id;
+  be.state.confirmResult = {
+    error: { status: 409, code: 'IDEMPOTENT_REQUEST_PROCESSING', message: '처리중' },
+  };
+  const res = await post('/credit-topups/confirm', 'tok-admin', {
+    paymentKey: 'pk_late',
+    orderId,
+    amount: 10000,
+  });
+  assert.equal(res.status, 409);
+  assert.equal((await res.json()).code, 'confirm_pending');
+  assert.equal(topups()[0].status, 'ready');
+  be.state.payments.pk_late = {
+    paymentKey: 'pk_late',
+    orderId,
+    totalAmount: 10000,
+    status: 'DONE',
+    method: '카드',
+  };
+  const hook = await post('/webhook', null, {
+    eventType: 'PAYMENT_STATUS_CHANGED',
+    data: { paymentKey: 'pk_late', orderId, totalAmount: 10000 },
+  });
+  assert.equal(hook.status, 200);
+  assert.deepEqual([topups()[0].status, topups()[0].remaining], ['paid', 100]);
+});
+
+test('승인 — 결제사가 「이미 처리된 결제」라고 답하면 주문번호로 조회해 DONE 이면 그 자리에서 채운다', async () => {
+  const open = await (
+    await post('/credit-topups/checkout', 'tok-admin', { amount_krw: 10000, agreed: true })
+  ).json();
+  const orderId = open.data.order_id;
+  be.state.ordersById[orderId] = {
+    paymentKey: 'pk_done',
+    orderId,
+    totalAmount: 10000,
+    status: 'DONE',
+    method: '카드',
+  };
+  be.state.confirmResult = {
+    error: { status: 400, code: 'ALREADY_PROCESSED_PAYMENT', message: '이미 처리된 결제 입니다.' },
+  };
+  const res = await post('/credit-topups/confirm', 'tok-admin', {
+    paymentKey: 'pk_done',
+    orderId,
+    amount: 10000,
+  });
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).data.topup.status, 'paid');
+  assert.deepEqual([topups()[0].status, topups()[0].remaining], ['paid', 100]);
+  assert.equal(be.db.credit_ledger.filter((l) => l.reason === 'topup').length, 1);
 });
 
 test('7일 안 · 미사용 — 결제사 전액 취소(멱등키) 뒤 cancelled, 크레딧 0', async () => {
