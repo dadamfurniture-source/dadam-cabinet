@@ -30,6 +30,9 @@ const OPEN = { ...ENV, TOPUP_OPEN: 'all' };
 let be;
 let restoreFetch;
 let quiet;
+// 시계를 세워 둔다 — 서버의 「7일 안」 판정(cancellable · refundEstimate)이 Date.now() 를 읽는다.
+// 실제 시계에 두면 NOW 에서 7일이 지난 날부터 「7일 안 미사용」 시험이 틀린다. 가짜 DB 의 시계(be.state.nowMs)를 그대로 따른다
+const realNow = Date.now;
 
 const raise = (message, status = 400) => ({ error: { status, code: 'P0001', message } });
 
@@ -204,11 +207,13 @@ async function buy(token, amount = 30000, env = ENV, confirmBody) {
 
 beforeEach(() => {
   be = createBackend({ nowMs: NOW });
+  Date.now = () => be.state.nowMs;
   restoreFetch = installFetch(be);
   quiet = quietConsole();
   seed();
 });
 afterEach(() => {
+  Date.now = realNow;
   restoreFetch();
   quiet.restore();
 });
@@ -592,4 +597,87 @@ test('refundEstimate — 7일 안 미사용 = 전액, 그 밖은 남은 크레�
   );
   assert.equal(refundEstimate({ ...row, remaining: 0 }, NOW), 0);
   assert.equal(refundEstimate({ ...row, status: 'refunded' }, NOW), 0);
+});
+
+// ── 탈퇴 창의 환불 (2026-12-09 대표님 「탈퇴 창에 남은 크레딧을 보이고, 환불 규칙대로 환불 신청 뒤 탈퇴」) ──
+
+test('환불 금액은 실제 결제한 금액(충전 줄의 amount_krw) 기준 — 정가표를 다시 읽지 않는다, 부가세가 든 결제 금액 그대로', async () => {
+  const { refundEstimate } = await import('../src/topup.js');
+  await buy('tok-admin', 30000);
+  const t = topups()[0];
+  // 승인된 금액 = 줄의 금액 (다르면 승인되지 않는다 — 위 「금액이 다르면 422」). 그 줄의 금액이 정가와 달랐다고 치면
+  // (쿠폰 · 할인 결제가 생긴 경우) 환불은 그 줄의 금액으로 센다
+  t.amount_krw = 27000;
+  // 7일 안 · 미사용 = 결제한 금액 전부
+  assert.equal(refundEstimate(t, NOW + DAY), 27000);
+  const full = (await (await req('GET', '/credit-topups', 'tok-admin')).json()).data.items[0];
+  assert.deepEqual([full.amount_krw, full.refund_estimate_krw], [27000, 27000]);
+  // 30일 뒤 · 120 남음 = 120 × (27,000 ÷ 320) × 90 % = 9,112.5 → 9,112원 (원 아래 버림)
+  be.state.nowMs = NOW + 30 * DAY;
+  t.remaining = 120;
+  assert.equal(refundEstimate(t, be.state.nowMs), 9112);
+  const r = await post('/admin/credit-topups/refund', 'tok-admin', { id: t.id });
+  assert.equal(r.status, 200);
+  assert.equal(be.cancels()[0].body.cancelAmount, 9112);
+  assert.deepEqual([t.status, t.refund_amount_krw], ['refunded', 9112]);
+  // 바꾼 정가표는 이미 산 충전분에 닿지 않는다 — 비율도 산 때의 값
+  be.db.credit_topup_packs[1].refund_rate = '0.500';
+  assert.equal(refundEstimate({ ...t, status: 'paid', remaining: 120 }, be.state.nowMs), 9112);
+});
+
+test('탈퇴한 회원의 환불 신청 — 충전 줄의 회원 칸이 비어도 본사가 결제사 취소로 끝까지 처리한다', async () => {
+  const { open } = await buy('tok-other', 30000, OPEN);
+  const t = topups()[0];
+  be.state.nowMs = NOW + 30 * DAY;
+  t.remaining = 120;
+  assert.equal(
+    (await post('/credit-topups/refund-request', 'tok-other', { id: t.id }, OPEN)).status,
+    200
+  );
+  // 탈퇴 — 계정이 지워지면 줄은 남고 회원 칸만 빈다 (credit_topups.user_id ON DELETE SET NULL, 결제 키는 그대로)
+  t.user_id = null;
+  delete be.state.users['tok-other'];
+  const list = (await (await req('GET', '/admin/credit-topups', 'tok-admin')).json()).data;
+  assert.deepEqual(
+    list.requested.map((x) => [x.id, x.user_id, x.company_id, x.refund_estimate_krw]),
+    [[t.id, null, null, 10125]]
+  );
+  const r = await post('/admin/credit-topups/refund', 'tok-admin', { id: t.id });
+  assert.equal(r.status, 200);
+  const c = be.cancels();
+  assert.equal(c.length, 1);
+  assert.ok(c[0].path.includes(encodeURIComponent(`pk_${open.order_id.slice(-6)}`)));
+  assert.deepEqual([c[0].body.cancelAmount, c[0].idempotencyKey], [10125, `topup-refund-${t.id}`]);
+  assert.deepEqual([t.status, t.remaining, t.refund_amount_krw], ['refunded', 0, 10125]);
+});
+
+test('개인 충전분은 팩토리에 들어간 뒤에도 본인이 환불 신청 · 취소한다 (탈퇴 창), 남은 못 한다', async () => {
+  await buy('tok-other', 10000, OPEN);
+  await buy('tok-other', 30000, OPEN);
+  const [a, b] = topups();
+  // 그 뒤 팩토리 직원이 됐다 — 지금 쓰는 통장은 팩토리 것
+  be.db.company_members.push({
+    company_id: FACTORY,
+    user_id: U_OTHER,
+    role: 'staff',
+    status: 'active',
+  });
+  const mine = (await (await req('GET', '/credit-topups', 'tok-other', null, OPEN)).json()).data;
+  assert.equal(mine.scope, 'company', '내역은 지금 쓰는 통장 것 그대로');
+  // 7일 안 · 미사용 → 결제 취소
+  assert.equal((await post('/credit-topups/cancel', 'tok-other', { id: a.id }, OPEN)).status, 200);
+  assert.equal(a.status, 'cancelled');
+  // 7일 지남 → 환불 신청
+  be.state.nowMs = NOW + 30 * DAY;
+  assert.equal(
+    (await post('/credit-topups/refund-request', 'tok-other', { id: b.id }, OPEN)).status,
+    200
+  );
+  assert.ok(b.refund_requested_at);
+  // 같은 팩토리의 대표 · 다른 직원은 남의 개인 충전분을 다루지 못한다
+  for (const tok of ['tok-owner', 'tok-staff'])
+    assert.equal(
+      (await post('/credit-topups/refund-request', tok, { id: b.id }, OPEN)).status,
+      404
+    );
 });

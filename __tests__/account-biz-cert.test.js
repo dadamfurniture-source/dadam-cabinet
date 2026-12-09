@@ -46,7 +46,15 @@ const SP = loadEsm('workers/account-api/src/storage-purge.js', [
 ]);
 const Wd = loadEsm(
   'workers/account-api/src/withdrawal.js',
-  ['prepareWithdrawal', 'soleOwnerCompanies', 'withdrawalDetail', 'withdrawalSummary'],
+  [
+    'closeChanges',
+    'closeCompanies',
+    'paidCredits',
+    'prepareWithdrawal',
+    'withdrawalDetail',
+    'withdrawalGate',
+    'withdrawalSummary',
+  ],
   SP
 );
 const C = loadEsm('workers/account-api/src/cors.js', [

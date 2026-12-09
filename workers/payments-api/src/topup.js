@@ -133,11 +133,15 @@ export function refundEstimate(row, nowMs = Date.now()) {
   );
 }
 
-/** 이 충전 줄을 이 사람이 다룰 수 있나 — 개인 충전은 본인, 팩토리 충전은 그 팩토리 대표 */
+/**
+ * 이 충전 줄을 이 사람이 다룰 수 있나 — 개인 충전은 본인, 팩토리 충전은 그 팩토리 대표.
+ * 개인 충전은 지금 팩토리 통장을 쓰는 사람이어도 본인이면 된다 (2026-12-09 — 팩토리에 들어가기 전에 충전해 둔 것을
+ * 탈퇴 창에서 환불 신청할 수 있게. 내역(listTopups)은 지금 쓰는 통장 것만 보이는 그대로다)
+ */
 async function ownRow(env, user, row) {
   if (!row) return false;
+  if (!row.company_id) return row.user_id === user.id;
   const w = await walletOf(env, user);
-  if (!row.company_id) return w.scope === 'personal' && row.user_id === user.id;
   return w.scope === 'company' && w.company_id === row.company_id && w.owner;
 }
 

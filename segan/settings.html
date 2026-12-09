@@ -139,7 +139,11 @@
           <p class="mk-note st-done" id="stLearnLeftDone" role="status" tabindex="-1" hidden></p>
         </section>
 
-        <!-- 회원탈퇴 — mypage.html 「회원탈퇴」와 같은 안내 · 확인 문구 · account-api POST /delete -->
+        <!-- 회원탈퇴 — mypage.html 「회원탈퇴」와 같은 안내 · 확인 문구 · account-api POST /delete.
+             창을 열 때 서버에 먼저 묻는다 (GET /delete/check — 2026-12-09 대표님):
+               팩토리의 하나뿐인 대표 — 다른 구성원이 있으면 대표를 넘긴 뒤(#stWithdrawBlock · 내 팩토리로 가는 링크),
+                                        혼자면 팩토리가 함께 닫힌다는 안내와 확인 칸(#stWithdrawClose)
+               남은 유료 충전 크레딧 — 남은 양 · 지금 환불하면 돌려받는 금액, 「환불 신청하고 탈퇴」 · 「환불 없이 탈퇴」(#stWithdrawCredits) -->
         <section class="sg-section" aria-labelledby="stWithdrawTitle">
           <h2 id="stWithdrawTitle">회원탈퇴</h2>
           <p class="me-pt-how st-lead">더 이상 이용하지 않으신다면 계정을 삭제할 수 있습니다.</p>
@@ -165,7 +169,32 @@
               </li>
               <li>계약(고객 확인서 · 수주)과 결제 기록은 법에 따라 5년 동안 보관합니다.</li>
             </ul>
-            <p class="me-pt-info">
+            <div class="mk-box st-done" id="stWithdrawBlock" hidden>
+              <p class="mk-note" id="stWithdrawBlockText" role="status"></p>
+              <a class="mk-link" id="stWithdrawBlockLink" href="me.html#partner" hidden></a>
+            </div>
+            <div class="mk-box st-done" id="stWithdrawClose" hidden>
+              <p class="mk-note" id="stWithdrawCloseText"></p>
+              <label class="cs-agree st-marketing">
+                <input type="checkbox" id="stWithdrawCloseOk" />
+                <span>팩토리가 함께 닫히는 것을 확인했습니다</span>
+              </label>
+            </div>
+            <div class="mk-box st-done" id="stWithdrawCredits" hidden>
+              <p class="mk-note" id="stWithdrawCreditsText"></p>
+              <div id="stWithdrawCreditsPick" role="radiogroup" aria-labelledby="stWithdrawCreditsText">
+                <label class="cs-agree st-marketing">
+                  <input type="radio" name="stWithdrawCredit" id="stWithdrawRefund" value="refund" />
+                  <span>환불 신청하고 탈퇴</span>
+                </label>
+                <label class="cs-agree st-marketing">
+                  <input type="radio" name="stWithdrawCredit" id="stWithdrawForfeit" value="forfeit" />
+                  <span id="stWithdrawForfeitText">환불 없이 탈퇴</span>
+                </label>
+              </div>
+              <p class="mk-note" id="stWithdrawCreditsNote"></p>
+            </div>
+            <p class="me-pt-info" id="stWithdrawAsk">
               계속하시려면 아래에 <strong id="stWithdrawWord">탈퇴합니다</strong> 를 그대로 입력해 주세요.
             </p>
             <label class="mk-input"
