@@ -5,7 +5,9 @@
  *
  *   측판 따내기  「1. 추천」 (①) C찬넬 따내기 65 × 28 은 목찬넬(70 × 40)과 같은 짜임 — 앞 밴드는 따내기 아래 · 처짐방지목 H − 2T − 65 ·
  *               세로칸막이 · 속서랍 윗선 65 · 서랍 박스 칸 · 멍가림판 H − 65. 서랍장 중간 따내기도 65 (깊이 28 — 위와 같게).
- *               MDF 목찬넬 전면 · 지면판은 없다 (C찬넬은 알루미늄 — 조각은 철물 행). 도어 높이 식은 그대로.
+ *               MDF 목찬넬 전면 · 지면판은 없다 (C찬넬은 알루미늄 — 조각은 철물 행). 하부장 도어 높이 식은 그대로.
+ *   키큰장 도어  (2026-12-09 대표님) C찬넬 바닥 단(따내기가 걸리는 단) 도어는 목찬넬처럼 H − 30. 바닥 단을 낀 합친 도어(푸쉬)도 목찬넬과 같은 높이 ·
+ *               자리 · 경첩 (아래 끝 = 몸통 바닥). 가운데 · 위 단은 그대로.
  *
  * 골든 픽스처를 손잡이만 바꿔 쓴다 (목찬넬 품목은 골든 시험이 지킨다).
  */
@@ -197,8 +199,8 @@ function tallBom(handle, merge) {
   return new MaterialExtractor().extract({ items: [{ categoryId: 'sink', w: 600, h: 2300, d: 650, specs, modules: conv.modules }] }).materials;
 }
 
-describe('키큰장 단 — C찬넬도 바닥 단만 따내기, 도어 식은 그대로', () => {
-  test('바닥 단 측판 65×28 · 처짐방지목 길이 = 목찬넬 + 5 · 가운데 · 위 단은 따내기 없음 · 도어 높이는 C찬넬 예전 값 그대로', () => {
+describe('키큰장 단 — C찬넬도 바닥 단만 따내기, 바닥 단 도어 H − 30 (목찬넬과 같다)', () => {
+  test('바닥 단 측판 65×28 · 처짐방지목 길이 = 목찬넬 + 5 · 가운데 · 위 단은 따내기 없음', () => {
     const w = tallBom(WOOD);
     const c = tallBom(CCH);
     const side = (rows, i) => rows.find((r) => r.part === '측판' && r.moduleKey === `0-planner-tall-${i}-0`);
@@ -208,10 +210,61 @@ describe('키큰장 단 — C찬넬도 바닥 단만 따내기, 도어 식은 �
     // MDF 목찬넬 ㄴ자는 목찬넬 품목에만
     expect(w.some((r) => r.part === '목찬넬(전면)')).toBe(true);
     expect(c.some((r) => /찬넬/.test(r.part))).toBe(false);
-    // 도어 — 목찬넬 바닥 단 H − 30, C찬넬 바닥 단은 예전 그대로 H − 4 (bomTallTierDoorH 는 바꾸지 않는다)
-    const door0 = (rows) => rows.find((r) => r.part === '도어' && r.moduleKey === '0-planner-tall-0-0').h;
-    expect(door0(w)).toBe(801 - 30);
-    expect(door0(c)).toBe(801 - 4);
+  });
+
+  test('2026-12-09 대표님 — C찬넬 바닥 단 도어 H − 30 (목찬넬과 같다) · 가운데 · 위 단은 푸쉬 H − 4 그대로', () => {
+    const w = tallBom(WOOD);
+    const c = tallBom(CCH);
+    const doors = (rows) => [0, 1, 2].map((i) => rows.find((r) => r.part === '도어' && r.moduleKey === `0-planner-tall-${i}-0`).h);
+    expect(doors(w)).toEqual([801 - 30, 979 - 4, 400 - 4]);
+    expect(doors(c)).toEqual(doors(w));
+    // 스마트바 · 푸쉬 도어 품목은 그대로 — 바닥 단도 H − 4
+    expect(doors(tallBom('스마트바'))).toEqual([801 - 4, 979 - 4, 400 - 4]);
+    expect(doors(tallBom('푸쉬 도어'))).toEqual([801 - 4, 979 - 4, 400 - 4]);
+  });
+
+  /** 세 단 키큰장 품목 (tallBom 과 같은 스택) — 조립 명세 · 철물을 보려고 품목째 */
+  const tallItem = (handle, merge) => {
+    const tiers = [{ H: 861, pedestalH: 60, moldingH: 0 }, { H: 979, pedestalH: 0, moldingH: 0 }, { H: 460, pedestalH: 0, moldingH: 60 }];
+    const facts = tiers.map((t) => ({ h: t.H - t.pedestalH - t.moldingH, pedestalH: t.pedestalH, kind: 'door', doors: 1, hinge: 'left' }));
+    const modules = [];
+    const structures = {};
+    tiers.forEach((t, i) => {
+      modules.push({ id: `tall-${i}`, section: 'tall', W: 600, H: t.H, D: 620, x: 0, y: 0, areaH: 2300 });
+      const s = { moduleKind: 'normal', verticalCount: 1, horizontalLayout: 'doorOnly', areaTypes: ['door'], areaDirections: ['left'],
+        areaWidths: [600], areaIs2D: [false], legH: 0, pedestalH: t.pedestalH, moldingH: t.moldingH, shelves: [] };
+      if (merge && i >= merge[0] && i <= merge[1]) s.doorMerge = { role: i === merge[0] ? 'door' : 'none', span: facts.slice(merge[0], merge[1] + 1) };
+      structures[`tall-${i}`] = s;
+    });
+    const specs = Object.assign({}, LEDGER_SPECS, { handle });
+    const conv = loadConverter()._convertPlannerModules({ modules, structures, hasStructures: true }, specs);
+    return { categoryId: 'sink', w: 600, h: 2300, d: 650, specs, modules: conv.modules };
+  };
+  const mk = '0-planner-tall-0-0';
+  const doorBox = (item) => asmModule(item, mk).parts.filter((p) => p.part === '도어').map((p) => [p.box.min[1], p.box.max[1]]);
+  const hinge = (item) => {
+    const { HardwareExtractor } = loadExtractors();
+    return new HardwareExtractor().extract({ items: [item] }).hardware.filter((h) => h.moduleKey === mk && /경첩/.test(h.category || h.item)).map((h) => [h.qty, h.boring]);
+  };
+
+  test('C찬넬 바닥 단 — 조립 자리 도어 밑단 = 몸통 바닥 (목찬넬과 같다) · 경첩 수 · 보링이 도어 H 771 을 따른다', () => {
+    const w = tallItem(WOOD), c = tallItem(CCH);
+    expect(doorBox(c)).toEqual(doorBox(w));
+    expect(doorBox(c)).toHaveLength(1);
+    expect(doorBox(c)[0][1] - doorBox(c)[0][0]).toBe(801 - 30);
+    expect(hinge(c)).toEqual(hinge(w));
+    expect(hinge(c)).toEqual([[2, [110, 661]]]);
+  });
+
+  test.each([
+    ['아래 + 가운데', [0, 1], 1778, [[4, [110, 700, 1078, 1668]]]],
+    ['셋 다', [0, 2], 2178, [[4, [110, 700, 1478, 2068]]]],
+  ])('C찬넬 합친 도어 %s — 높이 · 조립 자리(밑단 = 몸통 바닥) · 경첩 보링이 목찬넬과 같다', (_, merge, doorH, hinges) => {
+    const w = tallItem(WOOD, merge), c = tallItem(CCH, merge);
+    expect(doorBox(c)).toEqual(doorBox(w));
+    expect(doorBox(c)).toEqual([[0, doorH]]);
+    expect(hinge(c)).toEqual(hinge(w));
+    expect(hinge(c)).toEqual(hinges);
   });
 
   test('합친 도어 단은 C찬넬이어도 따내기를 뺀다 (목찬넬과 같다)', () => {
@@ -220,6 +273,12 @@ describe('키큰장 단 — C찬넬도 바닥 단만 따내기, 도어 식은 �
     const side = (rows) => rows.find((r) => r.part === '측판' && r.moduleKey === '0-planner-tall-0-0');
     expect(side(w).note || '').not.toMatch(/따내기/);
     expect(side(c).note || '').not.toMatch(/따내기/);
+    // 2026-12-09: 합친 도어(푸쉬)도 목찬넬과 같다 — 아래 + 가운데 1778 · 셋 다 2178 (바닥 단 H − 30 → 아래 끝 = 몸통 바닥)
+    const merged = (rows) => rows.find((r) => r.part === '도어' && r.moduleKey === '0-planner-tall-0-0');
+    expect([merged(c).h, merged(c).note]).toEqual([1778, '합친 도어 (2단) · 푸쉬']);
+    expect(merged(c)).toEqual(merged(w));
+    expect(merged(tallBom(CCH, [0, 2])).h).toBe(2178);
+    expect(merged(tallBom(CCH, [0, 2]))).toEqual(merged(tallBom(WOOD, [0, 2])));
   });
 });
 
