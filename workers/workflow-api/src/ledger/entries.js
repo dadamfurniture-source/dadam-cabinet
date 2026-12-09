@@ -171,7 +171,8 @@ export function bookRange({ month, from, to, today = kstDate() }) {
  * 장부 줄 합계 (순수) — 취소 줄은 빼고 센다.
  *   income · expense · asset_buy · asset_sell  금액(공급가) 합
  *   income_vat · expense_vat                   부가세 칸 합 (수금의 부가세는 계산값)
- *   vat_unknown                                부가세를 모르는 줄 수 — 옛 원가 줄(미기재), 일반과세가 아닌 업체의 수금
+ *   vat_unknown                                부가세를 모르는 줄 수 — 옛 원가 줄(미기재), 일반과세가 아닌 업체의 수금.
+ *                                              부가세 0 은 모름이 아니다 (일반과세 · 부가세 미포함 계약의 수금 — DB 0109)
  *   account_unknown                            계정이 없는 줄 수 — 아직 잇지 않은 원가 종류(노무 · 외주)
  */
 export function bookTotals(rows) {

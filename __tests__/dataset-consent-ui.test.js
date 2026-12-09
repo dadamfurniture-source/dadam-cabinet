@@ -95,6 +95,8 @@ describe('수집 워커가 동의를 실제로 본다', () => {
 
   test('동의를 내린 행은 이미 넣은 샘플을 지운다', () => {
     expect(INGEST).toMatch(/consent_training !== true/);
-    expect(INGEST).toMatch(/remove\(env, `dataset_samples\?src_table=eq\.\$\{table\}&src_id=eq\.\$\{r\.id\}`\)/);
+    // 2026-12-09: 줄마다 한 번이 아니라 id 를 묶어 지운다 (같은 시각 묶음이 클 때 — dataset-ingest-paging.test.js)
+    expect(INGEST).toMatch(/const ids = drop\.slice\(i, i \+ ID_CHUNK\)\.map\(\(r\) => r\.id\);/);
+    expect(INGEST).toMatch(/remove\(env, `dataset_samples\?src_table=eq\.\$\{table\}&src_id=in\.\(\$\{ids\.join\(','\)\}\)`\)/);
   });
 });

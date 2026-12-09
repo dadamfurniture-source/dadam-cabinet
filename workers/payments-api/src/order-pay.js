@@ -16,6 +16,12 @@
  *
  * 「받음」: 결제사가 받은 금액이 수금 줄 금액과 같고 아직 안 받은 줄일 때만 수금 줄을 받음(paid_on · method)으로 적는다.
  * 다르면 check_needed — 사람이 ERP 에서 보고 처리한다 (자동으로 나누거나 남는 돈을 다른 줄에 넣지 않는다).
+ *
+ * 겹침: 승인 응답과 웹훅(가상계좌는 입금 알림 DEPOSIT_CALLBACK + PAYMENT_STATUS_CHANGED)이 같은 결제를 같이 들고 올 수 있다.
+ * 늦은 쪽이 보는 수금 줄은 앞쪽이 방금 받음으로 적은 것이다 — 「이미 받음으로 적힌 일정」(check_needed)으로 덮지 않게
+ *   ① 결제 기록을 다시 읽어 이미 paid 면 그대로 성공  ② check_needed 로 바꾸는 PATCH 는 읽었을 때의 상태 그대로일 때만
+ *   ③ 수금 줄을 제 손으로 받음으로 적은 쪽의 paid 는 조건 없이 적는다 (사이에 낀 ②를 바로잡는다)
+ * 손으로 받음 처리한 일정(다른 경로)에 결제가 들어온 때의 check_needed 는 그대로다.
  */
 
 import { selectOne, selectMany, insertOne, updateById, updateBy, DbError } from './supabase.js';
@@ -205,6 +211,8 @@ export async function applyTossPayment(env, tx, payment) {
     method,
   };
   let patch = null;
+  /** 읽었을 때의 상태 그대로일 때만 고친다 (겹친 반영이 paid 를 덮지 않게) */
+  let onlyIfUnchanged = false;
 
   switch (payment.status) {
     case 'WAITING_FOR_DEPOSIT':
@@ -223,8 +231,15 @@ export async function applyTossPayment(env, tx, payment) {
         : null;
       let note = null;
       if (!line) note = '수금 일정이 지워졌습니다';
-      else if (line.paid_on) note = '이미 받음으로 적힌 수금 일정입니다';
-      else if (received !== Number(line.amount) || received !== Number(tx.amount_requested))
+      else if (line.paid_on) {
+        // 같은 결제의 다른 반영(승인 응답 · 웹훅)이 방금 받음으로 끝냈을 수 있다 — tx 는 옛 값이니 다시 읽는다
+        const cur = await selectOne(env, 'payment_transactions', {
+          id: `eq.${tx.id}`,
+          select: '*',
+        });
+        if (cur && cur.status === 'paid') return publicTx(cur);
+        note = '이미 받음으로 적힌 수금 일정입니다';
+      } else if (received !== Number(line.amount) || received !== Number(tx.amount_requested))
         note = '받은 금액이 수금 일정과 다릅니다';
       if (note) {
         patch = {
@@ -234,6 +249,7 @@ export async function applyTossPayment(env, tx, payment) {
           paid_at: paidAt,
           status_note: note,
         };
+        onlyIfUnchanged = true;
         break;
       }
       await updateById(env, 'order_payments', line.id, {
@@ -268,6 +284,18 @@ export async function applyTossPayment(env, tx, payment) {
       break;
   }
   if (!patch) return publicTx(tx);
+  if (onlyIfUnchanged) {
+    const rows = await updateBy(
+      env,
+      'payment_transactions',
+      { id: `eq.${tx.id}`, status: `eq.${tx.status}` },
+      patch
+    );
+    if (rows && rows.length) return publicTx(rows[0]);
+    // 그 사이 다른 반영이 상태를 바꿨다 — 덮지 않고 지금 값을 돌려준다
+    const cur = await selectOne(env, 'payment_transactions', { id: `eq.${tx.id}`, select: '*' });
+    return publicTx(cur || tx);
+  }
   const row = await updateById(env, 'payment_transactions', tx.id, patch);
   return publicTx(row || { ...tx, ...patch });
 }
