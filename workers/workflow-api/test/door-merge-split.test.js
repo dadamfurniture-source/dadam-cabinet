@@ -762,7 +762,7 @@ test('(아) 설치 지시서 — 합친 도어가 없는 설계(값 없음 · �
   assert.doesNotMatch(line, /단을 한 장으로/);
 });
 
-test('(아) 설치 지시서 — 「합친 도어」 칸은 표지의 현장 재단표 다음 · 서명 칸 앞. 다른 칸(설치 품목 · 설치 모듈 명세)은 그대로', () => {
+test('(아) 설치 지시서 — 「합친 도어」 칸은 표지의 가전 칸 다음 · 서명 칸 앞. 다른 칸(설치 품목 · 설치 모듈 명세)은 그대로', () => {
   const r = noCheck(tall([0, 2]));
   const html = instOf(r, { layout2: true });
   const plain = instOf(tall(null), { layout2: true });
