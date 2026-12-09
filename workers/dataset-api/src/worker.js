@@ -6,7 +6,8 @@
  *
  * cron 둘 (wrangler.toml):
  *   *\/10 * * * *   수집  — 증분 (워터마크)
- *   30 18 * * *    내보내기 — KST 03:30. dataset_exportable → 비공개 버킷 JSONL
+ *   30 18 * * *    정리 · 내보내기 — KST 03:30. 수집 → 정리(원본 없는 표본 · 관문 사본, cleanup.js, 2026-12-10) →
+ *                  dataset_exportable → 비공개 버킷 JSONL
  *
  * HTTP (관리자 토큰 필요 — admin/dataset.html 의 버튼):
  *   GET  /health   설정 상태만 (비밀값 없음, 인증 없음)
@@ -22,11 +23,12 @@
  * (RLS 가 관리자만 통과시킨다), 트리거가 dataset_samples 에 반영한다.
  */
 import { corsHeaders, handleOptions, jsonResponse } from './cors.js';
-import { select, upsert, patch, remove, count, putObject, removeObjects, verifyAdmin } from './supabase.js';
+import { select, upsert, patch, remove, removeReturning, count, putObject, removeObjects, verifyAdmin } from './supabase.js';
 import { plannerState, plannerPhoto, plannerDesign } from './planner.js';
 import { ingestPlannerWeb, plannerFunnel } from './planner-web.js';
 import { ingestAll } from './ingest.js';
 import { exportDataset } from './export.js';
+import { cleanupOrphans } from './cleanup.js';
 import { TAXONOMY_VERSION } from './adapters.js';
 
 /** 수집 한 번 — 메인 페이지의 표 + 웹판 플래너 묶음. 한쪽이 실패해도 다른 쪽은 돈다 */
@@ -121,7 +123,15 @@ export default {
         try {
           const ingested = await ingestEverything(env);
           console.log('[dataset] ingest', JSON.stringify(ingested));
-          if (nightly) console.log('[dataset] export', JSON.stringify(await exportDataset(env)));
+          if (nightly) {
+            // 정리는 내보내기 앞 — 지운 표본이 그날 내보내기에 들어가지 않게. 실패해도 내보내기는 돈다 (기록은 건수만)
+            try {
+              console.log('[dataset] cleanup', JSON.stringify(await cleanupOrphans(env, { select, removeReturning, patch, removeObjects })));
+            } catch (e) {
+              console.error('[dataset] cleanup 실패', e && e.message);
+            }
+            console.log('[dataset] export', JSON.stringify(await exportDataset(env)));
+          }
         } catch (e) {
           console.error('[dataset] cron 실패', e && e.message);
         }

@@ -24,6 +24,8 @@
  * 본사 시공사례 고르기 · 고객용 삭제 · 다시 생성에서 빠진다 (hq-collection.js · worker.js).
  * 사진은 버킷의 gate/<회차>/ 로 복사해 둔다 — 고객이 원본을 지워도 회차끼리 같은 사진으로 견주고,
  * 관문 기록을 지워도 고객 사진이 같이 지워지지 않는다. 고객 이름 · 연락처는 읽지 않는다.
+ * 다만 「AI 학습 허용」 연출컷에서 복사한 사본은 원본 연출컷이 없어지거나 동의가 내려가면 수집 서버의 밤 정리가 지운다
+ * (workers/dataset-api/src/cleanup.js, 2026-12-10) — 그 사진은 path 가 빠지고 withdrawn 이 붙어, 구조 읽기 · 계획 · 조합에 다시 쓰지 않는다.
  * DB 0085 적용 전이면 409 db_pending.
  */
 
@@ -165,6 +167,11 @@ const nextKey = (list, prefix) => {
     if (!list.some((x) => x.key === k)) return k;
   }
   throw bad('사진이 너무 많습니다');
+};
+/** 정리가 지운 사본(withdrawn)은 쓰지 않는다 (2026-12-10) */
+const usableSite = (site) => {
+  if (site && (site.withdrawn || typeof site.path !== 'string' || !site.path)) throw bad(`${site.key}: 동의가 내려가 지운 사진입니다`, 'photo_withdrawn');
+  return site;
 };
 const cleanText = (v, max) => (typeof v === 'string' ? v.replace(/\p{Cc}/gu, ' ').trim().slice(0, max) : '');
 
@@ -396,6 +403,7 @@ async function runSpread(env, id, body) {
   assertOpen(run);
   const site = photosOf(run).sites.find((s) => s.key === body.site_key);
   if (!site) throw bad('그 현장 사진이 없습니다', 'bad_key');
+  usableSite(site);
   const canvas = await prepareGuideCanvas(await fetchObjectBase64(env, site.path));
   if (!canvas) throw bad('사진을 풀지 못했습니다', 'bad_image');
   const size = { width: canvas.width, height: canvas.height };
@@ -465,6 +473,7 @@ async function runPlan(env, id, body) {
   if (!site) throw bad('그 현장 사진이 없습니다', 'bad_key');
   const item = planItemOf(site);
   if (!item) throw bad('이 사진의 품목을 먼저 정해 주세요', 'no_item');
+  usableSite(site);
   const canvas = await prepareGuideCanvas(await fetchObjectBase64(env, site.path));
   if (!canvas) throw bad('사진을 풀지 못했습니다', 'bad_image');
   const size = { width: canvas.width, height: canvas.height };
@@ -530,6 +539,7 @@ async function startPairs(env, user, id, body) {
   const placedOf = new Map();
   for (const p of pairs) {
     const site = photos.sites.find((s) => s.key === (p && p.site_key));
+    if (site) usableSite(site); // 하나라도 지운 사진이면 아무 조합도 띄우지 않는다
     const entry = site && sum.plans && sum.plans[site.key];
     if (!entry) continue;
     const v = sum.plan_verdicts && sum.plan_verdicts[site.key];
@@ -546,6 +556,7 @@ async function startPairs(env, user, id, body) {
     const ref = photos.refs.find((r) => r.key === (p && p.ref_key));
     const arm = p && p.arm != null ? String(p.arm) : 'main';
     if (!site || !ref || !KEY_RE.test(arm)) throw bad('없는 사진이거나 갈래 이름이 틀렸습니다', 'bad_pair');
+    usableSite(site);
     const placed = placedOf.get(site.key) || null;
     const had = await db(() =>
       selectOne(env, 'fusion_gate_items', { run_id: `eq.${run.id}`, site_key: `eq.${site.key}`, ref_key: `eq.${ref.key}`, arm: `eq.${arm}`, select: 'id,generation_id' })
@@ -721,7 +732,7 @@ async function getRun(env, id) {
   return {
     run: { id: run.id, round: run.round, kind: run.kind, label: run.label, params: run.params, result: run.result, created_at: run.created_at, closed_at: run.closed_at },
     photos: {
-      sites: photos.sites.map((p) => ({ key: p.key, label: p.label, space: p.space || null, categories: p.categories || [], item: p.item || null, request: p.request || null, source: String(p.source || '').split(':')[0], url: url(p.path) })),
+      sites: photos.sites.map((p) => ({ key: p.key, label: p.label, space: p.space || null, categories: p.categories || [], item: p.item || null, request: p.request || null, source: String(p.source || '').split(':')[0], url: url(p.path), ...(p.withdrawn ? { withdrawn: true } : {}) })),
       refs: photos.refs.map((p) => ({ key: p.key, label: p.label, source: p.source, url: url(p.path) })),
     },
     items: outItems,

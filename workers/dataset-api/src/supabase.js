@@ -61,6 +61,17 @@ export async function remove(env, path) {
   if (!res.ok) throw new Error(`delete ${path.split('?')[0]} ${res.status}: ${(await res.text()).slice(0, 200)}`);
 }
 
+/** 조건에 맞는 행을 지우고 지운 행을 돌려준다 — 몇 줄 지웠는지 센다 (2026-12-10, 정리 단계 cleanup.js). path 에 select= 로 칸을 줄인다 */
+export async function removeReturning(env, path) {
+  const res = await fetch(`${env.SUPABASE_URL}/rest/v1/${path}`, {
+    method: 'DELETE',
+    headers: headers(env, { Prefer: 'return=representation' }),
+  });
+  if (!res.ok) throw new Error(`delete ${path.split('?')[0]} ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const rows = await res.json();
+  return Array.isArray(rows) ? rows : [];
+}
+
 /** 비공개 버킷에 올린다. 같은 경로면 덮어쓴다 (x-upsert). */
 export async function putObject(env, bucket, objectPath, body, contentType) {
   const res = await fetch(`${env.SUPABASE_URL}/storage/v1/object/${bucket}/${objectPath}`, {
