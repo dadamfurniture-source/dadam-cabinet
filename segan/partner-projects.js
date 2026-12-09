@@ -238,6 +238,9 @@
     askOrderFixed: ' — 금액을 고쳐 적기는 대표 · 실장이 합니다.',
     askOrderSplit: '수금 일정에 계약금 {d} · 잔금 {b} 이 저절로 들어갑니다. 날짜 · 금액은 수금 칸에서 고칠 수 있습니다.',
     askOrderBad: '계약 금액을 숫자로 넣어 주세요.',
+    // 2026-12-08 대표님 「계약금액 적을 때 부가세 포함, 미포함 체크박스」 · 답 「미포함 = 계약 금액이 합계 ÷ 1.1 (부가세 안 받는 계약)」
+    askOrderNoVat: '부가세 미포함 (부가세를 받지 않는 계약)',
+    askOrderNoVatNote: '부가세 미포함 — 계약 금액은 확인서 합계 ÷ 1.1 인 {a} 입니다. 매출 · 장부에서 부가세를 다시 빼지 않습니다.',
     askStart: '계약금이 들어왔습니다. 팩토리에 제작을 시작하라고 보낼까요? 보내면 팩토리가 생산을 시작합니다.',
     askStartYes: '제작 시작',
     started: '제작을 시작했습니다 — 팩토리가 생산 단계를 옮깁니다.',
@@ -1145,7 +1148,12 @@
       total +
       '"' +
       (canEdit ? '' : ' readonly') +
-      ' /></label><p class="mk-note" data-pj="order-total">' +
+      ' /></label>' +
+      // 부가세 미포함 — 금액이 달라지므로 대표 · 실장만 (서버가 다시 본다)
+      (canEdit
+        ? '<label class="pe-check" data-pj="order-novat"><input type="checkbox" name="novat" /> <span>' + esc(TEXT.askOrderNoVat) + '</span></label>'
+        : '') +
+      '<p class="mk-note" data-pj="order-total">' +
       esc(TEXT.askOrderTotal + won(total) + (canEdit ? '' : TEXT.askOrderFixed)) +
       '</p><p class="mk-note" data-pj="order-split"></p>' +
       '<p class="mk-error" role="alert" data-err hidden></p>' +
@@ -1163,6 +1171,16 @@
       var n = Number(input.value);
       return /^[0-9]+$/.test(String(input.value).trim()) && n > 0 ? n : null;
     };
+    var novat = form.querySelector('input[name="novat"]');
+    var totalNote = form.querySelector('[data-pj="order-total"]');
+    var exTotal = Math.round(total / 1.1); // 부가세 미포함 계약 금액 (서버 order-vat.js exVat 와 같다)
+    var isNoVat = function () {
+      return !!(novat && novat.checked);
+    };
+    /** 따로 고쳐 적지 않았을 때의 계약 금액 — 포함 = 확인서 합계 · 미포함 = 합계 ÷ 1.1 */
+    var baseOf = function () {
+      return isNoVat() ? exTotal : total;
+    };
     var paintSplit = function () {
       var n = amountOf();
       var sp = splitOf(n || 0);
@@ -1170,6 +1188,14 @@
     };
     paintSplit();
     input.addEventListener('input', paintSplit);
+    if (novat)
+      novat.addEventListener('change', function () {
+        // 금액 칸이 지금까지의 기본값 그대로면 새 기본값으로 — 고쳐 적은 금액은 건드리지 않는다
+        var was = isNoVat() ? total : exTotal;
+        if (amountOf() === was || amountOf() === null) input.value = String(baseOf());
+        totalNote.textContent = TEXT.askOrderTotal + won(total) + (isNoVat() ? ' · ' + TEXT.askOrderNoVatNote.replace('{a}', won(exTotal)) : '');
+        paintSplit();
+      });
     var h = sheet.open({ title: (p && p.title) || TEXT.askTitle, body: form, kind: 'dialog', initialFocus: no });
     no.addEventListener('click', function () {
       h.close();
@@ -1185,7 +1211,10 @@
       yes.disabled = true;
       no.disabled = true;
       h.close();
-      await nextOrder(documentId, n !== total ? { contract_amount: n } : null);
+      var extra = {};
+      if (isNoVat()) extra.vat_included = false;
+      if (n !== baseOf()) extra.contract_amount = n;
+      await nextOrder(documentId, extra.vat_included === false || extra.contract_amount !== undefined ? extra : null);
     });
   }
 
@@ -1208,7 +1237,7 @@
     J.busy = true;
     J.msg = '';
     render();
-    // extra — 「계약 만들기」 창에서 고쳐 적은 계약 금액 { contract_amount } (합계 그대로면 보내지 않는다)
+    // extra — 「계약 만들기」 창에서 고쳐 적은 계약 금액 · 부가세 미포함 { contract_amount?, vat_included?: false } (합계 그대로 · 포함이면 보내지 않는다)
     var r = extra ? await O.createFromDocument(documentId, extra) : await O.createFromDocument(documentId);
     var list = r.ok ? await fetchList() : null;
     J.busy = false;

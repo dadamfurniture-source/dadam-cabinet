@@ -885,7 +885,34 @@ describe('프로젝트 관리 — 단계로 거른 보기 (segan/me.js 가 setVi
     expect(createFromDocument).toHaveBeenLastCalledWith(DOC, { contract_amount: 1000000 });
     expect(box().querySelector('.me-pt-msg').textContent).toBe('계약을 만들었습니다.');
 
-    // 직원 (관리 권한 없음) — 금액 칸은 읽기만
+    // 부가세 미포함 (2026-12-08) — 금액 칸이 합계 ÷ 1.1 로, 계약금 · 잔금도 그 금액으로. 풀면 합계로 돌아온다
+    await press();
+    const novat = () => ask().querySelector('input[name="novat"]');
+    const tick = (on) => {
+      novat().checked = on;
+      novat().dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    expect(ask().querySelector('[data-pj="order-novat"]').textContent).toContain('부가세 미포함');
+    tick(true);
+    expect(amount().value).toBe('1000001'); // 1,100,001 ÷ 1.1 = 1,000,000.9… → 반올림
+    expect(ask().querySelector('[data-pj="order-total"]').textContent).toContain('확인서 합계 1,100,001원 · 부가세 미포함 — 계약 금액은 확인서 합계 ÷ 1.1 인 1,000,001원');
+    expect(ask().querySelector('[data-pj="order-split"]').textContent).toContain('계약금 500,000원 · 잔금 500,001원');
+    tick(false);
+    expect(amount().value).toBe('1100001');
+    expect(ask().querySelector('[data-pj="order-total"]').textContent).toBe('확인서 합계 1,100,001원');
+    tick(true);
+    await send();
+    expect(createFromDocument).toHaveBeenLastCalledWith(DOC, { vat_included: false });
+    // 미포함 + 고쳐 적은 금액 — 고쳐 적은 금액은 체크를 바꿔도 그대로
+    await press();
+    amount().value = '950000';
+    amount().dispatchEvent(new Event('input', { bubbles: true }));
+    tick(true);
+    expect(amount().value).toBe('950000');
+    await send();
+    expect(createFromDocument).toHaveBeenLastCalledWith(DOC, { vat_included: false, contract_amount: 950000 });
+
+    // 직원 (관리 권한 없음) — 금액 칸은 읽기만, 부가세 미포함 체크는 없다
     document.body.innerHTML = '';
     await load({ list: () => ok(projects({ can_manage: false, items, flow_ready: true })) });
     await flush();
@@ -893,6 +920,7 @@ describe('프로젝트 관리 — 단계로 거른 보기 (segan/me.js 가 setVi
     await openScreen('partner-projects');
     await press();
     expect(amount().readOnly).toBe(true);
+    expect(ask().querySelector('input[name="novat"]')).toBeNull();
     expect(ask().querySelector('[data-pj="order-total"]').textContent).toContain('금액을 고쳐 적기는 대표 · 실장이 합니다.');
     delete window.SeganOrders;
   });
