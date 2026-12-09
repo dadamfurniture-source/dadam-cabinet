@@ -330,6 +330,21 @@ export function railTypeOf(it) {
 /** 플래너에 한 번에 주는 상품 수 · 찾는 글 길이 */
 export const PLANNER_PARTS_MAX = 60;
 export const PLANNER_PARTS_Q_MAX = 60;
+/**
+ * 플래너 설비 목록 차례 (2026-12-09 대표님 「설비 검색시 제품 정렬 가격순 가능하도록」) — 참고가(플래너 줄에 보이는 값) 낮은 순 · 높은 순.
+ *   값이 없는 상품은 어느 쪽이든 맨 뒤, 값이 같으면 하던 차례(자기 팩토리 먼저 · 분류 · 이름) 그대로. 자르기(60개) 앞에서 차례를 잡아 전체에서 가격순이다.
+ *   모르는 값 · 없음 = 하던 차례.
+ */
+export const PLANNER_PART_SORTS = Object.freeze(['price_asc', 'price_desc']);
+export function sortPlannerParts(items, sort) {
+  if (!PLANNER_PART_SORTS.includes(sort)) return items;
+  const priceOf = (it) => (it.ref_price === null || it.ref_price === undefined || !Number.isFinite(Number(it.ref_price)) ? null : Number(it.ref_price));
+  const dir = sort === 'price_desc' ? -1 : 1;
+  return items
+    .map((it, i) => ({ it, i, p: priceOf(it) }))
+    .sort((a, b) => (a.p === null) - (b.p === null) || (a.p === null ? 0 : (a.p - b.p) * dir) || a.i - b.i)
+    .map((x) => x.it);
+}
 
 const partOut = (it, canManage, vendor, photo, shared = false) => ({
   id: it.id, vendor: vendor || '', brand: it.brand || '', name: it.name, category: it.category || '', sub_category: it.sub_category || '',
@@ -400,6 +415,7 @@ export async function plannerParts(env, { user, query }) {
       // 그 설비 분류의 상품이 앞에 (차례는 그대로)
       hit = [...hit.filter(ofKind), ...hit.filter((it) => !ofKind(it))];
     } else hit = all.filter(ofKind);
+    if (!ids) hit = sortPlannerParts(hit, text(q.sort));
     const page = hit.slice(0, PLANNER_PARTS_MAX);
     const photos = await signedPhotos(env, page);
     return { ...head, catalog: true, total: hit.length, items: page.map((it) => partOut(it, canManage && !sharedIds.has(it.id), vendors.get(it.vendor_id), photos.get(it.photo_path), sharedIds.has(it.id))) };
