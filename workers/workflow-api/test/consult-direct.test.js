@@ -5,9 +5,9 @@
  *   1) POST /company/consult-requests — 고객 · 프로젝트(색 · 제목 「<이름> 고객 <첫 품목>」)와 상담 줄(intake · 품목 · 메모 · 적은 사람)이 함께 생긴다
  *   2) 대표 · 실장만. 틀린 경로 · 품목 · 이름은 422 이고 아무것도 생기지 않는다
  *   3) 같은 키로 다시 보내면 같은 프로젝트 · 같은 상담 줄 (두 번 생기지 않는다)
- *   4) 직접 적은 상담은 업체 상담 목록(받기 · 못 받음)과 본사 상담함에 나오지 않는다. 프로젝트 출처는 'direct', 한 건 창 상담 칸에 intake
+ *   4) 직접 적은 상담은 업체 상담 목록(받기 · 못 받음)과 본사 상담함에 나오지 않는다. 한 건 창 상담 칸에 intake
  *   5) PATCH /company/consults/:id { items } — 대표 · 실장 · 그 프로젝트 담당자. 남의 업체 · 프로젝트 없는 상담은 404
- *   6) DB 0103 전 — 프로젝트 · 고객만 생기고 consult_ready false, 목록 · 출처는 예전 그대로
+ *   6) DB 0103 전 — 프로젝트 · 고객만 생기고 consult_ready false, 목록은 예전 그대로
  * 가짜 Supabase 는 test/helpers/distribution-fake.js. 시험 데이터는 모두 가짜다.
  */
 import { test, beforeEach } from 'node:test';
@@ -16,7 +16,6 @@ import worker from '../src/worker.js';
 import { clearHqCompanyCache } from '../src/supabase.js';
 import { clearAdminCache } from '../src/reports/admin.js';
 import { INTAKES, directTitle, itemsOf } from '../src/consult-direct.js';
-import { PROJECT_SOURCES } from '../src/project-source.js';
 import { createFake, callWorker } from './helpers/distribution-fake.js';
 
 beforeEach(() => {
@@ -72,7 +71,6 @@ test('순수 — 받은 경로 셋, 품목은 아는 것만 겹치지 않게, �
   assert.deepEqual(itemsOf(['sink', 'wardrobe', 'sink']), ['sink', 'wardrobe']);
   for (const bad of [undefined, [], 'sink', ['sink', 'x'], [1]]) assert.throws(() => itemsOf(bad));
   assert.equal(directTitle('박예시', ['wardrobe', 'sink']), '박예시 고객 붙박이장');
-  assert.equal(PROJECT_SOURCES.includes('direct'), true);
 });
 
 test('적으면 — 고객 · 프로젝트 · 상담 줄이 함께 생긴다 (색 · 제목 · 받은 경로 · 품목 · 메모 · 적은 사람)', async () => {
@@ -174,7 +172,7 @@ test('같은 키로 다시 보내면 — 같은 프로젝트 · 같은 상담 �
   assert.equal(fake.db.customers.length, 2);
 });
 
-test('목록 가르기 — 업체 상담 목록에는 없고, 프로젝트 출처는 direct, 한 건 창 상담 칸에 받은 경로', async () => {
+test('목록 가르기 — 업체 상담 목록에는 없고, 프로젝트 목록에 있고, 한 건 창 상담 칸에 받은 경로', async () => {
   const fake = createFake({ tables: tables() });
   const d = (await add(fake)).json.data;
   const consults = await get(fake, '/company/consults');
@@ -183,7 +181,7 @@ test('목록 가르기 — 업체 상담 목록에는 없고, 프로젝트 출�
   const list = await get(fake, '/company/projects');
   assert.equal(list.status, 200);
   const row = list.json.data.items.find((p) => p.id === d.project_id);
-  assert.equal(row.source, 'direct');
+  assert.equal(row.title, '박예시 고객 싱크대');
   const stage = await get(fake, `/company/projects/${d.project_id}/stages/consult`);
   assert.equal(stage.status, 200);
   const c = stage.json.data.consults[0];
@@ -214,7 +212,7 @@ test('품목 고치기 — 대표 · 실장 · 그 프로젝트 담당자. 제�
   assert.equal((await patch('nope', { items: ['sink'] })).status, 404);
 });
 
-test('DB 0103 전 — 프로젝트 · 고객만 생기고 consult_ready false. 목록 · 출처 · 상담 칸은 예전 그대로 돈다', async () => {
+test('DB 0103 전 — 프로젝트 · 고객만 생기고 consult_ready false. 목록 · 상담 칸은 예전 그대로 돈다', async () => {
   const fake = createFake({ tables: tables(), intake: false, color: false });
   const r = await add(fake);
   assert.equal(r.status, 201);
@@ -224,7 +222,6 @@ test('DB 0103 전 — 프로젝트 · 고객만 생기고 consult_ready false. �
   assert.equal((await get(fake, '/company/consults')).status, 200);
   const list = await get(fake, '/company/projects');
   assert.equal(list.status, 200);
-  assert.equal(list.json.data.items[0].source, undefined);
   const stage = await get(fake, `/company/projects/${r.json.data.project_id}/stages/consult`);
   assert.equal(stage.status, 200);
   assert.deepEqual(stage.json.data.consults, []);
