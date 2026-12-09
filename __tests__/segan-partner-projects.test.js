@@ -831,6 +831,72 @@ describe('프로젝트 관리 — 단계로 거른 보기 (segan/me.js 가 setVi
     delete window.SeganOrders;
   });
 
+  // 2026-12-08 대표님 「수주금액 기본값, 견적값과 동일하게 · 계약금은 50%, 잔금은 50%」
+  test('계약 만들기 창 — 계약 금액 칸(기본 = 확인서 합계) · 계약금/잔금 미리 보기, 고쳐 적으면 그 금액을 보낸다 · 직원은 고칠 수 없다', async () => {
+    const createFromDocument = jest.fn(async () => ({ ok: true, order: { id: ORD, status: 'confirmed' }, reused: false, dead: false }));
+    const items = [
+      item(P3, '승인됨', {
+        step: 'quote',
+        customer: { id: C1, name: '김고객', phone: null, app: false },
+        next: next('order', '계약 만들기', 'p-quote', { act: { kind: 'order', document_id: DOC, total: 1100001 } }),
+      }),
+    ];
+    await load({ list: flowed(items) });
+    await flush();
+    window.SeganOrders = { open: jest.fn(async () => true), createFromDocument };
+    await openScreen('partner-projects');
+    const ask = () => document.querySelector('form[data-pj="order-ask"]');
+    const press = async () => {
+      rowOf(P3).querySelector('[data-act="next-order"]').click();
+      await flush();
+    };
+    const send = async () => {
+      ask().dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await flush();
+    };
+    await press();
+    const amount = () => ask().querySelector('input[name="amount"]');
+    expect(ask().querySelector('.mk-note').textContent).toBe('승인된 확인서로 계약(수주)을 만들까요? 고객 김고객.');
+    expect([amount().value, amount().readOnly]).toEqual(['1100001', false]);
+    expect(ask().querySelector('[data-pj="order-total"]').textContent).toBe('확인서 합계 1,100,001원');
+    // 계약금 = 절반(원 아래 버림) · 잔금 = 나머지
+    expect(ask().querySelector('[data-pj="order-split"]').textContent).toContain('계약금 550,000원 · 잔금 550,001원');
+    // 금액이 비면 보내지 않는다
+    amount().value = '';
+    amount().dispatchEvent(new Event('input', { bubbles: true }));
+    expect(ask().querySelector('[data-pj="order-split"]').textContent).toBe('');
+    await send();
+    expect(ask().querySelector('[data-err]').textContent).toBe('계약 금액을 숫자로 넣어 주세요.');
+    expect(createFromDocument).not.toHaveBeenCalled();
+    // 「그대로 두기」면 만들지 않는다
+    ask().querySelector('[data-confirm="no"]').click();
+    await flush();
+    expect(createFromDocument).not.toHaveBeenCalled();
+    // 합계 그대로 — 금액을 보내지 않는다 (서버가 합계로 만든다)
+    await press();
+    await send();
+    expect(createFromDocument).toHaveBeenLastCalledWith(DOC);
+    // 고쳐 적으면 그 금액
+    await press();
+    amount().value = '1000000';
+    amount().dispatchEvent(new Event('input', { bubbles: true }));
+    expect(ask().querySelector('[data-pj="order-split"]').textContent).toContain('계약금 500,000원 · 잔금 500,000원');
+    await send();
+    expect(createFromDocument).toHaveBeenLastCalledWith(DOC, { contract_amount: 1000000 });
+    expect(box().querySelector('.me-pt-msg').textContent).toBe('계약을 만들었습니다.');
+
+    // 직원 (관리 권한 없음) — 금액 칸은 읽기만
+    document.body.innerHTML = '';
+    await load({ list: () => ok(projects({ can_manage: false, items, flow_ready: true })) });
+    await flush();
+    window.SeganOrders = { open: jest.fn(async () => true), createFromDocument };
+    await openScreen('partner-projects');
+    await press();
+    expect(amount().readOnly).toBe(true);
+    expect(ask().querySelector('[data-pj="order-total"]').textContent).toContain('금액을 고쳐 적기는 대표 · 실장이 합니다.');
+    delete window.SeganOrders;
+  });
+
   test('생산 시작 → 「생산을 시작할까요?」 → PATCH 수주 · 제작 시작 → 묻고 POST start, 못 하면 서버 글', async () => {
     const sent = [];
     await load({
