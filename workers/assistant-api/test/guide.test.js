@@ -647,6 +647,14 @@ test('시스템 글 — 가격은 정한 넷만, 주소는 정한 화면만, 지
   assert.match(sys, /「연출컷 상담」\(황갈색 띠\)/);
   assert.match(sys, /「영업 의뢰」\(파란색 띠\)/);
   assert.match(sys, /「직접 추가」\(보라색 띠\)는 팩토리가 전화 · 방문 · 소개로 받은 상담을 직접 적어 생긴 프로젝트다/);
+  // 책갈피 개편 · 계약 만들기 · 수주 창 정리 (2026-12-08 대표님 태블릿 수정사항)
+  assert.match(sys, /책갈피가 있다 — 전체 · 상담 요청 · 설계 · 견적·계약 · 생산 · 설치 · A\/S/);
+  assert.match(sys, /계약금\(계약 금액의 절반, 원 아래 버림 · 받기로 한 날 오늘\)과 잔금\(나머지 · 받기로 한 날 설치일\)/);
+  assert.match(sys, /「부가세 미포함」을 체크하면\(대표 · 실장\) 부가세를 받지 않는 계약이다 — 계약 금액이 확인서 합계 ÷ 1\.1/);
+  assert.match(sys, /계약금 받은 날을 적으면 생산 중 · 설치 날이 되면 설치 중 · 설치 완료 보고가 있고 잔금까지 받으면 완료/);
+  assert.match(sys, /「원가 넣기」 · 「재작업 · A\/S 적기」 · 「완료 보고 남기기」 칸은 없앴다/);
+  assert.match(sys, /「앱에서 보기」를 누르고 로그인하면 그 계정이 프로젝트와 이어져/);
+  assert.doesNotMatch(sys, /「계약 만들기」는 고객 이름과 금액을 보이고 한 번 물은 뒤 만든다/);
   assert.match(
     src('workers/workflow-api/src/project-source.js'),
     /PROJECT_SOURCES = Object\.freeze\(\['render', 'sales', 'direct'\]\)/
