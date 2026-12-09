@@ -10,7 +10,7 @@
  *
  * 계획 · 제안 · 아침 요약 · 월 마감은 본사 Slack · 보관함으로 나가므로 본사 수주만 싣는다 —
  * 내가 만든 본사 설계의 수주 (orders.js listOwnHqOrders). 월 손익 화면(/production/monthly)은 본사 수주 전부.
- * 협력업체 구성원은 계획 · 제안을 못 쓴다 (assertHqProduction — 403 not_hq). 원가 설정은 자기 업체 것을 쓴다.
+ * 협력업체 구성원 · 업체가 없는 계정은 계획 · 제안을 못 쓴다 (assertHqProduction — 403 not_hq). 원가 설정은 자기 업체 것을 쓴다.
  */
 
 import { selectOne, selectMany, insertOne, insertMany, updateById, updateBy, upsertOne, hqCompanyId, activeMemberships, MONEY_ROLES, ValidationError, NotFoundError, ConflictError, ForbiddenError } from '../supabase.js';
@@ -409,14 +409,16 @@ export async function getSettings(env, { user }) {
 
 /**
  * 생산 계획 · 제안은 본사 일이다 — 본사 Slack 으로 나간다.
- * 다른 업체(협력업체)의 active 구성원이면 403 not_hq. 본사 구성원 · 관리자 · 구성원이 아닌 사람(예전 본사 설계 주인)은 그대로.
+ * 본사(다담 공장) active 구성원, 그리고 어느 업체의 구성원도 아닌 관리자만 쓴다 (원가 설정 settingsCompanyOf 와 같은 기준).
+ * 다른 업체(협력업체)의 active 구성원은 관리자여도 403 not_hq. 업체가 하나도 없는 계정(고객 등)도 403 not_hq
+ * — 예전에는 그대로 통과해 아무 계정이나 제안을 만들고 본사 Slack 에 글을 내보낼 수 있었다 (2026-12-09 점검).
  */
 export async function assertHqProduction(env, user) {
   const hq = await hqCompanyId(env);
   const memberships = await activeMemberships(env, user);
-  if (memberships.length && !memberships.some((m) => m.company_id === hq)) {
-    throw new ForbiddenError('생산 계획 · 제안은 본사만 씁니다', 'not_hq');
-  }
+  if (memberships.some((m) => m.company_id === hq)) return;
+  if (!memberships.length && (await isAdmin(env, user))) return;
+  throw new ForbiddenError('생산 계획 · 제안은 본사만 씁니다', 'not_hq');
 }
 
 /** POST /production/settings — 내 업체 설정 저장 */
