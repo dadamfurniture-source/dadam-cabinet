@@ -595,4 +595,110 @@ describe('모두 확인', () => {
     expect($('[data-cu="all-err"]').textContent).toContain('링크가 없습니다');
     expect($('[data-cu-act="all-go"]').disabled).toBe(false);
   });
+
+  // 서버는 한 번에 max(워커 DECIDE_ALL_MAX = 8)장까지만 받는다 — 화면이 pending 답의 max 를 읽어 그 장수씩 잘라 보낸다
+  // (2026-12-09 — 9장 이상이면 모두 한 번에 보내 매번 422 였다)
+  const many = (n) =>
+    Array.from({ length: n }, (_, i) => ({
+      id: '33333333-3333-4333-8333-' + String(i + 1).padStart(12, '0'),
+      title: '확인서 ' + (i + 1),
+      total: 100000,
+      expires_at: null,
+    }));
+  /** 워커와 같다 — 한 번에 8장을 넘으면 422, 아니면 장마다 승인 */
+  const worker = (sent, failAt) => (body) => {
+    sent.push(body.ids);
+    if (body.ids.length > 8) return fail(422, 'validation', '한 번에 8장까지 승인할 수 있습니다');
+    if (failAt && sent.length === failAt) return fail(429, 'rate_limited', '요청이 많습니다. 잠시 후 다시 시도해 주세요.');
+    return ok({ results: body.ids.map((id) => ({ id, ok: true, decided_at: '2026-12-09T02:00:00Z' })) });
+  };
+  const go = async () => {
+    await click($('[data-cu-act="all-open"]'));
+    $('[data-cu-form="all"] [name="signer_name"]').value = '김고객';
+    await click($('[data-cu-act="all-go"]'));
+  };
+
+  test.each([
+    [8, [8]],
+    [9, [8, 1]],
+    [17, [8, 8, 1]],
+  ])('답 안 한 확인서 %i장 — max(8)장씩 잘라 차례로 보내고, 결과는 한 화면에 모은다', async (n, sizes) => {
+    const items = many(n);
+    const sent = [];
+    await load({ project: () => ok(two()), pending: () => ok({ items, pin_skipped: 0, max: 8 }), decideAll: worker(sent) });
+    await go();
+    expect(sent.map((ids) => ids.length)).toEqual(sizes);
+    expect(sent.flat()).toEqual(items.map((x) => x.id));
+    expect($('[data-cu="all-done"] h2').textContent).toBe(n + '장 확인이 끝났습니다');
+    expect($('[data-cu="all-stopped"]')).toBeNull();
+    expect($('[data-cu="all-done"] [role="alert"]')).toBeNull();
+  });
+
+  test('17장을 보내다 둘째 묶음에서 막히면 거기서 멈춘다 — 된 장수 · 남은 장수 · 서버 글을 알리고, 돌아가면 다시 읽는다', async () => {
+    const items = many(17);
+    const sent = [];
+    let n = 0;
+    await load({
+      project: () => {
+        n++;
+        return ok(two());
+      },
+      pending: () => ok({ items, pin_skipped: 0, max: 8 }),
+      decideAll: worker(sent, 2),
+    });
+    await go();
+    expect(sent.map((ids) => ids.length)).toEqual([8, 8]); // 셋째 묶음은 보내지 않는다
+    expect($('[data-cu="all-done"] h2').textContent).toBe('8장 확인이 끝났습니다');
+    expect($('[data-cu="all-stopped"]').textContent).toBe('나머지 9장은 아직 확인되지 않았습니다. 진행 화면으로 돌아가 다시 확인해 주세요.');
+    expect($('[data-cu="all-done"]').textContent).toContain('요청이 많습니다. 잠시 후 다시 시도해 주세요.');
+    expect($('[data-cu-form="all"]')).toBeNull();
+    await click($('[data-cu-act="all-back"]'));
+    expect(n).toBe(2);
+  });
+
+  test('첫 묶음부터 막히면 적는 칸에 그 글 (다시 누를 수 있다) · max 를 모르면 한 번에 보낸다 (예전 그대로)', async () => {
+    const sent = [];
+    await load({ project: () => ok(two()), pending: () => ok({ items: many(9), pin_skipped: 0, max: 8 }), decideAll: worker(sent, 1) });
+    await go();
+    expect(sent.map((ids) => ids.length)).toEqual([8]);
+    expect($('[data-cu="all-done"]')).toBeNull();
+    expect($('[data-cu="all-err"]').textContent).toBe('요청이 많습니다. 잠시 후 다시 시도해 주세요.');
+    expect($('[data-cu-act="all-go"]').disabled).toBe(false);
+
+    const once = [];
+    await load({ project: () => ok(two()), pending: () => ok({ items: many(3), pin_skipped: 0 }), decideAll: worker(once) });
+    await go();
+    expect(once.map((ids) => ids.length)).toEqual([3]);
+    expect($('[data-cu="all-done"] h2').textContent).toBe('3장 확인이 끝났습니다');
+  });
+
+  test('보내는 사이 화면을 떠나면 남은 묶음은 보내지 않는다 — 이미 답이 된 것이 보이게 목록을 다시 읽는다', async () => {
+    const sent = [];
+    let n = 0;
+    let release = null;
+    await load({
+      project: () => {
+        n++;
+        return ok(two());
+      },
+      pending: () => ok({ items: many(9), pin_skipped: 0, max: 8 }),
+      decideAll: (body) =>
+        new Promise((resolve) => {
+          sent.push(body.ids);
+          release = () => resolve(ok({ results: body.ids.map((id) => ({ id, ok: true })) }));
+        }),
+    });
+    await go();
+    expect(sent).toHaveLength(1);
+    await click($('[data-cu-act="all-back"]'));
+    expect(n).toBe(1);
+    release();
+    await flush();
+    expect(sent).toHaveLength(1);
+    expect(n).toBe(2);
+    expect($('[data-cu="head"]')).not.toBeNull();
+    // 다시 열 수 있다 (바쁨이 풀렸다)
+    await click($('[data-cu-act="all-open"]'));
+    expect($('[data-cu-form="all"]')).not.toBeNull();
+  });
 });
