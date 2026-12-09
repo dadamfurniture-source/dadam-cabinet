@@ -369,8 +369,8 @@
       fact('품목', esc(r.item_label || '-')) +
       fact('현장 지역', esc(r.region || '-')) +
       fact(
-        '희망 시기',
-        esc(day(r.wanted_done_date) ? day(r.wanted_done_date) + ' 시공 완료' : '-')
+        '설치일',
+        esc(day(r.wanted_done_date) || '-')
       ) +
       (typeof r.note === 'string' && r.note
         ? '<div class="me-cs-desc"><dt>요청 메모</dt><dd>' + esc(r.note) + '</dd></div>'
