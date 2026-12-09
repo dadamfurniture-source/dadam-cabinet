@@ -434,6 +434,11 @@ a.sg-notes-row:active {
   border-color: var(--cal-sales);
 }
 
+/* 직접 추가 — 팩토리가 전화 · 방문 · 소개로 받아 적은 상담 (2026-12-08, 「직접 추가」 작은 책갈피와 같은 보라) */
+.src-tag--direct {
+  border-color: var(--cal-design);
+}
+
 /* 프로젝트 목록 줄 — 이름 아래 한 줄 (이름은 한 줄 말줄임이라 옆에 두지 않는다) */
 .me-c-main > .src-tag {
   align-self: flex-start;
@@ -6541,6 +6546,19 @@ a.ch-row:focus-visible .ch-label {
   background: none;
   border: 1px solid var(--v5-line);
   cursor: pointer;
+}
+
+/* 상담 요청 추가 양식 — 눌러 고르는 줄 (받은 경로 · 품목). 손가락으로 누르는 칸이라 44px */
+.pj-press-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pj-press .pj-chip {
+  min-height: 44px;
+  padding: 8px 14px;
+  font-size: 14px;
 }
 
 .pj-chip[aria-pressed='true'] {

@@ -619,6 +619,8 @@
     // 프로젝트 관리 — 고객은 내 것, 업체 구성원은 업체 것 (pick)
     'p-consult': { title: '상담', pick: stageScreen('consult') },
     // 실측 — 상담 다음 · 설계 앞 (2026-11-21 대표님 「실측 일정을 잡아야 하고 설계 전에 이루어져야 함」, DB 0079)
+    // 직접 추가 — 전화 · 방문 · 소개로 받은 상담을 팩토리가 적는다 (2026-12-08 대표님, segan/partner-projects.js 「상담 요청 추가」)
+    'p-direct': { title: '직접 추가', pick: directScreen },
     'p-measure': { title: '실측', pick: stageScreen('measure') },
     'p-design': { title: '설계', pick: stageScreen('design') },
     'p-quote': { title: '견적', pick: stageScreen('quote') },
@@ -841,7 +843,7 @@
   // 2026-11-21 대표님 「설계 먼저」 — 일 차례대로: 상담 요청 · 설계 · 견적 · 계약 · 생산 · 설치 · A/S
   // 2026-12-08 책갈피 — 실측은 「상담 요청」 장 안으로, 생산 장은 프로젝트와 제작 의뢰(함)를 나눴다
   var SUBS = {
-    'pj-consult': ['p-consult', 'p-measure'],
+    'pj-consult': ['p-consult', 'p-direct', 'p-measure'],
     'pj-design': ['p-design'],
     'pj-deal': ['p-quote', 'p-contract', 'p-collect', 'p-customers'],
     'pj-make': ['p-make', 'p-requests', 'p-plan', 'p-outsource', 'p-config'],
@@ -854,6 +856,7 @@
   //   한 장 안에서 서로 다른 자료가 색으로 갈린다 (2026-12-08 대표님 「구분 가능한 자료가 있으면 여러 색상」). 이름이 늘 함께 있다 (색만으로 가리지 않는다)
   var TONE = {
     'p-consult': 'sales',
+    'p-direct': 'design',
     'p-measure': 'install',
     'p-quote': 'sales',
     'p-contract': 'make',
@@ -868,6 +871,7 @@
   // 작은 색 책갈피의 수 — 그 화면이 보이는 단계 (업체 구성원만, 상담은 답을 기다리는 배정 상담도)
   var PART_COUNT = {
     'p-consult': { stages: ['consult'], waiting: true },
+    'p-direct': { direct: true },
     'p-measure': { stages: ['measure'] },
     'p-quote': { stages: ['quote'] },
     'p-contract': { stages: ['contract'] },
@@ -960,6 +964,7 @@
     'dash-today',
     'dash-project',
     'p-consult',
+    'p-direct',
     'p-measure',
     'p-design',
     'p-quote',
@@ -1132,6 +1137,11 @@
     };
   }
 
+  /** 상담 요청 › 직접 추가 — 「상담 요청 추가」 양식과 직접 적은 상담 단계 프로젝트 (segan/partner-projects.js 보기 direct) */
+  function directScreen() {
+    return { title: SCREENS['p-direct'].title, section: 'partner', parts: ['partnerProjects'], stage: 'consult', direct: true };
+  }
+
   /** 생산 › 제작 의뢰 — 팩토리는 받은 제작 의뢰함 (segan/factory-requests.js), 영업 사원 업체는 내가 낸 제작 의뢰 (segan/production-requests.js) */
   function requestsScreen() {
     var f = viewer().factory;
@@ -1272,10 +1282,10 @@
     var PP = window.SeganPartnerProjects;
     if (!(s.parts && s.parts.indexOf('partnerProjects') >= 0 && PP && PP.setView)) return;
     // 화면을 옮겼을 때만 보기를 맞춘다 — 같은 화면에서 목록 위의 보기 고르기 · 대시보드의 단계 줄로 고른 것은 그대로 둔다
-    var key = String(name || '') + '|' + (s.stage || '');
+    var key = String(name || '') + '|' + (s.stage || '') + (s.direct ? '|direct' : '');
     if (H.viewFor === key) return;
     H.viewFor = key;
-    PP.setView({ stage: s.stage || '' });
+    PP.setView({ stage: s.stage || '', direct: s.direct === true });
   }
 
   /** 플래너 주소 — SeganShell.ROLE_LINKS planner (한 곳에서 정한다) */
@@ -1314,6 +1324,8 @@
     return (own(SUBS, key) ? SUBS[key] : []).filter(function (p) {
       if (MEMBER_PARTS.indexOf(p) >= 0) return v.member;
       if (p === 'p-measure') return measureOn(v);
+      // 직접 추가 — 상담 장이 「홈페이지 요청」인 팩토리에만 (그 밖의 업체는 상담 장에 프로젝트 목록 · 추가 단추가 함께 있다)
+      if (p === 'p-direct') return v.member && v.factory && !v.platform && shown('partnerProjects');
       return available(p);
     });
   }
@@ -1329,6 +1341,10 @@
   function partCount(p, v) {
     var c = own(PART_COUNT, p) ? PART_COUNT[p] : null;
     if (!c || !v.member) return null;
+    if (c.direct) {
+      var PP = window.SeganPartnerProjects;
+      return PP && typeof PP.directCount === 'function' ? PP.directCount() : null;
+    }
     var n = stageCounts(v);
     if (!n) return null;
     return (

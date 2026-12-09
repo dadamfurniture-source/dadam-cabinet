@@ -1454,6 +1454,89 @@ describe('품목 칸 · 단계 칸의 품목 이름', () => {
   });
 });
 
+describe('상담 칸 — 받은 경로 · 품목 고치기 (2026-12-08 「상담 요청 추가」 — PATCH /company/consults/:id)', () => {
+  afterEach(() => {
+    delete window.SeganPartnerConsults;
+  });
+  const ITEMS = { sink: '싱크대', wardrobe: '붙박이장', fridge: '냉장고장', shoerack: '신발장' };
+  const direct = (key) => ({
+    ok: true,
+    status: 200,
+    data:
+      key === 'consult'
+        ? { consults: [{ id: 'c-9', created_at: '2026-12-08T01:00:00Z', categories: ['sink'], description: '주말 방문', intake: 'visit' }] }
+        : STAGE_DATA[key],
+  });
+  const kvOf = () =>
+    Object.fromEntries([...node().querySelectorAll('.pg-kv dt')].map((dt) => [text(dt), text(dt.nextElementSibling)]));
+  const chips = () => [...node().querySelectorAll('[data-act="ci-item"]')];
+  const pressed = () => chips().filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.getAttribute('data-value'));
+  const start = async (extra = {}) => {
+    const { pp } = loadStages({ stage: direct });
+    pp.INTAKES = { phone: '전화', visit: '방문', referral: '소개' };
+    pp.ITEM_LABEL = ITEMS;
+    // 품목 이름은 상담 칸(segan/partner-consults.js ITEMS)의 것을 먼저 쓴다
+    window.SeganPartnerConsults = { ...(window.SeganPartnerConsults || {}), ITEMS };
+    pp.canMeasure = () => true;
+    pp.setConsultItems = jest.fn(async () => ({ ok: true, message: '' }));
+    Object.assign(pp, extra);
+    await window.SeganProjectSheet.open(P1);
+    await flush();
+    await pick('consult');
+    return pp;
+  };
+
+  test('직접 적은 상담 — 받은 경로를 적는다. 대표 · 실장 · 담당자에게 「품목 고치기」', async () => {
+    await start();
+    expect(kvOf()).toMatchObject({ 요청: '주말 방문', '받은 경로': '방문', 품목: '싱크대' });
+    expect(node().querySelector('[data-act="ci-open"]').textContent).toBe('품목 고치기');
+    expect(chips()).toHaveLength(0);
+  });
+
+  test('고치기 — 여러 개를 눌러 고르고 저장하면 그 자리의 품목이 바뀐다 (다시 읽지 않는다)', async () => {
+    const pp = await start();
+    const reads = pp.readStage.mock.calls.length;
+    node().querySelector('[data-act="ci-open"]').click();
+    expect(node().querySelector('[data-ps="consult-items"]').hasAttribute('data-no-swipe')).toBe(true);
+    expect(chips().map((b) => b.textContent)).toEqual(Object.values(ITEMS));
+    expect(pressed()).toEqual(['sink']);
+    expect(document.activeElement).toBe(chips()[0]);
+    node().querySelector('[data-act="ci-item"][data-value="wardrobe"]').click();
+    node().querySelector('[data-act="ci-item"][data-value="sink"]').click();
+    expect(pressed()).toEqual(['wardrobe']);
+    // 다 빼면 저장하지 않는다
+    node().querySelector('[data-act="ci-item"][data-value="wardrobe"]').click();
+    node().querySelector('[data-act="ci-save"]').click();
+    await flush();
+    expect(text(node().querySelector('[data-ps="consult-items"] .mk-error'))).toBe('품목을 하나 이상 골라 주세요.');
+    expect(pp.setConsultItems).not.toHaveBeenCalled();
+    node().querySelector('[data-act="ci-item"][data-value="fridge"]').click();
+    node().querySelector('[data-act="ci-item"][data-value="shoerack"]').click();
+    node().querySelector('[data-act="ci-save"]').click();
+    await flush();
+    expect(pp.setConsultItems).toHaveBeenCalledWith('c-9', ['fridge', 'shoerack']);
+    expect(chips()).toHaveLength(0);
+    expect(kvOf().품목).toBe('냉장고장 · 신발장');
+    expect(pp.readStage.mock.calls.length).toBe(reads);
+  });
+
+  test('못 고치면 서버 글을 그 자리에 · 닫으면 그대로. 권한이 없으면 단추가 없다', async () => {
+    const pp = await start({ setConsultItems: jest.fn(async () => ({ ok: false, message: '팩토리 대표 · 실장 · 담당자만 할 수 있습니다' })) });
+    node().querySelector('[data-act="ci-open"]').click();
+    node().querySelector('[data-act="ci-item"][data-value="wardrobe"]').click();
+    node().querySelector('[data-act="ci-save"]').click();
+    await flush();
+    expect(text(node().querySelector('[data-ps="consult-items"] .mk-error'))).toBe('팩토리 대표 · 실장 · 담당자만 할 수 있습니다');
+    expect(pressed()).toEqual(['sink', 'wardrobe']);
+    node().querySelector('[data-act="ci-close"]').click();
+    expect(chips()).toHaveLength(0);
+    expect(kvOf().품목).toBe('싱크대');
+    pp.canMeasure = () => false;
+    window.SeganProjectSheet.repaint();
+    expect(node().querySelector('[data-act="ci-open"]')).toBeNull();
+  });
+});
+
 describe('실측 치수 · 철거 확정 (2026-12-03 대표님 「철거는 실측 때 확정」 — DB 0089)', () => {
   afterEach(() => {
     delete window.SeganPartnerConsults;

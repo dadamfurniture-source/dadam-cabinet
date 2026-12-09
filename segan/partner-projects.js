@@ -56,6 +56,22 @@
   var TITLE_MAX = 100; // 워커 PROJECT_TITLE_MAX
   var NAME_MAX = 50; // 워커 CUSTOMER_NAME_MAX
   var PHONE_RE = /^[0-9][0-9-]{7,19}$/; // 워커 PHONE_RE (account-api partner.js 와 같은 꼴)
+  // 상담 요청 직접 추가 — 받은 경로 · 품목 · 메모 (워커 consult-direct.js INTAKES · consult-notify.js FURNITURE_LABELS · NOTE_MAX)
+  var INTAKES = { phone: '전화', visit: '방문', referral: '소개' };
+  var ITEM_LABEL = {
+    sink: '싱크대',
+    island: '아일랜드',
+    wardrobe: '붙박이장',
+    fridge: '냉장고장',
+    shoerack: '신발장',
+    vanity: '화장대',
+    storage: '수납장',
+    office: '책상장',
+    study: '책장',
+    bedroom: '헤드보드장',
+    other: '기타',
+  };
+  var NOTE_MAX = 300;
   var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   // 고객 링크 주소 — segan/customer.html#t=토큰 (워커 share.js buildCustomerLinkUrl)
   var LINK_URL_RE = /\/customer\.html#t=[A-Za-z0-9_-]{20,100}$/;
@@ -235,6 +251,17 @@
     phoneBad: '전화는 숫자와 - 로 8~20자로 적어 주세요.',
     pickCustomer: '고객을 골라 주세요.',
     created: '프로젝트를 만들었습니다.',
+    // 상담 요청 직접 추가 (2026-12-08 대표님 「전화 · 방문으로 받은 상담을 적으면 바로 프로젝트」 — 서버 consult-direct.js)
+    addBtn: '+ 상담 요청 추가',
+    addSave: '저장 — 상담 기록 + 프로젝트 만들기',
+    addDone: '상담 기록과 프로젝트를 만들었습니다.',
+    intakeTitle: '받은 경로',
+    itemsTitle: '품목 (여러 개)',
+    noteTitle: '메모',
+    itemsEmpty: '품목을 하나 이상 골라 주세요.',
+    noteLong: '메모는 300자까지 적을 수 있습니다.',
+    directLead: '전화 · 방문 · 소개로 받은 상담을 여기서 적습니다. 적으면 상담 기록과 프로젝트가 함께 생깁니다.',
+    directEmpty: '직접 적은 상담 단계 프로젝트가 없습니다.',
     assigned: '담당자를 정했습니다.',
     unassigned: '담당자를 비웠습니다.',
     noAssignee: '담당자 없음',
@@ -251,6 +278,8 @@
     assignFor: '', // 담당자를 고르는 프로젝트 id
     workFor: '', // 작업 배정 칸을 펼친 프로젝트 id (segan/project-work.js)
     mode: 'new', // new | existing
+    intake: 'phone', // 상담 요청 추가 — 받은 경로 (INTAKES)
+    items: [], // 상담 요청 추가 — 고른 품목 (ITEM_LABEL)
     err: '',
     msg: '',
     busy: false,
@@ -324,6 +353,8 @@
     if (p.status === 'on_hold') return false;
     if (v.pick === 'stuck') return isStuck(p);
     if (v.pick === 'unassigned') return isLive(p) && !p.assignee;
+    // 「직접 추가」 장 — 직접 적은 상담으로 생긴 상담 단계 프로젝트만 (서버 source 'direct')
+    if (v.direct) return isLive(p) && stageOf(p) === 'consult' && p.source === 'direct';
     if (v.stage) return isLive(p) && stageOf(p) === v.stage;
     return true;
   }
@@ -406,23 +437,48 @@
 
   /**
    * 새 고객 · 프로젝트 칸 값 → 보낼 본문 | { error } (서버와 같은 검사)
-   * v = { title, mode: 'new' | 'existing', name, phone, customer_id }
+   * v = { mode: 'new' | 'existing', name, phone, customer_id, intake, items[], note } — 상담 요청 추가 (POST /company/consult-requests)
    */
   function bodyOf(v) {
-    var title = String(v.title || '').trim();
-    if (!title) return { error: TEXT.titleEmpty, field: 'title' };
-    if (title.length > TITLE_MAX) return { error: TEXT.titleLong, field: 'title' };
+    var out = {};
     if (v.mode === 'existing') {
       if (!UUID_RE.test(String(v.customer_id || '')))
         return { error: TEXT.pickCustomer, field: 'customer_id' };
-      return { body: { title: title, customer_id: v.customer_id } };
+      out.customer_id = v.customer_id;
+    } else {
+      var name = String(v.name || '').trim();
+      if (!name) return { error: TEXT.nameEmpty, field: 'name' };
+      if (name.length > NAME_MAX) return { error: TEXT.nameLong, field: 'name' };
+      var phone = String(v.phone || '').trim();
+      if (phone && !PHONE_RE.test(phone)) return { error: TEXT.phoneBad, field: 'phone' };
+      out.customer = { name: name, phone: phone || null };
     }
-    var name = String(v.name || '').trim();
-    if (!name) return { error: TEXT.nameEmpty, field: 'name' };
-    if (name.length > NAME_MAX) return { error: TEXT.nameLong, field: 'name' };
-    var phone = String(v.phone || '').trim();
-    if (phone && !PHONE_RE.test(phone)) return { error: TEXT.phoneBad, field: 'phone' };
-    return { body: { title: title, customer: { name: name, phone: phone || null } } };
+    out.intake = Object.prototype.hasOwnProperty.call(INTAKES, v.intake) ? v.intake : 'phone';
+    var items = (Array.isArray(v.items) ? v.items : []).filter(function (k, i, all) {
+      return Object.prototype.hasOwnProperty.call(ITEM_LABEL, k) && all.indexOf(k) === i;
+    });
+    if (!items.length) return { error: TEXT.itemsEmpty, field: 'items' };
+    out.items = items;
+    var note = String(v.note || '').trim();
+    if (note.length > NOTE_MAX) return { error: TEXT.noteLong, field: 'note' };
+    if (note) out.note = note;
+    return { body: out };
+  }
+
+  /** PATCH /company/consults/:id { items } — 프로젝트에 이어진 상담의 품목 고치기 (한 건 창 「상담」 칸, segan/project-sheet.js) */
+  async function setConsultItems(id, items) {
+    if (!J.base || !UUID_RE.test(String(id || '')) || !Array.isArray(items))
+      return { ok: false, message: TEXT.generic };
+    var r = await call('PATCH', '/company/consults/' + id, { items: items });
+    return { ok: r.ok, message: r.ok ? '' : errText(r) };
+  }
+
+  /** 「직접 추가」 장의 수 — 직접 적은 상담 단계 프로젝트 (목록을 못 읽었으면 null) */
+  function directCount() {
+    if (!J.data) return null;
+    return J.data.items.filter(function (p) {
+      return inView(p, { direct: true });
+    }).length;
   }
 
   // ── 프로젝트 색 (2026-12-08 대표님 「구분되는 자료는 여러 색으로」) ──────────────
@@ -1153,13 +1209,42 @@
     );
   }
 
+  /** 눌러 고르는 줄 — 받은 경로(하나) · 품목(여러 개). 누른 것은 aria-pressed (글자가 늘 함께 있다) */
+  function pressHtml(kind, title, labels, picked) {
+    var id = 'pjAdd-' + kind;
+    return (
+      '<div class="mk-input pj-press"><span id="' +
+      id +
+      '">' +
+      esc(title) +
+      '</span><span class="pj-press-row" role="group" aria-labelledby="' +
+      id +
+      '">' +
+      Object.keys(labels)
+        .map(function (k) {
+          return (
+            '<button type="button" class="pj-chip" data-act="add-' +
+            kind +
+            '" data-value="' +
+            k +
+            '" aria-pressed="' +
+            (picked.indexOf(k) >= 0) +
+            '"' +
+            (J.busy ? ' disabled' : '') +
+            '>' +
+            esc(labels[k]) +
+            '</button>'
+          );
+        })
+        .join('') +
+      '</span></div>'
+    );
+  }
+
   function formHtml(customers) {
     var existing = J.mode === 'existing';
     return (
-      '<form class="me-pt-form me-pr-form" data-form="project" novalidate>' +
-      '<label class="mk-input"><span>프로젝트 이름</span><input name="title" type="text" maxlength="' +
-      TITLE_MAX +
-      '" autocomplete="off" /></label>' +
+      '<form class="me-pt-form me-pr-form" data-form="project" data-no-swipe novalidate>' +
       '<div class="cs-choices" role="radiogroup" aria-label="고객">' +
       choiceHtml('new', '새 고객') +
       (customers.length ? choiceHtml('existing', '있는 고객') : '') +
@@ -1182,6 +1267,13 @@
           NAME_MAX +
           '" autocomplete="off" /></label>' +
           '<label class="mk-input"><span>전화 (없으면 비워 두세요)</span><input name="phone" type="tel" inputmode="tel" maxlength="20" autocomplete="off" /></label>') +
+      pressHtml('intake', TEXT.intakeTitle, INTAKES, [J.intake]) +
+      pressHtml('item', TEXT.itemsTitle, ITEM_LABEL, J.items) +
+      '<label class="mk-input"><span>' +
+      esc(TEXT.noteTitle) +
+      '</span><textarea name="note" rows="2" maxlength="' +
+      NOTE_MAX +
+      '"></textarea></label>' +
       '<p class="mk-error" data-err role="alert"' +
       (J.err ? '' : ' hidden') +
       '>' +
@@ -1189,7 +1281,9 @@
       '</p>' +
       '<div class="rd-acts"><button type="submit" class="mk-btn mk-btn--solid"' +
       (J.busy ? ' disabled' : '') +
-      '>만들기</button><button type="button" class="mk-btn" data-act="close"' +
+      '>' +
+      esc(TEXT.addSave) +
+      '</button><button type="button" class="mk-btn" data-act="close"' +
       (J.busy ? ' disabled' : '') +
       '>닫기</button></div>' +
       '</form>'
@@ -1205,24 +1299,43 @@
       return inView(p, v);
     });
     var picked = !!(v.stage || v.pick);
-    var empty = !d.items.length ? TEXT.empty : v.pick ? TEXT.pickEmpty : v.stage ? TEXT.stageEmpty : TEXT.empty;
-    // 새 고객 · 프로젝트 — 전체 · 상담 보기에서만 (새 프로젝트는 상담 단계로 들어온다)
+    var empty = v.direct
+      ? TEXT.directEmpty
+      : !d.items.length
+        ? TEXT.empty
+        : v.pick
+          ? TEXT.pickEmpty
+          : v.stage
+            ? TEXT.stageEmpty
+            : TEXT.empty;
+    // 상담 요청 추가 — 전체 · 상담 보기에서만 (새 프로젝트는 상담 단계로 들어온다)
     var canCreate = d.manage && !v.pick && (!v.stage || v.stage === 'consult');
+    var addHtml = canCreate
+      ? J.open
+        ? formHtml(customersOf(d.items))
+        : '<div class="rd-acts"><button type="button" class="mk-btn' +
+          (v.direct ? ' mk-btn--solid' : '') +
+          '" data-act="open">' +
+          esc(TEXT.addBtn) +
+          '</button></div>'
+      : '';
     // 한 건 화면 안에서 한 일의 알림은 그 화면의 「관리」 칸에 적는다 — 목록에는 목록에서 한 일만
     var msgHere = J.msg && !detailLive();
     box.innerHTML =
       '<h3 class="me-pt-sub" id="partnerProjectsTitle">프로젝트</h3>' +
-      (picked ? '' : '<p class="mk-note">' + esc(TEXT.lead) + '</p>') +
-      chipsHtml(d) +
+      (v.direct
+        ? '<p class="mk-note">' + esc(TEXT.directLead) + '</p>'
+        : picked
+          ? ''
+          : '<p class="mk-note">' + esc(TEXT.lead) + '</p>') +
+      (v.direct ? '' : chipsHtml(d)) +
       (msgHere ? '<p class="me-pt-msg" role="status">' + esc(J.msg) + '</p>' : '') +
+      // 「직접 추가」 장에서는 적는 칸이 먼저, 그 밖에서는 목록 아래
+      (v.direct ? addHtml : '') +
       (items.length
         ? '<ul class="me-pt-list me-pr-list">' + items.map(rowHtml).join('') + '</ul>'
         : '<p class="me-empty">' + esc(empty) + '</p>') +
-      (canCreate
-        ? J.open
-          ? formHtml(customersOf(d.items))
-          : '<div class="rd-acts"><button type="button" class="mk-btn" data-act="open">새 고객 · 프로젝트</button></div>'
-        : '');
+      (v.direct ? '' : addHtml);
     box.hidden = false;
     // 플래너 링크 — PC 브라우저에서만 새 탭 (segan/shell.js applyLinkTarget)
     var Shell = window.SeganShell || {};
@@ -1295,6 +1408,9 @@
     );
   }
   /** 폼 · 단추를 찾을 곳 — 한 건 화면이 열려 있으면 그 칸, 아니면 목록 */
+  function obj(v) {
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  }
   function scopeEl() {
     return detailLive() ? J.detail.el : $('partnerProjects');
   }
@@ -2601,18 +2717,20 @@
       return el ? el.value : '';
     };
     return {
-      title: get('title'),
       mode: J.mode,
       name: get('name'),
       phone: get('phone'),
       customer_id: get('customer_id'),
+      intake: J.intake,
+      items: J.items.slice(),
+      note: get('note'),
     };
   }
 
   function restore(v) {
     var form = formOf();
     if (!form || !v) return;
-    ['title', 'name', 'phone', 'customer_id'].forEach(function (name) {
+    ['name', 'phone', 'customer_id', 'note'].forEach(function (name) {
       var el = form.querySelector('[name="' + name + '"]');
       if (el && v[name] != null) el.value = v[name];
     });
@@ -2671,7 +2789,7 @@
     J.err = '';
     render();
     restore(v);
-    var r = await call('POST', '/company/projects', got.body);
+    var r = await call('POST', '/company/consult-requests', got.body);
     if (!r.ok) {
       J.busy = false;
       J.err = errText(r);
@@ -2683,7 +2801,10 @@
     J.busy = false;
     J.open = false;
     J.mode = 'new';
-    J.msg = TEXT.created;
+    J.intake = 'phone';
+    J.items = [];
+    // 상담 줄을 못 적는 서버(DB 0103 전)면 프로젝트만 생겼다
+    J.msg = obj(r.body.data).consult_ready === false ? TEXT.created : TEXT.addDone;
     if (list) J.data = list;
     render();
     if (list) changed();
@@ -2769,12 +2890,30 @@
     if (act === 'open') {
       J.open = true;
       J.mode = 'new';
+      J.intake = 'phone';
+      J.items = [];
       J.err = '';
       J.msg = '';
       render();
       var form = formOf();
-      var title = form && form.querySelector('[name="title"]');
-      if (title && title.focus) title.focus();
+      var nameEl = form && form.querySelector('[name="name"]');
+      if (nameEl && nameEl.focus) nameEl.focus();
+    } else if (act === 'add-intake' || act === 'add-item') {
+      // 받은 경로는 하나, 품목은 여러 개 — 적던 글은 그대로 두고 다시 그린다
+      if (J.busy) return;
+      var value = el.getAttribute('data-value') || '';
+      var kept = formOf() ? valuesOf(formOf()) : null;
+      if (act === 'add-intake') J.intake = value;
+      else if (J.items.indexOf(value) >= 0)
+        J.items = J.items.filter(function (k) {
+          return k !== value;
+        });
+      else J.items = J.items.concat([value]);
+      J.err = '';
+      render();
+      restore(kept);
+      var again = scopeEl().querySelector('[data-act="' + act + '"][data-value="' + value + '"]');
+      if (again && again.focus) again.focus();
     } else if (act === 'close') {
       J.open = false;
       J.err = '';
@@ -2950,8 +3089,8 @@
    */
   function setView(v) {
     var pick = v && typeof v.pick === 'string' ? v.pick : '';
-    var next = { stage: pick ? '' : (v && v.stage) || '', pick: pick };
-    if (next.stage === J.view.stage && next.pick === J.view.pick) return;
+    var next = { stage: pick ? '' : (v && v.stage) || '', pick: pick, direct: !pick && !!v && v.direct === true };
+    if (next.stage === J.view.stage && next.pick === J.view.pick && next.direct === (J.view.direct === true)) return;
     J.view = next;
     J.open = false;
     J.err = '';
@@ -3017,6 +3156,10 @@
     canTrash: canTrash,
     openStatus: openStatus,
     setStatus: setStatus,
+    INTAKES: INTAKES,
+    ITEM_LABEL: ITEM_LABEL,
+    directCount: directCount,
+    setConsultItems: setConsultItems,
     COLOR_COUNT: COLOR_COUNT,
     colorOf: colorOf,
     colorAttr: colorAttr,

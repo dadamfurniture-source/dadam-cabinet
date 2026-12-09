@@ -47,7 +47,9 @@ beforeAll(() => {
 
 describe('SeganShell.sourceTag', () => {
   test('연출컷 상담 · 영업 의뢰 — 이름은 보이는 글자 (화면 읽기도 그대로 읽는다)', () => {
-    expect(Shell.SOURCE_LABEL).toEqual({ render: '연출컷 상담', sales: '영업 의뢰' });
+    expect(Shell.SOURCE_LABEL).toEqual({ render: '연출컷 상담', sales: '영업 의뢰', direct: '직접 추가' });
+    // 직접 추가 — 팩토리가 전화 · 방문 · 소개로 받아 적은 상담 (2026-12-08)
+    expect(Shell.sourceTag('direct')).toBe('<span class="src-tag src-tag--direct" data-source="direct">직접 추가</span>');
     expect(Shell.sourceTag('render')).toBe(
       '<span class="src-tag src-tag--render" data-source="render">연출컷 상담</span>'
     );
