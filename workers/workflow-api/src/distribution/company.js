@@ -28,6 +28,7 @@
  *   has_room_image 를 싣고, 그림은 GET /company/consults/:id/image?kind=room. 옛 동의(v2)는 넘기지 않는다.
  */
 
+import { isMissingRelation } from '../work-order-data.js';
 import {
   ConflictError,
   DbError,
@@ -175,12 +176,20 @@ export async function readCompanyConsultImage(env, { user, consultationId, kind 
 /** GET /company/consults — can_act: 받기 · 못 받음을 할 수 있나 (대표 · 실장) */
 export async function listCompanyConsults(env, { user }) {
   const { companyId, canAct } = await companyOf(env, user);
-  const rows =
-    (await selectMany(env, 'consultations', {
+  // 직접 적은 상담(intake — consult-direct.js)은 받을 것이 아니라 이미 프로젝트다 — 이 목록에는 본사가 넘긴 것만.
+  // 칸이 없으면(DB 0103 전) 직접 적은 상담도 없다 — 거르지 않고 읽는다
+  const read = (extra) =>
+    selectMany(env, 'consultations', {
       company_id: `eq.${companyId}`,
+      ...extra,
       select: COPY_COLUMNS,
       order: 'created_at.desc',
       limit: String(COMPANY_CONSULTS_LIMIT),
+    });
+  const rows =
+    (await read({ intake: 'is.null' }).catch((e) => {
+      if (!isMissingRelation(e)) throw e;
+      return read({});
     })) || [];
   if (!rows.length) return { can_act: canAct, items: [] };
   const assignments =

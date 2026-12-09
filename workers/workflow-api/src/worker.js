@@ -325,6 +325,7 @@ import { getCompanyInbox, markInboxSeen } from './company-inbox.js';
 import { getCompanyProject } from './company-project.js';
 import { setProjectStatus } from './company-project-status.js';
 import { setProjectColor } from './project-color.js';
+import { createConsultRequest, setConsultItems } from './consult-direct.js';
 import { listTrash, trashProject, restoreProject, restoreDesign, runTrashPurge } from './company-trash.js';
 import { changeProjectVisit, setProjectVisit, runMeasureReminder, isMeasureRemindTime } from './company-project-visits.js';
 import { getProjectMeasure, putProjectMeasure } from './company-project-measure.js';
@@ -1792,6 +1793,21 @@ async function handleCreateCompanyProject(request, env, { user, ctx }) {
   return jsonResponse(request, env, { success: true, data }, data.reused ? 200 : 201, NO_STORE);
 }
 
+/** 상담 요청 직접 추가 — 프로젝트가 새로 생겼을 때만 일어난 일을 적는다 (같은 키로 다시 보낸 것은 적지 않는다) */
+async function handleCreateConsultRequest(request, env, { user, ctx }) {
+  const body = await readJson(request);
+  const data = await createConsultRequest(env, { user, body, idempotencyKey: request.headers.get('X-Idempotency-Key') });
+  if (!data.reused) {
+    await logAt(
+      env,
+      ctx,
+      { project: data.project_id },
+      { actor: { id: user.id }, type: 'project_created', subject: { type: 'project', id: data.project_id } }
+    );
+  }
+  return jsonResponse(request, env, { success: true, data }, data.reused ? 200 : 201, NO_STORE);
+}
+
 async function handleCompanyDesigns(request, env, { user }) {
   return jsonResponse(request, env, { success: true, data: await listCompanyDesigns(env, { user }) }, 200, NO_STORE);
 }
@@ -2099,6 +2115,9 @@ const router = createRouter([
   { method: 'GET',  path: '/company/consults/:id/image',          auth: 'jwt', handler: handleCompanyConsultImage },
   { method: 'POST', path: '/company/consults/:id/accept',         auth: 'jwt', handler: handleAcceptCompanyConsult },
   { method: 'POST', path: '/company/consults/:id/decline',        auth: 'jwt', handler: handleDeclineCompanyConsult },
+  // 상담 요청 직접 추가 — 전화 · 방문 · 소개 (적으면 상담 기록 + 프로젝트가 함께, src/consult-direct.js) · 이어진 상담의 품목 고치기
+  { method: 'POST', path: '/company/consult-requests',            auth: 'jwt', handler: handleCreateConsultRequest },
+  { method: 'PATCH', path: '/company/consults/:id',               auth: 'jwt', handler: workRoute((env, a) => setConsultItems(env, a)) },
   { method: 'GET',  path: '/company/service-settings',            auth: 'jwt', handler: handleGetServiceSettings },
   { method: 'PUT',  path: '/company/service-settings',            auth: 'jwt', handler: handlePutServiceSettings },
   { method: 'GET',  path: '/company/my-score',                    auth: 'jwt', handler: handleMyScore },

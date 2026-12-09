@@ -1486,6 +1486,11 @@
     var body = O.node.querySelector('[data-ps="body"]');
     note.textContent = O.note || '';
     note.hidden = !O.note;
+    // 프로젝트 색 — 창 맨 위의 색 띠 (segan/partner-projects.js 가 색을 안다. 「관리」 칸에서 바꾸면 여기도 바로)
+    var pp0 = PP();
+    var tone = pp0 && typeof pp0.colorOf === 'function' ? pp0.colorOf(O.id) : null;
+    if (tone === null) O.node.removeAttribute('data-pj-c');
+    else O.node.setAttribute('data-pj-c', String(tone));
     var stages = stagesOf(O.data);
     if (stages.length && !O.stage) O.stage = firstStage(stages);
     body.innerHTML = O.data
@@ -1993,6 +1998,7 @@
   if (linked) openWhenReady(linked);
 
   window.SeganProjectSheet = {
+    repaint: paint, // 다시 읽지 않고 그리기만 (프로젝트 색을 바꿨을 때 — segan/partner-projects.js)
     TEXT: TEXT,
     LINK_RE: LINK_RE,
     state: S,
