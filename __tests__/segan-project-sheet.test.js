@@ -1945,3 +1945,121 @@ describe('실측 치수 · 철거 확정 (2026-12-03 대표님 「철거는 실�
     expect(read('workers/workflow-api/src/worker.js')).toContain("path: '/company/projects/:id/measure'");
   });
 });
+
+// 2026-12-08 대표님 「견적, 계약서에서 … 완료보고 남기기는 빼라」 — 설치 완료 보고는 한 건 화면의 「설치」 칸에서
+describe('설치 칸 — 설치 완료 보고 남기기', () => {
+  afterEach(() => {
+    delete window.SeganPartnerConsults;
+  });
+  const setup = async (o = {}) => {
+    const got = loadStages(o.load || {});
+    const sendReport = jest.fn(async (id, body, tell) => {
+      if (tell) tell('사진을 올리는 중 (1/1)');
+      return o.result || { ok: true, order_status: '' };
+    });
+    const canReport = jest.fn(async () => (o.can === undefined ? true : o.can));
+    if (o.orders !== false) Object.assign(window.SeganOrders, { sendReport, canReport, REPORT_NOTE_MAX: 500 });
+    await window.SeganProjectSheet.open(P1, o.open);
+    await flush();
+    await flush();
+    return { ...got, sendReport, canReport };
+  };
+  const box = () => node().querySelector('[data-ps="report-add"]');
+  const form = () => node().querySelector('[data-ps="report-form"]');
+  const send = async () => {
+    form().dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await flush();
+    await flush();
+    await flush();
+  };
+
+  test('남길 수 있는 사람 — 「설치」 칸 맨 위에 접어 둔 양식, 보내면 수주 창 파일이 올리고 띠 · 칸을 다시 읽는다', async () => {
+    const { sendReport, canReport, readProject } = await setup({ result: { ok: true, order_status: 'completed' } });
+    expect(box()).toBeNull(); // 다른 단계에서는 묻지도 않는다
+    expect(canReport).not.toHaveBeenCalled();
+    await pick('install');
+    await flush();
+    expect(canReport).toHaveBeenCalledWith(O2);
+    expect(panel().firstElementChild.contains(box())).toBe(true);
+    expect([text(box().querySelector('summary')), box().open]).toEqual(['설치 완료 보고 남기기', false]);
+    expect(form().elements.note.getAttribute('maxlength')).toBe('500');
+    // 다시 그려도 같은 마디 — 적던 메모가 남는다 (다른 단계에 다녀와도)
+    form().elements.note.value = '문 조정 끝';
+    const same = form();
+    await pick('make');
+    await pick('install');
+    expect(form()).toBe(same);
+    expect(form().elements.note.value).toBe('문 조정 끝');
+    expect(canReport).toHaveBeenCalledTimes(1);
+    const files = [new File(['x'], 'a.jpg', { type: 'image/jpeg' })];
+    Object.defineProperty(form().elements.photos, 'files', { value: files, configurable: true });
+    const before = readProject.mock.calls.length;
+    await send();
+    expect(sendReport).toHaveBeenCalledWith(O2, { note: '문 조정 끝', files }, expect.any(Function));
+    expect(readProject.mock.calls.length).toBe(before + 1);
+    expect(text(node().querySelector('[data-ps="note"]'))).toBe('설치 완료 보고를 남겼습니다 — 잔금까지 끝나 수주를 완료로 바꿨습니다.');
+    expect(form().elements.note.value).toBe('');
+    expect(box().open).toBe(false);
+  });
+
+  test('서버가 옮긴 상태에 따라 글이 다르다 · 못 보내면 그 글을 그 자리에 (적던 것은 그대로)', async () => {
+    const { sendReport } = await setup({ result: { ok: true, order_status: 'delivered' }, open: { stage: 'install' } });
+    await flush();
+    await send();
+    expect(text(node().querySelector('[data-ps="note"]'))).toBe('설치 완료 보고를 남겼습니다 — 잔금을 받으면 수주가 완료로 바뀝니다.');
+    sendReport.mockImplementationOnce(async () => ({ ok: true, order_status: '' }));
+    await send();
+    expect(text(node().querySelector('[data-ps="note"]'))).toBe('설치 완료 보고를 남겼습니다.');
+    sendReport.mockImplementationOnce(async () => ({ ok: false, error: '사진을 한 장 이상 붙여 주세요.' }));
+    form().elements.note.value = '메모만';
+    await send();
+    const err = form().querySelector('[data-ps="report-err"]');
+    expect([err.hidden, text(err)]).toEqual([false, '사진을 한 장 이상 붙여 주세요.']);
+    expect(form().elements.note.value).toBe('메모만');
+    expect(form().querySelector('button[type="submit"]').disabled).toBe(false);
+  });
+
+  test("open(id, { stage: 'install', focus: 'report' }) — 양식을 펼치고 그리로 (이미 열린 창이어도)", async () => {
+    Element.prototype.scrollIntoView = jest.fn();
+    await setup({ open: { stage: 'install', focus: 'report' } });
+    await flush();
+    expect(panel().getAttribute('data-key')).toBe('install');
+    expect(box().open).toBe(true);
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+    // 접은 뒤 다른 단계에서 다시 부른다
+    box().open = false;
+    await pick('make');
+    await window.SeganProjectSheet.open(P1, { stage: 'install', focus: 'report' });
+    await flush();
+    await flush();
+    expect(panel().getAttribute('data-key')).toBe('install');
+    expect(box().open).toBe(true);
+    // 같은 단계에서 다시 불러도
+    box().open = false;
+    await window.SeganProjectSheet.open(P1, { stage: 'install', focus: 'report' });
+    await flush();
+    expect(box().open).toBe(true);
+    delete Element.prototype.scrollIntoView;
+  });
+
+  test('남길 수 없는 사람 · 수주 창 파일이 옛것 · 생산 중/설치 중인 수주가 없으면 양식이 없다', async () => {
+    await setup({ can: false, open: { stage: 'install', focus: 'report' } });
+    await flush();
+    expect(panel().getAttribute('data-key')).toBe('install');
+    expect(box()).toBeNull();
+
+    await setup({ orders: false, open: { stage: 'install' } });
+    await flush();
+    expect(box()).toBeNull();
+
+    for (const status of ['confirmed', 'completed', 'cancelled']) {
+      const data = { ...DATA(), stages: STAGES() };
+      data.orders = data.orders.map((x) => ({ ...x, status }));
+      const { canReport } = await setup({ load: { project: () => ({ ok: true, status: 200, data }) }, open: { stage: 'install' } });
+      await flush();
+      expect(panel().getAttribute('data-key')).toBe('install');
+      expect(box()).toBeNull();
+      expect(canReport).not.toHaveBeenCalled();
+    }
+  });
+});

@@ -935,7 +935,7 @@ describe('프로젝트 관리 — 단계로 거른 보기 (segan/me.js 가 setVi
     expect(box().querySelector('.me-pt-msg').textContent).toContain('제작을 시작했습니다');
   });
 
-  test('다음 할 일 4차 — 「작업 배정」은 그 칸을 바로 열고(못 열면 수주 창), 「설치일 정하기」 · 「완료 보고」는 수주 창의 그 칸으로 (2026-12-04)', async () => {
+  test('다음 할 일 4차 — 「작업 배정」은 그 칸을 바로 열고(못 열면 수주 창), 「설치일 정하기」는 수주 창의 그 칸으로, 「완료 보고」는 한 건 화면의 설치 칸으로 (2026-12-04 · 12-08)', async () => {
     const open = jest.fn(async () => true);
     await load({
       list: flowed([
@@ -980,13 +980,29 @@ describe('프로젝트 관리 — 단계로 거른 보기 (segan/me.js 가 setVi
     expect(open).toHaveBeenLastCalledWith(ORD, expect.objectContaining({ focus: 'install' }));
     const report = rowOf(P4).querySelector('[data-act="next-sheet"]');
     expect([report.textContent, report.getAttribute('data-focus')]).toEqual(['완료 보고', 'report']);
+    // 완료 보고 — 한 건 화면이 없으면(옛 파일) 수주 창으로
+    const realSheet = window.SeganProjectSheet;
+    delete window.SeganProjectSheet;
     report.click();
     await flush();
     expect(open).toHaveBeenLastCalledWith(ORD, expect.objectContaining({ focus: 'report' }));
-    // 다른 칸(새로 생긴 일 · 한 건 화면)이 부르는 runNext 도 같은 칸으로
+    // 다른 칸(새로 생긴 일)이 프로젝트 없이 부르는 runNext 도 수주 창으로
     open.mockClear();
     await window.SeganPartnerProjects.runNext('next-sheet', ORD, 'report');
     expect(open).toHaveBeenLastCalledWith(ORD, expect.objectContaining({ focus: 'report' }));
+    // 한 건 화면이 있으면 — 완료 보고는 그 화면의 「설치」 칸에서 (2026-12-08, 수주 창의 남기기 칸은 뺐다). 설치일 정하기는 그대로 수주 창
+    const sheetOpen = jest.fn();
+    window.SeganProjectSheet = { open: sheetOpen };
+    open.mockClear();
+    rowOf(P4).querySelector('[data-act="next-sheet"]').click();
+    await flush();
+    expect(sheetOpen).toHaveBeenCalledWith(P4, { stage: 'install', focus: 'report' });
+    expect(open).not.toHaveBeenCalled();
+    rowOf(P3).querySelector('[data-act="next-sheet"]').click();
+    await flush();
+    expect(open).toHaveBeenLastCalledWith(ORD, expect.objectContaining({ focus: 'install' }));
+    if (realSheet) window.SeganProjectSheet = realSheet;
+    else delete window.SeganProjectSheet;
     delete window.SeganOrders;
     delete window.SeganProjectWork;
   });

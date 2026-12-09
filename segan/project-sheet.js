@@ -79,6 +79,15 @@
     docs: '문서',
     schedules: '일정',
     reports: '완료 보고',
+    // 설치 완료 보고 남기기 — 수주 창에서 이리로 옮겼다 (2026-12-08 대표님 「견적, 계약서에서 … 완료보고 남기기는 빼라」)
+    repAdd: '설치 완료 보고 남기기',
+    repLead: '설치를 마치면 사진과 함께 남깁니다. 고객에게 알림이 가고, 잔금까지 받았으면 수주가 완료로 바뀝니다.',
+    repPhotos: '사진 (한 장 이상)',
+    repNote: '메모',
+    repSend: '보고 남기기',
+    repDone: '설치 완료 보고를 남겼습니다.',
+    repDoneAll: '설치 완료 보고를 남겼습니다 — 잔금까지 끝나 수주를 완료로 바꿨습니다.',
+    repDoneWait: '설치 완료 보고를 남겼습니다 — 잔금을 받으면 수주가 완료로 바뀝니다.',
     payments: '수금',
     quoteDocs: '고객 확인서',
     stageHistory: '이 단계에 일어난 일',
@@ -1826,6 +1835,7 @@
       });
     if (stages.length) {
       mountManage(O, body);
+      mountReport(O, body);
       loadStage(O, O.stage);
       paintShots(O);
     }
@@ -1842,6 +1852,109 @@
         refresh(O);
       },
     });
+  }
+
+  /** 설치 완료 보고를 남길 수주 — 살아 있고 생산 중 · 설치 중인 가장 최근 수주 (없으면 null) */
+  function reportOrderOf(data) {
+    var live = arr(obj(data).orders).filter(function (o) {
+      return o && typeof o.id === 'string' && o.id && (o.status === 'in_production' || o.status === 'delivered');
+    });
+    live.sort(function (a, b) {
+      return String(b.ordered_at || '').localeCompare(String(a.ordered_at || ''));
+    });
+    return live[0] || null;
+  }
+  /** 보고 양식 — 한 번 만들어 같은 마디를 쓴다 (다시 그려도 고른 사진 · 적던 메모가 남는다) */
+  function buildReport(O) {
+    var SO = window.SeganOrders;
+    var noteMax = Number(SO.REPORT_NOTE_MAX) > 0 ? Number(SO.REPORT_NOTE_MAX) : 2000;
+    O.report.innerHTML =
+      '<details class="od-add" data-ps="report-add"><summary>' +
+      esc(TEXT.repAdd) +
+      '</summary><form class="od-form" data-ps="report-form" novalidate><p class="mk-note">' +
+      esc(TEXT.repLead) +
+      '</p><label class="mk-input"><span>' +
+      esc(TEXT.repPhotos) +
+      '</span><input type="file" name="photos" accept="image/jpeg,image/png" multiple /></label>' +
+      '<label class="mk-input"><span>' +
+      esc(TEXT.repNote) +
+      '</span><textarea name="note" rows="2" maxlength="' +
+      noteMax +
+      '"></textarea></label>' +
+      '<p class="mk-error" role="alert" data-ps="report-err" hidden></p>' +
+      '<p class="pg-up-note" role="status" data-ps="report-msg" hidden></p>' +
+      '<div class="mk-acts"><button type="submit" class="mk-btn mk-btn--solid">' +
+      esc(TEXT.repSend) +
+      '</button></div></form></details>';
+    var form = O.report.querySelector('form');
+    var err = form.querySelector('[data-ps="report-err"]');
+    var msg = form.querySelector('[data-ps="report-msg"]');
+    var btn = form.querySelector('button[type="submit"]');
+    form.addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var rep = O.rep;
+      if (!rep || rep.busy) return;
+      rep.busy = true;
+      btn.disabled = true;
+      err.hidden = true;
+      var r = await SO.sendReport(rep.orderId, { note: form.elements.note.value, files: form.elements.photos.files }, function (t) {
+        msg.textContent = t || '';
+        msg.hidden = !t;
+      });
+      rep.busy = false;
+      btn.disabled = false;
+      msg.hidden = true;
+      if (S.open !== O) return;
+      if (!r || !r.ok) {
+        err.textContent = (r && r.error) || TEXT.stageFailed;
+        err.hidden = false;
+        return;
+      }
+      form.reset();
+      O.report.querySelector('details').open = false;
+      var done = r.order_status === 'completed' ? TEXT.repDoneAll : r.order_status === 'delivered' ? TEXT.repDoneWait : TEXT.repDone;
+      // 띠 · 다음 할 일 · 설치 칸(보고 줄)을 다시 읽고, 그 위에 남겼다는 글
+      await refresh(O);
+      if (S.open !== O) return;
+      O.note = done;
+      paint();
+    });
+  }
+  /**
+   * 「설치」 칸 맨 위에 보고 양식을 끼운다 — 남길 수 있는 사람(GET /orders/:id/reports 의 can_report — 대표 · 실장 · 담당자,
+   * 받은 팩토리가 이끄는 수주는 팩토리가 남긴다)에게만. 수주 창 파일(segan/orders.js)이 사진 줄이기 · 올리기를 한다
+   */
+  function mountReport(O, body) {
+    var SO = window.SeganOrders;
+    var panel = body.querySelector('[data-ps="stage"][data-key="install"]');
+    var order = reportOrderOf(O.data);
+    if (!panel || !obj(O.got.install).data || !order || !SO || typeof SO.sendReport !== 'function' || typeof SO.canReport !== 'function') return;
+    if (!O.rep || O.rep.orderId !== order.id) {
+      var rep = (O.rep = { orderId: order.id, can: null, busy: false });
+      O.report.innerHTML = '';
+      Promise.resolve(SO.canReport(order.id))
+        .catch(function () {
+          return false;
+        })
+        .then(function (ok) {
+          if (S.open !== O || O.rep !== rep) return;
+          rep.can = ok === true;
+          if (rep.can) buildReport(O);
+          else O.wantReport = false;
+          paint();
+        });
+    }
+    if (O.rep.can !== true) return;
+    panel.insertBefore(O.report, panel.firstChild);
+    if (O.wantReport) {
+      // 다음 할 일 「설치 완료 보고」로 왔다 — 양식을 펼치고 그리로
+      O.wantReport = false;
+      var box = O.report.querySelector('details');
+      box.open = true;
+      if (typeof O.report.scrollIntoView === 'function') O.report.scrollIntoView({ block: 'start' });
+      var first = O.report.querySelector('input[type="file"]');
+      if (first && first.focus) first.focus({ preventScroll: true });
+    }
   }
 
   /** 「관리」 칸에서 한 일로 프로젝트가 바뀌었다 — 띠 · 다음 할 일 · 단계 칸을 다시 읽는다 */
@@ -2289,7 +2402,8 @@
 
   /**
    * 한 건 창을 연다. opts(2026-12-08 책갈피 개편 — 줄의 단추가 그 일을 하는 단계로 바로 데려간다):
-   *   stage = 처음 펼칠 단계 (그 프로젝트에 없는 단계면 지금 단계) · focus = 단계 책갈피가 보이게 창을 내려 준다.
+   *   stage = 처음 펼칠 단계 (그 프로젝트에 없는 단계면 지금 단계) · focus = true 단계 책갈피가 보이게 창을 내려 준다 ·
+   *   'report' 「설치」 칸의 완료 보고 양식을 펼치고 그리로.
    *   이미 그 프로젝트로 열려 있으면 그 단계로만 넘긴다.
    */
   async function open(id, opts) {
@@ -2298,8 +2412,10 @@
     var wantStage = typeof want.stage === 'string' ? want.stage : '';
     if (S.open && S.open.id === id) {
       var live = S.open;
+      if (want.focus === 'report') live.wantReport = true;
       if (wantStage && wantStage !== live.stage && hasStage(stagesOf(live.data), wantStage))
         showStage(live, wantStage);
+      else if (want.focus === 'report') paint();
       if (want.focus === true) focusStage(live);
       return true;
     }
@@ -2334,6 +2450,9 @@
       undraw: null, // 사진 위 선 긋기 손잡이를 떼는 함수
       ms: null, // 실측 치수 · 철거 적기 상태 { edit, busy, err, msg, draft } (DB 0089)
       manage: document.createElement('div'), // 「관리」 칸 자리 — 다시 그려도 같은 마디를 끼운다
+      report: document.createElement('div'), // 설치 완료 보고 양식 — 같은 마디 (고른 사진 · 메모가 남게)
+      rep: null, // 보고 상태 { orderId, can: null(묻는 중) | true | false, busy }
+      wantReport: want.focus === 'report', // 다음 할 일 「설치 완료 보고」로 열었다 — 양식을 펼친다
     };
     S.open = O;
     mountTabs(O);

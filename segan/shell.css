@@ -6702,6 +6702,12 @@ a.ch-row:focus-visible .ch-label {
   border-left: 5px solid var(--pj);
 }
 
+/* A/S 줄 — 그 프로젝트의 색을 왼쪽 선으로 */
+.me-as-row[data-pj-c]:not([data-pj-c='']) {
+  padding-left: 9px;
+  border-left: 5px solid var(--pj);
+}
+
 /* 계약 표 — 줄 첫 칸 앞에 */
 .od-row[data-pj-c] > td:first-child {
   padding-left: 9px;

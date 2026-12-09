@@ -1001,6 +1001,11 @@
   function runNext(act, id, focus, key, projectId, total) {
     if (J.busy || !J.data) return;
     if (act === 'next-sheet' && own(NEXT_DIRECT, key || '')) return askDirect(id, key, projectId);
+    // 설치 완료 보고 — 한 건 화면의 「설치」 칸에서 남긴다 (2026-12-08 — 수주 창의 남기기 칸은 뺐다). 못 열면 수주 창으로
+    if (act === 'next-sheet' && focus === 'report' && projectId && canPage()) {
+      window.SeganProjectSheet.open(projectId, { stage: 'install', focus: 'report' });
+      return;
+    }
     if (act === 'next-sheet') return nextSheet(id, focus);
     if (act === 'next-order') return askOrder(id, projectId, total);
     if (act === 'next-start') return askStart(id, projectId);
