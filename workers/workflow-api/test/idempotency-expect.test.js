@@ -4,6 +4,7 @@
  *   - POST /orders/:id/payments · /orders/:id/costs — X-Idempotency-Key 가 같으면 먼저 넣은 줄을 그대로 (200, 줄 하나)
  *   - PATCH /orders/:id expect_status — 지금 상태가 본 상태도 바꿀 상태도 아니면 409 stale, 이미 바꿀 상태면 그대로 200
  *   - PATCH /orders/:id/payments/:id expect_unpaid — 이미 받은 일정이면 같은 날은 200(그대로), 다른 날은 409 stale
+ *   - PATCH /orders/:id/payments/:id expect_amount — 카드가 본 금액과 지금 금액이 다르면 409 stale (받음으로 적지 않는다)
  * 시험 데이터는 모두 가짜다.
  */
 import { test, beforeEach } from 'node:test';
@@ -72,6 +73,33 @@ test('수금 줄 — 같은 키는 한 번만 (두 번째 200 · 같은 줄 · r
   assert.equal(f.db.order_payments.filter((p) => p.stage === 'deposit').length, 2);
   const bad = await call(f, `/orders/${O1}/payments`, OWNER, { method: 'POST', body, headers: { 'X-Idempotency-Key': 'bad key!' } });
   assert.equal(bad.status, 422);
+});
+
+test('수금 받음 — expect_amount: 카드가 본 금액과 지금 금액이 다르면 409 stale (받음으로 적지 않는다), 같으면 받음, 정수만 받는다', async () => {
+  const f = fake();
+  const path = `/orders/${O1}/payments/${P1}`;
+  // 카드는 500,000원을 보고 만들었는데 그 사이 누가 일정을 700,000원으로 고쳤다
+  f.db.order_payments[0].amount = 700000;
+  const stale = await call(f, path, OWNER, { method: 'PATCH', body: { paid_on: '2026-11-05', expect_unpaid: true, expect_amount: 500000 } });
+  assert.equal(stale.status, 409, JSON.stringify(stale.json));
+  assert.equal(stale.json.code, 'stale');
+  assert.match(stale.json.message, /금액이 바뀌었습니다/);
+  assert.equal(f.db.order_payments[0].paid_on, null);
+  assert.equal(f.db.orders[0].received_amount, 0);
+  for (const bad of ['500000', 0, 1.5, null]) {
+    const r = await call(f, path, OWNER, { method: 'PATCH', body: { paid_on: '2026-11-05', expect_unpaid: true, expect_amount: bad } });
+    assert.equal(r.status, 422, String(bad));
+  }
+  assert.equal(f.db.order_payments[0].paid_on, null);
+  // 금액이 그대로면 받음 — expect_amount 는 저장하는 칸이 아니다 (금액을 고치지 않는다)
+  const ok = await call(f, path, OWNER, { method: 'PATCH', body: { paid_on: '2026-11-05', expect_unpaid: true, expect_amount: 700000 } });
+  assert.equal(ok.status, 200, JSON.stringify(ok.json));
+  assert.deepEqual([f.db.order_payments[0].paid_on, f.db.order_payments[0].amount], ['2026-11-05', 700000]);
+  assert.ok(!('expect_amount' in f.db.order_payments[0]));
+  assert.equal(f.db.orders[0].received_amount, 700000);
+  // 끊겨 다시 보낸 승인 — 같은 날 · 같은 금액이면 그대로 200
+  const again = await call(f, path, OWNER, { method: 'PATCH', body: { paid_on: '2026-11-05', expect_unpaid: true, expect_amount: 700000 } });
+  assert.equal(again.status, 200);
 });
 
 test('원가 줄 — 같은 키는 한 번만 (두 번째 200 · 같은 줄), 직원은 그대로 403', async () => {

@@ -12,6 +12,7 @@
  *   - alarm 은 최소 1회 실행이라 단계마다 멱등: 체크포인트에 있는 슬롯은 건너뛴다.
  *   - alarm 안에서 던지지 않는다. 실패는 attempt 를 올리고 15초 뒤 재시도, 2회 넘으면 failed.
  *   - 종료 상태(done/failed)에서는 storage 를 비우고 alarm 을 지운다.
+ *     하나만 빼고 — 실패한 잡의 환불이 안 됐으면 storage 를 두고 alarm 으로 환불만 다시 해 본다 (REFUND_RETRY_DELAYS_MS).
  *   - 기본안이 나왔으면 추천안이 0장이어도 done (환불 없음). 기본안 실패만 환불.
  *   - 플래너 모드는 대조가 ok 가 아니면 done 과 함께 options.internal_only = true (계획서 §6.3).
  */
@@ -93,6 +94,14 @@ const RETRY_DELAY_MS = 15_000;
 const QC_TIMEOUT_MS = 90_000;
 const INTERIOR_REC_TIMEOUT_MS = 60_000; // 붙박이장 추천 구조 고르기 — 넘으면 그 장은 정본 기본형 + 추천 색
 const JOB_TIMEOUT_MS = 10 * 60_000; // 환불 창(30분) 안에 끝나야 한다
+/**
+ * 실패한 잡의 환불 호출이 안 됐을 때(연결 끊김 · DB 일시 오류) 다시 해 보는 간격 — 이 차례대로, 다 쓰면 그만둔다.
+ *   화면은 「만들지 못한 연출컷의 크레딧은 돌려드립니다」라고 안내한다 (segan/make.js · segan/renders.js).
+ *   환불 창은 차감한 때부터 30분이다 (DB credit_refund_ref). 잡 마감 10분 + 30초 · 2분 · 5분 · 10분 = 27분 30초.
+ */
+export const REFUND_RETRY_DELAYS_MS = [30_000, 120_000, 300_000, 600_000];
+/** DB 환불 창 — 이 뒤에 닿을 재시도는 잡지 않는다 (불러도 refund_not_applicable) */
+export const REFUND_WINDOW_MS = 30 * 60_000;
 const VARIANT_COUNT = 3;
 const VARIANT_ATTEMPTS = 2; // 실패·빈 응답이면 한 번 더
 const VARIANT_RETRY_MS = 15_000; // 2026-10-13: 4초 → 15초. 503 은 callGemini 가 따로 기다린다 — 이 간격은 빈 응답 등 나머지용
@@ -135,6 +144,12 @@ export class GenerateJob {
   async alarm() {
     const job = await this.state.storage.get('job');
     if (!job) return;
+    // 실패로 닫았는데 환불이 안 된 잡 — 파이프라인은 다시 돌리지 않고 환불만 다시 해 본다
+    const owed = await this.state.storage.get('refund');
+    if (owed) {
+      await this.settleRefund(job, owed.tries || 0);
+      return;
+    }
     const ck = (await this.state.storage.get('ckpt')) || {
       step: 'analyzing',
       attempt: 0,
@@ -230,15 +245,74 @@ export class GenerateJob {
     // 기본안이 있어 done 으로 닫았으면 시공사례 자동 게시 (2026-10-27, collection-post.js) — 던지지 않는다
     if (closedDone) await postToCollection(this.env, job, ck);
     if (!hasBase && job.creditRef) {
-      try {
-        await refundCreditService(this.env, job.creditRef);
-        await updateById(this.env, 'generations', job.id, { credit_refunded: true });
-      } catch (e) {
-        console.error(`[Job ${job.id}] refund failed:`, e.message);
-      }
+      await this.settleRefund(job, 0);
+      return;
     }
     await this.state.storage.deleteAll();
     await this.state.storage.deleteAlarm();
+  }
+
+  /**
+   * 실패한 잡의 크레딧을 돌려준다. 안 되면 storage 를 지우지 않고 alarm 으로 다시 온다 (REFUND_RETRY_DELAYS_MS).
+   * 끝내 못 돌려주면 행의 options.refund_failed 에 적고 닫는다 — 사람이 보고 돌려준다.
+   * 던지지 않는다.
+   * @param {number} tries 지금까지 실패한 횟수
+   */
+  async settleRefund(job, tries) {
+    let error = null;
+    try {
+      await refundCreditService(this.env, job.creditRef);
+    } catch (e) {
+      error = String((e && e.message) || e);
+    }
+    if (!error) {
+      try {
+        await updateById(this.env, 'generations', job.id, { credit_refunded: true });
+      } catch (e) {
+        console.error(`[Job ${job.id}] refunded, but the row flag was not written:`, e.message);
+      }
+    } else {
+      const failed = tries + 1;
+      // DB 가 「돌려줄 줄이 없다」고 답했다 (이미 돌려줬거나 30분 창이 지남) — 다시 불러도 같은 답이다
+      const final = error.includes('refund_not_applicable');
+      const delay = final ? null : REFUND_RETRY_DELAYS_MS[failed - 1];
+      const inWindow = !job.startedAt || Date.now() + (delay || 0) < job.startedAt + REFUND_WINDOW_MS;
+      if (delay && inWindow) {
+        console.error(`[Job ${job.id}] refund failed (${failed}), retry in ${delay / 1000}s:`, error);
+        try {
+          await this.state.storage.put('refund', { tries: failed, lastError: error.slice(0, 200) });
+          await this.state.storage.setAlarm(Date.now() + delay);
+          return;
+        } catch (e) {
+          console.error(`[Job ${job.id}] refund retry could not be scheduled:`, e.message);
+        }
+      }
+      console.error(`[Job ${job.id}] refund gave up after ${failed} tries (ref ${job.creditRef}):`, error);
+      await recordRefundFailed(this.env, job, {
+        at: new Date().toISOString(),
+        tries: failed,
+        reason: final ? 'not_applicable' : 'error',
+      });
+    }
+    await this.state.storage.deleteAll();
+    await this.state.storage.deleteAlarm();
+  }
+}
+
+/**
+ * 끝내 못 돌려준 환불의 기록 — generations.options.refund_failed = { at, tries, reason }.
+ *   reason 'not_applicable' = DB 가 돌려줄 줄이 없다고 답함 (이미 돌려줬거나 30분 창이 지남), 'error' = 호출이 계속 실패.
+ *   PATCH 는 options 를 통째로 바꾸므로 지금 행의 options 를 읽어 키 하나만 더한다 (internalOnlyPatch 와 같은 방식).
+ *   못 적어도 던지지 않는다 — 로그에는 남는다.
+ */
+async function recordRefundFailed(env, job, record) {
+  try {
+    let current = job.options || {};
+    const row = await selectOne(env, 'generations', { id: `eq.${job.id}`, select: 'options' });
+    if (row && row.options && typeof row.options === 'object') current = row.options;
+    await updateById(env, 'generations', job.id, { options: { ...current, refund_failed: record } });
+  } catch (e) {
+    console.error(`[Job ${job.id}] refund failure was not recorded:`, e.message);
   }
 }
 

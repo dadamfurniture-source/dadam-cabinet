@@ -64,6 +64,7 @@
     topupDone: '크레딧 {cr} 을 충전했습니다',
     topupNote: '충전한 날부터 5년 동안 씁니다. 충전 내역은 구독 화면에서 봅니다.',
     topupFail: '충전하지 못했습니다',
+    topupChecking: '충전을 확인하고 있습니다',
   };
   var TOPUP_PREFIX = 'dadamtopup-'; // payments-api src/topup.js TOPUP_PREFIX
 
@@ -367,10 +368,12 @@
       return;
     }
     if (!res.ok) {
+      // 같은 충전의 승인이 겹쳤다 (payments-api confirm_pending) — 결제는 진행 중이라 「못 했다」고 하지 않는다
+      var pending = topup && res.body.code === 'confirm_pending';
       show(
         box,
         '<p class="sg-title">' +
-          esc(TEXT.payFail) +
+          esc(pending ? TEXT.topupChecking : TEXT.payFail) +
           '</p><p class="sg-note">' +
           esc(res.body.message || TEXT.failed) +
           '</p>'
