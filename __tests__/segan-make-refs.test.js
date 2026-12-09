@@ -148,7 +148,6 @@ const pressedIds = () =>
     .filter((t) => t.getAttribute('aria-pressed') === 'true')
     .map((t) => t.getAttribute('data-ref'));
 const inStrip = (sel) => strip().querySelector(sel);
-const tab = (name) => inStrip(`[data-reftab="${name}"]`);
 
 async function choose(name = 'kitchen.jpg') {
   const input = $('mkAlbumInput');
@@ -194,7 +193,8 @@ describe('③ 참고 사진 단계', () => {
     const text = document.querySelector('[data-step="refs"]').textContent;
     expect(text).toMatch(/최대 5장/);
     expect(text).toMatch(/도어 색 · 마감 · 분위기를 참고/);
-    expect(text).toMatch(/좋아요 칸에는 시공사례에서 ♡ 를 누른 사진/);
+    expect(text).toMatch(/♡ 를 누른 사진은 붉은 하트/);
+    expect(text).not.toMatch(/좋아요 칸/);
     expect(text).not.toMatch(/테마/);
     expect(read('segan/make.js')).not.toMatch(/참고 이미지 · 상세 요청은 앱에서 뺐다/);
   });
@@ -208,8 +208,8 @@ describe('③ 참고 사진 단계', () => {
   });
 });
 
-describe('고르기 줄 — ③ 안에서 바로 · 좌우로 넘기기, 시공사례 · 좋아요, 최대 5장', () => {
-  test('버튼 · 창 없이 ③ 에 바로 — 시공사례 칸(기본) · collection_posts 최신순 · AI 연출컷 빼고 · 고른 품목(싱크대 → kitchen) + AI 연출 사진, 한 줄에 모두', async () => {
+describe('고르기 줄 — ③ 안에서 바로 · 좌우로 넘기기, 시공사례 한 줄 · 좋아요는 붉은 하트, 최대 5장', () => {
+  test('버튼 · 창 · 칸 없이 ③ 에 바로 — collection_posts 최신순 · AI 연출컷 빼고 · 고른 품목(싱크대 → kitchen) + AI 연출 사진, 한 줄에 모두', async () => {
     // ③ 전에는 읽지 않는다
     const before = await load();
     expect(before.calls.some((c) => c.table === 'collection_posts')).toBe(false);
@@ -219,10 +219,9 @@ describe('고르기 줄 — ③ 안에서 바로 · 좌우로 넘기기, 시공�
     expect($('mkRefPick')).toBeNull();
     expect(document.querySelector('.sg-sheet-wrap--sheet')).toBeNull();
     expect(visible(strip())).toBe(true);
-    expect(tab('case').getAttribute('aria-selected')).toBe('true');
-    expect(tab('like').getAttribute('aria-selected')).toBe('false');
-    expect(tab('like').textContent).toBe('좋아요');
-    expect(tab('theme')).toBeNull();
+    // 좋아요 칸은 따로 두지 않는다 (12-09)
+    expect(strip().querySelector('[data-reftab]')).toBeNull();
+    expect(strip().querySelector('.cl-seg')).toBeNull();
     const q = calls.find((c) => c.table === 'collection_posts');
     expect(q.ops).toEqual([
       ['select', 'id, image_url, region, category, source'],
@@ -230,23 +229,48 @@ describe('고르기 줄 — ③ 안에서 바로 · 좌우로 넘기기, 시공�
       ['order', 'created_at', { ascending: false }],
       ['limit', 300],
     ]);
-    // DB 사례(kitchen) 하나 + AI 연출 사진(kitchen) 모두 — 「더 보기」 없이 한 줄. builtin · AI 연출컷 · id 이상한 줄은 없다
+    // 로그인 전에는 좋아요를 부르지 않는다
+    expect(calls.some((c) => c.rpc === 'collection_my_likes')).toBe(false);
     const kitchen = M.CASE_STATIC.filter((r) => r.category === 'kitchen').map(
       (r) => 's:' + r.image_url.replace(/^.*\//, '').replace(/\.jpg$/, '')
     );
     const all = ['c:' + uid(1)].concat(kitchen);
     expect(tileIds()).toEqual(all);
-    expect(inStrip('[data-pick-more]')).toBeNull();
     expect(inStrip('[data-pick-hint]').textContent).toBe(`싱크대 사례 ${all.length}장 · 옆으로 넘겨 보세요`);
     expect(tiles()[0].textContent).toBe('다담가구 · 서울 성수');
     expect(tiles()[1].textContent).toBe(M.CASE_STATIC[0].label);
-    // 정적 사진은 가벼운 사본으로, 넘겨서 보일 때 받는다
+    expect(tiles().every((t) => t.querySelector('.mk-pick-like').hidden)).toBe(true);
     const img = tiles()[1].querySelector('img.mk-pick-img');
     expect(img.getAttribute('src')).toBe('../app/portfolio/display/mix-01.jpg');
     expect(img.getAttribute('loading')).toBe('lazy');
-    // 줄은 옆으로 넘긴다 (make.css)
     const css = read('segan/make.css');
     expect(css).toMatch(/\.mk-pick-row \{[^}]*overflow-x: auto;[^}]*scroll-snap-type: x mandatory;/);
+  });
+
+  test('좋아요한 시공사례 = 붉은 하트 — collection_my_likes(로그인한 사람) 한 번 · 하트는 그 사진에만 · 읽어 이름에도', async () => {
+    const { M, calls } = await toRefs({ session: SESSION, likes: [LIKE(1), LIKE(7)] });
+    await picked(M);
+    await until(() => !tiles()[0].querySelector('.mk-pick-like').hidden);
+    expect(calls.filter((c) => c.rpc === 'collection_my_likes')).toEqual([
+      { rpc: 'collection_my_likes', args: { p_limit: 100 } },
+    ]);
+    const hearts = tiles().filter((t) => !t.querySelector('.mk-pick-like').hidden);
+    expect(hearts.map((t) => t.getAttribute('data-ref'))).toEqual(['c:' + uid(1)]);
+    expect(tiles()[0].getAttribute('aria-label')).toBe('다담가구 · 서울 성수 · 좋아요한 사진');
+    expect(tiles()[1].getAttribute('aria-label')).toBe(M.CASE_STATIC[0].label);
+    // 붉은 하트 (make.css)
+    expect(read('segan/make.css')).toMatch(/\.mk-pick-like \{[^}]*color: #d0342c;/);
+    // 하트가 있어도 고르기는 그대로
+    tiles()[0].click();
+    expect(pressedIds()).toEqual(['c:' + uid(1)]);
+    expect(tiles()[0].querySelector('.mk-pick-like').hidden).toBe(false);
+  });
+
+  test('좋아요를 못 읽어도 시공사례 줄은 그대로 (하트만 없다)', async () => {
+    const { M } = await toRefs({ session: SESSION, likesError: true });
+    await picked(M);
+    expect(tileIds()[0]).toBe('c:' + uid(1));
+    expect(tiles().every((t) => t.querySelector('.mk-pick-like').hidden)).toBe(true);
   });
 
   test('붙박이장 — builtin 사례만 · 품목을 바꾸고 돌아오면 줄을 다시 거른다', async () => {
@@ -267,58 +291,10 @@ describe('고르기 줄 — ③ 안에서 바로 · 좌우로 넘기기, 시공�
     expect(tiles()[0].textContent).toBe('다담가구');
   });
 
-  test('시공사례를 못 읽으면 AI 연출 사진만 — 「시공사례」를 다시 누르면 다시 읽는다', async () => {
-    const { M, calls } = await toRefs({ postsError: true });
+  test('시공사례를 못 읽으면 AI 연출 사진만', async () => {
+    const { M } = await toRefs({ postsError: true });
     await picked(M);
     expect(tileIds()[0]).toBe('s:mix-01');
-    tab('like').click();
-    await M.picking;
-    tab('case').click();
-    await M.picking;
-    expect(calls.filter((c) => c.table === 'collection_posts')).toHaveLength(2);
-  });
-
-  test('좋아요 칸 — collection_my_likes(로그인한 사람) · 좋아한 때 최신순 · 이상한 줄은 뺀다 · 누를 때마다 다시 읽는다', async () => {
-    const { M, calls } = await toRefs({ session: SESSION });
-    await picked(M);
-    tab('like').click();
-    await M.picking;
-    await until(() => tiles().length && tileIds()[0] === 'c:' + uid(7));
-    expect(tab('like').getAttribute('aria-selected')).toBe('true');
-    expect(calls.find((c) => c.rpc === 'collection_my_likes').args).toEqual({ p_limit: 100 });
-    expect(calls.some((c) => c.table === 'theme_images')).toBe(false);
-    expect(tileIds()).toEqual(['c:' + uid(7), 'c:' + uid(8)]);
-    expect(tiles().map((t) => t.textContent)).toEqual(['대구 수성 · 주방', '오크']);
-    expect(tiles()[0].querySelector('.mk-pick-img').getAttribute('src')).toBe(
-      `${SUPA}/storage/v1/object/public/collection/l7.jpg`
-    );
-    expect(inStrip('[data-pick-about]').textContent).toMatch(/♡ 를 누른 사진/);
-    tab('case').click();
-    await M.picking;
-    tab('like').click();
-    await M.picking;
-    expect(calls.filter((c) => c.rpc === 'collection_my_likes')).toHaveLength(2);
-  });
-
-  test('좋아요 칸 — 로그인 전에는 부르지 않고 안내, 비었으면 시공사례에서 ♡ 안내, 못 읽으면 다시 읽기 안내', async () => {
-    let r = await toRefs();
-    await picked(r.M);
-    tab('like').click();
-    await r.M.picking;
-    await until(() => /로그인하면 좋아요한 사진/.test(strip().textContent));
-    expect(r.calls.some((c) => c.rpc === 'collection_my_likes')).toBe(false);
-
-    r = await toRefs({ session: SESSION, likes: [] });
-    await picked(r.M);
-    tab('like').click();
-    await r.M.picking;
-    await until(() => /아직 좋아요한 사진이 없습니다/.test(strip().textContent));
-
-    r = await toRefs({ session: SESSION, likesError: true });
-    await picked(r.M);
-    tab('like').click();
-    await r.M.picking;
-    await until(() => /좋아요 사진을 불러오지 못했습니다/.test(strip().textContent));
   });
 
   test('최대 5장 — 장수 · 고른 차례 번호, 여섯째는 안내만, 누르면 빠진다 (줄은 다시 그리지 않는다)', async () => {
@@ -337,7 +313,6 @@ describe('고르기 줄 — ③ 안에서 바로 · 좌우로 넘기기, 시공�
     expect(tiles()[5].getAttribute('aria-pressed')).toBe('false');
     expect(visible(inStrip('[data-pick-msg]'))).toBe(true);
     expect(inStrip('[data-pick-msg]').textContent).toBe('최대 5장까지 고를 수 있습니다');
-    // 하나 빼면 다시 고를 수 있다 — 번호가 당겨진다
     tiles()[0].click();
     expect(inStrip('[data-pick-msg]').hidden).toBe(true);
     expect(tiles()[1].querySelector('.mk-pick-no').textContent).toBe('1');
@@ -346,52 +321,28 @@ describe('고르기 줄 — ③ 안에서 바로 · 좌우로 넘기기, 시공�
     expect(M.state.refs.map((r) => r.id).slice(-1)).toEqual([tileIds()[5]]);
     expect(inStrip('[data-pick-grid]')).toBe(grid);
     expect(tiles()[0]).toBe(first);
-    // 시공사례 + 좋아요 섞어서도 5장까지
-    tab('like').click();
-    await M.picking;
-    await until(() => tileIds()[0] === 'c:' + uid(7));
-    tiles()[0].click();
-    expect(M.state.refs).toHaveLength(5);
-    expect(inStrip('[data-pick-msg]').textContent).toBe('최대 5장까지 고를 수 있습니다');
   });
 
-  test('누르면 바로 아래 「고른 사진」에 작은 그림 · 「빼기」, 이 기기에는 id · 주소 · 이름만 (좋아요도 시공사례로)', async () => {
+  test('누르면 바로 아래 「고른 사진」에 작은 그림 · 「빼기」, 이 기기에는 id · 주소 · 이름만', async () => {
     const { M } = await toRefs({ session: SESSION });
     await picked(M);
     tiles()[0].click();
-    tab('like').click();
-    await M.picking;
-    await until(() => tileIds()[0] === 'c:' + uid(7));
-    tiles()[0].click();
+    tiles()[1].click();
     expect($('mkRefCount').textContent).toBe('2 / 5');
     const figs = [...$('mkRefs').querySelectorAll('.mk-ref')];
-    expect(figs.map((f) => f.querySelector('figcaption').textContent)).toEqual([
-      '시공사례 · 다담가구 · 서울 성수',
-      '시공사례 · 대구 수성 · 주방',
-    ]);
+    expect(figs[0].querySelector('figcaption').textContent).toBe('시공사례 · 다담가구 · 서울 성수');
     const x = [...$('mkRefs').querySelectorAll('[data-unref]')];
     expect(x.map((b) => b.textContent)).toEqual(['빼기', '빼기']);
-    expect(x[1].getAttribute('aria-label')).toBe('시공사례 대구 수성 · 주방 빼기');
-    expect(draft().refs).toEqual([
-      {
-        id: 'c:' + uid(1),
-        src: `${SUPA}/storage/v1/object/public/collection/p1.jpg`,
-        label: '다담가구 · 서울 성수',
-      },
-      {
-        id: 'c:' + uid(7),
-        src: `${SUPA}/storage/v1/object/public/collection/l7.jpg`,
-        label: '대구 수성 · 주방',
-      },
-    ]);
+    expect(draft().refs[0]).toEqual({
+      id: 'c:' + uid(1),
+      src: `${SUPA}/storage/v1/object/public/collection/p1.jpg`,
+      label: '다담가구 · 서울 성수',
+    });
     // 빼기 — 줄의 누른 표시도 풀린다
     x[0].click();
     expect($('mkRefCount').textContent).toBe('1 / 5');
-    expect(draft().refs.map((r) => r.id)).toEqual(['c:' + uid(7)]);
-    expect(pressedIds()).toEqual(['c:' + uid(7)]);
-    tab('case').click();
-    await M.picking;
-    expect(pressedIds()).toEqual([]);
+    expect(draft().refs.map((r) => r.id)).toEqual([tileIds()[1]]);
+    expect(pressedIds()).toEqual([tileIds()[1]]);
   });
 });
 
