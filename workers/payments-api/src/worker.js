@@ -8,6 +8,8 @@
  *   POST /issue-billing-key      — authKey → billingKey + 첫 과금 = 업체 구독 시작 (인증)
  *   POST /subscription/retry     — 지금 다시 결제 (인증, 결제 실패 재시도 중일 때만)
  *   POST /subscription/card      — 카드 바꾸기: authKey → 새 billingKey, 재시도 중이면 바로 결제 (인증)
+ *   POST /subscription/takeover  — 구독 이어받기: 대표를 넘겨받은 새 대표가 자기 카드를 등록해 팩토리 구독의 결제자가 된다
+ *                                  (2026-12-10 대표님 r1). 결제하지 않는다. 열기 전(env.TAKEOVER_OPEN 이 'all' 이 아니면) 관리자만
  *   POST /charge                 — 예전 경로. /subscription/retry 와 같다
  *   POST /cancel                 — 구독 취소 (인증)
  *   POST /admin/refund           — 결제 1건 환불 (관리자, is_admin())
@@ -52,6 +54,7 @@ import {
 } from './order-pay.js';
 import {
   AuthError,
+  ForbiddenError,
   DbError,
   verifyJwt,
   verifyAdmin,
@@ -89,12 +92,14 @@ import {
   chargePastDueNow,
   SUB_COLUMNS_FOR_CHARGE,
   lockFreeFilter,
+  clock,
 } from './lifecycle.js';
 import {
   readMembership,
   publicCompany,
   liveCompanySubscription,
   resetCompanyCredits,
+  LIVE_SUB_STATUSES,
 } from './company.js';
 
 // GET /subscription 이 브라우저에 돌려주는 칸. billing.html 이 쓰는 것만 둔다.
@@ -204,8 +209,35 @@ async function handlePlans(request, env) {
 }
 
 /**
+ * 구독 이어받기(POST /subscription/takeover)를 모두에게 열었나 — 2026-12-10 대표님 r1 「결제가 걸린 일이라 처음에는 관리자에게만」.
+ * 크레딧 충전의 TOPUP_OPEN 과 같은 모양: 'all' 이면 모두, 아니면 관리자만. 시험 카드로 확인한 뒤 wrangler.toml 에 'all' 을 적는다.
+ */
+export function takeoverOpen(env) {
+  return String((env && env.TAKEOVER_OPEN) || '').trim() === 'all';
+}
+
+/** 이 요청을 보낸 사람이 관리자인가 — 던지지 않는다 (확인하지 못하면 관리자가 아닌 것으로) */
+async function isAdminCaller(request, env) {
+  try {
+    await verifyAdmin(request, env);
+    return true;
+  } catch (e) {
+    if (e instanceof ForbiddenError) return false;
+    throw e;
+  }
+}
+
+/** 이 사람이 구독 이어받기를 쓸 수 있나 — 모두에게 열었거나 관리자 */
+async function takeoverAllowed(request, env) {
+  return takeoverOpen(env) || isAdminCaller(request, env);
+}
+
+/**
  * 협력업체 구성원이면 업체 구독. 대표는 구독 + company, 실장 · 직원은 구독 칸 없이 company · role.
  * 그 밖(본사 구성원 · 구성원 아님)은 예전처럼 본인 구독 — 업체 구독 행은 빼고 본다.
+ * 대표에게는 takeover 도 싣는다 (2026-12-10 r1 — segan/billing.js · segan/partner.js 가 본다):
+ *   { open: 이 사람이 구독 이어받기를 쓸 수 있나, needed: 살아 있는 구독을 다른 사람(넘겨준 옛 대표)의 카드로 결제하고 있나 }
+ *   누가 결제하는지(user_id)는 싣지 않는다 — 내 카드인가 아닌가만.
  */
 async function handleSubscription(request, env) {
   const user = await verifyJwt(request, env);
@@ -217,14 +249,19 @@ async function handleSubscription(request, env) {
     }
     const companySub = await selectOne(env, 'subscriptions', {
       company_id: `eq.${member.company.id}`,
-      select: SUBSCRIPTION_COLUMNS,
+      select: `${SUBSCRIPTION_COLUMNS},user_id`,
       order: 'created_at.desc',
     });
+    const needed =
+      !!companySub &&
+      LIVE_SUB_STATUSES.includes(companySub.status) &&
+      companySub.user_id !== user.id;
     return jsonResponse(request, env, {
       success: true,
       data: publicSubscription(companySub),
       company,
       role: member.role,
+      takeover: { open: await takeoverAllowed(request, env), needed },
     });
   }
   const sub = await selectOne(env, 'subscriptions', {
@@ -972,6 +1009,156 @@ async function handleCardChange(request, env) {
   });
 }
 
+// 구독 이어받기 뒤 안내 — 결제는 하지 않는다. 다음에 나가는 결제부터 새 카드다 (상태마다 그 결제의 이름이 다르다)
+const TAKEOVER_DONE = {
+  active: '구독을 이어받았습니다. 다음 결제일부터 내 카드로 결제됩니다.',
+  trialing: '구독을 이어받았습니다. 첫 결제부터 내 카드로 결제됩니다.',
+  past_due:
+    '구독을 이어받았습니다. 다음 결제 시도부터 내 카드로 결제됩니다. 바로 결제하려면 「지금 다시 결제」를 눌러 주세요.',
+};
+
+function takeoverRefused(request, env, status, code, message) {
+  return jsonResponse(request, env, { success: false, code, message }, status);
+}
+
+/**
+ * 구독 이어받기 (2026-12-10 대표님 r1 「새 대표가 카드를 등록해 구독을 이어받는 길」).
+ * billing.html → 토스 requestBillingAuth(카드 바꾸기와 같은 창) → billing.html?card=take&authKey&customerKey →
+ * 여기로 { auth_key, customer_key }.
+ *
+ *   누가: 그 팩토리의 지금 대표만 (실장 · 직원 403 not_owner). 열기 전이면 관리자만 (takeoverOpen).
+ *   무엇을: 살아 있는(active · past_due · trialing) 팩토리 구독의 결제자를 나로 — user_id · 고객 키 · 빌링키를 바꾼다.
+ *           등급 · 금액 · 이용 기간 · 다음 결제일 · 재시도 횟수는 그대로. 이어받는 순간 결제하지 않는다
+ *           (재시도 중이면 다음 재시도부터 새 카드 — 바로 내려면 「지금 다시 결제」).
+ *           옛 대표의 빌링키는 이 구독에서 떨어진다 (새 값으로 덮는다 · 응답 · 로그에 싣지 않는다).
+ *           그러면 옛 대표는 탈퇴 판정(account-api withdrawal.js withdrawalGate 의 subscription_holder —
+ *           user_id 가 나인, 끝나지 않은 팩토리 구독)에서 더는 막히지 않는다.
+ *   거절: 이미 내 카드로 결제하는 구독(already_payer) · 이어받을 구독 없음(no_subscription) · customerKey 가 내 것이 아님 ·
+ *         결제 중(잠금) 또는 결과를 아직 모르는 결제가 있음(BUSY — 결제 한 건이 어느 카드로 나갔는지 흐려지지 않게).
+ *         막을 것은 모두 토스를 부르기 전에 본다.
+ *   겹침(두 번 누름): 바꾸기는 읽은 결제자 그대로일 때만 (user_id 조건). 먼저 끝난 쪽이 이기고, 늦은 쪽은 다시 읽어
+ *         이미 내가 결제자면 성공으로 답한다 (늦은 쪽의 빌링키는 쓰지 않는다).
+ */
+async function handleTakeover(request, env) {
+  const user = await verifyJwt(request, env);
+  const body = await readJson(request);
+  if (!body || typeof body.auth_key !== 'string' || typeof body.customer_key !== 'string') {
+    return jsonResponse(request, env, { success: false, message: '필수 필드 누락' }, 400);
+  }
+  if (!(await takeoverAllowed(request, env))) {
+    return takeoverRefused(request, env, 403, 'takeover_closed', '구독 이어받기는 준비 중입니다.');
+  }
+  const member = await readMembership(env, user.id);
+  if (!member || member.company.kind !== 'partner' || member.role !== 'owner') {
+    return takeoverRefused(
+      request,
+      env,
+      403,
+      'not_owner',
+      '팩토리 대표만 구독을 이어받을 수 있습니다.'
+    );
+  }
+  if (body.customer_key !== customerKeyFor(user)) {
+    return takeoverRefused(request, env, 400, 'CUSTOMER_KEY_MISMATCH', 'customerKey 불일치');
+  }
+  const sub = await readOwnSubscription(
+    env,
+    { company_id: `eq.${member.company.id}` },
+    LIVE_SUB_STATUSES
+  );
+  if (!sub) {
+    return takeoverRefused(request, env, 400, 'no_subscription', '이어받을 구독이 없습니다.');
+  }
+  if (sub.user_id === user.id) {
+    return takeoverRefused(
+      request,
+      env,
+      409,
+      'already_payer',
+      '이미 내 카드로 결제하는 구독입니다.'
+    );
+  }
+  const busy = () =>
+    takeoverRefused(
+      request,
+      env,
+      409,
+      'BUSY',
+      '결제를 처리하고 있어 지금은 구독을 이어받을 수 없습니다. 잠시 후 다시 시도해 주세요.'
+    );
+  const locked = sub.charge_lock_until && Date.parse(sub.charge_lock_until) >= clock.now();
+  if (locked || sub.charge_order_id) return busy();
+
+  const issued = await issueBillingKey(env, {
+    authKey: body.auth_key,
+    customerKey: body.customer_key,
+  });
+  if (!issued || !issued.billingKey) {
+    return jsonResponse(
+      request,
+      env,
+      { success: false, message: '카드를 등록하지 못했습니다.' },
+      502
+    );
+  }
+
+  const now = nowIso();
+  const rows = await updateBy(
+    env,
+    'subscriptions',
+    {
+      id: `eq.${sub.id}`,
+      company_id: `eq.${member.company.id}`,
+      status: `in.(${LIVE_SUB_STATUSES.join(',')})`,
+      user_id: sub.user_id ? `eq.${sub.user_id}` : 'is.null',
+      charge_order_id: 'is.null',
+      or: lockFreeFilter(),
+    },
+    {
+      user_id: user.id,
+      provider_customer_id: body.customer_key,
+      billing_key: issued.billingKey,
+      provider_subscription_id: issued.billingKey,
+      updated_at: now,
+    }
+  );
+  const updated = rows && rows.length ? rows[0] : null;
+  if (!updated) {
+    // 그사이 바뀌었다 — 두 번 누름으로 내가 먼저 이어받았으면 성공, 그 밖(결제 중 · 해지됨)은 다시 시도하게
+    const cur = await selectOne(env, 'subscriptions', {
+      id: `eq.${sub.id}`,
+      select: 'id,user_id,status',
+    });
+    if (!cur || cur.user_id !== user.id || !LIVE_SUB_STATUSES.includes(cur.status)) return busy();
+    return jsonResponse(request, env, {
+      success: true,
+      message: TAKEOVER_DONE[cur.status] || TAKEOVER_DONE.active,
+      data: { taken_over: true, subscription: await readPublicSubscription(env, sub.id) },
+    });
+  }
+  console.log(`[payments] subscription taken over: sub=${sub.id} company=${member.company.id} user=${user.id}`);
+
+  // 업체 이력 — 결제자가 바뀐 것만 (누구에게서인지 · 카드는 싣지 않는다). 실패해도 이어받기는 그대로
+  await bestEffort('company event', () =>
+    insertOne(env, 'company_events', {
+      company_id: member.company.id,
+      actor_user_id: user.id,
+      actor_kind: 'member',
+      type: 'subscription_taken_over',
+      subject_type: 'company',
+      subject_id: member.company.id,
+      payload: { plan: updated.plan || sub.plan, status: updated.status || sub.status },
+    })
+  );
+
+  const status = updated.status || sub.status;
+  return jsonResponse(request, env, {
+    success: true,
+    message: TAKEOVER_DONE[status] || TAKEOVER_DONE.active,
+    data: { taken_over: true, subscription: await readPublicSubscription(env, sub.id) },
+  });
+}
+
 async function handleCancel(request, env) {
   const user = await verifyJwt(request, env);
   const body = (await readJson(request)) || {};
@@ -1273,6 +1460,7 @@ const ROUTES = [
   { method: 'POST', path: '/issue-billing-key', handler: handleIssueBillingKey },
   { method: 'POST', path: '/subscription/retry', handler: handleRetry },
   { method: 'POST', path: '/subscription/card', handler: handleCardChange },
+  { method: 'POST', path: '/subscription/takeover', handler: handleTakeover },
   // 예전 「수동 재시도」 경로. 잠금 없는 결제 길을 남기지 않으려고 같은 처리로 보낸다.
   { method: 'POST', path: '/charge', handler: handleRetry },
   { method: 'POST', path: '/cancel', handler: handleCancel },

@@ -121,7 +121,9 @@ const ENDED_COMPANY = ['suspended', 'closed'];
  *
  * 그리고 이 회원 카드로 결제하는, 아직 끝나지 않은 팩토리 구독이 닫히지 않는 팩토리에 남아 있으면 → block subscription_holder
  *   (대표를 넘긴 옛 대표. 계정을 지우면 트리거가 그 구독에 ended_at 을 찍어, 팩토리가 구독 없이 등급을 그대로 쓰게 된다 —
- *    payments-api 의 만료 단계는 ended_at 이 빈 구독만 본다. 새 대표가 결제를 이어받는 길이 생길 때까지 막아 둔다)
+ *    payments-api 의 만료 단계는 ended_at 이 빈 구독만 본다. 그래서 막는다.
+ *    새 대표가 구독을 이어받으면(payments-api POST /subscription/takeover, 2026-12-10 r1) 그 구독의 user_id 가 새 대표로
+ *    바뀌어 여기에 걸리지 않는다 — 옛 대표는 그때 탈퇴할 수 있다)
  *
  * @returns {Promise<{block: null|{code: string, plan?: string|null, members?: number},
  *   close: Array<{id: string, name: string, status: string, members: number, subscription: boolean}>}>}

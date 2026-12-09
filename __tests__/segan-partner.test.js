@@ -268,7 +268,10 @@ async function load(options = {}) {
       return { ok: r.ok, status: r.status, json: async () => r.body };
     };
     if (url === PAY + '/subscription')
-      return reply(ok({ plan: 'agent', status: 'active', next_charge_at: '2026-11-20T00:00:00Z' }));
+      return reply(
+        opts.subscription ||
+          ok({ plan: 'agent', status: 'active', next_charge_at: '2026-11-20T00:00:00Z' })
+      );
     if (url === PAY + '/plans') return reply(opts.plans);
     if (url === WORK + '/me/projects') return reply(fail(404, 'not_found', 'x'));
     if (url === ACC + '/partner/cert' && method === 'GET') return reply(opts.cert);
@@ -1170,12 +1173,33 @@ describe('대표 넘기기 — 구성원 줄 → 가운데 창 확인 → POST /
     expect(dialog().querySelector('.sg-sheet-title, h2, [id]').textContent).toContain('대표 넘기기');
     expect([...dialog().querySelectorAll('.mk-note')].map((p) => p.textContent)).toEqual([
       '이실장 님에게 팩토리 대표를 넘길까요? 넘기면 나는 실장이 되고, 구성원 · 등급 · 결제 관리는 새 대표가 합니다.',
-      '구독은 지금 등록된 내 카드로 계속 결제되고, 그 구독이 끝나기 전에는 내가 탈퇴할 수 없습니다. 팩토리 크레딧 자동충전은 꺼집니다.',
+      // 구독 이어받기가 닫혀 있을 때(관리자 아님 — GET /subscription takeover.open 없음) = 지금 동작
+      '넘긴 뒤에도 구독은 내 카드로 결제됩니다. 새 대표가 구독을 해지하고 이용 기간이 끝나야 내가 탈퇴할 수 있습니다. 팩토리 크레딧 자동충전은 꺼집니다.',
     ]);
+    // 열렸는가는 payments-api GET /subscription 에서 (로그인 토큰으로)
+    const subReads = calls.fetch.filter((f) => f.url === PAY + '/subscription');
+    expect(subReads.length).toBeGreaterThan(0);
+    for (const r of subReads) expect(r.auth).toMatch(/^Bearer .+/);
     expect(document.activeElement).toBe(inDialog('그만두기')); // 처음 초점은 그만두기
     inDialog('그만두기').click();
     await until(() => !dialog());
     expect(posts(calls)).toEqual([]);
+  });
+
+  test('구독 이어받기가 열렸으면(takeover.open) 둘째 글 — 새 대표가 「구독 관리」에서 이어받을 수 있다', async () => {
+    await load({
+      partner: owner(),
+      subscription: {
+        ok: true,
+        status: 200,
+        body: { success: true, data: { plan: 'agent', status: 'active' }, role: 'owner', takeover: { open: true, needed: false } },
+      },
+    });
+    await press('대표 넘기기');
+    await until(() => dialog());
+    expect([...dialog().querySelectorAll('.mk-note')].map((p) => p.textContent)[1]).toBe(
+      '넘긴 뒤에도 구독은 우선 내 카드로 결제됩니다. 새 대표가 「구독 관리」에서 자기 카드를 등록해 구독을 이어받으면, 다음 결제부터 새 대표의 카드로 결제되고 나는 탈퇴할 수 있습니다. 팩토리 크레딧 자동충전은 꺼집니다.'
+    );
   });
 
   test('넘기기 — POST /partner/members/:id/owner (본문 없음), 다시 읽고 「대표를 넘겼습니다.」', async () => {
