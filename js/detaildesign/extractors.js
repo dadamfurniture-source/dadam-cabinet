@@ -633,7 +633,8 @@
       /**
        * 품목 손잡이의 측판 따내기 — 목찬넬 70 × 40 · C찬넬 65 × 28 (2026-12-09 대표님 「1. 추천」 ① — 목찬넬과 같은 짜임).
        *   몸통 측판 비고 · 앞 밴드 · 처짐방지목 · 세로칸막이 · 속서랍 윗선 · 멍가림판 · 서랍 박스 칸이 이 값을 쓴다.
-       *   도어 높이(H − 30 · 키큰장 단 도어 bomTallTierDoorH)와 MDF 목찬넬 부재는 이걸 보지 않는다 — 예전 판정(includes('목찬넬')) 그대로.
+       *   하부장 도어 높이(H − 30)와 MDF 목찬넬 부재는 이걸 보지 않는다 — 예전 판정(includes('목찬넬')) 그대로.
+       *   키큰장 단 도어(bomTallTierDoorH)는 2026-12-09 대표님 — C찬넬 바닥 단도 H − 30 (bomTallTierChannelDoor).
        * @returns {{kind:string, label:string, topH:number, d:number, midH:(number|null)}|null}  bom-drawer-rules channelNotchOf
        */
       function bomChannelNotchOf(specs) {
@@ -740,9 +741,15 @@
       // 키큰장 단의 도어 높이 (sink.md §5.1) — 목찬넬 단만 H−30 (목찬넬 틈, 하부장과 같다), 나머지(푸쉬)는 H−4 (도어 간격 4).
       // 자재 행(addTallTierParts)과 경첩 수(HardwareExtractor.extractHinges)가 **같은 함수**를 쓴다 — 경첩이 하부장 가정
       // (H−30)으로 도어 높이를 따로 셈해 푸쉬 단 경첩 수가 어긋나던 결함(bom-protocol.md §4-1).
-      function bomTallTierDoorH(mod, tier, specs) {
+      // 2026-12-09 대표님: C찬넬 바닥 단(측판 따내기가 걸리는 단)도 목찬넬처럼 H − 30 (bomTallTierChannelDoor).
+      //   합친 도어(bomTallDoorMergeOf — 푸쉬)는 그대로 — 합친 높이는 목찬넬 단만 H − 30 으로 셈한다 (wood 인자).
+      function bomTallTierDoorH(mod, tier, specs, wood) {
         const H = parseFloat(mod && mod.h) || 0;
-        return bomTallTierHasChannel(tier, specs) ? H - 30 : H - 4;
+        return (wood ? bomTallTierHasChannel(tier, specs) : bomTallTierChannelDoor(tier, specs)) ? H - 30 : H - 4;
+      }
+      /** 키큰장 단 도어가 찬넬 틈(H − 30)을 두는가 — 바닥 단(하부단 · 통짜) + 목찬넬 · C찬넬 손잡이 (2026-12-09 대표님 — C찬넬도 목찬넬처럼) */
+      function bomTallTierChannelDoor(tier, specs) {
+        return bomTallTierGrounded(tier) && !!bomChannelHandleOf(specs);
       }
       /** 단 도어 밑단 자리 (몸통 밑에서) — 갭만 둔 도어(H − 4)는 위아래 2 씩, 목찬넬 단(H − 30)은 밑단 = 몸통 바닥 (bom-assembly.js doorYOf 와 같은 답) */
       function bomTallTierDoorY0(H, doorH) {
@@ -787,8 +794,8 @@
         if (AsmRules.floatHOf(specs) > 0) return off('띄움 시공 키큰장은 도어 합치기 규칙이 정해지지 않았습니다');
         // 합친 높이 = 맨 아래 도어 아래 끝 ~ 맨 위 도어 위 끝. 맨 위 단은 좌대가 없어 늘 푸쉬 단이다
         const last = hs.length - 1;
-        const loH = bomTallTierDoorH({ h: hs[0] }, parseFloat(span[0].pedestalH) > 0 ? 'bottom' : 'middle', specs);
-        const hiH = bomTallTierDoorH({ h: hs[last] }, 'middle', specs);
+        const loH = bomTallTierDoorH({ h: hs[0] }, parseFloat(span[0].pedestalH) > 0 ? 'bottom' : 'middle', specs, true);   // 2026-12-09: 합친 도어는 그대로 (C찬넬 단은 푸쉬 H − 4 로 셈)
+        const hiH = bomTallTierDoorH({ h: hs[last] }, 'middle', specs, true);
         const y0 = bomTallTierDoorY0(hs[0], loH);
         const doorH = hs.reduce((a, h) => a + h, 0) - y0 - (hs[last] - bomTallTierDoorY0(hs[last], hiH) - hiH);
         if (doorH > BOM_DOOR_MERGE_MAX_H) return off(`합친 도어 높이 ${doorH} 가 ${BOM_DOOR_MERGE_MAX_H} 을 넘습니다`);
@@ -2535,7 +2542,7 @@
           //   싱크 하부장 서랍장과 같은 함수(drawerLayoutOf · addDrawerModuleParts)로, 단 몸통을 전면 영역으로 (bomTallDrawerTier).
           const drawerLayout = (bomTallDrawerTier(mod) && DrawerRules) ? this.drawerLayoutOf(mod, H, T, floated ? bomFloatDrawerDropOf(mod, specs) : 0, specs) : null;
           // 2026-12-09 대표님: 측판 따내기는 찬넬을 짊어지는 단 (바닥 단, 합친 도어 단은 뺀다) — 목찬넬 70 × 40 · C찬넬 65 × 28.
-          //   목찬넬 단이면 channelHere 와 같은 자리다. 도어 높이 · MDF 목찬넬 부재는 channelHere (목찬넬만) 그대로
+          //   목찬넬 단이면 channelHere 와 같은 자리다. MDF 목찬넬 부재는 channelHere (목찬넬만) 그대로, 도어 높이는 bomTallTierDoorH (C찬넬 바닥 단도 H − 30, 2026-12-09)
           const tierNotch = bomTallTierGrounded(tier) && !mergedDoor ? bomChannelNotchOf(specs) : null;
           if (drawerLayout && drawerLayout.warnings.length) dlog(`[Drawer] ${modLabel}: ${drawerLayout.warnings.join(' / ')}`);
 
@@ -2553,7 +2560,7 @@
           if (!drawerLayout) this.addShelfRows(materials, modLabel, mod, W, H, T, modD, modD - T - this.blindShelfCut(mod, 'lower'), shelfQty);
           // 2026-10-29 세로칸막이 · 속서랍 (서랍 단에는 없다) — 칸막이 깊이 = 지판 깊이 D
           if (!drawerLayout) this.addInteriorRows(materials, modLabel, mod, W, H, T, modD, modD, H - T * 2 - bandH);
-          // 도어 — 목찬넬 단만 H−30, 나머지는 푸쉬 H−4 (bomTallTierDoorH — 경첩 수도 같은 높이를 본다)
+          // 도어 — 찬넬 바닥 단(목찬넬 · C찬넬, 2026-12-09)만 H−30, 나머지는 푸쉬 H−4 (bomTallTierDoorH — 경첩 수도 같은 높이를 본다)
           const doorH = mergedDoor ? merge.doorH : bomTallTierDoorH(mod, tier, specs);
           if (isBlindModule(mod, 'lower')) {
             const blindDoorW = this.blindDoorPartW(mod, W); // doorW + 11 — 도어가 목대를 덮는다 (corner.md §3.5.1)
@@ -4356,7 +4363,7 @@
             // 도어 높이 = 자재 행이 낸 재단 도어 높이와 같아야 한다 (bom-protocol.md §4-1).
             //   상부   H + 내림(overlap)
             //   하부   H − 30 (목찬넬 틈)
-            //   키큰장 단(싱크 하부 라인 `type:'tall'`, sink.md §5.1)  bomTallTierDoorH — 목찬넬 단 H−30 / 푸쉬 단 H−4.
+            //   키큰장 단(싱크 하부 라인 `type:'tall'`, sink.md §5.1)  bomTallTierDoorH — 찬넬(목찬넬 · C찬넬) 바닥 단 H−30 / 푸쉬 단 H−4.
             //          예전엔 `pos lower → H−30` 으로 떨어져 푸쉬 단(H−4)의 경첩 수·보링이 자재 행과 어긋났다
             //          (몸통 H 905~930 · 1605~1630 구간에서 도어마다 경첩 한 개가 빠진다).
             //   그 밖(붙박이·냉장고장 — pos 없음)  H 그대로 (예전과 같다)
