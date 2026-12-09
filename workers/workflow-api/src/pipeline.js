@@ -69,7 +69,8 @@
  *              facts.people = 작업자를 쓰는 팩토리 · facts.work = 끝나지 않은 작업이 있다 (모르면 undefined → 예전 그대로).
  *              Expert 팩토리 · 영업 사원은 예전 그대로.
  *   설치일 먼저 「설치로 넘기기」 앞에 그 수주 설계의 설치 일정(취소 아닌 installation)이 없으면 「설치일 정하기」 (install === false 일 때만).
- *   완료 보고   완료된 수주에 설치 완료 보고(order_reports install_done)가 없으면 잔금보다 먼저 「완료 보고」 — 수주 창의 보고 칸.
+ *   완료 보고   완료된 · 설치 중인 수주에 설치 완료 보고(order_reports install_done)가 없으면 잔금보다 먼저 「완료 보고」 — 수주 창의 보고 칸.
+ *              설치 중인 수주는 보고 → 잔금이 끝나면 저절로 완료된다 (2026-12-08 대표님 — src/order-auto.js).
  *              보고는 대표 · 실장 · 그 프로젝트 담당자 (order-reports.js canReport). facts.reported (모르면 undefined → 예전 그대로).
  *              받은 팩토리가 설치를 마친 영업 사원 수주(완료 보고 기다림)는 팩토리가 보고한다 — 「완료 보고 기다림」 글 그대로.
  */
@@ -310,7 +311,17 @@ function coreStep(facts, viewer, nowMs) {
       const key = stage === 'shipped' ? 'factory_shipped' : stage === 'in_production' ? 'factory_making' : 'factory_ready';
       return make(key, go, { wait: true, since, allowed: false });
     }
-    if (order.status === 'delivered') return make('complete', go, { since: str(order.delivered_at) });
+    if (order.status === 'delivered') {
+      // 설치 중 — 완료는 일어난 일로 저절로 된다 (2026-12-08 대표님 「설치 완료 보고 + 잔금 → 완료」, src/order-auto.js).
+      //   그래서 남은 일을 차례로: 설치 완료 보고 → 잔금 입금 적기. 둘 다 모르거나 끝났으면 예전 단추 「설치 완료 처리」
+      const since = str(order.delivered_at);
+      if (f.reported === false) {
+        const mine = !!v.user_id && f.assignee_id === v.user_id;
+        return make('report', go, { since, allowed: manage || mine });
+      }
+      if (f.balance === 'unpaid') return make('balance', go, { since, allowed: manage });
+      return make('complete', go, { since });
+    }
     if (order.status === 'in_production') {
       // 작업자를 쓰는 팩토리인데 끝나지 않은 작업이 없다 — 「작업 배정」부터 (대표 · 실장, 2026-12-04 4차).
       //   앱의 다음 할 일 단추가 아직 작업 배정 칸을 열지 못해 가는 곳은 수주 창 — act.kind 'work' 는 화면이 칸을 열 때 쓸 표시

@@ -328,7 +328,8 @@ test('scheduled(): 1분 cron 은 앱 알림 + 상담 배정 되돌리기 + 5분�
   for (const u of CONSULT_RPCS) assert.ok(urls5.includes(u), u);
 
   const minute3 = (await runScheduled(PUSH_SEND_CRON, NOW + 3 * 60 * 1000)).out;
-  assert.equal(minute3.waits, 6);
+  assert.equal(minute3.waits, 7); // + 설치 날이 된 수주 → 설치 중 (10분마다 — 분 % 10 === 3, src/order-auto.js)
+  assert.equal((await runScheduled(PUSH_SEND_CRON, NOW + 4 * 60 * 1000)).out.waits, 6);
   assert.ok(!minute3.calls.some((c) => CONSULT_RPCS.includes(c.url)));
   // 24시간 지난 상담 배정 되돌리기는 매분 (src/distribution/company.js)
   assert.ok(minute3.calls.some((c) => c.url.includes('/rest/v1/consult_assignments?')));

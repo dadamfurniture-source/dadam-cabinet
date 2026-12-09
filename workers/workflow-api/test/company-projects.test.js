@@ -895,8 +895,15 @@ test('목록 — 계약 → 생산 → 설치 → 끝: 계약금(수금 기록�
   fake.db.order_payments = kept.filter((p) => p.stage !== 'deposit');
   assert.equal('deposit_paid' in (await call(fake, '/company/projects', OWNER_A)).json.data.items.find((p) => p.id === PRJ_A1), false);
   fake.db.order_payments = kept;
+  // 설치 중 — 완료는 일어난 일로 저절로 된다 (2026-12-08 대표님): 설치 완료 보고 → 잔금 입금 → (둘 다 끝났으면) 예전 단추
   order.status = 'delivered';
+  assert.deepEqual((await flowOf(fake, STAFF_A, PRJ_A1)).brief, ['install', 'report', go]);
+  fake.db.order_reports.push({ id: rid(86), order_id: O, company_id: A, kind: 'install_done' });
+  fake.db.order_payments.push({ id: rid(87), order_id: O, stage: 'balance', paid_on: null });
+  assert.deepEqual((await flowOf(fake, OWNER_A, PRJ_A1)).brief, ['install', 'balance', go]);
+  fake.db.order_payments.pop();
   assert.deepEqual((await flowOf(fake, STAFF_A, PRJ_A1)).brief, ['install', 'complete', go]);
+  fake.db.order_reports.pop();
   order.status = 'completed';
   // 4차 배포 전에 완료된 수주는 「완료 보고」를 묻지 않는다 (대표님 12-04 「이제부터 완료된 것만」) — 예전처럼 잔금 쪽
   order.completed_at = at(30);

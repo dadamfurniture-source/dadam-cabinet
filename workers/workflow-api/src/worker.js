@@ -176,6 +176,7 @@ import { getFeedback, createFeedbackLink, openFeedback, answerFeedback } from '.
 import { listCounterparties, createCounterparty, updateCounterparty } from './counterparties.js';
 import { listPayments, addPayment, updatePayment, deletePayment, updateCostDates, addCashBalance } from './payments.js';
 import { produceOnDeposit } from './deposit-produce.js';
+import { completeIfDone, isInstallMoveTime, runInstallDayMove } from './order-auto.js';
 import { listSalesHistory, saveSalesHistory } from './sales-history.js';
 import { createOkr, updateOkr, deleteOkr } from './okrs.js';
 import {
@@ -727,6 +728,8 @@ async function handleCreateOrder(request, env, { params, user, ctx }) {
     user,
     installAt: typeof body.install_at === 'string' ? body.install_at : null,
     installNotes: typeof body.install_notes === 'string' ? body.install_notes : null,
+    // 계약 금액 (2026-12-08 「계약 만들기」 창) — 보내지 않으면 확인서 합계. 다른 금액은 대표 · 실장만 (orders.js)
+    contractAmount: body.contract_amount === undefined ? null : body.contract_amount,
     ctx,
   });
   // 이번에 넣은 설치 일정 — 일정 넣기와 같은 뒤 일 (다시 계획 · 받은 팩토리 · 고객 알림)
@@ -1165,6 +1168,7 @@ async function handleAddPayment(request, env, { params, user, ctx }) {
   const { first_deposit: firstDeposit, ...data } = await addPayment(env, { orderId: params.orderId, user, body, idempotencyKey: request.headers.get('X-Idempotency-Key') });
   if (!data.reused) await logPaid(env, ctx, user, params.orderId, data, null);
   if (await startOnDeposit(env, ctx, user, params.orderId, firstDeposit)) data.production_started = true;
+  await finishOnPaid(env, ctx, user, params.orderId, data);
   return jsonResponse(request, env, { success: true, data }, data.reused ? 200 : 201);
 }
 
@@ -1174,7 +1178,29 @@ async function handleUpdatePayment(request, env, { params, user, ctx }) {
   // 이번 고치기로 받은 날을 적었을 때만 (받은 날을 보낸 요청)
   if (body && typeof body.paid_on === 'string' && body.paid_on) await logPaid(env, ctx, user, params.orderId, data, params.paymentId);
   if (await startOnDeposit(env, ctx, user, params.orderId, firstDeposit)) data.production_started = true;
+  await finishOnPaid(env, ctx, user, params.orderId, data);
   return jsonResponse(request, env, { success: true, data });
+}
+
+/**
+ * 돈이 들어온 뒤 — 설치를 마쳤고 남은 돈이 없으면 수주를 「완료」로 (src/order-auto.js, 2026-12-08 대표님 「설치 완료 보고 + 잔금 → 완료」).
+ * 옮겼으면 응답에 order_status. 받은 날이 적힌 줄을 저장했을 때만 본다. 못 옮겨도 수금 저장은 그대로 성공이다.
+ */
+async function finishOnPaid(env, ctx, user, orderId, data) {
+  const p = data && typeof data === 'object' ? data.payment : null;
+  if (!p || !p.paid_on) return;
+  const to = await completeIfDone(env, ctx, { orderId, user });
+  if (to) data.order_status = to;
+}
+
+/** POST /orders/:orderId/reports — 설치 완료 보고면 같은 길로 (보고는 이미 저장됐다) */
+async function addReportAndFinish(env, args) {
+  const data = await addOrderReport(env, args);
+  if (data && data.kind === 'install_done') {
+    const to = await completeIfDone(env, args.ctx, { orderId: args.params.orderId, user: args.user });
+    if (to) data.order_status = to;
+  }
+  return data;
 }
 
 /**
@@ -2064,7 +2090,7 @@ const router = createRouter([
   { method: 'GET',    path: '/orders/:orderId/events',      auth: 'jwt', handler: handleListOrderEvents },
   // 수주 완료 보고 (src/order-reports.js, DB 0043)
   { method: 'GET',    path: '/orders/:orderId/reports',     auth: 'jwt', handler: workRoute(listOrderReports) },
-  { method: 'POST',   path: '/orders/:orderId/reports',     auth: 'jwt', handler: workRoute(addOrderReport, 201) },
+  { method: 'POST',   path: '/orders/:orderId/reports',     auth: 'jwt', handler: workRoute(addReportAndFinish, 201) },
   { method: 'POST',   path: '/orders/:orderId/reports/photo', auth: 'jwt', handler: rawRoute(addReportPhoto, 201) },
   { method: 'GET',    path: '/admin/order-reports',         auth: 'jwt', handler: workRoute(listReportsAdmin) },
   // 고객 A/S 접수 (src/as-requests.js, DB 0045)
@@ -2461,6 +2487,7 @@ export default {
    *                      24시간 지난 제작 의뢰 답 기다림 → 답 없음 (src/production-requests/factory.js runProductionOfferExpiry),
    *                      답 기한 12시간 남은 그 1분 — 팩토리 다시 알림 · 본사 Slack 답 늦음 (runProductionOfferReminder),
    *                      하루 한 번 18:00(KST) 내일 실측 알림 (src/company-project-visits.js runMeasureReminder),
+   *                      10분마다 설치 날이 된 생산 중 수주 → 설치 중 (src/order-auto.js runInstallDayMove),
    *                      하루 한 번(알림 정리와 같은 1분) 휴지통 30일 지난 줄 지우기 (src/company-trash.js runTrashPurge),
    *                      장부 사진 읽기 다시 걸기 (src/ledger/extract.js runExtractDue) · 확인할 사진 알림
    *                      (src/push/ledger-hooks.js runLedgerPendingNotices),
@@ -2498,6 +2525,8 @@ export default {
       ctx.waitUntil(runProductionOfferReminder(env, { nowMs: event.scheduledTime }));
       // 내일 실측 — 하루 한 번(18:00 KST) 갈 사람에게 「내일 실측」 (src/company-project-visits.js, DB 0099 전이면 건너뜀, 던지지 않는다)
       if (isMeasureRemindTime(event.scheduledTime)) ctx.waitUntil(runMeasureReminder(env, { nowMs: event.scheduledTime }));
+      // 설치 날이 된 생산 중 수주 → 설치 중 — 10분마다 (src/order-auto.js, 2026-12-08 대표님 「설치 날 → 설치 중」, 던지지 않는다)
+      if (isInstallMoveTime(event.scheduledTime)) ctx.waitUntil(runInstallDayMove(env, { nowMs: event.scheduledTime, ctx }));
       if (isPushCleanupTime(event.scheduledTime)) {
         ctx.waitUntil(
           runPushCleanup(env, { nowMs: event.scheduledTime }).catch((e) => console.error('push cleanup failed:', e && e.statusCode ? e.statusCode : 'error')),
