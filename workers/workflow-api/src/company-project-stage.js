@@ -5,7 +5,7 @@
  *   GET /company/projects/:id/stages/:key   내 업체 프로젝트의 한 단계 (active 구성원)
  *     key = consult | measure | design | quote | contract | make | install | done(A/S)
  *     { key, label, …그 단계의 자료 }
- *       consult   { consults [{ id, created_at, sido, gugun, categories, door_finish, demolition_needed, price_tier,
+ *       consult   { consults [{ id, created_at, sido, gugun, categories, intake, door_finish, demolition_needed, price_tier,
  *                               preferred_date, preferred_time, wanted_done_date, description, has_image }] }
  *                 그림은 GET /company/consults/:id/image 로 받는다 (버킷 경로 · 서명 주소는 싣지 않는다 — 지금 규칙 그대로)
  *       measure   { ready, visit { id, status, scheduled_at, assignee_id, assignee_name, note, done_at } | null, photos[],
@@ -356,15 +356,22 @@ const plannerPhotos = (planner, kinds) => planner.photos.filter((p) => kinds.inc
 
 const LOADERS = {
   async consult(c) {
-    const rows =
-      (await selectMany(c.env, 'consultations', {
+    const columns =
+      'id,origin_consultation_id,status,created_at,sido,gugun,furniture_categories,door_finish,demolition_needed,' +
+      'wanted_price_tier,preferred_date,preferred_time,wanted_done_date,description';
+    const read = (select) =>
+      selectMany(c.env, 'consultations', {
         company_id: c.co,
         project_id: c.pid,
-        select:
-          'id,origin_consultation_id,status,created_at,sido,gugun,furniture_categories,door_finish,demolition_needed,' +
-          'wanted_price_tier,preferred_date,preferred_time,wanted_done_date,description',
+        select,
         order: 'created_at.asc',
         limit: '10',
+      });
+    // 받은 경로(intake — 직접 적은 상담, consult-direct.js)는 DB 0103 뒤에만 있다
+    const rows =
+      (await read(`${columns},intake`).catch((e) => {
+        if (!isMissingRelation(e)) throw e;
+        return read(columns);
       })) || [];
     const live = rows.filter((r) => r.status !== 'returned');
     const originIds = [...new Set(live.map((r) => r.origin_consultation_id).filter((id) => UUID_RE.test(String(id || ''))))];
@@ -386,6 +393,8 @@ const LOADERS = {
         preferred_time: r.preferred_time || null,
         wanted_done_date: r.wanted_done_date ?? null,
         description: r.description ?? null,
+        // 직접 적은 상담의 받은 경로 — phone · visit · referral (홈페이지 신청은 null)
+        intake: r.intake ?? null,
         has_image: withImage.has(r.origin_consultation_id),
       })),
     };

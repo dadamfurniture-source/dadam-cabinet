@@ -134,8 +134,8 @@ const list = (fake, token) => callWorker(worker, fake, '/company/projects', toke
 const sourcesOf = (items) => Object.fromEntries(items.map((p) => [p.id, p.source === undefined ? null : p.source]));
 const gets = (fake, table) => fake.calls.filter((c) => c.method === 'GET' && c.table === table);
 
-test('값 — 출처는 render · sales 둘', () => {
-  assert.deepEqual([...PROJECT_SOURCES], ['render', 'sales']);
+test('값 — 출처는 render · sales · direct(직접 적은 상담 — 2026-12-08)', () => {
+  assert.deepEqual([...PROJECT_SOURCES], ['render', 'sales', 'direct']);
 });
 
 test('목록 — 연출컷 상담은 render, 받은 제작 의뢰는 sales, 둘 다이면 sales, 그 밖은 칸이 없다', async () => {

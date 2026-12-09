@@ -286,6 +286,7 @@ test('상담 — 이 프로젝트의 상담(돌려보낸 것 뺌). 연락처는 
       preferred_time: '오후',
       wanted_done_date: '2026-12-10',
       description: 'ㄱ자 주방, 냉장고장 포함',
+      intake: null, // 홈페이지에서 받은 상담 (직접 적은 상담만 phone · visit · referral)
       has_image: true,
     },
   ]);
