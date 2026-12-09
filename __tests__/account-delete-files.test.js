@@ -1039,8 +1039,10 @@ describe('하나뿐인 대표의 탈퇴 — 구성원이 있으면 대표 넘기
     expect(sb.companyRows[0].status).toBe('closed');
     // 닫기 → 정리 → 기록 → 계정 삭제 차례
     const order = kinds(sb).filter((k) => ['company_close', 'company_event', 'posts_read', 'admin_log', 'auth_delete'].includes(k));
-    expect(order.indexOf('company_close')).toBeLessThan(order.indexOf('posts_read'));
-    expect(order.indexOf('admin_log')).toBeLessThan(order.indexOf('auth_delete'));
+    const at = (kind) => order.findIndex((k) => k === kind);
+    expect(at('company_close')).toBeGreaterThanOrEqual(0);
+    expect(at('company_close')).toBeLessThan(at('posts_read'));
+    expect(at('admin_log')).toBeLessThan(at('auth_delete'));
     expect(kinds(sb)).not.toContain('members_remove');
     const event = sb.calls.find((c) => c.kind === 'company_event').body;
     expect(event).toEqual({

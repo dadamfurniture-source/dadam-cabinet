@@ -274,7 +274,7 @@ async function closeGate(request, env, userId, gate, actor) {
 
 /**
  * GET /delete/check — 탈퇴 창이 열릴 때 묻는다. 아무것도 바꾸지 않는다.
- *   blocked  막힌 까닭 { code, error, plan? } (sole_owner · sole_owner_hq · subscription_live) 또는 null
+ *   blocked  막힌 까닭 { code, error, plan? } (sole_owner · sole_owner_hq · subscription_live · subscription_holder) 또는 null
  *   close    함께 닫히는 팩토리 [{ name, status, members, subscription }] — 확인(close_company)을 받을 것만
  *   credits  남은 유료 충전 크레딧 { credits, refund_krw, items: [{ id, scope, remaining, refund_krw, full_cancel, requested }] }
  */
