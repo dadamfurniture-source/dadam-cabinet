@@ -1,5 +1,5 @@
 /**
- * 앱 알림 넣기 — 업체 신청 진행 · 사업자등록증 검토 (account-api).
+ * 앱 알림 넣기 — 업체 신청 진행 · 사업자등록증 검토 · 대표 넘겨받음 (account-api).
  *
  * 관리자가 신청을 미팅 · 승인 · 보류로 바꾸면 신청한 사람에게 알림 한 줄을 notification_outbox 에 넣는다
  * (database/migrations/0016_app_notifications.sql). 보내기는 workflow-api 의 1분 cron 이 한다.
@@ -135,7 +135,7 @@ export function bizCertDecidedMessage({ approved } = {}) {
 }
 
 /** 알림 줄 넣기 — 같은 dedupe_key 는 넘긴다. 던지지 않는다 (종류 · 상태 코드만 로그) */
-async function insertOutbox(env, rows, kind) {
+async function insertOutbox(env, rows, kind, tag = '[cert]') {
   try {
     const res = await fetch(
       `${env.SUPABASE_URL}/rest/v1/notification_outbox?on_conflict=dedupe_key`,
@@ -151,12 +151,12 @@ async function insertOutbox(env, rows, kind) {
       }
     );
     if (!res.ok) {
-      console.warn('[cert] notification_outbox:', kind, res.status);
+      console.warn(tag, 'notification_outbox:', kind, res.status);
       return false;
     }
     return true;
   } catch {
-    console.warn('[cert] notification_outbox:', kind, 'error');
+    console.warn(tag, 'notification_outbox:', kind, 'error');
     return false;
   }
 }
@@ -214,5 +214,46 @@ export async function enqueueBizCertDecidedNotice(env, cert) {
       },
     ],
     'biz_cert_decided'
+  );
+}
+
+// ── 대표 넘겨받음 (database/migrations/0111, 2026-12-10 대표님 r9 「바로 넘어가되 받는 분에게 알림」) ──────────
+//   owner_transferred  대표를 넘겨받은 사람에게 한 줄. 업체 칸 = 그 팩토리 (그 팩토리 기기로 푸시 — 다른 팩토리 알림과 같은 길)
+//   dedupe_key: owner_transferred:팩토리 id:받는 사람 id:넘긴 시각 — 같은 넘기기는 한 번만, 다시 넘겨받으면 다시 알린다
+// 글은 workers/workflow-api/src/push/messages.js 와 같다 (시험이 본다) — 넘긴 사람 이름 · 팩토리 이름을 넣지 않는다.
+
+/** 대표 넘겨받음 알림 글 */
+export function ownerTransferredMessage() {
+  return {
+    title: '팩토리 대표',
+    body: '팩토리 대표를 넘겨받았습니다. 이제 구성원 · 등급 · 결제 관리를 맡습니다. 내 팩토리에서 확인해 주세요.',
+    url: PUSH_URL,
+  };
+}
+
+/**
+ * 대표를 넘긴 뒤 받은 사람에게 알림 한 줄. 던지지 않는다 (넘기기는 이미 끝났다).
+ * @param {{ companyId: string, userId: string, memberId?: string, at?: string }} o  memberId = 받은 사람의 구성원 줄 id (ref_id)
+ */
+export async function enqueueOwnerTransferredNotice(env, { companyId, userId, memberId, at } = {}) {
+  if (!UUID_RE.test(String(companyId)) || !UUID_RE.test(String(userId))) return false;
+  const msg = ownerTransferredMessage();
+  const stamp = String(at || new Date().toISOString()).replace(/[-:.]/g, '');
+  return insertOutbox(
+    env,
+    [
+      {
+        user_id: userId,
+        company_id: companyId,
+        kind: 'owner_transferred',
+        title: msg.title,
+        body: msg.body,
+        url: msg.url,
+        ref_id: UUID_RE.test(String(memberId)) ? memberId : null,
+        dedupe_key: `owner_transferred:${companyId}:${userId}:${stamp}`,
+      },
+    ],
+    'owner_transferred',
+    '[partner]'
   );
 }

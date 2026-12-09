@@ -67,6 +67,8 @@ const C = loadEsm('workers/account-api/src/cors.js', [
 ]);
 const Po = loadEsm('workers/account-api/src/push-outbox.js', [
   'enqueuePartnerApplicationNotice',
+  'enqueueOwnerTransferredNotice',
+  'ownerTransferredMessage',
   'partnerApplicationMessage',
   'PUSH_URL',
 ]);
@@ -93,6 +95,7 @@ const Pt = loadEsm(
     jsonResponse: C.jsonResponse,
     UUID_RE: SP.UUID_RE,
     enqueuePartnerApplicationNotice: Po.enqueuePartnerApplicationNotice,
+    enqueueOwnerTransferredNotice: Po.enqueueOwnerTransferredNotice,
   }
 );
 const W = loadEsm('workers/account-api/src/worker.js', ['__default'], {
@@ -419,8 +422,10 @@ function violation(tables, table, row, self) {
   if (table === 'notification_outbox') {
     // 0016 의 CHECK · 유니크 흉내
     const len = (s, a, b) => typeof s === 'string' && [...s].length >= a && [...s].length <= b;
+    // 종류: 이 워커가 넣는 둘. 업체 없이 넣는 것은 partner_application 만 (owner_transferred 는 업체 칸이 있어야 — 0111)
     const ok =
-      row.kind === 'partner_application' &&
+      (row.kind === 'partner_application' ||
+        (row.kind === 'owner_transferred' && typeof row.company_id === 'string')) &&
       len(row.title, 1, 60) &&
       len(row.body, 1, 160) &&
       /^\/segan\//.test(row.url) &&
@@ -1822,7 +1827,26 @@ describe('POST /partner/members/:user_id/owner — 대표 넘기기 (2026-12-09)
       'PATCH company_members',
       'DELETE credit_auto_topups',
       'POST company_events',
+      'POST notification_outbox',
     ]);
+    // 받는 분에게 알림 한 줄 (2026-12-10 r9) — 그 팩토리 · 받은 사람, 이름 · 이메일 · 팩토리 이름 없음
+    expect(db.tables.notification_outbox).toEqual([
+      expect.objectContaining({
+        user_id: U.staff,
+        company_id: CO.expert,
+        kind: 'owner_transferred',
+        title: '팩토리 대표',
+        body: '팩토리 대표를 넘겨받았습니다. 이제 구성원 · 등급 · 결제 관리를 맡습니다. 내 팩토리에서 확인해 주세요.',
+        url: '/segan/me.html#partner',
+      }),
+    ]);
+    expect(db.tables.notification_outbox[0].dedupe_key).toMatch(
+      new RegExp('^owner_transferred:' + CO.expert + ':' + U.staff + ':\\d{8}T\\d{9}Z$')
+    );
+    expect(JSON.stringify(db.tables.notification_outbox)).not.toMatch(/example\.test|이름-/);
+    // 글은 workflow-api messages.js 와 같다
+    expect(Po.ownerTransferredMessage()).toEqual(Msg.buildMessage('owner_transferred', {}));
+    expect(Msg.isValidMessage(Po.ownerTransferredMessage())).toBe(true);
     // 넘긴 뒤에는 대표가 아니다 — 다시 넘기지 못하고, 새 대표는 넘길 수 있다
     expect((await call('POST', `/partner/members/${U.staff}/owner`, 'owner')).json.code).toBe('not_owner');
     expect((await call('POST', `/partner/members/${U.owner}/owner`, 'staff')).status).toBe(200);

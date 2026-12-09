@@ -159,7 +159,7 @@ describe('0077 — 서버가 넣는 알림 종류', () => {
   test('코드 목록 = 0077 목록 (차례만 다름) · 맨 끝 셋이 이 차례', () => {
     const after = kindsIn(/notification_outbox_kind_check CHECK \(([^;]+)\);/.exec(f)[1]);
     // 뒤 번호 0082 가 A/S 팩토리 · 설치 날 변경 요청 둘을, 0095 가 크레딧 충전 셋을 맨 끝에 더한다 (db-migration-0082 · 0095 시험이 본다)
-    const LATER = ['as_factory', 'install_change', 'topup_charged', 'topup_auto_stopped', 'topup_expiring', 'production_stage', 'production_install', 'measure_visit', 'customer_update'];
+    const LATER = ['as_factory', 'install_change', 'topup_charged', 'topup_auto_stopped', 'topup_expiring', 'production_stage', 'production_install', 'measure_visit', 'customer_update', 'owner_transferred'];
     const all = listOf(messages, 'NOTIFICATION_KINDS');
     expect(all.slice(-LATER.length)).toEqual(LATER);
     const inCode = all.filter((k) => !LATER.includes(k));
@@ -181,7 +181,8 @@ describe('0077 — 서버가 넣는 알림 종류', () => {
   test('보낼 때 규칙 — 무료 종료는 활동 중인 업체의 대표 · 검토 알림은 대표 · 실장, 정지돼도 가는 종류는 그대로', () => {
     expect(listOf(sender, 'OWNER_ACTIVE_KINDS')).toEqual(['trial_ending']);
     expect(listOf(sender, 'REVIEWER_KINDS')).toEqual(['biz_cert_review']);
-    expect(listOf(sender, 'OWNER_KINDS')).toEqual(['billing_failed', 'company_suspended']);
+    // 0111 대표 넘겨받음(owner_transferred)이 뒤에 붙는다 (db-migration-0111 시험이 본다)
+    expect(listOf(sender, 'OWNER_KINDS')).toEqual(['billing_failed', 'company_suspended', 'owner_transferred']);
   });
 
   test('넣는 곳 — 검토 알림 · 검토 결과는 account-api (무료 종료는 payments-api 가 넣는다)', () => {
