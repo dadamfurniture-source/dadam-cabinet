@@ -7,10 +7,12 @@
  * 본사 대시보드다 — 수주 · 상담 · 연출컷 · 설계 · 작업 기록(production_worklogs) · 거래처 · 공급처 ·
  * 외주 발주 보관함(work_reports)은 company_id 로, 수주 · 설계에 붙은 표
  * (원가 · 수금 · 재작업 · 설치 후 문항 · 확인서 · 일정)는 PostgREST 내장 조인(!inner)으로 본사 것만 읽는다.
- * 상담만 업체로 거르지 않는다 — 상담 수는 **들어온 상담 신청 전체**다 (2026-12-10 대표님 결정 r4. 전에는 다담 공장 줄만 셌다).
+ * 상담은 업체 하나로 거르지 않는다 — 상담 수는 **고객 신청 전체 + 다담 공장이 직접 적은 상담**이다
+ *   (2026-12-10 대표님 결정 r4 · 2026-12-11 q1. 전에는 다담 공장 줄만 셌다).
  *   고객의 신청은 다담 본사(platform) 줄로 들어오고(DB 0017), 배정하면 받는 업체 줄에 사본(origin_consultation_id)이 생긴다.
- *   그래서 원본(origin_consultation_id 가 빈 줄)만 센다 — 배정 전 · 협력 팩토리로 간 것 · 업체 제공 동의가 없는 것 · 업체가 직접 적은
- *   상담(전화 · 방문 · 소개, consult-direct.js)이 모두 한 번씩 들어가고, 배정 사본은 두 번 세지 않는다.
+ *   그래서 원본(origin_consultation_id 가 빈 줄)만 센다 — 배정 전 · 협력 팩토리로 간 것 · 업체 제공 동의가 없는 것이 모두 한 번씩 들어가고,
+ *   배정 사본은 두 번 세지 않는다. 업체가 직접 적은 상담(전화 · 방문 · 소개, consult-direct.js — intake 칸이 찬 줄, DB 0103)은
+ *   다담 공장(hq) 것만 넣고 협력 팩토리 것은 뺀다 (q1): intake 가 비었거나(고객 신청) 업체가 다담 공장인 줄.
  *   「연출컷 만든 사람 가운데 상담 신청」의 신청자(회원 id)도 같은 줄에서 본다 (본사 줄에 회원 id 가 있다 — #2070).
  * 업체 칸이 없는 표(현금 잔액 · 과거 매출 · 분기 목표)는 그대로 읽는다. 원가 설정은 본사 줄(company_settings)을 읽는다.
  */
@@ -93,9 +95,10 @@ export async function getManagementSummary(env, { user, month }) {
       order: 'created_at.asc',
       limit: '5000',
     }, hq)),
-    // 상담은 건수와 '누가' 만 — 이름 · 연락처는 읽지 않는다. 들어온 신청 전체 = 원본 줄만 (배정 사본 빼고 — 결정 r4).
+    // 상담은 건수와 '누가' 만 — 이름 · 연락처는 읽지 않는다. 원본 줄만 (배정 사본 빼고 — 결정 r4),
+    //   그 가운데 고객 신청(intake 빈 줄) + 다담 공장이 직접 적은 상담 — 협력 팩토리가 직접 적은 상담은 뺀다 (q1).
     //   못 읽으면 null → 상담 수 · 「연출컷 만든 사람 가운데 상담 신청」은 비운다
-    selectMany(env, 'consultations', { select: 'created_at,user_id', origin_consultation_id: 'is.null', created_at: `gte.${since}`, limit: '5000' }).catch(() => null),
+    selectMany(env, 'consultations', { select: 'created_at,user_id', origin_consultation_id: 'is.null', or: `(intake.is.null,company_id.eq.${hq})`, created_at: `gte.${since}`, limit: '5000' }).catch(() => null),
     // 연출컷도 상태 · 사람 · 시각만 — 이미지 · 입력은 읽지 않는다.
     //   퓨전 관문 행(options.gate, generate-api fusion-gate.js — 본사 계정이 품질 검증으로 한 회차에 100건씩 만든다)은 뺀다:
     //   고객이 만든 것이 아니라, 섞이면 연출컷 수 · 실패율이 부풀고 상담 전환율이 떨어져 보인다 (2026-12-02)

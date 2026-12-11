@@ -776,6 +776,8 @@ test('경영 대시보드 — 수주 · 연출컷 · 설계와 거기 붙은 표
       of('consultations').map((r) => [r.q.get('select'), r.q.get('company_id'), r.q.get('origin_consultation_id')]),
       [['created_at,user_id', null, 'is.null']]
     );
+    // 업체가 직접 적은 상담은 다담 공장 것만 (2026-12-11 q1) — 고객 신청(intake 빈 줄) 또는 다담 공장 줄
+    assert.equal(of('consultations')[0].q.get('or'), `(intake.is.null,company_id.eq.${HQ})`);
     // 연출컷 수 · 실패율 · 전환율에 퓨전 관문 행(본사가 품질 검증으로 만든 것)이 섞이지 않게 뺀다 (2026-12-02)
     for (const r of of('generations')) assert.equal(r.q.get('options->>gate'), 'is.null');
     // 작업 기록은 수주별 · 이달 · 처리능력 · 재단 실측 네 번 모두
@@ -802,6 +804,43 @@ test('경영 대시보드 — 수주 · 연출컷 · 설계와 거기 붙은 표
     assert.ok(of('company_settings').length > 0, 'company_settings 를 읽는다');
     for (const r of of('company_settings')) assert.equal(r.q.get('company_id'), `eq.${HQ}`);
     assert.equal(of('production_settings').length, 0);
+  });
+});
+
+test('경영 대시보드 상담 수 — 고객 신청 + 다담 공장이 직접 적은 상담만, 협력 팩토리가 직접 적은 상담 · 배정 사본은 빼고 (q1)', async () => {
+  const PLATFORM = 'f0000000-0000-4000-8000-0000000000ff';
+  const at = '2026-10-05T01:00:00Z';
+  const ROWS = [
+    { id: 'c1', company_id: PLATFORM, intake: null, origin_consultation_id: null, created_at: at, user_id: 'u1' }, // 고객 신청 (배정 전)
+    { id: 'c2', company_id: PLATFORM, intake: null, origin_consultation_id: null, created_at: at, user_id: 'u2' }, // 고객 신청 (협력 팩토리로 배정)
+    { id: 'c2-copy', company_id: PARTNER, intake: null, origin_consultation_id: 'c2', created_at: at, user_id: 'u2' }, // 그 배정 사본
+    { id: 'c3', company_id: HQ, intake: 'phone', origin_consultation_id: null, created_at: at, user_id: null }, // 다담 공장 전화
+    { id: 'c4', company_id: HQ, intake: 'visit', origin_consultation_id: null, created_at: at, user_id: null }, // 다담 공장 방문
+    { id: 'c5', company_id: PARTNER, intake: 'phone', origin_consultation_id: null, created_at: at, user_id: null }, // 협력 팩토리 전화 — 뺀다
+    { id: 'c6', company_id: OTHER_PARTNER, intake: 'referral', origin_consultation_id: null, created_at: at, user_id: null }, // 협력 팩토리 소개 — 뺀다
+  ];
+  // PostgREST 거르기 흉내 — is.null · eq. 와 or=(a.is.null,b.eq.x)
+  const cond = (row, col, op) => (op === 'is.null' ? row[col] == null : op.startsWith('eq.') ? String(row[col]) === op.slice(3) : true);
+  const filterRows = (q) => ROWS.filter((r) => {
+    for (const [k, v] of q) {
+      if (k === 'origin_consultation_id' || k === 'intake' || k === 'company_id') { if (!cond(r, k, v)) return false; }
+      if (k === 'or') {
+        const parts = v.slice(1, -1).split(',').map((p) => { const i = p.indexOf('.'); return [p.slice(0, i), p.slice(i + 1)]; });
+        if (!parts.some(([c, op]) => cond(r, c, op))) return false;
+      }
+    }
+    return true;
+  });
+  const route = baseRoute({
+    extra: (u) => {
+      if (u.includes('/rest/v1/consultations?')) return json(filterRows(new URL(u).searchParams));
+      return u.includes('/rest/v1/') ? json([]) : null;
+    },
+  });
+  await withFetch(route, async () => {
+    const s = await getManagementSummary(ENV, { user: { id: ADMIN }, month: '2026-10' });
+    // c1 · c2 (고객 신청) + c3 · c4 (다담 공장이 적은 것) = 4 — c2-copy · c5 · c6 은 세지 않는다
+    assert.equal(s.tree.leads.value, 4);
   });
 });
 

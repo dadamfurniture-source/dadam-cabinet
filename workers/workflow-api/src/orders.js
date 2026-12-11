@@ -236,7 +236,7 @@ export async function createOrderFromDocument(env, { documentId, user, installAt
     throw contractError('거둔 확인서로는 계약을 만들 수 없습니다 — 확인서를 다시 보내 고객 확인을 받아 주세요', 'document_revoked');
   }
   if (doc.superseded_by || doc.status === 'superseded') {
-    throw contractError('새 판이 나온 확인서로는 계약을 만들 수 없습니다 — 가장 새 확인서로 만들어 주세요', 'document_superseded');
+    throw contractError('고친 확인서가 새로 나와 이 확인서로는 계약을 만들 수 없습니다 — 가장 최근 확인서로 만들어 주세요', 'document_superseded');
   }
   await assertProjectOpen(env, design);
 
