@@ -10,6 +10,7 @@
                     takeover.needed, 2026-12-10 대표님 r1). 카드 바꾸기와 같은 토스 창 → ?card=take →
                     POST /subscription/takeover { auth_key, customer_key }. 결제는 하지 않는다 — 다음 결제부터 새 카드.
                     takeover.open(모두에게 열었거나 관리자)이 아니면 단추 없이 안내만 (그때는 카드를 바꿀 수 없다 — 해지만)
+                    해지 예약한 구독(이용 기간 남음)도 이어받는다 — 해지 예약이 풀리고 계속 (2026-12-11 q3 ①)
      구독 해지      POST /cancel { reason: 'user_request' } — 한 번 더 묻는다 (사이트는 confirm 창, 앱은 확인 칸)
      업체 결제하고 시작 · 다시 결제  토스 requestBillingAuth('CARD') → billing-success.html?plan=<업체 등급>
                (사이트 결제 완료 화면 그대로). 떠나기 전에 sessionStorage partnerSignup = { plan, returnTo }
@@ -51,10 +52,26 @@
   // 구독 이어받기 (2026-12-10 r1) — 단추 · 안내
   var TAKEOVER = {
     button: '구독 이어받기',
-    open:
-      '이 구독은 대표를 넘겨준 이전 대표의 카드로 결제되고 있습니다. 「구독 이어받기」에서 내 카드를 등록하면 다음 결제부터 내 카드로 결제됩니다. 등급 · 이용 기간 · 다음 결제일은 그대로이고, 지금 결제되지는 않습니다.',
+    open: '이 구독은 대표를 넘겨준 이전 대표의 카드로 결제되고 있습니다. 「구독 이어받기」에서 내 카드를 등록하면 다음 결제부터 내 카드로 결제됩니다. 등급 · 이용 기간 · 다음 결제일은 그대로이고, 지금 결제되지는 않습니다.',
     closed:
       '이 구독은 대표를 넘겨준 이전 대표의 카드로 결제되고 있습니다. 지금은 카드를 바꿀 수 없고, 해지는 할 수 있습니다.',
+    // 해지 예약한 구독 (2026-12-11 q3 ①) — 이어받으면 해지 예약이 풀린다. 날짜 = 이용 종료일
+    openCancelled: function (end) {
+      return (
+        '이 구독은 해지 예약되어 ' +
+        end +
+        '에 끝납니다. 결제 카드는 대표를 넘겨준 이전 대표의 것입니다. 「구독 이어받기」에서 내 카드를 등록하면 해지 예약이 풀려 계속 이용하고, ' +
+        end +
+        '부터 내 카드로 결제됩니다. 등급 · 금액은 그대로이고, 지금 결제되지는 않습니다.'
+      );
+    },
+    closedCancelled: function (end) {
+      return (
+        '이 구독은 해지 예약되어 ' +
+        end +
+        '에 끝납니다. 결제 카드는 대표를 넘겨준 이전 대표의 것입니다. 지금은 이어받을 수 없고, 끝난 뒤 「다시 결제」로 내 카드로 다시 시작할 수 있습니다.'
+      );
+    },
     failed: '카드를 등록하지 못했습니다. ',
     sendFailed: '구독 이어받기 요청을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.',
   };
@@ -287,16 +304,31 @@
 
     // 구독 이어받기 — 대표에게 온 takeover.needed (이 구독을 이전 대표의 카드로 결제하고 있다)
     var take = company && B.takeover && B.takeover.needed === true ? B.takeover : null;
-    var takeBtn = take && take.open === true ? button('blTakeBtn', TAKEOVER.button, 'mk-btn--solid') : '';
+    var takeBtn =
+      take && take.open === true ? button('blTakeBtn', TAKEOVER.button, 'mk-btn--solid') : '';
 
     // 방금 한 일(지금 다시 결제 · 카드 바꾸기 · 이어받기)의 결과를 상태 안내 위에 붙인다
     var n = notice(sub, tier, company);
-    var takeText = take ? (take.open === true ? TAKEOVER.open : TAKEOVER.closed) : '';
+    // 해지 예약(이용 기간 남음)이면 이어받기 = 해지 예약을 푸는 것 — 글이 다르다
+    var pendingCancel = !!take && sub.status === 'cancelled' && !sub.ended_at;
+    var endDay = day(sub.cancel_at || sub.current_period_end);
+    var takeText = !take
+      ? ''
+      : pendingCancel
+        ? take.open === true
+          ? TAKEOVER.openCancelled(endDay)
+          : TAKEOVER.closedCancelled(endDay)
+        : take.open === true
+          ? TAKEOVER.open
+          : TAKEOVER.closed;
     var text = [B.flash && B.flash.text, n && n.text, takeText].filter(Boolean).join('\n\n');
     if (text) say(text, (B.flash && B.flash.kind) || (n && n.kind) || '');
     B.flash = null;
 
-    if (take && (sub.status === 'past_due' || sub.status === 'active' || sub.status === 'trialing')) {
+    if (
+      take &&
+      (sub.status === 'past_due' || sub.status === 'active' || sub.status === 'trialing')
+    ) {
       // 이전 대표의 카드다 — 카드 바꾸기는 둘 수 없다 (서버가 남의 고객 키로 거절). 이어받기(열렸으면) · 해지.
       //   재시도 중이면 「지금 다시 결제」는 이어받은 뒤에 (이어받기 전에는 이전 대표의 카드로 결제되므로 열렸으면 두지 않는다)
       setActions(
@@ -307,6 +339,9 @@
           (sub.status === 'active' ? link(PLANS_PAGE, '등급 변경') : '') +
           button('blCancelBtn', '구독 해지', 'bl-danger')
       );
+    } else if (pendingCancel) {
+      // 해지 예약 · 이전 대표의 카드 — 이어받기(열렸으면)만. 업체는 이용 종료일까지 그대로라 「다시 결제」는 두지 않는다
+      setActions(takeBtn);
     } else if (sub.status === 'past_due') {
       // 결제 실패로 재시도 중일 때만: 지금 다시 결제 · 카드 바꾸기 · 해지.
       // 여기서 실패해도 예정된 재시도(+1일 · +3일)는 그대로 간다 (payments-api)

@@ -134,6 +134,7 @@ curl https://dadam-payments-api.dadamfurniture.workers.dev/plans
   - 예전 빌링키는 응답·로그 어디에도 없다.
 - **구독 이어받기** (2026-12-10 r1): 대표를 넘겨받은 새 대표가 `billing.html` → 토스 `requestBillingAuth('CARD')` → `billing.html?card=take&authKey&customerKey` → `POST /subscription/takeover`.
   - 살아 있는(active · past_due · trialing) 팩토리 구독의 `user_id` · `provider_customer_id` · `billing_key` 를 새 대표 것으로 바꾼다. 등급 · 금액 · 기간 · 다음 결제일 · 재시도 횟수는 그대로, 결제하지 않는다.
+  - 살아 있는 구독이 없고 **해지 예약한 구독**(cancelled · cancel_reason `user_request` · ended_at 없음 · current_period_end > 지금)이 있으면 그 구독을 이어받으며 해지 예약을 푼다 (2026-12-11 q3 ①): 해지(`/cancel`)가 바꾼 칸만 되돌린다 — status(무료 기록 `trial_grants.ends_at` = 이번 기간 끝이면 trialing, 아니면 active) · `cancel_at` · `cancel_reason` 비움 · `next_charge_at` = 이번 기간 끝. 기간이 끝난 구독 · 결제 실패 · 환불로 해지된 구독은 대상이 아니다 (cron `expireCancelled` 는 기간이 끝난 해지 구독만 닫는다 — 겹치지 않는다).
   - 옛 대표는 그 구독의 결제자가 아니게 되어 탈퇴 판정(account-api `withdrawalGate` 의 `subscription_holder`)에 더는 걸리지 않는다.
   - 거절: 대표 아님 403 `not_owner` · 열기 전 관리자 아님 403 `takeover_closed` · 이미 내 카드 409 `already_payer` · 구독 없음 400 `no_subscription` · 결제 중이거나 결과를 모르는 결제 409 `BUSY` · 내 고객 키 아님 400 `CUSTOMER_KEY_MISMATCH` — 모두 토스를 부르기 전에.
   - **열기 전에는 관리자(is_admin)만 쓴다.** 시험 카드로 확인한 뒤 `wrangler.toml` vars 에 `TAKEOVER_OPEN = "all"` 을 넣고 배포한다.
