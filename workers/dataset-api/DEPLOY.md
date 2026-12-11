@@ -21,6 +21,7 @@ Supabase 대시보드 → SQL Editor 에서 `database/dataset-schema.sql` 전체
 Storage → New bucket → 이름 `datasets`, **Public 체크 해제**.
 내보내기 결과(`exports/{날짜}.jsonl`, `exports/latest.jsonl`)가 여기 쌓인다.
 공개로 만들면 고객 사진 URL 목록이 그대로 열린다 — 반드시 비공개.
+날짜 파일은 지운 표본도 그대로 담고 쌓인다 — 옛 파일 세기 · 지우기는 `node scripts/dataset-reexport.mjs [--go]` (2026-12-11).
 
 ### 3. 시크릿
 
