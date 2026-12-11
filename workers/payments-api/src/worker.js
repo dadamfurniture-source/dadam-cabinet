@@ -236,7 +236,8 @@ async function takeoverAllowed(request, env) {
  * 협력업체 구성원이면 업체 구독. 대표는 구독 + company, 실장 · 직원은 구독 칸 없이 company · role.
  * 그 밖(본사 구성원 · 구성원 아님)은 예전처럼 본인 구독 — 업체 구독 행은 빼고 본다.
  * 대표에게는 takeover 도 싣는다 (2026-12-10 r1 — segan/billing.js · segan/partner.js 가 본다):
- *   { open: 이 사람이 구독 이어받기를 쓸 수 있나, needed: 살아 있는 구독을 다른 사람(넘겨준 옛 대표)의 카드로 결제하고 있나 }
+ *   { open: 이 사람이 구독 이어받기를 쓸 수 있나, needed: 살아 있는 구독 · 해지 예약한 구독(이용 기간 남음)이
+ *     다른 사람(넘겨준 옛 대표)의 카드에 묶여 있나 }
  *   누가 결제하는지(user_id)는 싣지 않는다 — 내 카드인가 아닌가만.
  */
 async function handleSubscription(request, env) {
@@ -254,7 +255,8 @@ async function handleSubscription(request, env) {
     });
     const needed =
       !!companySub &&
-      LIVE_SUB_STATUSES.includes(companySub.status) &&
+      (LIVE_SUB_STATUSES.includes(companySub.status) ||
+        isPendingCancel(companySub, clock.now())) &&
       companySub.user_id !== user.id;
     return jsonResponse(request, env, {
       success: true,
@@ -1012,10 +1014,50 @@ async function handleCardChange(request, env) {
 // 구독 이어받기 뒤 안내 — 결제는 하지 않는다. 다음에 나가는 결제부터 새 카드다 (상태마다 그 결제의 이름이 다르다)
 const TAKEOVER_DONE = {
   active: '구독을 이어받았습니다. 다음 결제일부터 내 카드로 결제됩니다.',
+  // 해지 예약을 풀고 이어받았을 때 (2026-12-11 대표님 q3 ①) — 풀린 뒤 상태가 active 또는 trialing
+  resumed_active: '구독을 이어받았습니다. 해지 예약이 풀려 계속 이용하며, 다음 결제일부터 내 카드로 결제됩니다.',
+  resumed_trialing: '구독을 이어받았습니다. 해지 예약이 풀려 계속 이용하며, 첫 결제부터 내 카드로 결제됩니다.',
   trialing: '구독을 이어받았습니다. 첫 결제부터 내 카드로 결제됩니다.',
   past_due:
     '구독을 이어받았습니다. 다음 결제 시도부터 내 카드로 결제됩니다. 바로 결제하려면 「지금 다시 결제」를 눌러 주세요.',
 };
+
+/**
+ * 해지 예약한 구독인가 — 사용자가 해지(cancel_reason user_request)했고 아직 이용 기간이 남았다(current_period_end > 지금 ·
+ * ended_at 없음). 기간이 끝난 구독 · 결제 실패로 해지된 구독(payment_failed — 기간이 이미 지났다) · 환불은 아니다.
+ * 하루 한 번 cron(lifecycle.js expireCancelled)은 current_period_end <= 지금 인 해지 구독만 끝낸다 — 여기와 겹치지 않는다.
+ */
+function isPendingCancel(sub, nowMs) {
+  return (
+    !!sub &&
+    sub.status === 'cancelled' &&
+    sub.cancel_reason === 'user_request' &&
+    !sub.ended_at &&
+    !!sub.current_period_end &&
+    Date.parse(sub.current_period_end) > nowMs
+  );
+}
+
+/**
+ * 해지 예약을 풀면 돌아갈 상태 — 해지(handleCancel)는 이전 상태를 남기지 않는다. 그래서 무료 이용 중에 해지했는지만 본다:
+ * 첫 달 무료 기록(trial_grants)의 끝(ends_at)이 이 구독의 이번 기간 끝과 같으면 아직 첫 결제 전이다 → trialing, 아니면 active.
+ * (재시도 중에 해지한 구독은 기간이 이미 지나 isPendingCancel 이 아니다.) 다음 결제일 = 이번 기간 끝 — 해지 전과 같은 값이다.
+ */
+async function resumeStatusOf(env, sub) {
+  const grant = await selectOne(env, 'trial_grants', {
+    company_id: `eq.${sub.company_id}`,
+    ends_at: `eq.${sub.current_period_end}`,
+    select: 'company_id',
+  });
+  return grant ? 'trialing' : 'active';
+}
+
+/** 이어받은 뒤 글 — 해지 예약을 풀었으면(resume) 그 글로 */
+function takeoverDoneMessage(status, resume) {
+  return resume
+    ? TAKEOVER_DONE[`resumed_${status}`] || TAKEOVER_DONE.resumed_active
+    : TAKEOVER_DONE[status] || TAKEOVER_DONE.active;
+}
 
 function takeoverRefused(request, env, status, code, message) {
   return jsonResponse(request, env, { success: false, code, message }, status);
@@ -1028,6 +1070,9 @@ function takeoverRefused(request, env, status, code, message) {
  *
  *   누가: 그 팩토리의 지금 대표만 (실장 · 직원 403 not_owner). 열기 전이면 관리자만 (takeoverOpen).
  *   무엇을: 살아 있는(active · past_due · trialing) 팩토리 구독의 결제자를 나로 — user_id · 고객 키 · 빌링키를 바꾼다.
+ *           살아 있는 구독이 없고 해지 예약한 구독(isPendingCancel)이 있으면 그 구독을 — 해지 예약을 풀고 이어받는다
+ *           (2026-12-11 대표님 q3 ①): 해지가 바꾼 칸만 되돌린다 — status(resumeStatusOf) · cancel_at · cancel_reason 비움 ·
+ *           next_charge_at = 이번 기간 끝. 기간이 끝난 구독은 대상이 아니다.
  *           등급 · 금액 · 이용 기간 · 다음 결제일 · 재시도 횟수는 그대로. 이어받는 순간 결제하지 않는다
  *           (재시도 중이면 다음 재시도부터 새 카드 — 바로 내려면 「지금 다시 결제」).
  *           옛 대표의 빌링키는 이 구독에서 떨어진다 (새 값으로 덮는다 · 응답 · 로그에 싣지 않는다).
@@ -1061,11 +1106,22 @@ async function handleTakeover(request, env) {
   if (body.customer_key !== customerKeyFor(user)) {
     return takeoverRefused(request, env, 400, 'CUSTOMER_KEY_MISMATCH', 'customerKey 불일치');
   }
-  const sub = await readOwnSubscription(
+  let sub = await readOwnSubscription(
     env,
     { company_id: `eq.${member.company.id}` },
     LIVE_SUB_STATUSES
   );
+  // 살아 있는 구독이 없으면 해지 예약한 구독 (이용 기간이 남은 것만)
+  if (!sub) {
+    const pending = await readOwnSubscription(
+      env,
+      { company_id: `eq.${member.company.id}` },
+      ['cancelled'],
+      `${SUB_COLUMNS_FOR_CHARGE},cancel_reason,ended_at`
+    );
+    sub = isPendingCancel(pending, clock.now()) ? pending : null;
+  }
+  const resume = sub && sub.status === 'cancelled' ? await resumeStatusOf(env, sub) : null;
   if (!sub) {
     return takeoverRefused(request, env, 400, 'no_subscription', '이어받을 구독이 없습니다.');
   }
@@ -1109,7 +1165,15 @@ async function handleTakeover(request, env) {
     {
       id: `eq.${sub.id}`,
       company_id: `eq.${member.company.id}`,
-      status: `in.(${LIVE_SUB_STATUSES.join(',')})`,
+      // 해지 예약을 풀 때는 읽은 그대로(해지 예약 · 기간 남음)일 때만 — 그사이 기간이 끝나 cron 이 닫았으면 바꾸지 않는다
+      ...(resume
+        ? {
+            status: 'eq.cancelled',
+            cancel_reason: 'eq.user_request',
+            ended_at: 'is.null',
+            current_period_end: `gt.${new Date(clock.now()).toISOString()}`,
+          }
+        : { status: `in.(${LIVE_SUB_STATUSES.join(',')})` }),
       user_id: sub.user_id ? `eq.${sub.user_id}` : 'is.null',
       charge_order_id: 'is.null',
       or: lockFreeFilter(),
@@ -1119,6 +1183,14 @@ async function handleTakeover(request, env) {
       provider_customer_id: body.customer_key,
       billing_key: issued.billingKey,
       provider_subscription_id: issued.billingKey,
+      ...(resume
+        ? {
+            status: resume,
+            cancel_at: null,
+            cancel_reason: null,
+            next_charge_at: sub.current_period_end,
+          }
+        : {}),
       updated_at: now,
     }
   );
@@ -1132,7 +1204,7 @@ async function handleTakeover(request, env) {
     if (!cur || cur.user_id !== user.id || !LIVE_SUB_STATUSES.includes(cur.status)) return busy();
     return jsonResponse(request, env, {
       success: true,
-      message: TAKEOVER_DONE[cur.status] || TAKEOVER_DONE.active,
+      message: takeoverDoneMessage(cur.status, resume),
       data: { taken_over: true, subscription: await readPublicSubscription(env, sub.id) },
     });
   }
@@ -1147,14 +1219,19 @@ async function handleTakeover(request, env) {
       type: 'subscription_taken_over',
       subject_type: 'company',
       subject_id: member.company.id,
-      payload: { plan: updated.plan || sub.plan, status: updated.status || sub.status },
+      payload: {
+        plan: updated.plan || sub.plan,
+        status: updated.status || resume || sub.status,
+        ...(resume ? { resumed: true } : {}),
+      },
     })
   );
 
-  const status = updated.status || sub.status;
+  const status = updated.status || resume || sub.status;
+  const message = takeoverDoneMessage(status, resume);
   return jsonResponse(request, env, {
     success: true,
-    message: TAKEOVER_DONE[status] || TAKEOVER_DONE.active,
+    message,
     data: { taken_over: true, subscription: await readPublicSubscription(env, sub.id) },
   });
 }

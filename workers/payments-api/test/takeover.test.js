@@ -109,7 +109,11 @@ function request(path, token, { method = 'POST', body } = {}) {
   );
 }
 
-async function takeover(token = 'new-token', body = { auth_key: 'ak', customer_key: `dadam-${NEW}` }, env) {
+async function takeover(
+  token = 'new-token',
+  body = { auth_key: 'ak', customer_key: `dadam-${NEW}` },
+  env
+) {
   const res = await worker.fetch(
     new Request('https://payments.example/subscription/takeover', {
       method: 'POST',
@@ -278,7 +282,7 @@ test('거절 — 이미 내 카드 · 구독 없음 · 남의 고객 키 · 필�
   r = await takeover('new-token', { customer_key: `dadam-${NEW}` });
   assert.equal(r.res.status, 400);
 
-  // 해지된 구독은 이어받지 않는다 (살아 있는 구독만)
+  // 해지 예약(사용자 해지 · 기간 남음)이 아닌 해지 구독은 이어받지 않는다 — 해지 예약은 아래 q3 시험
   sub().status = 'cancelled';
   r = await takeover();
   assert.equal(r.res.status, 400);
@@ -387,4 +391,128 @@ test('GET /subscription — 대표에게 takeover { open, needed }, 누가 결�
   body = await res.json();
   assert.equal(body.role, 'manager');
   assert.equal(body.takeover, undefined);
+});
+
+// ───────────── 해지 예약한 구독 (2026-12-11 대표님 q3 ①) ─────────────
+
+const pendingCancel = (extra = {}) => ({
+  status: 'cancelled',
+  extra: {
+    cancel_reason: 'user_request',
+    cancel_at: PERIOD_END,
+    next_charge_at: null,
+    ...extra,
+  },
+});
+
+test('해지 예약한 구독(기간 남음)도 이어받는다 — 해지 예약이 풀리고 계속, 결제 없음 · 등급 · 기간 그대로', async () => {
+  seed(pendingCancel());
+  be.state.issueResult = { billingKey: 'bk_new_owner' };
+  const before = { ...sub() };
+  const { res, text, body } = await takeover();
+  assert.equal(res.status, 200, text);
+  assert.equal(
+    body.message,
+    '구독을 이어받았습니다. 해지 예약이 풀려 계속 이용하며, 다음 결제일부터 내 카드로 결제됩니다.'
+  );
+  const after = sub();
+  assert.equal(after.status, 'active');
+  assert.equal(after.cancel_at, null);
+  assert.equal(after.cancel_reason, null);
+  assert.equal(after.next_charge_at, PERIOD_END, '다음 결제일 = 이번 기간 끝 (해지 전과 같다)');
+  assert.equal(after.user_id, NEW);
+  assert.equal(after.billing_key, 'bk_new_owner');
+  for (const k of [
+    'plan',
+    'amount_krw',
+    'current_period_start',
+    'current_period_end',
+    'failed_attempts',
+  ]) {
+    assert.equal(after[k], before[k], k);
+  }
+  assert.equal(be.charges().length, 0);
+  assert.deepEqual(be.db.company_events[0].payload, {
+    plan: 'expert',
+    status: 'active',
+    resumed: true,
+  });
+  assert.equal(body.data.subscription.status, 'active');
+
+  // 기간 끝에 cron 이 새 카드로 결제한다 (해지 만료로 끝내지 않는다)
+  const due = Date.parse(PERIOD_END) + 1000;
+  clock.now = () => due;
+  const summary = await runDailyLifecycle(ENV, due);
+  assert.equal(summary.charged, 1);
+  assert.equal(summary.ended, 0);
+  assert.equal(be.charges()[0].path, '/v1/billing/bk_new_owner');
+  assert.equal(be.db.companies[0].status, 'active');
+});
+
+test('무료 이용 중에 해지 예약한 구독 — 풀면 다시 무료 이용 중(첫 결제 전), 글도 「첫 결제부터」', async () => {
+  seed(pendingCancel());
+  be.db.trial_grants = [{ biz_no: '1234567890', company_id: C1, ends_at: PERIOD_END }];
+  const { res, body } = await takeover();
+  assert.equal(res.status, 200);
+  assert.equal(sub().status, 'trialing');
+  assert.equal(sub().next_charge_at, PERIOD_END);
+  assert.equal(
+    body.message,
+    '구독을 이어받았습니다. 해지 예약이 풀려 계속 이용하며, 첫 결제부터 내 카드로 결제됩니다.'
+  );
+  assert.equal(be.charges().length, 0);
+});
+
+test('기간이 끝난 구독 · 결제 실패로 해지된 구독 · 끝난 구독은 대상이 아니다 (no_subscription, 토스를 부르지 않는다)', async () => {
+  for (const extra of [
+    { current_period_end: iso(T0 - 1000), cancel_at: iso(T0 - 1000) }, // 기간이 지났다 (cron 이 곧 끝낸다)
+    { cancel_reason: 'payment_failed' },
+    { ended_at: iso(T0 - DAY) },
+    { cancel_reason: 'refunded' },
+  ]) {
+    be = createBackend({ nowMs: T0 });
+    restoreFetch();
+    restoreFetch = installFetch(be);
+    seed(pendingCancel(extra));
+    const { res, body } = await takeover();
+    assert.equal(res.status, 400, JSON.stringify(extra));
+    assert.equal(body.code, 'no_subscription');
+    assert.equal(be.calls.toss.length, 0);
+    assert.equal(sub().status, 'cancelled');
+    assert.equal(sub().user_id, OLD);
+  }
+});
+
+test('해지 예약 — 카드 등록 사이에 cron 이 끝냈으면(ended_at) 바꾸지 않고 409 BUSY', async () => {
+  seed(pendingCancel());
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const res = await realFetch(input, init);
+    if (
+      String(typeof input === 'string' ? input : input.url).endsWith(
+        '/v1/billing/authorizations/issue'
+      )
+    ) {
+      sub().ended_at = iso(T0);
+    }
+    return res;
+  };
+  try {
+    const r = await takeover();
+    assert.equal(r.res.status, 409);
+    assert.equal(r.body.code, 'BUSY');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  assert.equal(sub().status, 'cancelled');
+  assert.equal(sub().user_id, OLD);
+});
+
+test('GET /subscription — 해지 예약한 이전 대표 카드 구독도 needed, 기간이 끝났으면 아니다', async () => {
+  seed({ ...pendingCancel(), admin: 'new' });
+  let body = await (await request('/subscription', 'new-token', { method: 'GET' })).json();
+  assert.deepEqual(body.takeover, { open: true, needed: true });
+  sub().current_period_end = iso(T0 - 1000);
+  body = await (await request('/subscription', 'new-token', { method: 'GET' })).json();
+  assert.deepEqual(body.takeover, { open: true, needed: false });
 });

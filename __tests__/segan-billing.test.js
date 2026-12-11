@@ -736,7 +736,13 @@ describe('구독 이어받기 — 대표를 넘겨받은 새 대표 (2026-12-10 
   test('돌아오면(?card=take) POST /subscription/takeover 뒤 서버 글, 다시 읽은 구독은 내 카드 · 주소는 지운다', async () => {
     const calls = await load({
       ...owner(SUB, { open: true, needed: true }),
-      subAfterTake: { success: true, data: SUB, company: COMPANY, role: 'owner', takeover: { open: true, needed: false } },
+      subAfterTake: {
+        success: true,
+        data: SUB,
+        company: COMPANY,
+        role: 'owner',
+        takeover: { open: true, needed: false },
+      },
       search: '?card=take&authKey=ak_9&customerKey=dadam-u1',
     });
     expect(posts(calls, '/subscription/takeover')).toEqual([
@@ -759,7 +765,11 @@ describe('구독 이어받기 — 대표를 넘겨받은 새 대표 (2026-12-10 
   test('실패 — 서버 글을 오류로, 카드 등록 실패로 돌아오면(?card=takefail) 안내 · 닫았으면 아무 말 없이', async () => {
     await load({
       ...owner(SUB, { open: false, needed: true }),
-      take: json(403, { success: false, code: 'takeover_closed', message: '구독 이어받기는 준비 중입니다.' }),
+      take: json(403, {
+        success: false,
+        code: 'takeover_closed',
+        message: '구독 이어받기는 준비 중입니다.',
+      }),
       search: '?card=take&authKey=ak_9&customerKey=dadam-u1',
     });
     expect(status().startsWith('구독 이어받기는 준비 중입니다.\n\n')).toBe(true);
@@ -770,7 +780,83 @@ describe('구독 이어받기 — 대표를 넘겨받은 새 대표 (2026-12-10 
     });
     expect(status().startsWith('카드를 등록하지 못했습니다. 카드 거절\n\n')).toBe(true);
     expect(posts(calls, '/subscription/takeover')).toEqual([]);
-    await load({ ...owner(SUB, { open: true, needed: true }), search: '?card=takefail&code=USER_CANCEL' });
+    await load({
+      ...owner(SUB, { open: true, needed: true }),
+      search: '?card=takefail&code=USER_CANCEL',
+    });
     expect(status()).toBe(T().open);
+  });
+
+  // 해지 예약한 구독 (2026-12-11 대표님 q3 ①) — 이어받으면 해지 예약이 풀리고 계속
+  const PENDING = {
+    ...SUB,
+    status: 'cancelled',
+    cancel_reason: 'user_request',
+    cancel_at: SUB.current_period_end,
+    next_charge_at: null,
+  };
+  const END = new Date(SUB.current_period_end).toLocaleDateString('ko-KR');
+
+  test('해지 예약 · 이전 대표 카드 · 열림 — 「구독 이어받기」만, 글은 해지 예약이 풀린다는 것', async () => {
+    await load(owner(PENDING, { open: true, needed: true }));
+    expect(actions()).toEqual([['구독 이어받기', 'blTakeBtn']]);
+    expect(status()).toBe(
+      '이 구독은 해지 예약되어 ' +
+        END +
+        '에 끝납니다. 결제 카드는 대표를 넘겨준 이전 대표의 것입니다. 「구독 이어받기」에서 내 카드를 등록하면 해지 예약이 풀려 계속 이용하고, ' +
+        END +
+        '부터 내 카드로 결제됩니다. 등급 · 금액은 그대로이고, 지금 결제되지는 않습니다.'
+    );
+    expect(status()).toBe(T().openCancelled(END));
+  });
+
+  test('해지 예약 · 닫힘 — 단추 없이 안내, 끝난 구독(ended_at)이나 needed 가 아니면 예전 그대로', async () => {
+    await load(owner(PENDING, { open: false, needed: true }));
+    expect(actions()).toEqual([]);
+    expect(status()).toBe(
+      '이 구독은 해지 예약되어 ' +
+        END +
+        '에 끝납니다. 결제 카드는 대표를 넘겨준 이전 대표의 것입니다. 지금은 이어받을 수 없고, 끝난 뒤 「다시 결제」로 내 카드로 다시 시작할 수 있습니다.'
+    );
+    await load(owner(PENDING, { open: true, needed: false }));
+    expect(actions()).toEqual([]);
+    expect(status()).not.toContain('이전 대표');
+    await load(
+      owner(
+        { ...PENDING, ended_at: SUB.current_period_end },
+        { open: true, needed: false },
+        { ...COMPANY, status: 'closed' }
+      )
+    );
+    expect(actions()).toEqual([
+      ['다시 결제', 'blPayBtn'],
+      ['다른 등급으로 다시 시작', 'me.html#partner'],
+    ]);
+  });
+
+  test('해지 예약을 이어받고 돌아오면 서버 글(해지 예약이 풀림), 다시 읽은 구독은 이용 중', async () => {
+    await load({
+      ...owner(PENDING, { open: true, needed: true }),
+      take: json(200, {
+        success: true,
+        message:
+          '구독을 이어받았습니다. 해지 예약이 풀려 계속 이용하며, 다음 결제일부터 내 카드로 결제됩니다.',
+      }),
+      subAfterTake: {
+        success: true,
+        data: SUB,
+        company: COMPANY,
+        role: 'owner',
+        takeover: { open: true, needed: false },
+      },
+      search: '?card=take&authKey=ak_9&customerKey=dadam-u1',
+    });
+    expect(status()).toBe(
+      '구독을 이어받았습니다. 해지 예약이 풀려 계속 이용하며, 다음 결제일부터 내 카드로 결제됩니다.'
+    );
+    expect(actions()).toEqual([
+      ['등급 변경', 'plans.html'],
+      ['구독 해지', 'blCancelBtn'],
+    ]);
   });
 });
