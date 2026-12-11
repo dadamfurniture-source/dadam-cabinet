@@ -116,7 +116,8 @@ export function channelsOf(rows, orders, snapshotsById) {
 
 /**
  * 수주 앞단 — 상담 수와 확인서 전환율.
- * 상담 수(leads) = 그 달 들어온 상담 신청 전체 — consultations 는 원본 줄만 받는다 (service.js, 2026-12-10 결정 r4).
+ * 상담 수(leads) = 그 달 고객 신청 전체 + 다담 공장이 직접 적은 상담 — consultations 는 원본 줄 가운데 그것만 받는다
+ *   (service.js, 2026-12-10 결정 r4 · 12-11 q1 — 협력 팩토리가 직접 적은 상담은 뺀다).
  * 전환율은 확인서로만 센다(승인 ÷ 발행) — 상담 수를 분모로 쓰지 않는다.
  *
  * 확인서는 **설계 하나를 한 건**으로 센다. 고쳐서 다시 낸 확인서(rev)를 따로 세면

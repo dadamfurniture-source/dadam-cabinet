@@ -316,7 +316,7 @@ test('계약 만들기 — 승인된 뒤에 거둔 확인서는 409 document_rev
   Object.assign(docOf(old), { status: 'approved', superseded_by: rid(22) });
   const b = await call(old, 'POST', `/documents/${DOC}/order`, OWNER, {});
   assert.deepEqual([b.status, b.json.code], [409, 'document_superseded'], JSON.stringify(b.json));
-  assert.equal(b.json.message, '새 판이 나온 확인서로는 계약을 만들 수 없습니다 — 가장 새 확인서로 만들어 주세요');
+  assert.equal(b.json.message, '고친 확인서가 새로 나와 이 확인서로는 계약을 만들 수 없습니다 — 가장 최근 확인서로 만들어 주세요');
   assert.equal(old.db.orders.length, 0);
 
   // 살아 있는 가장 새 판 — 그대로 된다
