@@ -2657,6 +2657,29 @@
     tick();
   }
 
+  /**
+   * 목록 줄에서 프로젝트 서류를 그 장으로 연다 — 계약 표 · 수금 표 · 견적서 줄 · 달력 · 제작 의뢰 · 고객 · 지도 · A/S 함
+   * (업무 흐름 개편 정16, 2026-12-12 대표님 「어디서 눌러도 그 프로젝트의 서류가 그 칸으로」).
+   * 프로젝트 번호가 없거나 서류를 열 수 없는 화면이면 false — 부른 쪽이 하던 대로 (수주 창 등) 연다
+   */
+  var ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  /** 새 흐름 스위치를 켠 기기인가 (segan/flow-switch.js — 2026-12-12 「스위치 달고 올리기」) */
+  function flowOn() {
+    var F = window.SeganFlow;
+    return !!F && typeof F.on === 'function' && F.on() === true;
+  }
+  /** 목록 줄에서 서류를 열 수 있는가 — 스위치를 켠 기기이고 서류를 열 수 있는 화면일 때 */
+  function canOpenAt() {
+    return flowOn() && canOpen();
+  }
+  function openAt(projectId, stage) {
+    var id = String(projectId || '').toLowerCase();
+    if (!ID_RE.test(id) || !canOpenAt()) return false;
+    open(id, { stage: typeof stage === 'string' ? stage : '', focus: true });
+    return true;
+  }
+
   var linked = takeLink();
   if (linked) openWhenReady(linked);
 
@@ -2683,6 +2706,9 @@
     bodyHtml: bodyHtml,
     canOpen: canOpen,
     open: open,
+    openAt: openAt,
+    canOpenAt: canOpenAt,
+    flowOn: flowOn,
     close: close,
   };
 })();

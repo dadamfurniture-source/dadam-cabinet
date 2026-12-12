@@ -659,7 +659,9 @@
       esc(copyMissing ? TEXT.copyMissing : TEXT.acceptedRow) +
       '</p>' +
       '<div class="rd-acts">' +
-      (x.project_id ? '<a class="mk-btn" href="#partner-projects">프로젝트 보기</a>' : '') +
+      (x.project_id
+        ? '<a class="mk-btn" href="#partner-projects" data-sheet-project="' + esc(x.project_id) + '">프로젝트 보기</a>'
+        : '') +
       btn('order', TEXT.order, false, x.id) +
       (copyMissing && S.data && S.data.act
         ? btn('copy', '설계 사본 다시 만들기', false, x.id)
@@ -1078,6 +1080,14 @@
   }
 
   function onClick(e) {
+    // 「프로젝트 보기」 — 서류를 열 수 있으면 그 프로젝트의 「생산」 장으로 (정16), 아니면 링크대로 프로젝트 목록
+    var link = e.target && e.target.closest ? e.target.closest('[data-sheet-project]') : null;
+    if (link) {
+      var Sheet = window.SeganProjectSheet;
+      if (Sheet && typeof Sheet.openAt === 'function' && Sheet.openAt(link.getAttribute('data-sheet-project') || '', 'make'))
+        e.preventDefault();
+      return;
+    }
     var el = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
     if (!el || el.disabled || S.busy) return;
     var act = el.getAttribute('data-act');

@@ -390,6 +390,26 @@
     return '';
   }
 
+  /** 「열기」 하위 화면 → 프로젝트 서류의 장 (정16 — 줄에 프로젝트가 있으면 서류를 그 장으로 연다) */
+  var SHEET_STAGE = {
+    'p-consult': 'consult',
+    'p-measure': 'measure',
+    'p-design': 'design',
+    'p-contract': 'contract',
+    'p-make': 'make',
+    'p-install': 'install',
+    'p-as': 'done',
+  };
+
+  /** 줄의 프로젝트 id — 서류를 열 수 있을 때만 (없으면 '') */
+  function sheetProjectOf(x) {
+    var Sheet = window.SeganProjectSheet;
+    if (!x || !x.project || typeof x.project !== 'object') return '';
+    if (!Sheet || typeof Sheet.canOpenAt !== 'function' || !Sheet.canOpenAt()) return '';
+    var id = String(x.project.id || '');
+    return UUID_RE.test(id) ? id : '';
+  }
+
   /** 프로젝트의 작업 줄에서 여는 프로젝트 id — 그 줄이 아니거나 프로젝트를 모르면 '' */
   function workProjectOf(x) {
     if (!x || x.source !== 'work' || !x.project || typeof x.project !== 'object') return '';
@@ -554,6 +574,7 @@
     var time = timeText(x);
     var detail = detailOf(x);
     var go = openOf(x);
+    var sheetFor = x.source === 'work' ? '' : sheetProjectOf(x);
     var editing = C.form && C.form.mode === 'edit' && C.form.id === x.id;
     return (
       '<li class="cal-item' +
@@ -575,9 +596,15 @@
       '</div>' +
       (askNote ? '<p class="mk-note" data-cal="change-note">「' + esc(askNote) + '」</p>' : '') +
       '<div class="cal-item-acts">' +
-      (canOpen(go)
-        ? '<a class="cal-link" href="#' + go + '" data-me-go="' + go + '">열기</a>'
-        : '') +
+      (sheetFor && SHEET_STAGE[go]
+        ? '<button type="button" class="cal-link" data-act="sheet" data-project="' +
+          esc(sheetFor) +
+          '" data-stage="' +
+          SHEET_STAGE[go] +
+          '">열기</button>'
+        : canOpen(go)
+          ? '<a class="cal-link" href="#' + go + '" data-me-go="' + go + '">열기</a>'
+          : '') +
       (workFor
         ? '<button type="button" class="cal-link" data-act="work" data-project="' +
           esc(workFor) +
@@ -1243,6 +1270,11 @@
       C.form = null;
       C.err = '';
       render();
+    } else if (act === 'sheet') {
+      // 프로젝트 서류를 그 장으로 (정16)
+      var Sheet = window.SeganProjectSheet;
+      if (Sheet && typeof Sheet.openAt === 'function')
+        Sheet.openAt(el.getAttribute('data-project') || '', el.getAttribute('data-stage') || '');
     } else if (act === 'work') {
       // 프로젝트 관리 화면의 목록에서 그 프로젝트의 「작업 배정」 칸을 연다 (넘어가는 것은 openWork) — 목록에 없으면 그 글만
       var PP = window.SeganPartnerProjects;

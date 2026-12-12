@@ -546,6 +546,17 @@
   }
 
   /** 그 프로젝트의 색 띠 속성 — ' data-pj-c="3"' (segan/partner-projects.js 가 색을 안다. 프로젝트를 모르면 빈 글자 — 2026-12-08) */
+  /** 프로젝트 서류를 열 수 있는 줄인가 (정16) */
+  function sheetOk(projectId) {
+    var Sheet = window.SeganProjectSheet;
+    return (
+      typeof projectId === 'string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(projectId) &&
+      !!Sheet &&
+      typeof Sheet.canOpenAt === 'function' &&
+      Sheet.canOpenAt()
+    );
+  }
   function colorAttr(projectId) {
     var pp = window.SeganPartnerProjects;
     return pp && typeof pp.colorAttr === 'function' && typeof projectId === 'string' && projectId ? pp.colorAttr(projectId) : '';
@@ -586,14 +597,23 @@
       photosHtml(x.photo_urls, 'A/S 사진') +
       reportHtml(x.report) +
       doneForm +
-      (act
-        ? '<div class="rd-acts"><button type="button" class="mk-btn mk-btn--solid" data-as-act="' +
-          act[0] +
-          '" data-id="' +
-          esc(x.id) +
-          '">' +
-          esc(act[1]) +
-          '</button></div>'
+      (act || sheetOk(x.project_id)
+        ? '<div class="rd-acts">' +
+          (act
+            ? '<button type="button" class="mk-btn mk-btn--solid" data-as-act="' +
+              act[0] +
+              '" data-id="' +
+              esc(x.id) +
+              '">' +
+              esc(act[1]) +
+              '</button>'
+            : '') +
+          (sheetOk(x.project_id)
+            ? '<button type="button" class="mk-btn" data-as-act="sheet" data-project="' +
+              esc(x.project_id) +
+              '">프로젝트 서류</button>'
+            : '') +
+          '</div>'
         : '') +
       '</li>'
     );
@@ -655,6 +675,12 @@
     if (!b || S.busy) return;
     var act = b.getAttribute('data-as-act');
     var id = b.getAttribute('data-id') || '';
+    if (act === 'sheet') {
+      // 그 프로젝트의 서류를 A/S 장으로 (정16)
+      var Sheet = window.SeganProjectSheet;
+      if (Sheet && typeof Sheet.openAt === 'function') Sheet.openAt(b.getAttribute('data-project') || '', 'done');
+      return;
+    }
     if (act === 'done') {
       // 「A/S 끝」 — 바로 끝내지 않고 완료 보고 칸을 연다 (D9)
       S.doneFor = id;

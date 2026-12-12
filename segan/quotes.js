@@ -295,6 +295,8 @@
         ? '<span class="pj-wait">' + esc(TEXT.orderDead) + '</span>'
         : '<button type="button" class="mk-btn" data-act="order-open" data-id="' +
           esc(o.id) +
+          '" data-project="' +
+          esc(r.projectId || '') +
           '">' +
           esc(TEXT.openOrder) +
           '</button>';
@@ -421,7 +423,13 @@
     if (act) {
       var O = window.SeganOrders;
       if (act.getAttribute('data-act') === 'order') makeOrder(act.getAttribute('data-id') || '');
-      else if (O && typeof O.open === 'function') O.open(act.getAttribute('data-id') || '');
+      else {
+        // 프로젝트가 있으면 프로젝트 서류의 「계약」 장으로 (정16), 없으면 수주 창
+        var Sheet = window.SeganProjectSheet;
+        var pid = act.getAttribute('data-project') || '';
+        if (pid && Sheet && typeof Sheet.openAt === 'function' && Sheet.openAt(pid, 'contract')) return;
+        if (O && typeof O.open === 'function') O.open(act.getAttribute('data-id') || '');
+      }
       return;
     }
     var el = e.target && e.target.closest ? e.target.closest('[data-act="filter"]') : null;

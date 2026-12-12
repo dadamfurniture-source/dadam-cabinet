@@ -2120,7 +2120,16 @@
     if (!t || !J.orders) return;
     var a = t.getAttribute('data-act');
     var id = t.getAttribute('data-id') || '';
-    if (a === 'open') openDetail(id);
+    if (a === 'open') {
+      // 프로젝트가 있는 수주는 프로젝트 서류의 「계약」 장으로 (정16) — 수주 창은 프로젝트가 없는 수주에만
+      var row = (J.orders || []).filter(function (x) {
+        return x.id === id;
+      })[0];
+      var Sheet = window.SeganProjectSheet;
+      if (row && row.project_id && Sheet && typeof Sheet.openAt === 'function' && Sheet.openAt(row.project_id, 'contract'))
+        return;
+      openDetail(id);
+    }
     else if (a === 'approve') decide(id, 'approved');
     else if (a === 'reject') decide(id, 'rejected');
   }
