@@ -57,21 +57,16 @@
   --cal-make: #c96a2b;
   --cal-install: #1f9a86;
   --cal-as: #9b3b3b;
-  /* 프로젝트 색 열두 가지 (2026-12-08 책갈피 개편 — 프로젝트마다 색 띠, 서버 projects.color 0 ~ 11).
-     바탕(#f5f2ed · 흰 종이)과 명암 3:1 이상이고, 적록 색각에서도 서로 가려지게 밝기를 달리했다.
-     색만으로 가리지 않는다 — 줄에는 늘 프로젝트 이름이 함께 있다. 값은 여기 한 곳에만 적는다 */
-  --pj-c0: #226dba;
-  --pj-c1: #8f542d;
-  --pj-c2: #187767;
-  --pj-c3: #6559df;
-  --pj-c4: #954646;
-  --pj-c5: #b2820b;
-  --pj-c6: #429a42;
-  --pj-c7: #c2528b;
-  --pj-c8: #4a5a8c;
-  --pj-c9: #5b4125;
-  --pj-c10: #2a8fb3;
-  --pj-c11: #4a4e54;
+  /* 프로젝트 색 — 단계마다 고정 (2026-12-12 대표님 「순서대로 빨주노초파남보로」 — 색 고르기는 없앴다).
+     상담 빨강 · 설계 주황 · 견적 노랑 · 계약 초록 · 생산 파랑 · 설치 남색 · 완료(A/S) 보라.
+     띠로만 쓰고 글자에는 쓰지 않는다. 색만으로 가리지 않는다 — 줄에는 늘 프로젝트 이름이 함께 있다. 값은 여기 한 곳에만 적는다 */
+  --pj-consult: #d32f2f;
+  --pj-design: #e07000;
+  --pj-quote: #d9a400;
+  --pj-contract: #2e8b3e;
+  --pj-make: #1f6fd1;
+  --pj-install: #283d8f;
+  --pj-done: #7b3fbf;
 }
 
 /* 폰 · 태블릿 — 기기 글꼴 (2026-12-08 대표님 「기기 기본 글꼴로」). 한글 웹폰트를 기다리지 않아 들어올 때 글자 모양이
@@ -6632,53 +6627,33 @@ a.ch-row:focus-visible .ch-label {
   margin-top: 12px;
 }
 
-/* ── 프로젝트 색 띠 (2026-12-08) — 번호(data-pj-c)를 색으로. 색을 쓰는 서버면 색이 없는 줄도 같은 자리에서 글이 시작한다 ── */
-[data-pj-c='0'] {
-  --pj: var(--pj-c0);
+/* ── 프로젝트 색 띠 — 단계 이름(data-pj-c)을 색으로 (2026-12-12 단계마다 고정). 목록을 읽은 뒤면 색이 없는 줄도 같은 자리에서 글이 시작한다 ── */
+[data-pj-c='consult'] {
+  --pj: var(--pj-consult);
 }
 
-[data-pj-c='1'] {
-  --pj: var(--pj-c1);
+[data-pj-c='design'] {
+  --pj: var(--pj-design);
 }
 
-[data-pj-c='2'] {
-  --pj: var(--pj-c2);
+[data-pj-c='quote'] {
+  --pj: var(--pj-quote);
 }
 
-[data-pj-c='3'] {
-  --pj: var(--pj-c3);
+[data-pj-c='contract'] {
+  --pj: var(--pj-contract);
 }
 
-[data-pj-c='4'] {
-  --pj: var(--pj-c4);
+[data-pj-c='make'] {
+  --pj: var(--pj-make);
 }
 
-[data-pj-c='5'] {
-  --pj: var(--pj-c5);
+[data-pj-c='install'] {
+  --pj: var(--pj-install);
 }
 
-[data-pj-c='6'] {
-  --pj: var(--pj-c6);
-}
-
-[data-pj-c='7'] {
-  --pj: var(--pj-c7);
-}
-
-[data-pj-c='8'] {
-  --pj: var(--pj-c8);
-}
-
-[data-pj-c='9'] {
-  --pj: var(--pj-c9);
-}
-
-[data-pj-c='10'] {
-  --pj: var(--pj-c10);
-}
-
-[data-pj-c='11'] {
-  --pj: var(--pj-c11);
+[data-pj-c='done'] {
+  --pj: var(--pj-done);
 }
 
 /* 프로젝트 줄 — 왼쪽 색 띠 */
@@ -6722,54 +6697,6 @@ a.ch-row:focus-visible .ch-label {
 .ps[data-pj-c] {
   border-top: 5px solid var(--pj, transparent);
   padding-top: 12px;
-}
-
-/* 색 고르기 (「관리」 칸 맨 위, 대표 · 실장) — 누르는 자리는 44px, 보이는 색 칸은 26px */
-.pj-color {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
-  margin: 0 0 12px;
-}
-
-.pj-color-k {
-  font-size: 13px;
-  color: var(--v5-ink-2);
-}
-
-.pj-sws {
-  display: flex;
-  flex-wrap: wrap;
-  margin-left: -9px;
-}
-
-.pj-sw {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
-}
-
-.pj-sw::before {
-  content: '';
-  width: 26px;
-  height: 26px;
-  background: var(--pj);
-}
-
-.pj-sw[aria-pressed='true']::before {
-  outline: 2px solid var(--v5-ink);
-  outline-offset: 2px;
-}
-
-.pj-sw:focus-visible {
-  outline: 2px solid var(--v5-ink);
-  outline-offset: -4px;
 }
 
 /* 프로젝트 줄의 이름 — 누르면 한 건 화면 (글처럼 보이는 단추) */
