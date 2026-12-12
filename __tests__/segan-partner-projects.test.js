@@ -2262,105 +2262,63 @@ describe('목록', () => {
   });
 });
 
-describe('프로젝트 색 (2026-12-08 책갈피 개편 — 프로젝트마다 색 띠, 서버 color · color_ready · DB 0103)', () => {
-  const colored = (extra = {}) => {
+describe('프로젝트 색 — 단계마다 고정 (2026-12-12 대표님 「색상 고르기는 없애 줘」 · 「순서대로 빨주노초파남보로」)', () => {
+  const rowOfId = (id) => box().querySelector(`[data-project="${id}"]`);
+  const staged = () => {
     const base = projects().items;
     return projects({
       color_ready: true,
       items: [
-        { ...base[0], color: 3 },
-        { ...base[1], color: null }, // 아직 색이 없는 프로젝트
+        { ...base[0], step: 'make', color: 3 }, // 서버의 옛 색 번호는 보지 않는다
+        { ...base[1], step: 'measure', color: null },
       ],
-      ...extra,
     });
   };
-  const rowOfId = (id) => box().querySelector(`[data-project="${id}"]`);
-  const swatches = (host) => [...host.querySelectorAll('.pj-sw')];
 
-  test('줄 — 색 번호를 data-pj-c 로 (색이 없는 줄은 빈 값: 글이 같은 자리에서 시작한다). 색을 모르는 서버면 속성이 없다', async () => {
-    await load({ list: () => ok(colored()) });
+  test('줄 — 지금 단계 이름을 data-pj-c 로 (실측은 상담 색). 옛 색 번호 · color_ready 와 상관없다', async () => {
+    await load({ list: () => ok(staged()) });
     await flush();
-    expect(rowOfId(P2).getAttribute('data-pj-c')).toBe('3');
-    expect(rowOfId(P1).getAttribute('data-pj-c')).toBe('');
     const PP = window.SeganPartnerProjects;
-    expect(PP.colorOf(P2)).toBe(3);
-    expect(PP.colorOf(P1)).toBeNull();
+    expect(PP.colorOf(P2)).toBe('make');
+    expect(PP.colorOf(P1)).toBe('consult');
     expect(PP.colorOf('x')).toBeNull();
-    expect(PP.colorAttr(P2)).toBe(' data-pj-c="3"');
-    // 옛 서버 · DB 0103 전 — 띠도 색 고르기도 없다 (값이 실려 와도)
-    await load({ list: () => ok(colored({ color_ready: false })) });
+    expect(PP.colorAttr(P2)).toBe(' data-pj-c="make"');
+    expect(PP.colorAttr('x')).toBe('');
+    expect(rowOfId(P2).getAttribute('data-pj-c')).toBe('make');
+    expect(rowOfId(P1).getAttribute('data-pj-c')).toBe('consult');
+    expect(Object.keys(PP.STAGE_TONE)).toEqual(['consult', 'measure', 'design', 'quote', 'contract', 'make', 'install', 'done']);
+  });
+
+  test('색 고르기가 없다 — 대표 · 실장의 「관리」 칸에도, 서버에 색을 적지도 않는다', async () => {
+    await load({ list: () => ok(staged()) });
     await flush();
-    expect(rowOfId(P2).hasAttribute('data-pj-c')).toBe(false);
-    expect(window.SeganPartnerProjects.colorOf(P2)).toBeNull();
-    expect(window.SeganPartnerProjects.colorAttr(P2)).toBe('');
     expect(area(P2).querySelector('.pj-color')).toBeNull();
+    expect(area(P2).querySelector('.pj-sw')).toBeNull();
+    const PP = window.SeganPartnerProjects;
+    expect(PP.pickColor).toBeUndefined();
+    expect(PP.setColor).toBeUndefined();
   });
 
-  test('색 고르기 — 대표 · 실장의 「관리」 칸 맨 위에 열두 칸. 누르면 바로 그 색이고 서버에 적는다', async () => {
-    const sent = [];
-    const calls = await load({
-      list: () => ok(colored()),
-      color: (body, url) => {
-        sent.push([url.slice(WORK.length), body]);
-        return ok({ project_id: P2, color: body.color });
-      },
-    });
-    await flush();
-    const host = area(P2);
-    const pickBox = host.querySelector('.pj-color');
-    expect(pickBox.querySelector('.pj-color-k').textContent).toBe('프로젝트 색');
-    expect(swatches(host)).toHaveLength(12);
-    expect(swatches(host).map((b) => b.getAttribute('data-pj-c'))).toEqual([...Array(12).keys()].map(String));
-    expect(swatches(host).map((b) => b.getAttribute('aria-label')).slice(0, 2)).toEqual(['색 1', '색 2']);
-    expect(swatches(host).filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.getAttribute('data-color'))).toEqual(['3']);
-    const before = projectCalls(calls).length;
-    swatches(host)[7].click();
-    // 누른 것이 곧 결과 — 서버 답을 기다리지 않고 그린다
-    expect(rowOfId(P2).getAttribute('data-pj-c')).toBe('7');
-    expect(swatches(area(P2)).filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.getAttribute('data-color'))).toEqual(['7']);
-    await flush();
-    expect(sent).toEqual([[`/company/projects/${P2}/color`, { color: 7 }]]);
-    expect(projectCalls(calls).length).toBe(before); // 목록을 다시 읽지 않는다
-    // 같은 색을 다시 누르면 보내지 않는다
-    swatches(area(P2))[7].click();
-    await flush();
-    expect(sent).toHaveLength(1);
-  });
-
-  test('못 적으면 — 되돌리고 알린다. 직원에게는 색 고르기가 없다 (띠는 보인다)', async () => {
-    await load({ list: () => ok(colored()), color: () => fail(409, 'db_pending', 'DB 0103 적용 전입니다') });
-    await flush();
-    swatches(area(P2))[0].click();
-    expect(rowOfId(P2).getAttribute('data-pj-c')).toBe('0');
-    await flush();
-    expect(rowOfId(P2).getAttribute('data-pj-c')).toBe('3');
-    expect(area(P2).querySelector('.me-pt-msg').textContent).toBe('DB 0103 적용 전입니다');
-    await load({ list: () => ok(colored({ can_manage: false })) });
-    await flush();
-    expect(rowOfId(P2).getAttribute('data-pj-c')).toBe('3');
-    expect(area(P2).querySelector('.pj-color')).toBeNull();
-    expect(await window.SeganPartnerProjects.pickColor(P2, 5)).toBe(false);
-  });
-
-  test('모양 (segan/shell.css) — 색 값은 :root 한 곳에 열두 개, 번호마다 --pj. 띠는 줄 왼쪽 · 누르는 자리 44px', () => {
+  test('모양 (segan/shell.css) — 빨주노초파남보 일곱 색을 :root 한 곳에, 단계마다 --pj. 옛 열두 색 · 고르기 모양은 없다', () => {
     const css = read('segan/shell.css');
     const root = css.slice(css.indexOf(':root {'), css.indexOf('\n}', css.indexOf(':root {')));
-    for (let i = 0; i < 12; i++) {
-      expect(css.split(`--pj-c${i}:`).length - 1).toBe(1);
-      expect(root).toMatch(new RegExp(`--pj-c${i}: #[0-9a-f]{6};`));
-      expect(css).toContain(`[data-pj-c='${i}'] {\n  --pj: var(--pj-c${i});\n}`);
-    }
-    expect(css).not.toContain('--pj-c12');
-    const rule = (sel) => {
-      const i = css.indexOf('\n' + sel + ' {');
-      expect(i).toBeGreaterThan(-1);
-      return css.slice(i, css.indexOf('}', i));
+    const want = {
+      consult: '#d32f2f',
+      design: '#e07000',
+      quote: '#d9a400',
+      contract: '#2e8b3e',
+      make: '#1f6fd1',
+      install: '#283d8f',
+      done: '#7b3fbf',
     };
-    expect(rule('.pj-row[data-pj-c]::before')).toContain('background: var(--pj, transparent);');
-    expect(rule('.pj-sw')).toContain('width: 44px;');
-    expect(rule('.pj-sw')).toContain('height: 44px;');
-    expect(rule(".pj-sw[aria-pressed='true']::before")).toContain('outline: 2px solid var(--v5-ink);');
-    expect(css).not.toMatch(/\.pj-(sw|row|color)[^{]*\{[^}]*(box-shadow|border-radius)/);
+    for (const [k, v] of Object.entries(want)) {
+      expect(css.split(`--pj-${k}:`).length - 1).toBe(1);
+      expect(root).toContain(`--pj-${k}: ${v};`);
+      expect(css).toContain(`[data-pj-c='${k}'] {\n  --pj: var(--pj-${k});\n}`);
+    }
+    expect(css).not.toMatch(/--pj-c\d/);
+    expect(css).not.toMatch(/\.pj-(sw|sws|color)\b/);
+    expect(css).toMatch(/\.pj-row\[data-pj-c\]::before \{[^}]*background: var\(--pj, transparent\);/);
   });
 });
 
