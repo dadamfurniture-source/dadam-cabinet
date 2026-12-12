@@ -405,7 +405,7 @@
   function sheetProjectOf(x) {
     var Sheet = window.SeganProjectSheet;
     if (!x || !x.project || typeof x.project !== 'object') return '';
-    if (!Sheet || typeof Sheet.openAt !== 'function' || typeof Sheet.canOpen !== 'function' || !Sheet.canOpen()) return '';
+    if (!Sheet || typeof Sheet.canOpenAt !== 'function' || !Sheet.canOpenAt()) return '';
     var id = String(x.project.id || '');
     return UUID_RE.test(id) ? id : '';
   }

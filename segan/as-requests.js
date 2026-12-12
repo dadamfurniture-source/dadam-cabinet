@@ -553,9 +553,8 @@
       typeof projectId === 'string' &&
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(projectId) &&
       !!Sheet &&
-      typeof Sheet.openAt === 'function' &&
-      typeof Sheet.canOpen === 'function' &&
-      Sheet.canOpen()
+      typeof Sheet.canOpenAt === 'function' &&
+      Sheet.canOpenAt()
     );
   }
   function colorAttr(projectId) {
